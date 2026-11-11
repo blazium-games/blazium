@@ -1565,12 +1565,16 @@
 		</member>
 		<member name="CrashReporter" type="CrashReporter" setter="" getter="">
 		</member>
+		<member name="CrazyGames" type="CrazyGames" setter="" getter="">
+		</member>
 		<member name="CrowdControl" type="CrowdControl" setter="" getter="">
 		</member>
 		<member name="Discord" type="Discord" setter="" getter="">
 		</member>
 		<member name="DisplayServer" type="DisplayServer" setter="" getter="">
 			The [DisplayServer] singleton.
+		</member>
+		<member name="Douyin" type="Douyin" setter="" getter="">
 		</member>
 		<member name="ENV" type="ENV" setter="" getter="">
 		</member>
@@ -1596,6 +1600,8 @@
 		<member name="GDScriptLanguageProtocol" type="GDScriptLanguageProtocol" setter="" getter="">
 			The [GDScriptLanguageProtocol] singleton.
 			[b]Note:[/b] Only available in editor builds.
+		</member>
+		<member name="GameDistribution" type="GameDistribution" setter="" getter="">
 		</member>
 		<member name="Geometry2D" type="Geometry2D" setter="" getter="">
 			The [Geometry2D] singleton.
@@ -1631,6 +1637,8 @@
 		<member name="Marshalls" type="Marshalls" setter="" getter="">
 			The [Marshalls] singleton.
 		</member>
+		<member name="Meta" type="Meta" setter="" getter="">
+		</member>
 		<member name="NativeMenu" type="NativeMenu" setter="" getter="">
 			The [NativeMenu] singleton.
 			[b]Note:[/b] Only implemented on macOS.
@@ -1651,6 +1659,8 @@
 			The [NavigationServer3DManager] singleton.
 		</member>
 		<member name="NavimeshExporter" type="NavimeshExporter" setter="" getter="">
+		</member>
+		<member name="Newgrounds" type="Newgrounds" setter="" getter="">
 		</member>
 		<member name="OBSClient" type="OBSClient" setter="" getter="">
 		</member>
@@ -1674,8 +1684,12 @@
 		<member name="PhysicsServer3DManager" type="PhysicsServer3DManager" setter="" getter="">
 			The [PhysicsServer3DManager] singleton.
 		</member>
+		<member name="Poki" type="Poki" setter="" getter="">
+		</member>
 		<member name="ProjectSettings" type="ProjectSettings" setter="" getter="">
 			The [ProjectSettings] singleton.
+		</member>
+		<member name="Reddit" type="Reddit" setter="" getter="">
 		</member>
 		<member name="RemoteControlRegistry" type="RemoteControlRegistry" setter="" getter="">
 		</member>
@@ -1697,6 +1711,8 @@
 		</member>
 		<member name="Steam" type="Steam" setter="" getter="">
 		</member>
+		<member name="Telegram" type="Telegram" setter="" getter="">
+		</member>
 		<member name="TextServerManager" type="TextServerManager" setter="" getter="">
 			The [TextServerManager] singleton.
 		</member>
@@ -1705,6 +1721,8 @@
 		</member>
 		<member name="ThemeDB" type="ThemeDB" setter="" getter="">
 			The [ThemeDB] singleton.
+		</member>
+		<member name="TikTok" type="TikTok" setter="" getter="">
 		</member>
 		<member name="Time" type="Time" setter="" getter="">
 			The [Time] singleton.
@@ -1719,11 +1737,15 @@
 		<member name="Warcry" type="WarcryClient" setter="" getter="">
 			The [WarcryClient] singleton for Opus voice over an out-of-tree Politeia server.
 		</member>
+		<member name="WeChat" type="WeChat" setter="" getter="">
+		</member>
 		<member name="WorkerThreadPool" type="WorkerThreadPool" setter="" getter="">
 			The [WorkerThreadPool] singleton.
 		</member>
 		<member name="XRServer" type="XRServer" setter="" getter="">
 			The [XRServer] singleton.
+		</member>
+		<member name="YouTube" type="YouTube" setter="" getter="">
 		</member>
 	</members>
 	<constants>

@@ -1097,7 +1097,7 @@ const GodotAudioWorklet = {
 		ring_buffer: null,
 
 		create: function (channels) {
-			const path = GodotConfig.locate_file('godot.audio.worklet.js');
+			const path = GodotConfig.locate_file('blazium.audio.worklet.js');
 			GodotAudioWorklet.promise = GodotAudio.ctx.audioWorklet
 				.addModule(path)
 				.then(function () {
