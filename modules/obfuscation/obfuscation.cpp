@@ -415,6 +415,9 @@ bool Obfuscation::verify_seal(const Ref<Image> &p_image, const Ref<CryptoKey> &p
 }
 
 bool Obfuscation::can_watermark_image(const Ref<Image> &p_image) const {
+	if (!bool(GLOBAL_GET("obfuscation/textures/dwt"))) {
+		return false;
+	}
 	int min_size = GLOBAL_GET("obfuscation/textures/min_size");
 	return ObfuscationImageMark::can_mark(p_image, min_size);
 }

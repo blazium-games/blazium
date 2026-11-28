@@ -35,6 +35,7 @@ void test_obfuscation_reed_solomon_roundtrip();
 void test_obfuscation_seal_png_roundtrip();
 void test_obfuscation_seal_tile_decode();
 void test_obfuscation_image_mark_roundtrip();
+void test_obfuscation_image_mark_non_pow2();
 void test_obfuscation_pcm_mark_roundtrip();
 void test_obfuscation_path_canonicalize();
 void test_obfuscation_scramble_one_way();
@@ -59,6 +60,10 @@ TEST_CASE("[Modules][Obfuscation] cropped 64x64 tile still decodes") {
 
 TEST_CASE("[Modules][Obfuscation] image DWT mark extract") {
 	test_obfuscation_image_mark_roundtrip();
+}
+
+TEST_CASE("[Modules][Obfuscation] image DWT is invertible and does not corrupt non-power-of-two images") {
+	test_obfuscation_image_mark_non_pow2();
 }
 
 TEST_CASE("[Modules][Obfuscation] PCM FFT mark extract") {
