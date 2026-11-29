@@ -42,6 +42,7 @@
 #include "modules/obfuscation/seeds/output_names.h"
 #include "modules/obfuscation/seeds/source_map.h"
 #include "modules/obfuscation/stego/audio_mark.h"
+#include "modules/obfuscation/stego/haar_dwt.h"
 #include "modules/obfuscation/stego/image_mark.h"
 
 void test_obfuscation_reed_solomon_roundtrip() {
@@ -125,6 +126,61 @@ void test_obfuscation_image_mark_roundtrip() {
 	}
 	Ref<Image> tiny = Image::create_empty(32, 32, false, Image::FORMAT_RGBA8);
 	CHECK_FALSE(ObfuscationImageMark::can_mark(tiny, 256));
+}
+
+void test_obfuscation_image_mark_non_pow2() {
+	// Regression: the Haar DWT inverse only matched the forward transform for power-of-two
+	// lengths, so watermarking e.g. a 400x368 tilesheet scrambled the whole image.
+	const int sizes[][2] = { { 400, 368 }, { 300, 300 }, { 576, 352 }, { 1456, 464 }, { 260, 260 }, { 256, 256 } };
+
+	// 1. forward_2d followed by inverse_2d must reproduce the input for any size.
+	for (const auto &sz : sizes) {
+		const int w = sz[0];
+		const int h = sz[1];
+		Vector<float> data;
+		data.resize(w * h);
+		for (int i = 0; i < w * h; i++) {
+			data.write[i] = (float)((i * 37 + (i / w) * 11) % 256);
+		}
+		Vector<float> original = data;
+		ObfuscationHaarDWT::forward_2d(data, w, h, 2);
+		ObfuscationHaarDWT::inverse_2d(data, w, h, 2);
+		float max_err = 0.0f;
+		for (int i = 0; i < w * h; i++) {
+			max_err = MAX(max_err, Math::abs(data[i] - original[i]));
+		}
+		CHECK_MESSAGE(max_err < 0.01f, vformat("DWT roundtrip error %f at %dx%d", max_err, w, h));
+	}
+
+	// 2. Embedding must stay a small perturbation (no channel jumps) at non-power-of-two sizes.
+	PackedByteArray key;
+	key.resize(16);
+	for (int i = 0; i < 16; i++) {
+		key.write[i] = (uint8_t)(0x30 + i);
+	}
+	for (const auto &sz : sizes) {
+		const int w = sz[0];
+		const int h = sz[1];
+		Ref<Image> img = Image::create_empty(w, h, false, Image::FORMAT_RGBA8);
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				img->set_pixel(x, y, Color(0.2f + ((x * 7 + y) % 32) / 64.0f, 0.2f + (y % 16) / 32.0f, 0.4f, 1.0f));
+			}
+		}
+		Ref<Image> marked = ObfuscationImageMark::embed(img, key, key, false);
+		REQUIRE(marked.is_valid());
+		REQUIRE(marked->get_width() == w);
+		REQUIRE(marked->get_height() == h);
+		float max_diff = 0.0f;
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				Color a = img->get_pixel(x, y);
+				Color b = marked->get_pixel(x, y);
+				max_diff = MAX(max_diff, MAX(Math::abs(a.r - b.r), MAX(Math::abs(a.g - b.g), Math::abs(a.b - b.b))));
+			}
+		}
+		CHECK_MESSAGE(max_diff * 255.0f <= 48.0f, vformat("%dx%d watermark changed a channel by %f", w, h, max_diff * 255.0f));
+	}
 }
 
 void test_obfuscation_pcm_mark_roundtrip() {
