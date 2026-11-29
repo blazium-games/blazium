@@ -232,6 +232,20 @@ jobs:
         with:
           arch: x64
 
+      # windows-latest's MSVC STL (14.52) refuses Clang older than 22 (STL1000),
+      # and the image's own LLVM is 20. Install LLVM 22 in its own folder and put
+      # it first on PATH, after the MSVC setup, so clang-cl, lld-link and
+      # llvm-lib all come from it.
+      - name: Install LLVM 22 for clang-cl
+        if: matrix.compiler == 'clang'
+        shell: pwsh
+        run: |
+          $version = "22.1.8"
+          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe" -OutFile "$env:RUNNER_TEMP\llvm.exe"
+          Start-Process -FilePath "$env:RUNNER_TEMP\llvm.exe" -ArgumentList "/S", "/D=C:\llvm22" -Wait
+          "C:\llvm22\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "C:\llvm22\bin\clang-cl.exe" --version
+
       - name: Setup MSVC for Xbox module
         if: matrix.xbox_module_test
         uses: ilammy/msvc-dev-cmd@v1
