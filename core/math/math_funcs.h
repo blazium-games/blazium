@@ -384,6 +384,14 @@ _ALWAYS_INLINE_ float cubic_interpolate_angle(float p_from, float p_to, float p_
 	return cubic_interpolate(from_rot, to_rot, pre_rot, post_rot, p_weight);
 }
 
+// Disable a false positive in MSVC: each division is behind a check that its
+// divisor is not 0. When these are inlined with constant arguments (as in the
+// tests), MSVC still reports C4723 for the unused branch.
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4723)
+#endif
+
 _ALWAYS_INLINE_ double cubic_interpolate_in_time(double p_from, double p_to, double p_pre, double p_post, double p_weight,
 		double p_to_t, double p_pre_t, double p_post_t) {
 	/* Barry-Goldman method */
@@ -406,6 +414,10 @@ _ALWAYS_INLINE_ float cubic_interpolate_in_time(float p_from, float p_to, float 
 	float b2 = lerp(a2, a3, p_post_t == 0 ? 1.0f : t / p_post_t);
 	return lerp(b1, b2, p_to_t == 0 ? 0.5f : t / p_to_t);
 }
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 _ALWAYS_INLINE_ double cubic_interpolate_angle_in_time(double p_from, double p_to, double p_pre, double p_post, double p_weight,
 		double p_to_t, double p_pre_t, double p_post_t) {
