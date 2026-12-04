@@ -35,8 +35,10 @@
 #include "justamcp_mcp_spec.h"
 #include "justamcp_oauth_discovery.h"
 #include "justamcp_session_manager.h"
-#include "tools/justamcp_agent_policy.h"
 #include "tools/justamcp_settings_resolver.h"
+#ifdef TOOLS_ENABLED
+#include "tools/justamcp_agent_policy.h"
+#endif
 
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto.h"
@@ -169,12 +171,23 @@ bool JustAMCPServer::_validate_mcp_oauth(Ref<HTTPRequestContext> p_context, Ref<
 	}
 #else
 	// Export builds carry no OAuth settings. An app (the launcher) turns the bearer on with
-	// blazium/justamcp/require_local_bearer=true in project.godot; the default stays off so games that
-	// expose game control keep working.
+	// blazium/justamcp/require_local_bearer=true in project.godot and puts a random value in
+	// blazium/justamcp/local_bearer at start. Until it does, every request is refused. The default stays
+	// off so games that expose game control keep working.
 	if (JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/require_local_bearer", false)) {
+		const String expected = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/local_bearer", String());
 		Dictionary headers = p_context->get_headers();
-		String authorization = headers.get("authorization", headers.get("Authorization", ""));
-		if (!JustAMCPAgentPolicy::bearer_authorizes(authorization)) {
+		String authorization = String(headers.get("authorization", headers.get("Authorization", ""))).strip_edges();
+		if (authorization.begins_with("Bearer ")) {
+			authorization = authorization.substr(7).strip_edges();
+		}
+		const PackedByteArray trusted = expected.to_utf8_buffer();
+		const PackedByteArray received = authorization.to_utf8_buffer();
+		uint8_t diff = (expected.is_empty() || trusted.size() != received.size()) ? 1 : 0;
+		for (int i = 0; i < trusted.size() && i < received.size(); i++) {
+			diff |= trusted[i] ^ received[i];
+		}
+		if (diff != 0) {
 			p_response->set_status(401);
 			p_response->set_body("Unauthorized - local bearer required");
 			return false;
