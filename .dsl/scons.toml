@@ -181,3 +181,17 @@ args = ["platform=android", "target=template_release", "arch=arm64", "verbose=ye
 platform = "android"
 args = ["platform=android", "module_mono_enabled=yes", "target=template_release", "arch=arm64", "verbose=yes",
         "warnings=no", "progress=no", "swappy=yes"]
+
+# iOS, from ios_builds.yml: each profile builds the device's template_release here; post_build.py builds its
+# template_debug and the x86_64 simulator's two targets with the same command, then packs the Xcode export template
+# with MoltenVK. DSL builds them on a Mac, with the newest Xcode 27 or later it has.
+
+[profiles.ios-templates]
+platform = "ios"
+args = ["platform=ios", "target=template_release", "arch=arm64", "ios_simulator=no", "verbose=yes", "warnings=no",
+        "progress=no"]
+
+[profiles.ios-templates-mono]
+platform = "ios"
+args = ["platform=ios", "module_mono_enabled=yes", "target=template_release", "arch=arm64", "ios_simulator=no",
+        "verbose=yes", "warnings=no", "progress=no"]

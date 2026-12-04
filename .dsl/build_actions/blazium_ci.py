@@ -26,11 +26,11 @@ class Profile(typing.NamedTuple):
     # Whether it builds export templates rather than the editor.
     template: bool
     # The architecture Cerebro is told: the profile's own arch on Windows and Linux, `universal` on macOS, `arm64`
-    # on Android, as the CI tells it.
+    # on Android and iOS, as the CI tells it.
     arch: str
     # Whether it is a .NET (mono) build.
     mono: bool
-    # The CI's `build_os` and the first folder of its CDN path: `windows`, `macos`, `linux` or `android`.
+    # The CI's `build_os` and the first folder of its CDN path: `windows`, `macos`, `linux`, `android` or `ios`.
     os: str
     # The CI's further artifacts of the same job, each `<cache-name>-<channel>-<variant>`: the Android editor for
     # Meta Quest (HorizonOS) and for Pico headsets.
@@ -43,7 +43,7 @@ class Artifact(typing.NamedTuple):
     name: str
     # The `build_type` Cerebro is told; the CI tells it `Template` for the Meta and Pico editors.
     build_type: str
-    # What the tarball holds: a folder's contents, or one file (the macOS zip).
+    # What the tarball holds: a folder's contents, or one file (the macOS or iOS zip).
     content: pathlib.Path
 
 
@@ -73,7 +73,14 @@ PROFILES = {
     "android-editor": Profile("android-editor", False, "arm64", False, "android", ("meta", "pico")),
     "android-templates": Profile("android-template", True, "arm64", False, "android"),
     "android-templates-mono": Profile("android-template-mono", True, "arm64", True, "android"),
+    "ios-templates": Profile("ios-template", True, "arm64", False, "ios"),
+    "ios-templates-mono": Profile("ios-template-mono", True, "arm64", True, "ios"),
 }
+
+# The MoltenVK the iOS export template carries, the release the CI downloads, checked by its SHA-256.
+MOLTENVK_RELEASE = "vulkan-sdk-1.3.283.0-2"
+MOLTENVK_URL = f"https://github.com/godotengine/moltenvk-osxcross/releases/download/{MOLTENVK_RELEASE}/MoltenVK-all.tar"
+MOLTENVK_SHA256 = "a44131d70f4cfc90847767f4a16682d2a82f5460272ad11067ed8e42943e6d0a"
 
 SPACES_KEYS = ("DO_ACCESS_KEY", "DO_SECRET_KEY", "DO_SPACE_NAME", "DO_SPACE_REGION", "CDN_URL")
 CEREBRO_KEYS = ("CEREBRO_URL", "BLAZIUM_AUTH")
@@ -103,13 +110,13 @@ def cdn_folder(in_profile: str) -> str:
 
 
 def artifacts(in_profile: str) -> list[Artifact]:
-    """The tarballs the CI publishes for a profile: bin/ (macOS: the zip of the .app); the Android editor's three,
-    one folder of bin/ each, which post_build.py fills."""
+    """The tarballs the CI publishes for a profile: bin/ (macOS: the zip of the .app; iOS: the zip of the Xcode
+    template); the Android editor's three, one folder of bin/ each, which post_build.py fills."""
     entry = PROFILES[in_profile]
     bin_dir = pathlib.Path(os.environ["DSL_PROJECT_DIR"]) / "bin"
     build_type = "Template" if entry.template else "Editor"
-    if entry.os == "macos":
-        return [Artifact(artifact_name(in_profile), build_type, macos_zip(in_profile))]
+    if entry.os in ("macos", "ios"):
+        return [Artifact(artifact_name(in_profile), build_type, bin_zip(in_profile))]
     if not entry.variants:
         return [Artifact(artifact_name(in_profile), build_type, bin_dir)]
     names = [artifact_name(in_profile)] + [f"{artifact_name(in_profile)}-{variant}" for variant in entry.variants]
@@ -117,10 +124,17 @@ def artifacts(in_profile: str) -> list[Artifact]:
             for index, name in enumerate(names)]
 
 
-def macos_zip(in_profile: str) -> pathlib.Path:
-    """The zip of the macOS .app that pre_archive makes in bin/ and post_archive publishes, named as the CI names it."""
+def bin_zip(in_profile: str) -> pathlib.Path:
+    """The zip in bin/ that is a macOS or iOS profile's deliverable and post_archive publishes, named as the CI names
+    it: the macOS .app's, which pre_archive makes, or the iOS Xcode template's, which post_build makes."""
     name = "Blazium_macos.universal.zip" if not PROFILES[in_profile].template else f"{artifact_name(in_profile)}.zip"
     return pathlib.Path(os.environ["DSL_PROJECT_DIR"]) / "bin" / name
+
+
+def moltenvk_xcframework() -> pathlib.Path:
+    """Where pre_build installs the pinned MoltenVK.xcframework that post_build puts in the iOS Xcode template: the
+    build account's ~/.blazium, which stays between builds."""
+    return pathlib.Path.home() / ".blazium" / "build_deps" / f"MoltenVK-{MOLTENVK_RELEASE}" / "MoltenVK.xcframework"
 
 
 def secrets() -> dict[str, str]:

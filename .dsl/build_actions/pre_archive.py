@@ -110,7 +110,7 @@ def main() -> None:
     apps = sorted((repo / "bin").glob("*.app"))
     if len(apps) != 1:
         raise SystemExit(f"Expected the one .app post_build.py packs in bin/, found {[app.name for app in apps]}.")
-    app, archive = apps[0], blazium_ci.macos_zip(name)
+    app, archive = apps[0], blazium_ci.bin_zip(name)
     stored = blazium_ci.secrets()
     signing = blazium_ci.secret_group(stored, SIGNING_KEYS, "Signing the macOS editor")
     notary = blazium_ci.secret_group(stored, NOTARY_KEYS, "Notarizing the macOS editor")
