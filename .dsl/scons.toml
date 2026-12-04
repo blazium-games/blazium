@@ -195,3 +195,43 @@ args = ["platform=ios", "target=template_release", "arch=arm64", "ios_simulator=
 platform = "ios"
 args = ["platform=ios", "module_mono_enabled=yes", "target=template_release", "arch=arm64", "ios_simulator=no",
         "verbose=yes", "warnings=no", "progress=no"]
+
+# Web, from web_builds.yml: the editor and the eight export templates, one profile each as the CI's jobs, each packed
+# into its zip in bin/ by SCons with 7-Zip, which pre_build.py installs. DSL builds them on a Windows builder, with
+# the Emscripten 3.1.64 it installs (the CI's EM_VERSION).
+
+[profiles.web-editor]
+platform = "web"
+args = ["platform=web", "target=editor", "verbose=yes", "warnings=no", "progress=no", "use_closure_compiler=yes"]
+
+[profiles.web-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=yes"]
+
+[profiles.web-nothreads-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=no"]
+
+[profiles.web-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=yes"]
+
+[profiles.web-nothreads-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=no"]
+
+[profiles.web-dlink-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=yes", "dlink_enabled=yes"]
+
+[profiles.web-nothreads-dlink-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=no", "dlink_enabled=yes"]
+
+[profiles.web-dlink-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=yes", "dlink_enabled=yes"]
+
+[profiles.web-nothreads-dlink-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=no", "dlink_enabled=yes"]

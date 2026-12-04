@@ -26,15 +26,17 @@ class Profile(typing.NamedTuple):
     # Whether it builds export templates rather than the editor.
     template: bool
     # The architecture Cerebro is told: the profile's own arch on Windows and Linux, `universal` on macOS, `arm64`
-    # on Android and iOS, as the CI tells it.
+    # on Android and iOS, `wasm32` on the web, as the CI tells it.
     arch: str
     # Whether it is a .NET (mono) build.
     mono: bool
-    # The CI's `build_os` and the first folder of its CDN path: `windows`, `macos`, `linux`, `android` or `ios`.
+    # The CI's `build_os`: `windows`, `macos`, `linux`, `android`, `ios` or `web`.
     os: str
     # The CI's further artifacts of the same job, each `<cache-name>-<channel>-<variant>`: the Android editor for
     # Meta Quest (HorizonOS) and for Pico headsets.
     variants: tuple[str, ...] = ()
+    # The first folder of its CDN path, the CI's `DEPLOY_TYPE`, when it is not `os`: `web-editor` for every web build.
+    cdn_root: str | None = None
 
 
 class Artifact(typing.NamedTuple):
@@ -75,7 +77,18 @@ PROFILES = {
     "android-templates-mono": Profile("android-template-mono", True, "arm64", True, "android"),
     "ios-templates": Profile("ios-template", True, "arm64", False, "ios"),
     "ios-templates-mono": Profile("ios-template-mono", True, "arm64", True, "ios"),
+    "web-editor": Profile("web-editor", False, "wasm32", False, "web", cdn_root="web-editor"),
+    **{name: Profile(name, True, "wasm32", False, "web", cdn_root="web-editor") for name in (
+        "web-template", "web-nothreads-template", "web-debug-template", "web-nothreads-debug-template",
+        "web-dlink-template", "web-nothreads-dlink-template", "web-dlink-debug-template",
+        "web-nothreads-dlink-debug-template")},
 }
+
+# The 7-Zip whose console 7za packs the web export templates' zips (Blazium's platform/web needs 7z or 7za on PATH),
+# 7-Zip's own release, checked by the SHA-256 GitHub publishes for it.
+SEVENZIP_VERSION = "26.06"
+SEVENZIP_URL = f"https://github.com/ip7z/7zip/releases/download/{SEVENZIP_VERSION}/7z2606-extra.7z"
+SEVENZIP_SHA256 = "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104"
 
 # The MoltenVK the iOS export template carries, the release the CI downloads, checked by its SHA-256.
 MOLTENVK_RELEASE = "vulkan-sdk-1.3.283.0-2"
@@ -104,9 +117,9 @@ def artifact_name(in_profile: str) -> str:
 
 
 def cdn_folder(in_profile: str) -> str:
-    """The folder in the Space and on the CDN, as the CI's `out_dir`: `<os>/<line>/<channel>[/template]`."""
+    """The folder in the Space and on the CDN, as the CI's `out_dir`: `<cdn_root or os>/<line>/<channel>[/template]`."""
     entry = PROFILES[in_profile]
-    return f"{entry.os}/{ENGINE_REFERENCE}/{CHANNEL}" + ("/template" if entry.template else "")
+    return f"{entry.cdn_root or entry.os}/{ENGINE_REFERENCE}/{CHANNEL}" + ("/template" if entry.template else "")
 
 
 def artifacts(in_profile: str) -> list[Artifact]:

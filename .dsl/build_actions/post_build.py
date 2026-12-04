@@ -7,7 +7,8 @@ ABIs (and, for templates, the debug target) with the build's own scons command, 
 templates' APKs, AARs and android_source.zip in bin/, or the editor's APKs for Android, Meta Quest and Pico, one
 folder of bin/ each, signed with your keystore when those secrets are set. iOS: build the device's debug target and
 the x86_64 simulator's two targets with the build's own scons command, put the four libraries and MoltenVK into a
-copy of the Xcode export template and zip it into bin/, the build's one deliverable, as in the CI.
+copy of the Xcode export template and zip it into bin/, the build's one deliverable, as in the CI. Web: nothing;
+SCons itself packs the editor or export template zip into bin/, as in the CI.
 
 Replaces the CI's glue download (made by mono_glue_build.yml on Linux), its `Building C# Assemblies` step, and on
 macOS its second-architecture compilations, `Prepare Editor`/`Prepare Templates` and the packing half of `Package
@@ -275,6 +276,8 @@ def main() -> None:
         android(repo, name, entry)
     elif entry.os == "ios":
         ios(repo, name)
+    elif entry.os == "web":
+        print(f"{name}: SCons packed bin/; nothing to do after SCons.")
     else:
         windows_or_linux(repo, name, entry)
 
