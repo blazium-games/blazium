@@ -1,0 +1,197 @@
+"""Shared by Blazium's DSL build actions: the release settings, the profile table, the secrets, and the calls to
+Cerebro and DigitalOcean Spaces. Not a hook itself (its name is no hook name), so DSL never runs it on its own."""
+import base64
+import email.utils
+import hashlib
+import hmac
+import json
+import os
+import pathlib
+import shutil
+import typing
+import urllib.error
+import urllib.request
+
+# The release channel stamped into version.py and used in the CDN path (the CI's `external_status`).
+CHANNEL = "nightly"
+# The engine line in the CDN path (the CI's `engine_reference`).
+ENGINE_REFERENCE = "blazium-dev"
+
+
+
+class Profile(typing.NamedTuple):
+    """A profile of .dsl/scons.toml as the CI knows its job."""
+    # The artifact name the CDN and Cerebro know it by, the CI's `<cache-name>`; the channel is appended to it.
+    cache_name: str
+    # Whether it builds export templates rather than the editor.
+    template: bool
+    # The architecture Cerebro is told: the profile's own arch on Windows and Linux, `universal` on macOS.
+    arch: str
+    # Whether it is a .NET (mono) build.
+    mono: bool
+    # The CI's `build_os` and the first folder of its CDN path: `windows`, `macos` or `linux`.
+    os: str
+
+
+PROFILES = {
+    "win-x64-editor": Profile("windows-editor-64bit", False, "x86_64", False, "windows"),
+    "win-x64-template-debug": Profile("windows-debug-template-64bit", True, "x86_64", False, "windows"),
+    "win-x64-template-release": Profile("windows-template-64bit", True, "x86_64", False, "windows"),
+    "win-x86-editor": Profile("windows-editor-32bit", False, "x86_32", False, "windows"),
+    "win-x86-template-debug": Profile("windows-debug-template-32bit", True, "x86_32", False, "windows"),
+    "win-x86-template-release": Profile("windows-template-32bit", True, "x86_32", False, "windows"),
+    "win-x64-editor-mono": Profile("windows-editor-mono-64bit", False, "x86_64", True, "windows"),
+    "win-x64-template-debug-mono": Profile("windows-debug-template-mono-64bit", True, "x86_64", True, "windows"),
+    "win-x64-template-release-mono": Profile("windows-template-mono-64bit", True, "x86_64", True, "windows"),
+    "win-x86-editor-mono": Profile("windows-editor-mono-32bit", False, "x86_32", True, "windows"),
+    "win-x86-template-debug-mono": Profile("windows-debug-template-mono-32bit", True, "x86_32", True, "windows"),
+    "win-x86-template-release-mono": Profile("windows-template-mono-32bit", True, "x86_32", True, "windows"),
+    "mac-editor": Profile("macos-editor", False, "universal", False, "macos"),
+    "mac-editor-mono": Profile("macos-editor-mono", False, "universal", True, "macos"),
+    "mac-templates": Profile("macos-template", True, "universal", False, "macos"),
+    "mac-templates-mono": Profile("macos-template-mono", True, "universal", True, "macos"),
+    "linux-x64-editor": Profile("linux-editor-64bit", False, "x86_64", False, "linux"),
+    "linux-x64-template-debug": Profile("linux-debug-template-64bit", True, "x86_64", False, "linux"),
+    "linux-x64-template-release": Profile("linux-template-64bit", True, "x86_64", False, "linux"),
+    "linux-x64-editor-mono": Profile("linux-editor-mono-64bit", False, "x86_64", True, "linux"),
+    "linux-x64-template-debug-mono": Profile("linux-debug-template-mono-64bit", True, "x86_64", True, "linux"),
+    "linux-x64-template-release-mono": Profile("linux-template-mono-64bit", True, "x86_64", True, "linux"),
+}
+
+SPACES_KEYS = ("DO_ACCESS_KEY", "DO_SECRET_KEY", "DO_SPACE_NAME", "DO_SPACE_REGION", "CDN_URL")
+CEREBRO_KEYS = ("CEREBRO_URL", "BLAZIUM_AUTH")
+HTTP_TIMEOUT_SECONDS = 120
+# LunarG's download server answers Python's default User-Agent (`Python-urllib/<version>`) with 403 Forbidden.
+USER_AGENT = "blazium-dsl-build-actions"
+CEREBRO_STARTED_MARKER = "blazium_cerebro_started.json"
+
+
+def profile() -> str | None:
+    """The .dsl/scons.toml profile this build runs, read from its configuration name
+    (`preset-<name>-<platform>-<flavor>`), or None for a configuration that is not one of PROFILES."""
+    configuration = os.environ.get("DSL_CONFIGURATION", "")
+    matches = [name for name in PROFILES if configuration.startswith(f"preset-{name}-")]
+    return max(matches, key=len) if matches else None
+
+
+def artifact_name(in_profile: str) -> str:
+    """The CI's artifact name for a profile: `<cache-name>-<channel>`."""
+    return f"{PROFILES[in_profile].cache_name}-{CHANNEL}"
+
+
+def cdn_folder(in_profile: str) -> str:
+    """The folder in the Space and on the CDN, as the CI's `out_dir`: `<os>/<line>/<channel>[/template]`."""
+    entry = PROFILES[in_profile]
+    return f"{entry.os}/{ENGINE_REFERENCE}/{CHANNEL}" + ("/template" if entry.template else "")
+
+
+def macos_zip(in_profile: str) -> pathlib.Path:
+    """The zip of the macOS .app that pre_archive makes in bin/ and post_archive publishes, named as the CI names it."""
+    name = "Blazium_macos.universal.zip" if not PROFILES[in_profile].template else f"{artifact_name(in_profile)}.zip"
+    return pathlib.Path(os.environ["DSL_PROJECT_DIR"]) / "bin" / name
+
+
+def secrets() -> dict[str, str]:
+    """The project's build action secrets; empty when the project has none."""
+    path = os.environ.get("DSL_SECRETS_FILE")
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8")) if path else {}
+
+
+def secret_group(in_secrets: dict[str, str], in_keys: tuple[str, ...], in_purpose: str) -> dict[str, str] | None:
+    """The values of `in_keys` when every one is set, None when none is; a partial set fails the build."""
+    present = [key for key in in_keys if in_secrets.get(key)]
+    if not present:
+        return None
+    missing = [key for key in in_keys if key not in present]
+    if missing:
+        raise SystemExit(f"{in_purpose} needs the build action secrets {', '.join(in_keys)}; "
+                         f"{', '.join(missing)} not set. Set them in the project's build action secrets, "
+                         f"or remove {', '.join(present)} to turn {in_purpose} off.")
+    return {key: in_secrets[key] for key in in_keys}
+
+
+def download(in_url: str, in_file: pathlib.Path) -> None:
+    """Download a URL into a file."""
+    print(f"Downloading {in_url}")
+    request = urllib.request.Request(in_url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response, in_file.open("wb") as out:
+            shutil.copyfileobj(response, out)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"Download of {in_url} answered HTTP {error.code} {error.reason}. Check that the URL still "
+                         "exists; the build needs it.")
+    except urllib.error.URLError as error:
+        raise SystemExit(f"Download of {in_url} could not reach the server: {error.reason}. Check the builder's "
+                         "network.")
+
+
+def cerebro_post(in_cerebro: dict[str, str], in_path: str, in_body: dict | None) -> None:
+    """POST to Cerebro's engine build API; fail the build unless it answers 2xx with `success` true."""
+    url = in_cerebro["CEREBRO_URL"].rstrip("/") + in_path
+    data = json.dumps(in_body).encode("utf-8") if in_body is not None else None
+    request = urllib.request.Request(url, data=data, method="POST", headers={
+        "Content-Type": "application/json", "BLAZIUM_AUTH": in_cerebro["BLAZIUM_AUTH"]})
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+            status, text = response.status, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        status, text = error.code, error.read().decode("utf-8", "replace")
+    except urllib.error.URLError as error:
+        raise SystemExit(f"Cerebro POST {in_path} could not reach {url}: {error.reason}. "
+                         "Check CEREBRO_URL and that Cerebro is up.")
+    print(f"Cerebro POST {in_path}: HTTP {status} {text[:500]}")
+    try:
+        succeeded = 200 <= status < 300 and json.loads(text).get("success") is True
+    except (ValueError, AttributeError):
+        succeeded = False
+    if not succeeded:
+        raise SystemExit(f"Cerebro POST {in_path} answered HTTP {status} without success: {text[:500]}")
+
+
+def v2_signature(in_secret: str, in_string_to_sign: str) -> str:
+    """AWS signature version 2: base64 of HMAC-SHA1 of the string to sign."""
+    return base64.b64encode(hmac.new(in_secret.encode("utf-8"), in_string_to_sign.encode("utf-8"),
+                                     hashlib.sha1).digest()).decode("ascii")
+
+
+def spaces_put(in_spaces: dict[str, str], in_file: pathlib.Path, in_key: str) -> None:
+    """Upload a file to the DigitalOcean Space as a public object, signed with AWS signature v2 as the CI's
+    multi-do-upload does."""
+    space, region = in_spaces["DO_SPACE_NAME"], in_spaces["DO_SPACE_REGION"]
+    content_type = "application/gzip"
+    date = email.utils.formatdate(usegmt=True)
+    amz = {"x-amz-acl": "public-read", "x-amz-storage-class": "STANDARD"}
+    to_sign = "\n".join(["PUT", "", content_type, date, *(f"{k}:{v}" for k, v in sorted(amz.items())),
+                         f"/{space}/{in_key}"])
+    signature = v2_signature(in_spaces["DO_SECRET_KEY"], to_sign)
+    url = f"https://{space}.{region}.digitaloceanspaces.com/{in_key}"
+    size = in_file.stat().st_size
+    with in_file.open("rb") as body:
+        request = urllib.request.Request(url, data=body, method="PUT", headers={
+            "Date": date, "Content-Type": content_type, "Content-Length": str(size),
+            "Authorization": f"AWS {in_spaces['DO_ACCESS_KEY']}:{signature}", **amz})
+        try:
+            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+                status = response.status
+        except urllib.error.HTTPError as error:
+            raise SystemExit(f"Upload of {in_file.name} to {url} answered HTTP {error.code}: "
+                             f"{error.read().decode('utf-8', 'replace')[:500]}. Check the DO_* secrets.")
+        except urllib.error.URLError as error:
+            raise SystemExit(f"Upload of {in_file.name} could not reach {url}: {error.reason}. "
+                             "Check DO_SPACE_NAME and DO_SPACE_REGION.")
+    print(f"Uploaded {in_file.name} ({size} bytes) to {url}: HTTP {status}")
+
+
+def sha256_of(in_file: pathlib.Path) -> str:
+    """The file's SHA-256 as lowercase hex."""
+    digest = hashlib.sha256()
+    with in_file.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def started_marker() -> pathlib.Path:
+    """Where pre_build records that it told Cerebro this job started; DSL sweeps the work folder's loose files
+    after each job, so a marker never outlives its job."""
+    return pathlib.Path(os.environ["DSL_WORK_DIR"]) / CEREBRO_STARTED_MARKER

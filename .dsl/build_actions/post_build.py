@@ -1,0 +1,151 @@
+"""After SCons. Windows and Linux, for a .NET (mono) editor profile: generate the C# glue with the editor this build made, then
+build the GodotSharp assemblies into bin/GodotSharp, so they are part of the build's artifact. macOS: build the
+other architectures (and, for templates, the debug target) with the build's own scons command, join each pair with
+lipo into a universal binary, do the .NET steps for a .NET editor, and move them into the .app the CI packs in bin/,
+so the .app (zipped by pre_archive.py) is the build's one deliverable, as in the CI.
+
+Replaces the CI's glue download (made by mono_glue_build.yml on Linux), its `Building C# Assemblies` step, and on
+macOS its second-architecture compilations, `Prepare Editor`/`Prepare Templates` and the packing half of `Package
+Editor`/`Package Templates`. The glue is generated here from this commit's own editor, so it always matches the
+engine it is built for. A .NET template build needs neither: the assemblies come with the editor."""
+import json
+import os
+import pathlib
+import platform
+import shutil
+import subprocess
+import sys
+
+import blazium_ci
+
+GLUE_DIR = pathlib.Path("modules/mono/glue")
+# The folders --generate-mono-glue writes; cleared first so a kept workspace never builds an earlier commit's files.
+GENERATED_DIRS = (GLUE_DIR / "GodotSharp/GodotSharp/Generated", GLUE_DIR / "GodotSharp/GodotSharpEditor/Generated")
+BUILD_ASSEMBLIES = pathlib.Path("modules/mono/build_scripts/build_assemblies.py")
+MACOS_ARCHES = ("arm64", "x86_64")
+MACOS_TEMPLATE_TARGETS = ("template_release", "template_debug")
+
+
+def only_one(in_repo: pathlib.Path, in_pattern: str, in_hint: str) -> pathlib.Path:
+    """The single file of bin/ matching the pattern; anything else fails the build."""
+    found = sorted((in_repo / "bin").glob(in_pattern))
+    if len(found) != 1:
+        raise SystemExit(f"Expected one bin/{in_pattern} from this build, found "
+                         f"{[path.name for path in found] or 'none'}. {in_hint}")
+    return found[0]
+
+
+def build_dotnet(in_repo: pathlib.Path, in_editor: pathlib.Path, in_platform: str) -> None:
+    """Generate the C# glue with the built editor and build the GodotSharp assemblies into bin/GodotSharp."""
+    for generated in GENERATED_DIRS:
+        if (in_repo / generated).exists():
+            shutil.rmtree(in_repo / generated)
+    print(f"Generating the C# glue with {in_editor.name}")
+    subprocess.run([str(in_editor), "--headless", "--generate-mono-glue", str(in_repo / GLUE_DIR)], cwd=in_repo,
+                   check=True)
+    missing = [str(generated) for generated in GENERATED_DIRS if not (in_repo / generated).is_dir()]
+    if missing:
+        raise SystemExit(f"{in_editor.name} --generate-mono-glue exited 0 but did not write {', '.join(missing)}. "
+                         "Run it by hand in the build's workspace to see why.")
+    print("Building the GodotSharp assemblies into bin/GodotSharp")
+    subprocess.run([sys.executable, str(BUILD_ASSEMBLIES), f"--godot-output-dir={in_repo / 'bin'}",
+                    f"--godot-platform={in_platform}"], cwd=in_repo, check=True)
+
+
+def windows_or_linux(in_repo: pathlib.Path, in_name: str, in_entry: blazium_ci.Profile) -> None:
+    if not in_entry.mono or in_entry.template:
+        print(f"{in_name}: no C# glue or assemblies to build (only a .NET editor build has them).")
+        return
+    hint = "Check that the profile's args hold target=editor and module_mono_enabled=yes."
+    if in_entry.os == "windows":
+        build_dotnet(in_repo, only_one(in_repo, f"*.windows.editor.{in_entry.arch}.mono.console.exe", hint), "windows")
+    else:
+        build_dotnet(in_repo, only_one(in_repo, f"*.linuxbsd.editor.{in_entry.arch}.mono", hint), "linuxbsd")
+
+
+def scons_again(in_repo: pathlib.Path, in_settings: dict[str, str]) -> None:
+    """Run the build's own scons command again with some `name=value` words replaced."""
+    executable = os.environ["DSL_TOOLCHAIN_EXECUTABLE"]
+    words = json.loads(os.environ["DSL_TOOLCHAIN_ARGS"])
+    for name, value in in_settings.items():
+        matches = [index for index, word in enumerate(words) if word.startswith(f"{name}=")]
+        if len(matches) != 1:
+            raise SystemExit(f"The build's scons command has {len(matches)} `{name}=` words ({words}); expected one. "
+                             f"Keep exactly one {name}= in the profile's args.")
+        words[matches[0]] = f"{name}={value}"
+    print(f"scons again: {executable} {' '.join(words)}")
+    subprocess.run([executable, *words], cwd=in_repo, check=True)
+
+
+def lipo(in_repo: pathlib.Path, in_target: str, in_suffix: str) -> pathlib.Path:
+    """Join the arm64 and x86_64 binaries of a target into `<name>.macos.<target>.universal<suffix>`, removing the
+    two, as the CI does."""
+    parts = [only_one(in_repo, f"*.macos.{in_target}.{arch}{in_suffix}", "Check the profile's target and arch args.")
+             for arch in MACOS_ARCHES]
+    universal = parts[0].with_name(parts[0].name.replace(f".{MACOS_ARCHES[0]}{in_suffix}", f".universal{in_suffix}"))
+    subprocess.run(["lipo", "-create", *map(str, parts), "-output", str(universal)], check=True)
+    for part in parts:
+        part.unlink()
+    universal.chmod(0o755)
+    return universal
+
+
+def stamp_info_plist(in_app: pathlib.Path) -> None:
+    """Put the branch's version in the .app's Info.plist where the template says 4.3, as the CI's sed does."""
+    version = os.environ.get("DSL_VERSION")
+    if not version:
+        return
+    plist = in_app / "Contents" / "Info.plist"
+    lines = plist.read_text(encoding="utf-8").splitlines(keepends=True)
+    plist.write_text("".join(line.replace("4.3", version, 1) for line in lines), encoding="utf-8")
+
+
+def macos(in_repo: pathlib.Path, in_entry: blazium_ci.Profile) -> None:
+    suffix = ".mono" if in_entry.mono else ""
+    bin_dir = in_repo / "bin"
+    if in_entry.template:
+        # The build ran template_release for arm64; build the other three the CI builds.
+        for target in MACOS_TEMPLATE_TARGETS:
+            for arch in MACOS_ARCHES:
+                if (target, arch) != (MACOS_TEMPLATE_TARGETS[0], MACOS_ARCHES[0]):
+                    scons_again(in_repo, {"target": target, "arch": arch})
+        app = bin_dir / "macos_template.app"
+        shutil.copytree(in_repo / "misc/dist/macos_template.app", app, symlinks=True)
+        (app / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+        (app / "Contents" / "Resources").mkdir(parents=True, exist_ok=True)
+        for target in MACOS_TEMPLATE_TARGETS:
+            kind = target.removeprefix("template_")
+            shutil.move(lipo(in_repo, target, suffix), app / "Contents" / "MacOS" / f"blazium_macos_{kind}.universal")
+    else:
+        scons_again(in_repo, {"arch": MACOS_ARCHES[1]})
+        universal = lipo(in_repo, "editor", suffix)
+        app = bin_dir / ("Blazium_mono.app" if in_entry.mono else "Blazium.app")
+        shutil.copytree(in_repo / "misc/dist/macos_tools.app", app, symlinks=True)
+        (app / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+        if in_entry.mono:
+            # The universal editor runs natively on this builder, whichever its architecture.
+            build_dotnet(in_repo, universal, "macos")
+            shutil.move(bin_dir / "GodotSharp", app / "Contents" / "Resources" / "GodotSharp")
+        shutil.move(universal, app / "Contents" / "MacOS" / "Blazium")
+        stamp_info_plist(app)
+    for executable in (app / "Contents" / "MacOS").iterdir():
+        executable.chmod(0o755)
+    subprocess.run(["xattr", "-cr", str(app)], check=True)
+    print(f"Packed {app.relative_to(in_repo)} on {platform.machine()}")
+
+
+def main() -> None:
+    name = blazium_ci.profile()
+    if name is None:
+        print(f"{os.environ.get('DSL_CONFIGURATION')} is not a .dsl/scons.toml profile; nothing to do after SCons.")
+        return
+    repo = pathlib.Path(os.environ["DSL_PROJECT_DIR"])
+    entry = blazium_ci.PROFILES[name]
+    if entry.os == "macos":
+        macos(repo, entry)
+    else:
+        windows_or_linux(repo, name, entry)
+
+
+if __name__ == "__main__":
+    main()
