@@ -1,5 +1,8 @@
 """Shared by Blazium's DSL build actions: the release settings, the profile table, the secrets, and the calls to
 Cerebro and DigitalOcean Spaces. Not a hook itself (its name is no hook name), so DSL never runs it on its own."""
+
+from __future__ import annotations
+
 import base64
 import email.utils
 import hashlib
@@ -18,9 +21,9 @@ CHANNEL = "nightly"
 ENGINE_REFERENCE = "blazium-dev"
 
 
-
 class Profile(typing.NamedTuple):
     """A profile of .dsl/scons.toml as the CI knows its job."""
+
     # The artifact name the CDN and Cerebro know it by, the CI's `<cache-name>`; the channel is appended to it.
     cache_name: str
     # Whether it builds export templates rather than the editor.
@@ -41,6 +44,7 @@ class Profile(typing.NamedTuple):
 
 class Artifact(typing.NamedTuple):
     """One tarball the CI publishes for a profile."""
+
     # `<cache-name>-<channel>[-<variant>]`, the CDN file's stem and the name Cerebro knows.
     name: str
     # The `build_type` Cerebro is told; the CI tells it `Template` for the Meta and Pico editors.
@@ -78,10 +82,19 @@ PROFILES = {
     "ios-templates": Profile("ios-template", True, "arm64", False, "ios"),
     "ios-templates-mono": Profile("ios-template-mono", True, "arm64", True, "ios"),
     "web-editor": Profile("web-editor", False, "wasm32", False, "web", cdn_root="web-editor"),
-    **{name: Profile(name, True, "wasm32", False, "web", cdn_root="web-editor") for name in (
-        "web-template", "web-nothreads-template", "web-debug-template", "web-nothreads-debug-template",
-        "web-dlink-template", "web-nothreads-dlink-template", "web-dlink-debug-template",
-        "web-nothreads-dlink-debug-template")},
+    **{
+        name: Profile(name, True, "wasm32", False, "web", cdn_root="web-editor")
+        for name in (
+            "web-template",
+            "web-nothreads-template",
+            "web-debug-template",
+            "web-nothreads-debug-template",
+            "web-dlink-template",
+            "web-nothreads-dlink-template",
+            "web-dlink-debug-template",
+            "web-nothreads-dlink-debug-template",
+        )
+    },
 }
 
 # The 7-Zip whose console 7za packs the web export templates' zips (Blazium's platform/web needs 7z or 7za on PATH),
@@ -133,8 +146,9 @@ def artifacts(in_profile: str) -> list[Artifact]:
     if not entry.variants:
         return [Artifact(artifact_name(in_profile), build_type, bin_dir)]
     names = [artifact_name(in_profile)] + [f"{artifact_name(in_profile)}-{variant}" for variant in entry.variants]
-    return [Artifact(name, build_type if index == 0 else "Template", bin_dir / name)
-            for index, name in enumerate(names)]
+    return [
+        Artifact(name, build_type if index == 0 else "Template", bin_dir / name) for index, name in enumerate(names)
+    ]
 
 
 def bin_zip(in_profile: str) -> pathlib.Path:
@@ -163,9 +177,11 @@ def secret_group(in_secrets: dict[str, str], in_keys: tuple[str, ...], in_purpos
         return None
     missing = [key for key in in_keys if key not in present]
     if missing:
-        raise SystemExit(f"{in_purpose} needs the build action secrets {', '.join(in_keys)}; "
-                         f"{', '.join(missing)} not set. Set them in the project's build action secrets, "
-                         f"or remove {', '.join(present)} to turn {in_purpose} off.")
+        raise SystemExit(
+            f"{in_purpose} needs the build action secrets {', '.join(in_keys)}; "
+            f"{', '.join(missing)} not set. Set them in the project's build action secrets, "
+            f"or remove {', '.join(present)} to turn {in_purpose} off."
+        )
     return {key: in_secrets[key] for key in in_keys}
 
 
@@ -177,27 +193,35 @@ def download(in_url: str, in_file: pathlib.Path) -> None:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response, in_file.open("wb") as out:
             shutil.copyfileobj(response, out)
     except urllib.error.HTTPError as error:
-        raise SystemExit(f"Download of {in_url} answered HTTP {error.code} {error.reason}. Check that the URL still "
-                         "exists; the build needs it.")
+        raise SystemExit(
+            f"Download of {in_url} answered HTTP {error.code} {error.reason}. Check that the URL still "
+            "exists; the build needs it."
+        )
     except urllib.error.URLError as error:
-        raise SystemExit(f"Download of {in_url} could not reach the server: {error.reason}. Check the builder's "
-                         "network.")
+        raise SystemExit(
+            f"Download of {in_url} could not reach the server: {error.reason}. Check the builder's network."
+        )
 
 
-def cerebro_post(in_cerebro: dict[str, str], in_path: str, in_body: dict | None) -> None:
+def cerebro_post(in_cerebro: dict[str, str], in_path: str, in_body: dict[str, object] | None) -> None:
     """POST to Cerebro's engine build API; fail the build unless it answers 2xx with `success` true."""
     url = in_cerebro["CEREBRO_URL"].rstrip("/") + in_path
     data = json.dumps(in_body).encode("utf-8") if in_body is not None else None
-    request = urllib.request.Request(url, data=data, method="POST", headers={
-        "Content-Type": "application/json", "BLAZIUM_AUTH": in_cerebro["BLAZIUM_AUTH"]})
+    request = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/json", "BLAZIUM_AUTH": in_cerebro["BLAZIUM_AUTH"]},
+    )
     try:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
             status, text = response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         status, text = error.code, error.read().decode("utf-8", "replace")
     except urllib.error.URLError as error:
-        raise SystemExit(f"Cerebro POST {in_path} could not reach {url}: {error.reason}. "
-                         "Check CEREBRO_URL and that Cerebro is up.")
+        raise SystemExit(
+            f"Cerebro POST {in_path} could not reach {url}: {error.reason}. Check CEREBRO_URL and that Cerebro is up."
+        )
     print(f"Cerebro POST {in_path}: HTTP {status} {text[:500]}")
     try:
         succeeded = 200 <= status < 300 and json.loads(text).get("success") is True
@@ -209,8 +233,9 @@ def cerebro_post(in_cerebro: dict[str, str], in_path: str, in_body: dict | None)
 
 def v2_signature(in_secret: str, in_string_to_sign: str) -> str:
     """AWS signature version 2: base64 of HMAC-SHA1 of the string to sign."""
-    return base64.b64encode(hmac.new(in_secret.encode("utf-8"), in_string_to_sign.encode("utf-8"),
-                                     hashlib.sha1).digest()).decode("ascii")
+    return base64.b64encode(
+        hmac.new(in_secret.encode("utf-8"), in_string_to_sign.encode("utf-8"), hashlib.sha1).digest()
+    ).decode("ascii")
 
 
 def spaces_put(in_spaces: dict[str, str], in_file: pathlib.Path, in_key: str) -> None:
@@ -220,24 +245,38 @@ def spaces_put(in_spaces: dict[str, str], in_file: pathlib.Path, in_key: str) ->
     content_type = "application/gzip"
     date = email.utils.formatdate(usegmt=True)
     amz = {"x-amz-acl": "public-read", "x-amz-storage-class": "STANDARD"}
-    to_sign = "\n".join(["PUT", "", content_type, date, *(f"{k}:{v}" for k, v in sorted(amz.items())),
-                         f"/{space}/{in_key}"])
+    to_sign = "\n".join(
+        ["PUT", "", content_type, date, *(f"{k}:{v}" for k, v in sorted(amz.items())), f"/{space}/{in_key}"]
+    )
     signature = v2_signature(in_spaces["DO_SECRET_KEY"], to_sign)
     url = f"https://{space}.{region}.digitaloceanspaces.com/{in_key}"
     size = in_file.stat().st_size
     with in_file.open("rb") as body:
-        request = urllib.request.Request(url, data=body, method="PUT", headers={
-            "Date": date, "Content-Type": content_type, "Content-Length": str(size),
-            "Authorization": f"AWS {in_spaces['DO_ACCESS_KEY']}:{signature}", **amz})
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="PUT",
+            headers={
+                "Date": date,
+                "Content-Type": content_type,
+                "Content-Length": str(size),
+                "Authorization": f"AWS {in_spaces['DO_ACCESS_KEY']}:{signature}",
+                **amz,
+            },
+        )
         try:
             with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
                 status = response.status
         except urllib.error.HTTPError as error:
-            raise SystemExit(f"Upload of {in_file.name} to {url} answered HTTP {error.code}: "
-                             f"{error.read().decode('utf-8', 'replace')[:500]}. Check the DO_* secrets.")
+            raise SystemExit(
+                f"Upload of {in_file.name} to {url} answered HTTP {error.code}: "
+                f"{error.read().decode('utf-8', 'replace')[:500]}. Check the DO_* secrets."
+            )
         except urllib.error.URLError as error:
-            raise SystemExit(f"Upload of {in_file.name} could not reach {url}: {error.reason}. "
-                             "Check DO_SPACE_NAME and DO_SPACE_REGION.")
+            raise SystemExit(
+                f"Upload of {in_file.name} could not reach {url}: {error.reason}. "
+                "Check DO_SPACE_NAME and DO_SPACE_REGION."
+            )
     print(f"Uploaded {in_file.name} ({size} bytes) to {url}: HTTP {status}")
 
 

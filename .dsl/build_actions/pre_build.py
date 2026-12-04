@@ -9,6 +9,9 @@ provisions the Android SDK, NDK and JDK that platform/android/java/app/config.gr
 and setup-android did, chooses the Xcode of an iOS build (its DEVELOPER_DIR), as the CI's `Select Xcode` did, and
 installs Emscripten 3.1.64 for a web build (EMSDK and emcc on PATH), as the CI's setup-emsdk did. The working folder
 is the SConstruct's folder, the repository root."""
+
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -29,7 +32,9 @@ MESA_FOLDER = "mesa-23.1.9-1"
 ARCHES = ("x86_64", "x86_32")
 # The Vulkan SDK the macOS builds link MoltenVK from; the CI took LunarG's latest on each run.
 VULKAN_SDK_VERSION = "1.4.363.1"
-VULKAN_SDK_URL = f"https://sdk.lunarg.com/sdk/download/{VULKAN_SDK_VERSION}/mac/vulkansdk-macos-{VULKAN_SDK_VERSION}.zip"
+VULKAN_SDK_URL = (
+    f"https://sdk.lunarg.com/sdk/download/{VULKAN_SDK_VERSION}/mac/vulkansdk-macos-{VULKAN_SDK_VERSION}.zip"
+)
 SCONS_CACHE_LIMIT_GIB = 20
 D3D12_INSTALLER = pathlib.Path("misc/scripts/install_d3d12_sdk_windows.py")
 # The Swappy frame pacing libraries `swappy=yes` links, the release the CI downloads, checked by its SHA-256.
@@ -54,10 +59,12 @@ def stamp_version(in_repo: pathlib.Path) -> None:
     if version:
         parts = version.split(".")
         if len(parts) != 3 or not all(part.isdigit() for part in parts):
-            raise SystemExit(f"The branch's version {version!r} is not three numbers (MAJOR.MINOR.PATCH), which "
-                             "version.py's external_major, external_minor and external_patch need. Set the "
-                             "branch's version in Build Stream to three numbers, as 0.6.0, or clear it to keep "
-                             "version.py's own.")
+            raise SystemExit(
+                f"The branch's version {version!r} is not three numbers (MAJOR.MINOR.PATCH), which "
+                "version.py's external_major, external_minor and external_patch need. Set the "
+                "branch's version in Build Stream to three numbers, as 0.6.0, or clear it to keep "
+                "version.py's own."
+            )
         major, minor, patch = (str(int(part)) for part in parts)
         fields.update(external_major=major, external_minor=minor, external_patch=patch)
     for name, value in fields.items():
@@ -116,17 +123,33 @@ def install_vulkan_sdk(in_root: pathlib.Path) -> pathlib.Path:
         blazium_ci.download(VULKAN_SDK_URL, archive)
         # ditto keeps the installer app's executable bits and symlinks, which zipfile drops.
         subprocess.run(["ditto", "-x", "-k", str(archive), str(staging)], check=True)
-        installer = staging / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}.app" / "Contents" / "MacOS" / \
-            f"vulkansdk-macOS-{VULKAN_SDK_VERSION}"
+        installer = (
+            staging
+            / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}.app"
+            / "Contents"
+            / "MacOS"
+            / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}"
+        )
         if not installer.is_file():
-            raise SystemExit(f"The Vulkan SDK download {VULKAN_SDK_URL} holds no {installer.relative_to(staging)}; "
-                             "LunarG changed its layout. Update VULKAN_SDK_VERSION and this step together.")
+            raise SystemExit(
+                f"The Vulkan SDK download {VULKAN_SDK_URL} holds no {installer.relative_to(staging)}; "
+                "LunarG changed its layout. Update VULKAN_SDK_VERSION and this step together."
+            )
         sdk = staging / "sdk"
-        subprocess.run([str(installer), "--root", str(sdk), "--accept-licenses", "--default-answer",
-                        "--confirm-command", "install"], check=True)
+        subprocess.run(
+            [
+                str(installer),
+                "--root",
+                str(sdk),
+                "--accept-licenses",
+                "--default-answer",
+                "--confirm-command",
+                "install",
+            ],
+            check=True,
+        )
         if not (sdk / "macOS" / "lib" / "MoltenVK.xcframework").is_dir():
-            raise SystemExit(f"The Vulkan SDK installer exited 0 but {sdk}/macOS/lib/MoltenVK.xcframework is "
-                             "missing.")
+            raise SystemExit(f"The Vulkan SDK installer exited 0 but {sdk}/macOS/lib/MoltenVK.xcframework is missing.")
         sdk.rename(target)
     return target
 
@@ -150,8 +173,10 @@ def install_swappy(in_repo: pathlib.Path, in_deps: pathlib.Path) -> None:
             blazium_ci.download(SWAPPY_URL, archive)
             digest = blazium_ci.sha256_of(archive)
             if digest != SWAPPY_SHA256:
-                raise SystemExit(f"{SWAPPY_URL} has SHA-256 {digest}, not the pinned {SWAPPY_SHA256}. The release "
-                                 "changed; check it, then update SWAPPY_SHA256.")
+                raise SystemExit(
+                    f"{SWAPPY_URL} has SHA-256 {digest}, not the pinned {SWAPPY_SHA256}. The release "
+                    "changed; check it, then update SWAPPY_SHA256."
+                )
             extracted = staging / "extracted"
             extracted.mkdir()
             subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
@@ -181,15 +206,20 @@ def install_moltenvk() -> None:
         blazium_ci.download(blazium_ci.MOLTENVK_URL, archive)
         digest = blazium_ci.sha256_of(archive)
         if digest != blazium_ci.MOLTENVK_SHA256:
-            raise SystemExit(f"{blazium_ci.MOLTENVK_URL} has SHA-256 {digest}, not the pinned "
-                             f"{blazium_ci.MOLTENVK_SHA256}. The release changed; check it, then update "
-                             "MOLTENVK_SHA256.")
-        subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(staging), MOLTENVK_XCFRAMEWORK_IN_RELEASE],
-                       check=True)
+            raise SystemExit(
+                f"{blazium_ci.MOLTENVK_URL} has SHA-256 {digest}, not the pinned "
+                f"{blazium_ci.MOLTENVK_SHA256}. The release changed; check it, then update "
+                "MOLTENVK_SHA256."
+            )
+        subprocess.run(
+            [libarchive_tar(), "-xf", str(archive), "-C", str(staging), MOLTENVK_XCFRAMEWORK_IN_RELEASE], check=True
+        )
         extracted = staging / MOLTENVK_XCFRAMEWORK_IN_RELEASE
         if not (extracted / "Info.plist").is_file():
-            raise SystemExit(f"{blazium_ci.MOLTENVK_URL} holds no {MOLTENVK_XCFRAMEWORK_IN_RELEASE}/Info.plist; the "
-                             "release changed its layout. Update MOLTENVK_RELEASE and this step together.")
+            raise SystemExit(
+                f"{blazium_ci.MOLTENVK_URL} holds no {MOLTENVK_XCFRAMEWORK_IN_RELEASE}/Info.plist; the "
+                "release changed its layout. Update MOLTENVK_RELEASE and this step together."
+            )
         if target.exists():
             shutil.rmtree(target)
         extracted.rename(target)
@@ -211,15 +241,19 @@ def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
         blazium_ci.download(blazium_ci.SEVENZIP_URL, archive)
         digest = blazium_ci.sha256_of(archive)
         if digest != blazium_ci.SEVENZIP_SHA256:
-            raise SystemExit(f"{blazium_ci.SEVENZIP_URL} has SHA-256 {digest}, not the pinned "
-                             f"{blazium_ci.SEVENZIP_SHA256}. The release changed; check it, then update "
-                             "SEVENZIP_SHA256.")
+            raise SystemExit(
+                f"{blazium_ci.SEVENZIP_URL} has SHA-256 {digest}, not the pinned "
+                f"{blazium_ci.SEVENZIP_SHA256}. The release changed; check it, then update "
+                "SEVENZIP_SHA256."
+            )
         extracted = staging / "extracted"
         extracted.mkdir()
         subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
         if not (extracted / "x64" / "7za.exe").is_file():
-            raise SystemExit(f"{blazium_ci.SEVENZIP_URL} holds no x64/7za.exe; the release changed its layout. "
-                             "Update SEVENZIP_VERSION and this step together.")
+            raise SystemExit(
+                f"{blazium_ci.SEVENZIP_URL} holds no x64/7za.exe; the release changed its layout. "
+                "Update SEVENZIP_VERSION and this step together."
+            )
         if target.exists():
             shutil.rmtree(target)
         extracted.rename(target)
@@ -227,8 +261,9 @@ def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
     return folder
 
 
-def write_custom_py(in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path,
-                    in_tool_dirs: list[pathlib.Path]) -> None:
+def write_custom_py(
+    in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path, in_tool_dirs: list[pathlib.Path]
+) -> None:
     """Write custom.py, which Godot's SConstruct reads before the command line. It holds this machine's paths
     only: the build's own flags are the profile's command line, since SConstruct reads some (debug_symbols,
     optimize) from the command line alone. `in_tool_dirs` go first on the PATH of the SCons process, which looks
@@ -256,14 +291,24 @@ def tell_cerebro_started() -> None:
         return
     entry = blazium_ci.PROFILES[name]
     for artifact in blazium_ci.artifacts(name):
-        blazium_ci.cerebro_post(cerebro, "/api/v1/enginebuilds", {
-            "name": artifact.name, "run_id": os.environ["DSL_BUILD_UUID"],
-            "build_type": artifact.build_type, "mono": entry.mono,
-            "deploy_type": blazium_ci.CHANNEL, "branch": os.environ["DSL_BRANCH"], "build_os": entry.os,
-            "checksum": os.environ["DSL_COMMIT"], "build_sha": os.environ["DSL_COMMIT"], "arch": entry.arch,
-            "production": False,
-            **({"version": os.environ["DSL_VERSION"]} if os.environ.get("DSL_VERSION") else {}),
-        })
+        blazium_ci.cerebro_post(
+            cerebro,
+            "/api/v1/enginebuilds",
+            {
+                "name": artifact.name,
+                "run_id": os.environ["DSL_BUILD_UUID"],
+                "build_type": artifact.build_type,
+                "mono": entry.mono,
+                "deploy_type": blazium_ci.CHANNEL,
+                "branch": os.environ["DSL_BRANCH"],
+                "build_os": entry.os,
+                "checksum": os.environ["DSL_COMMIT"],
+                "build_sha": os.environ["DSL_COMMIT"],
+                "arch": entry.arch,
+                "production": False,
+                **({"version": os.environ["DSL_VERSION"]} if os.environ.get("DSL_VERSION") else {}),
+            },
+        )
     blazium_ci.started_marker().write_text(json.dumps({"job": os.environ["DSL_JOB_UUID"]}), encoding="utf-8")
 
 
@@ -271,15 +316,19 @@ def windows_dependencies(in_repo: pathlib.Path) -> tuple[dict[str, pathlib.Path]
     """Install D3D12, ANGLE and Mesa; return the custom.py paths and the SCons cache folder."""
     local_app_data = os.environ.get("LOCALAPPDATA")
     if not local_app_data:
-        raise SystemExit("LOCALAPPDATA is not set, so the D3D12 installer and SConstruct would disagree on where "
-                         "the dependencies are. Check the builder's account environment.")
+        raise SystemExit(
+            "LOCALAPPDATA is not set, so the D3D12 installer and SConstruct would disagree on where "
+            "the dependencies are. Check the builder's account environment."
+        )
     deps_home = pathlib.Path(local_app_data)
     install_d3d12(in_repo, deps_home)
     deps = deps_home / "Blazium" / "build_deps"
-    angle = install_zips(deps, ANGLE_FOLDER,
-                         [f"{ANGLE_RELEASE}/godot-angle-static-{arch}-msvc-release.zip" for arch in ARCHES])
-    mesa = install_zips(deps, MESA_FOLDER,
-                        [f"{MESA_RELEASE}/godot-nir-static-{arch}-msvc-release.zip" for arch in ARCHES])
+    angle = install_zips(
+        deps, ANGLE_FOLDER, [f"{ANGLE_RELEASE}/godot-angle-static-{arch}-msvc-release.zip" for arch in ARCHES]
+    )
+    mesa = install_zips(
+        deps, MESA_FOLDER, [f"{MESA_RELEASE}/godot-nir-static-{arch}-msvc-release.zip" for arch in ARCHES]
+    )
     return {"angle_libs": angle, "mesa_libs": mesa}, deps_home / "Blazium" / "scons_cache"
 
 
@@ -293,8 +342,11 @@ def android_dependencies(in_repo: pathlib.Path) -> tuple[dict[str, pathlib.Path]
     """Put Swappy into the checkout and clear the native libraries of an earlier build; return the SCons cache
     folder. The build account's %LOCALAPPDATA%\\Blazium on Windows, ~/.blazium elsewhere."""
     local_app_data = os.environ.get("LOCALAPPDATA")
-    home = pathlib.Path(local_app_data) / "Blazium" if sys.platform == "win32" and local_app_data else \
-        pathlib.Path.home() / ".blazium"
+    home = (
+        pathlib.Path(local_app_data) / "Blazium"
+        if os.name == "nt" and local_app_data
+        else pathlib.Path.home() / ".blazium"
+    )
     install_swappy(in_repo, home / "build_deps")
     # A kept workspace keeps an earlier build's libraries, which Gradle would pack into this build's APKs.
     if (in_repo / ANDROID_LIBS).exists():
@@ -308,12 +360,16 @@ def ios_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
     SCons finds the iOS SDK in it with xcrun."""
     developer_dir = os.environ.get("DEVELOPER_DIR")
     if not developer_dir:
-        raise SystemExit("DEVELOPER_DIR is not set, so this iOS build has no Xcode to build with. DSL sets it to the "
-                         "Xcode it chose for an iOS configuration; check that the configuration's platform is ios.")
+        raise SystemExit(
+            "DEVELOPER_DIR is not set, so this iOS build has no Xcode to build with. DSL sets it to the "
+            "Xcode it chose for an iOS configuration; check that the configuration's platform is ios."
+        )
     toolchain = pathlib.Path(developer_dir) / "Toolchains" / "XcodeDefault.xctoolchain"
     if not (toolchain / "usr" / "bin" / "clang").is_file():
-        raise SystemExit(f"DEVELOPER_DIR is {developer_dir}, which holds no Toolchains/XcodeDefault.xctoolchain/usr/"
-                         "bin/clang. Check that it is an Xcode's Contents/Developer folder.")
+        raise SystemExit(
+            f"DEVELOPER_DIR is {developer_dir}, which holds no Toolchains/XcodeDefault.xctoolchain/usr/"
+            "bin/clang. Check that it is an Xcode's Contents/Developer folder."
+        )
     install_moltenvk()
     return {"IOS_TOOLCHAIN_PATH": toolchain}, pathlib.Path.home() / ".blazium" / "scons_cache"
 
@@ -323,12 +379,16 @@ def web_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path, list[path
     7za's folder for SCons's PATH. DSL builds the web on Windows builders, with the Emscripten it installed (EMSDK);
     the cache is the build account's %LOCALAPPDATA%\\Blazium."""
     if not os.environ.get("EMSDK"):
-        raise SystemExit("EMSDK is not set, so this web build has no Emscripten. DSL sets it, with emcc on PATH, for a "
-                         "configuration whose platform is webgl; check the configuration's platform.")
+        raise SystemExit(
+            "EMSDK is not set, so this web build has no Emscripten. DSL sets it, with emcc on PATH, for a "
+            "configuration whose platform is webgl; check the configuration's platform."
+        )
     local_app_data = os.environ.get("LOCALAPPDATA")
-    if sys.platform != "win32" or not local_app_data:
-        raise SystemExit(f"These build actions build the web on Windows builders, where DSL places webgl builds; "
-                         f"this one is {sys.platform} (LOCALAPPDATA {local_app_data!r}).")
+    if os.name != "nt" or not local_app_data:
+        raise SystemExit(
+            f"These build actions build the web on Windows builders, where DSL places webgl builds; "
+            f"this one is {sys.platform} (LOCALAPPDATA {local_app_data!r})."
+        )
     home = pathlib.Path(local_app_data) / "Blazium"
     return {}, home / "scons_cache", [install_7za(home / "build_deps")]
 
@@ -357,8 +417,7 @@ def main() -> None:
     elif sys.platform == "linux":
         paths, cache = linux_dependencies()
     else:
-        raise SystemExit(f"These build actions build on Windows, macOS and Linux builders; this one is "
-                         f"{sys.platform}.")
+        raise SystemExit(f"These build actions build on Windows, macOS and Linux builders; this one is {sys.platform}.")
     # A kept workspace keeps bin/ from the previous build of any configuration; this build's artifact is bin/.
     if (repo / "bin").exists():
         shutil.rmtree(repo / "bin")
