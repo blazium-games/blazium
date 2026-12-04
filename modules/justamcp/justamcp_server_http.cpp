@@ -35,8 +35,8 @@
 #include "justamcp_mcp_spec.h"
 #include "justamcp_oauth_discovery.h"
 #include "justamcp_session_manager.h"
-#include "tools/justamcp_settings_resolver.h"
 #include "tools/justamcp_agent_policy.h"
+#include "tools/justamcp_settings_resolver.h"
 
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto.h"
