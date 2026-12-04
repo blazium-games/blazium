@@ -178,11 +178,61 @@ static bool token_matches(const String &p_got, const String &p_want) {
 	return diff == 0;
 }
 
+// A host name that only names this computer. Takes "host", "host:port", "[::1]" and "[::1]:port".
+static bool _is_loopback_name(const String &p_text) {
+	String host = p_text.strip_edges().to_lower();
+	if (host.begins_with("[")) {
+		const int close = host.find("]");
+		if (close < 0) {
+			return false;
+		}
+		return host.substr(1, close - 1) == "::1";
+	}
+	const int colon = host.find(":");
+	if (colon >= 0) {
+		host = host.substr(0, colon);
+	}
+	return host == "127.0.0.1" || host == "localhost";
+}
+
+// A page in a browser cannot reach this server: its Origin names another site, or a rebound
+// name arrives in Host. Command line tools send neither. Only applies while bound to loopback.
+static bool _request_is_local(const Ref<HTTPRequestContext> &p_context, const String &p_bind_address) {
+	const String bind = p_bind_address.strip_edges();
+	if (!(bind.is_empty() || bind == "127.0.0.1" || bind == "localhost" || bind == "::1")) {
+		return true;
+	}
+	const String host = p_context->get_header("Host");
+	if (!host.is_empty() && !_is_loopback_name(host)) {
+		return false;
+	}
+	const String origin = p_context->get_header("Origin");
+	if (!origin.is_empty()) {
+		String rest = origin.strip_edges().to_lower();
+		if (rest.begins_with("http://")) {
+			rest = rest.substr(7);
+		} else if (rest.begins_with("https://")) {
+			rest = rest.substr(8);
+		} else {
+			return false;
+		}
+		if (rest.contains("/") || rest.contains("@") || !_is_loopback_name(rest)) {
+			return false;
+		}
+	}
+	return true;
+}
 bool RemoteControlServer::_authorized(const Ref<HTTPRequestContext> &p_context, Ref<HTTPResponse> p_response) const {
 	String current_token;
+	String current_bind;
 	{
 		MutexLock lock(server_state_mutex);
 		current_token = token;
+		current_bind = bind_address;
+	}
+	if (!_request_is_local(p_context, current_bind)) {
+		_json_error(p_response, 403, "Forbidden");
+		return false;
 	}
 	if (current_token.is_empty()) {
 		_json_error(p_response, 401, "Unauthorized");

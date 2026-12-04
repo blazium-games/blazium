@@ -36,9 +36,7 @@
 #include "justamcp_oauth_discovery.h"
 #include "justamcp_session_manager.h"
 #include "tools/justamcp_settings_resolver.h"
-#ifdef TOOLS_ENABLED
 #include "tools/justamcp_agent_policy.h"
-#endif
 
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto.h"
@@ -170,8 +168,18 @@ bool JustAMCPServer::_validate_mcp_oauth(Ref<HTTPRequestContext> p_context, Ref<
 		}
 	}
 #else
-	(void)p_context;
-	(void)p_response;
+	// Export builds carry no OAuth settings. An app (the launcher) turns the bearer on with
+	// blazium/justamcp/require_local_bearer=true in project.godot; the default stays off so games that
+	// expose game control keep working.
+	if (JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/require_local_bearer", false)) {
+		Dictionary headers = p_context->get_headers();
+		String authorization = headers.get("authorization", headers.get("Authorization", ""));
+		if (!JustAMCPAgentPolicy::bearer_authorizes(authorization)) {
+			p_response->set_status(401);
+			p_response->set_body("Unauthorized - local bearer required");
+			return false;
+		}
+	}
 #endif
 	return true;
 }
