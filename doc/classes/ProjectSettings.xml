@@ -2691,6 +2691,9 @@
 		<member name="blazium/remote_control/allow_runtime" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], remote control may start in exported/runtime builds (not only the editor).
 		</member>
+		<member name="blazium/remote_control/allowed_methods" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			Methods that the [code]call_method[/code] command may call in a running app, in addition to the engine's [code]get_*[/code], [code]is_*[/code] and [code]has_*[/code] methods and focus changes. Each entry is [code]method[/code] for any node, or [code]/root/Node/Path:method[/code], where the path may be [code]*[/code] for any node. Methods that free nodes, run other code, change the scene tree or rewire signals (for example [code]queue_free[/code], [code]call[/code], [code]set_script[/code] and [code]add_child[/code]) are refused even when listed. The editor itself is not limited by this list.
+		</member>
 		<member name="blazium/remote_control/bind_address" type="String" setter="" getter="" default="&quot;127.0.0.1&quot;">
 			Address [RemoteControlServer] binds to. Prefer localhost for safety.
 		</member>
