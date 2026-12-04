@@ -1,12 +1,14 @@
 """Before SCons runs: stamp version.py, install the build dependencies once per machine (Windows: D3D12, ANGLE and
-Mesa; macOS: the Vulkan SDK; Linux: none; Android: the Swappy frame pacing libraries; iOS: MoltenVK), clear the
-outputs of the previous build, write custom.py with this machine's paths, and tell Cerebro the build started.
+Mesa; macOS: the Vulkan SDK; Linux: none; Android: the Swappy frame pacing libraries; iOS: MoltenVK; web: 7-Zip),
+clear the outputs of the previous build, write custom.py with this machine's paths, and tell Cerebro the build
+started.
 
 Replaces the CI's set-repos-version, install_d3d12_sdk_windows.py, ANGLE and Mesa download,
-install_vulkan_sdk_macos.sh, godot-swappy download, MoltenVK download and cerebro-started steps. DSL provisions the
-Android SDK, NDK and JDK that platform/android/java/app/config.gradle declares, as the CI's setup-java and
-setup-android did, and chooses the Xcode of an iOS build (its DEVELOPER_DIR), as the CI's `Select Xcode` did. The
-working folder is the SConstruct's folder, the repository root."""
+install_vulkan_sdk_macos.sh, godot-swappy download, MoltenVK download, install_7z.sh and cerebro-started steps. DSL
+provisions the Android SDK, NDK and JDK that platform/android/java/app/config.gradle declares, as the CI's setup-java
+and setup-android did, chooses the Xcode of an iOS build (its DEVELOPER_DIR), as the CI's `Select Xcode` did, and
+installs Emscripten 3.1.64 for a web build (EMSDK and emcc on PATH), as the CI's setup-emsdk did. The working folder
+is the SConstruct's folder, the repository root."""
 import hashlib
 import json
 import os
@@ -194,15 +196,49 @@ def install_moltenvk() -> None:
     print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} in {target}.")
 
 
-def write_custom_py(in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path) -> None:
+def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
+    """Extract the pinned 7-Zip release into `<deps>/7zip-<version>` once (renamed into place only when complete);
+    return the folder of its 64-bit console 7za.exe."""
+    target = in_deps / f"7zip-{blazium_ci.SEVENZIP_VERSION}"
+    folder = target / "x64"
+    if (folder / "7za.exe").is_file():
+        print(f"7-Zip {blazium_ci.SEVENZIP_VERSION} already installed.")
+        return folder
+    in_deps.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=in_deps) as staging_name:
+        staging = pathlib.Path(staging_name)
+        archive = staging / blazium_ci.SEVENZIP_URL.rsplit("/", 1)[1]
+        blazium_ci.download(blazium_ci.SEVENZIP_URL, archive)
+        digest = blazium_ci.sha256_of(archive)
+        if digest != blazium_ci.SEVENZIP_SHA256:
+            raise SystemExit(f"{blazium_ci.SEVENZIP_URL} has SHA-256 {digest}, not the pinned "
+                             f"{blazium_ci.SEVENZIP_SHA256}. The release changed; check it, then update "
+                             "SEVENZIP_SHA256.")
+        extracted = staging / "extracted"
+        extracted.mkdir()
+        subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
+        if not (extracted / "x64" / "7za.exe").is_file():
+            raise SystemExit(f"{blazium_ci.SEVENZIP_URL} holds no x64/7za.exe; the release changed its layout. "
+                             "Update SEVENZIP_VERSION and this step together.")
+        if target.exists():
+            shutil.rmtree(target)
+        extracted.rename(target)
+    print(f"7-Zip {blazium_ci.SEVENZIP_VERSION} in {target}.")
+    return folder
+
+
+def write_custom_py(in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path,
+                    in_tool_dirs: list[pathlib.Path]) -> None:
     """Write custom.py, which Godot's SConstruct reads before the command line. It holds this machine's paths
     only: the build's own flags are the profile's command line, since SConstruct reads some (debug_symbols,
-    optimize) from the command line alone."""
+    optimize) from the command line alone. `in_tool_dirs` go first on the PATH of the SCons process, which looks
+    its tools up there."""
     lines = [
         "# Written by .dsl/build_actions/pre_build.py for this build; never committed (custom.py is ignored).",
         "import os",
         "# methods.get_version_info reads BUILD_NAME from the environment; SCons runs this file in its own process.",
         'os.environ["BUILD_NAME"] = "blazium"',
+        *(f'os.environ["PATH"] = {str(folder)!r} + os.pathsep + os.environ["PATH"]' for folder in in_tool_dirs),
         *(f"{name} = {str(path)!r}" for name, path in in_paths.items()),
         f"cache_path = {str(in_cache)!r}",
         f'cache_limit = "{SCONS_CACHE_LIMIT_GIB}"',
@@ -282,6 +318,21 @@ def ios_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
     return {"IOS_TOOLCHAIN_PATH": toolchain}, pathlib.Path.home() / ".blazium" / "scons_cache"
 
 
+def web_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path, list[pathlib.Path]]:
+    """Install 7-Zip, which packs the export templates' zips; return the custom.py paths, the SCons cache folder and
+    7za's folder for SCons's PATH. DSL builds the web on Windows builders, with the Emscripten it installed (EMSDK);
+    the cache is the build account's %LOCALAPPDATA%\\Blazium."""
+    if not os.environ.get("EMSDK"):
+        raise SystemExit("EMSDK is not set, so this web build has no Emscripten. DSL sets it, with emcc on PATH, for a "
+                         "configuration whose platform is webgl; check the configuration's platform.")
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if sys.platform != "win32" or not local_app_data:
+        raise SystemExit(f"These build actions build the web on Windows builders, where DSL places webgl builds; "
+                         f"this one is {sys.platform} (LOCALAPPDATA {local_app_data!r}).")
+    home = pathlib.Path(local_app_data) / "Blazium"
+    return {}, home / "scons_cache", [install_7za(home / "build_deps")]
+
+
 def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
     """Nothing to install: DSL's Linux builders have Godot's build packages. Return the SCons cache folder."""
     return {}, pathlib.Path.home() / ".blazium" / "scons_cache"
@@ -292,7 +343,10 @@ def main() -> None:
     stamp_version(repo)
     name = blazium_ci.profile()
     target_os = blazium_ci.PROFILES[name].os if name is not None else None
-    if target_os == "android":
+    tool_dirs: list[pathlib.Path] = []
+    if target_os == "web":
+        paths, cache, tool_dirs = web_dependencies()
+    elif target_os == "android":
         paths, cache = android_dependencies(repo)
     elif target_os == "ios":
         paths, cache = ios_dependencies()
@@ -310,7 +364,7 @@ def main() -> None:
         shutil.rmtree(repo / "bin")
     # SCons creates the cache folder itself but not its parent.
     cache.parent.mkdir(parents=True, exist_ok=True)
-    write_custom_py(repo, paths, cache)
+    write_custom_py(repo, paths, cache, tool_dirs)
     tell_cerebro_started()
 
 
