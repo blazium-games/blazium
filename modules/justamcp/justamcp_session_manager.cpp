@@ -440,7 +440,7 @@ bool MCPSessionManager::is_allowed_origin_string(const String &p_origin) {
 }
 
 bool MCPSessionManager::validate_origin(const Ref<HTTPRequestContext> &p_context) {
-	const bool strict = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/streamable_http_strict_origin", false);
+	const bool strict = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/streamable_http_strict_origin", true);
 	if (!strict) {
 		return true;
 	}
