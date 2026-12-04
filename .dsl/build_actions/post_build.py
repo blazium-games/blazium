@@ -2,12 +2,17 @@
 build the GodotSharp assemblies into bin/GodotSharp, so they are part of the build's artifact. macOS: build the
 other architectures (and, for templates, the debug target) with the build's own scons command, join each pair with
 lipo into a universal binary, do the .NET steps for a .NET editor, and move them into the .app the CI packs in bin/,
-so the .app (zipped by pre_archive.py) is the build's one deliverable, as in the CI.
+so the .app (zipped by pre_archive.py) is the build's one deliverable, as in the CI. Android: build the other three
+ABIs (and, for templates, the debug target) with the build's own scons command, then pack them with Gradle: the
+templates' APKs, AARs and android_source.zip in bin/, or the editor's APKs for Android, Meta Quest and Pico, one
+folder of bin/ each, signed with your keystore when those secrets are set.
 
 Replaces the CI's glue download (made by mono_glue_build.yml on Linux), its `Building C# Assemblies` step, and on
 macOS its second-architecture compilations, `Prepare Editor`/`Prepare Templates` and the packing half of `Package
-Editor`/`Package Templates`. The glue is generated here from this commit's own editor, so it always matches the
+Editor`/`Package Templates`, and on Android its other `Compilation` steps, `Decode the keystore` and the `gradlew`
+steps. The glue is generated here from this commit's own editor, so it always matches the
 engine it is built for. A .NET template build needs neither: the assemblies come with the editor."""
+import base64
 import json
 import os
 import pathlib
@@ -24,6 +29,17 @@ GENERATED_DIRS = (GLUE_DIR / "GodotSharp/GodotSharp/Generated", GLUE_DIR / "Godo
 BUILD_ASSEMBLIES = pathlib.Path("modules/mono/build_scripts/build_assemblies.py")
 MACOS_ARCHES = ("arm64", "x86_64")
 MACOS_TEMPLATE_TARGETS = ("template_release", "template_debug")
+# The CI's Android ABIs, the profile's own (arm64) first.
+ANDROID_ARCHES = ("arm64", "arm32", "x86_64", "x86_32")
+ANDROID_TEMPLATE_TARGETS = ("template_release", "template_debug")
+ANDROID_JAVA = pathlib.Path("platform/android/java")
+# Where Gradle puts the editor APKs; post_build moves each set into its artifact's folder.
+ANDROID_EDITOR_BUILDS = pathlib.Path("bin/android_editor_builds")
+# The Gradle task that packs each of the Android editor's artifacts, by variant ("" is the plain Android one).
+ANDROID_EDITOR_TASKS = {"": "generateGodotEditor", "meta": "generateGodotHorizonOSEditor",
+                        "pico": "generateGodotPicoOSEditor"}
+ANDROID_SIGNING_KEYS = ("GODOT_ANDROID_SIGN_KEYSTORE_BAS64", "GODOT_ANDROID_KEYSTORE_ALIAS",
+                        "GODOT_ANDROID_SIGN_PASSWORD")
 
 
 def only_one(in_repo: pathlib.Path, in_pattern: str, in_hint: str) -> pathlib.Path:
@@ -134,6 +150,69 @@ def macos(in_repo: pathlib.Path, in_entry: blazium_ci.Profile) -> None:
     print(f"Packed {app.relative_to(in_repo)} on {platform.machine()}")
 
 
+def gradle(in_repo: pathlib.Path, in_task: str, in_env: dict[str, str]) -> None:
+    """Run a Gradle task of Blazium's Android project with its wrapper, with no daemon left behind. The lib project
+    looks for scons on PATH while Gradle configures it (it never runs it from the command line), so the folder of the
+    scons this build ran goes first on PATH."""
+    java = in_repo / ANDROID_JAVA
+    wrapper = java / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
+    env = dict(in_env)
+    scons_folder = str(pathlib.Path(os.environ["DSL_TOOLCHAIN_EXECUTABLE"]).parent)
+    env["PATH"] = os.pathsep.join([scons_folder, env["PATH"]]) if env.get("PATH") else scons_folder
+    print(f"gradlew {in_task}")
+    subprocess.run([str(wrapper), "--no-daemon", in_task], cwd=java, env=env, check=True)
+
+
+def android_editors(in_repo: pathlib.Path, in_name: str) -> None:
+    """Pack the editor for each of the CI's editor artifacts into bin/<artifact name>/. With the three keystore
+    secrets set, Gradle signs the release editors with that keystore, as in the CI; without any, they are unsigned."""
+    signing = blazium_ci.secret_group(blazium_ci.secrets(), ANDROID_SIGNING_KEYS, "Signing the Android editor")
+    env = dict(os.environ)
+    keystore = pathlib.Path(os.environ["DSL_WORK_DIR"]) / "blazium_editor.keystore"
+    if signing is not None:
+        keystore.parent.mkdir(parents=True, exist_ok=True)
+        keystore.write_bytes(base64.b64decode(signing["GODOT_ANDROID_SIGN_KEYSTORE_BAS64"]))
+        env.update(GODOT_ANDROID_SIGN_KEYSTORE=str(keystore),
+                   GODOT_ANDROID_KEYSTORE_ALIAS=signing["GODOT_ANDROID_KEYSTORE_ALIAS"],
+                   GODOT_ANDROID_SIGN_PASSWORD=signing["GODOT_ANDROID_SIGN_PASSWORD"])
+    else:
+        print("Signing the Android editor is off (no GODOT_ANDROID_* secrets); the release editors are unsigned.")
+    builds = in_repo / ANDROID_EDITOR_BUILDS
+    try:
+        variants = ("", *blazium_ci.PROFILES[in_name].variants)
+        for variant, artifact in zip(variants, blazium_ci.artifacts(in_name), strict=True):
+            task = ANDROID_EDITOR_TASKS[variant]
+            if builds.exists():
+                shutil.rmtree(builds)
+            gradle(in_repo, task, env)
+            apks = sorted(builds.glob("*.apk"))
+            if not apks:
+                raise SystemExit(f"gradlew {task} exited 0 but wrote no APK in {ANDROID_EDITOR_BUILDS}. Check that "
+                                 "SCons built the editor's libraries in platform/android/java/lib/libs/tools.")
+            builds.rename(artifact.content)
+            print(f"{artifact.name}: {', '.join(apk.name for apk in apks)}")
+    finally:
+        keystore.unlink(missing_ok=True)
+
+
+def android(in_repo: pathlib.Path, in_name: str, in_entry: blazium_ci.Profile) -> None:
+    targets = ANDROID_TEMPLATE_TARGETS if in_entry.template else ("editor",)
+    for target in targets:
+        for arch in ANDROID_ARCHES:
+            if (target, arch) != (targets[0], ANDROID_ARCHES[0]):
+                scons_again(in_repo, {"target": target, "arch": arch})
+    if not in_entry.template:
+        android_editors(in_repo, in_name)
+        return
+    gradle(in_repo, "generateGodotMonoTemplates" if in_entry.mono else "generateGodotTemplates", dict(os.environ))
+    apks = sorted((in_repo / "bin").glob("android_*.apk"))
+    if not (in_repo / "bin" / "android_source.zip").is_file() or len(apks) != len(ANDROID_TEMPLATE_TARGETS):
+        raise SystemExit(f"Gradle wrote {[apk.name for apk in apks]} and "
+                         f"{'an' if (in_repo / 'bin' / 'android_source.zip').is_file() else 'no'} android_source.zip "
+                         "in bin/; expected a debug and a release APK and android_source.zip. Check its output above.")
+    print(f"Packed {', '.join(apk.name for apk in apks)} and android_source.zip")
+
+
 def main() -> None:
     name = blazium_ci.profile()
     if name is None:
@@ -143,6 +222,8 @@ def main() -> None:
     entry = blazium_ci.PROFILES[name]
     if entry.os == "macos":
         macos(repo, entry)
+    elif entry.os == "android":
+        android(repo, name, entry)
     else:
         windows_or_linux(repo, name, entry)
 

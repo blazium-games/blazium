@@ -1,9 +1,10 @@
 """Before SCons runs: stamp version.py, install the build dependencies once per machine (Windows: D3D12, ANGLE and
-Mesa; macOS: the Vulkan SDK; Linux: none), clear the outputs of the previous build, write custom.py with this machine's paths,
-and tell Cerebro the build started.
+Mesa; macOS: the Vulkan SDK; Linux: none; Android: the Swappy frame pacing libraries), clear the outputs of the
+previous build, write custom.py with this machine's paths, and tell Cerebro the build started.
 
 Replaces the CI's set-repos-version, install_d3d12_sdk_windows.py, ANGLE and Mesa download,
-install_vulkan_sdk_macos.sh and cerebro-started steps. The working folder is the SConstruct's folder, the
+install_vulkan_sdk_macos.sh, godot-swappy download and cerebro-started steps. DSL provisions the Android SDK, NDK
+and JDK that platform/android/java/app/config.gradle declares, as the CI's setup-java and setup-android did. The working folder is the SConstruct's folder, the
 repository root."""
 import hashlib
 import json
@@ -28,6 +29,14 @@ VULKAN_SDK_VERSION = "1.4.363.1"
 VULKAN_SDK_URL = f"https://sdk.lunarg.com/sdk/download/{VULKAN_SDK_VERSION}/mac/vulkansdk-macos-{VULKAN_SDK_VERSION}.zip"
 SCONS_CACHE_LIMIT_GIB = 20
 D3D12_INSTALLER = pathlib.Path("misc/scripts/install_d3d12_sdk_windows.py")
+# The Swappy frame pacing libraries `swappy=yes` links, the release the CI downloads, checked by its SHA-256.
+SWAPPY_VERSION = "v2023.3.0.0"
+SWAPPY_URL = f"https://github.com/godotengine/godot-swappy/releases/download/{SWAPPY_VERSION}/godot-swappy.7z"
+SWAPPY_SHA256 = "3308ee3f1cc5960716962bb913fe4d77c79c9af623179e0832d2beb17d6905c2"
+SWAPPY_DIR = pathlib.Path("thirdparty/swappy-frame-pacing")
+ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+# Where SCons puts the Android native libraries Gradle packs; Gradle packs every one it finds.
+ANDROID_LIBS = pathlib.Path("platform/android/java/lib/libs")
 
 
 def stamp_version(in_repo: pathlib.Path) -> None:
@@ -117,6 +126,42 @@ def install_vulkan_sdk(in_root: pathlib.Path) -> pathlib.Path:
     return target
 
 
+def libarchive_tar() -> str:
+    """A tar that reads 7z (libarchive's): Windows' own tar.exe, never Git's GNU tar; macOS's tar; bsdtar elsewhere."""
+    if sys.platform == "win32":
+        return str(pathlib.Path(os.environ["SystemRoot"]) / "System32" / "tar.exe")
+    return "tar" if sys.platform == "darwin" else "bsdtar"
+
+
+def install_swappy(in_repo: pathlib.Path, in_deps: pathlib.Path) -> None:
+    """Extract the pinned Swappy release into `<deps>/godot-swappy-<version>` once (renamed into place only when
+    complete), then copy its four libraries into the checkout's thirdparty/, where SCons looks for them."""
+    source = in_deps / f"godot-swappy-{SWAPPY_VERSION}"
+    if not all((source / abi / "libswappy_static.a").is_file() for abi in ANDROID_ABIS):
+        in_deps.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=f".godot-swappy-{SWAPPY_VERSION}.", dir=in_deps) as staging_name:
+            staging = pathlib.Path(staging_name)
+            archive = staging / "godot-swappy.7z"
+            blazium_ci.download(SWAPPY_URL, archive)
+            digest = blazium_ci.sha256_of(archive)
+            if digest != SWAPPY_SHA256:
+                raise SystemExit(f"{SWAPPY_URL} has SHA-256 {digest}, not the pinned {SWAPPY_SHA256}. The release "
+                                 "changed; check it, then update SWAPPY_SHA256.")
+            extracted = staging / "extracted"
+            extracted.mkdir()
+            subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
+            missing = [abi for abi in ANDROID_ABIS if not (extracted / abi / "libswappy_static.a").is_file()]
+            if missing:
+                raise SystemExit(f"{SWAPPY_URL} holds no libswappy_static.a for {', '.join(missing)}.")
+            if source.exists():
+                shutil.rmtree(source)
+            extracted.rename(source)
+    for abi in ANDROID_ABIS:
+        (in_repo / SWAPPY_DIR / abi).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / abi / "libswappy_static.a", in_repo / SWAPPY_DIR / abi / "libswappy_static.a")
+    print(f"Swappy {SWAPPY_VERSION} in {SWAPPY_DIR}.")
+
+
 def write_custom_py(in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path) -> None:
     """Write custom.py, which Godot's SConstruct reads before the command line. It holds this machine's paths
     only: the build's own flags are the profile's command line, since SConstruct reads some (debug_symbols,
@@ -142,14 +187,15 @@ def tell_cerebro_started() -> None:
         print("Cerebro: not told (no CEREBRO_URL/BLAZIUM_AUTH secrets, or the configuration is not a profile).")
         return
     entry = blazium_ci.PROFILES[name]
-    blazium_ci.cerebro_post(cerebro, "/api/v1/enginebuilds", {
-        "name": blazium_ci.artifact_name(name), "run_id": os.environ["DSL_BUILD_UUID"],
-        "build_type": "Template" if entry.template else "Editor", "mono": entry.mono,
-        "deploy_type": blazium_ci.CHANNEL, "branch": os.environ["DSL_BRANCH"], "build_os": entry.os,
-        "checksum": os.environ["DSL_COMMIT"], "build_sha": os.environ["DSL_COMMIT"], "arch": entry.arch,
-        "production": False,
-        **({"version": os.environ["DSL_VERSION"]} if os.environ.get("DSL_VERSION") else {}),
-    })
+    for artifact in blazium_ci.artifacts(name):
+        blazium_ci.cerebro_post(cerebro, "/api/v1/enginebuilds", {
+            "name": artifact.name, "run_id": os.environ["DSL_BUILD_UUID"],
+            "build_type": artifact.build_type, "mono": entry.mono,
+            "deploy_type": blazium_ci.CHANNEL, "branch": os.environ["DSL_BRANCH"], "build_os": entry.os,
+            "checksum": os.environ["DSL_COMMIT"], "build_sha": os.environ["DSL_COMMIT"], "arch": entry.arch,
+            "production": False,
+            **({"version": os.environ["DSL_VERSION"]} if os.environ.get("DSL_VERSION") else {}),
+        })
     blazium_ci.started_marker().write_text(json.dumps({"job": os.environ["DSL_JOB_UUID"]}), encoding="utf-8")
 
 
@@ -175,6 +221,19 @@ def macos_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
     return {"vulkan_sdk_path": install_vulkan_sdk(home / "build_deps")}, home / "scons_cache"
 
 
+def android_dependencies(in_repo: pathlib.Path) -> tuple[dict[str, pathlib.Path], pathlib.Path]:
+    """Put Swappy into the checkout and clear the native libraries of an earlier build; return the SCons cache
+    folder. The build account's %LOCALAPPDATA%\\Blazium on Windows, ~/.blazium elsewhere."""
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    home = pathlib.Path(local_app_data) / "Blazium" if sys.platform == "win32" and local_app_data else \
+        pathlib.Path.home() / ".blazium"
+    install_swappy(in_repo, home / "build_deps")
+    # A kept workspace keeps an earlier build's libraries, which Gradle would pack into this build's APKs.
+    if (in_repo / ANDROID_LIBS).exists():
+        shutil.rmtree(in_repo / ANDROID_LIBS)
+    return {}, home / "scons_cache"
+
+
 def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
     """Nothing to install: DSL's Linux builders have Godot's build packages. Return the SCons cache folder."""
     return {}, pathlib.Path.home() / ".blazium" / "scons_cache"
@@ -183,7 +242,10 @@ def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
 def main() -> None:
     repo = pathlib.Path(os.environ["DSL_PROJECT_DIR"])
     stamp_version(repo)
-    if sys.platform == "darwin":
+    name = blazium_ci.profile()
+    if name is not None and blazium_ci.PROFILES[name].os == "android":
+        paths, cache = android_dependencies(repo)
+    elif sys.platform == "darwin":
         paths, cache = macos_dependencies()
     elif sys.platform == "win32":
         paths, cache = windows_dependencies(repo)

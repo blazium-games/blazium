@@ -25,12 +25,26 @@ class Profile(typing.NamedTuple):
     cache_name: str
     # Whether it builds export templates rather than the editor.
     template: bool
-    # The architecture Cerebro is told: the profile's own arch on Windows and Linux, `universal` on macOS.
+    # The architecture Cerebro is told: the profile's own arch on Windows and Linux, `universal` on macOS, `arm64`
+    # on Android, as the CI tells it.
     arch: str
     # Whether it is a .NET (mono) build.
     mono: bool
-    # The CI's `build_os` and the first folder of its CDN path: `windows`, `macos` or `linux`.
+    # The CI's `build_os` and the first folder of its CDN path: `windows`, `macos`, `linux` or `android`.
     os: str
+    # The CI's further artifacts of the same job, each `<cache-name>-<channel>-<variant>`: the Android editor for
+    # Meta Quest (HorizonOS) and for Pico headsets.
+    variants: tuple[str, ...] = ()
+
+
+class Artifact(typing.NamedTuple):
+    """One tarball the CI publishes for a profile."""
+    # `<cache-name>-<channel>[-<variant>]`, the CDN file's stem and the name Cerebro knows.
+    name: str
+    # The `build_type` Cerebro is told; the CI tells it `Template` for the Meta and Pico editors.
+    build_type: str
+    # What the tarball holds: a folder's contents, or one file (the macOS zip).
+    content: pathlib.Path
 
 
 PROFILES = {
@@ -56,6 +70,9 @@ PROFILES = {
     "linux-x64-editor-mono": Profile("linux-editor-mono-64bit", False, "x86_64", True, "linux"),
     "linux-x64-template-debug-mono": Profile("linux-debug-template-mono-64bit", True, "x86_64", True, "linux"),
     "linux-x64-template-release-mono": Profile("linux-template-mono-64bit", True, "x86_64", True, "linux"),
+    "android-editor": Profile("android-editor", False, "arm64", False, "android", ("meta", "pico")),
+    "android-templates": Profile("android-template", True, "arm64", False, "android"),
+    "android-templates-mono": Profile("android-template-mono", True, "arm64", True, "android"),
 }
 
 SPACES_KEYS = ("DO_ACCESS_KEY", "DO_SECRET_KEY", "DO_SPACE_NAME", "DO_SPACE_REGION", "CDN_URL")
@@ -83,6 +100,21 @@ def cdn_folder(in_profile: str) -> str:
     """The folder in the Space and on the CDN, as the CI's `out_dir`: `<os>/<line>/<channel>[/template]`."""
     entry = PROFILES[in_profile]
     return f"{entry.os}/{ENGINE_REFERENCE}/{CHANNEL}" + ("/template" if entry.template else "")
+
+
+def artifacts(in_profile: str) -> list[Artifact]:
+    """The tarballs the CI publishes for a profile: bin/ (macOS: the zip of the .app); the Android editor's three,
+    one folder of bin/ each, which post_build.py fills."""
+    entry = PROFILES[in_profile]
+    bin_dir = pathlib.Path(os.environ["DSL_PROJECT_DIR"]) / "bin"
+    build_type = "Template" if entry.template else "Editor"
+    if entry.os == "macos":
+        return [Artifact(artifact_name(in_profile), build_type, macos_zip(in_profile))]
+    if not entry.variants:
+        return [Artifact(artifact_name(in_profile), build_type, bin_dir)]
+    names = [artifact_name(in_profile)] + [f"{artifact_name(in_profile)}-{variant}" for variant in entry.variants]
+    return [Artifact(name, build_type if index == 0 else "Template", bin_dir / name)
+            for index, name in enumerate(names)]
 
 
 def macos_zip(in_profile: str) -> pathlib.Path:
