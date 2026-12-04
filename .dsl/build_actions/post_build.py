@@ -5,13 +5,16 @@ lipo into a universal binary, do the .NET steps for a .NET editor, and move them
 so the .app (zipped by pre_archive.py) is the build's one deliverable, as in the CI. Android: build the other three
 ABIs (and, for templates, the debug target) with the build's own scons command, then pack them with Gradle: the
 templates' APKs, AARs and android_source.zip in bin/, or the editor's APKs for Android, Meta Quest and Pico, one
-folder of bin/ each, signed with your keystore when those secrets are set.
+folder of bin/ each, signed with your keystore when those secrets are set. iOS: build the device's debug target and
+the x86_64 simulator's two targets with the build's own scons command, put the four libraries and MoltenVK into a
+copy of the Xcode export template and zip it into bin/, the build's one deliverable, as in the CI.
 
 Replaces the CI's glue download (made by mono_glue_build.yml on Linux), its `Building C# Assemblies` step, and on
 macOS its second-architecture compilations, `Prepare Editor`/`Prepare Templates` and the packing half of `Package
-Editor`/`Package Templates`, and on Android its other `Compilation` steps, `Decode the keystore` and the `gradlew`
-steps. The glue is generated here from this commit's own editor, so it always matches the
-engine it is built for. A .NET template build needs neither: the assemblies come with the editor."""
+Editor`/`Package Templates`, on Android its other `Compilation` steps, `Decode the keystore` and the `gradlew`
+steps, and on iOS its other `Compilation` steps, `Setup Template` and the zip of `Create Template`. The glue is
+generated here from this commit's own editor, so it always matches the engine it is built for. A .NET template build
+needs neither: the assemblies come with the editor."""
 import base64
 import json
 import os
@@ -20,6 +23,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import zipfile
 
 import blazium_ci
 
@@ -38,6 +42,17 @@ ANDROID_EDITOR_BUILDS = pathlib.Path("bin/android_editor_builds")
 # The Gradle task that packs each of the Android editor's artifacts, by variant ("" is the plain Android one).
 ANDROID_EDITOR_TASKS = {"": "generateGodotEditor", "meta": "generateGodotHorizonOSEditor",
                         "pico": "generateGodotPicoOSEditor"}
+# The CI's iOS libraries after the profile's own (template_release for the device): (target, arch, simulator), each
+# with the template's xcframework and slice it goes in.
+IOS_LIBRARIES = {
+    ("template_release", "arm64", False): "libgodot.ios.release.xcframework/ios-arm64",
+    ("template_debug", "arm64", False): "libgodot.ios.debug.xcframework/ios-arm64",
+    ("template_release", "x86_64", True): "libgodot.ios.release.xcframework/ios-arm64_x86_64-simulator",
+    ("template_debug", "x86_64", True): "libgodot.ios.debug.xcframework/ios-arm64_x86_64-simulator",
+}
+IOS_TEMPLATE = pathlib.Path("misc/dist/ios_xcode")
+# The MoltenVK.xcframework slices the iOS export template leaves out, as the CI's `rm -rf .../{macos,tvos}*`.
+IOS_MOLTENVK_DROPPED_SLICES = ("macos", "tvos")
 ANDROID_SIGNING_KEYS = ("GODOT_ANDROID_SIGN_KEYSTORE_BAS64", "GODOT_ANDROID_KEYSTORE_ALIAS",
                         "GODOT_ANDROID_SIGN_PASSWORD")
 
@@ -213,6 +228,40 @@ def android(in_repo: pathlib.Path, in_name: str, in_entry: blazium_ci.Profile) -
     print(f"Packed {', '.join(apk.name for apk in apks)} and android_source.zip")
 
 
+def zip_folder_contents(in_folder: pathlib.Path, in_zip: pathlib.Path) -> None:
+    """Zip a folder's contents with its entries at the zip's root, deflated at level 9, as the CI's create_zip.sh."""
+    with zipfile.ZipFile(in_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
+        for path in sorted(in_folder.rglob("*")):
+            bundle.write(path, path.relative_to(in_folder).as_posix())
+
+
+def ios(in_repo: pathlib.Path, in_name: str) -> None:
+    """Build the other three libraries, pack them and MoltenVK into the Xcode export template, and zip it."""
+    libraries = list(IOS_LIBRARIES)
+    for target, arch, simulator in libraries[1:]:
+        scons_again(in_repo, {"target": target, "arch": arch, "ios_simulator": "yes" if simulator else "no"})
+    staging = pathlib.Path(os.environ["DSL_WORK_DIR"]) / "ios_xcode"
+    if staging.exists():
+        shutil.rmtree(staging)
+    shutil.copytree(in_repo / IOS_TEMPLATE, staging, symlinks=True)
+    try:
+        for (target, arch, simulator), slice_dir in IOS_LIBRARIES.items():
+            library = only_one(in_repo, f"libgodot.ios.{target}.{arch}{'.simulator' if simulator else ''}.a",
+                               "Check the profile's target, arch and ios_simulator args.")
+            shutil.move(library, staging / slice_dir / "libgodot.a")
+        moltenvk = staging / "MoltenVK.xcframework"
+        shutil.copytree(blazium_ci.moltenvk_xcframework(), moltenvk, symlinks=True)
+        for slice_dir in moltenvk.iterdir():
+            if slice_dir.is_dir() and slice_dir.name.startswith(IOS_MOLTENVK_DROPPED_SLICES):
+                shutil.rmtree(slice_dir)
+        deliverable = blazium_ci.bin_zip(in_name)
+        zip_folder_contents(staging, deliverable)
+    finally:
+        shutil.rmtree(staging)
+    print(f"Packed the Xcode export template into {deliverable.relative_to(in_repo)} "
+          f"({deliverable.stat().st_size} bytes)")
+
+
 def main() -> None:
     name = blazium_ci.profile()
     if name is None:
@@ -224,6 +273,8 @@ def main() -> None:
         macos(repo, entry)
     elif entry.os == "android":
         android(repo, name, entry)
+    elif entry.os == "ios":
+        ios(repo, name)
     else:
         windows_or_linux(repo, name, entry)
 

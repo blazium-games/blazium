@@ -1,11 +1,12 @@
 """Before SCons runs: stamp version.py, install the build dependencies once per machine (Windows: D3D12, ANGLE and
-Mesa; macOS: the Vulkan SDK; Linux: none; Android: the Swappy frame pacing libraries), clear the outputs of the
-previous build, write custom.py with this machine's paths, and tell Cerebro the build started.
+Mesa; macOS: the Vulkan SDK; Linux: none; Android: the Swappy frame pacing libraries; iOS: MoltenVK), clear the
+outputs of the previous build, write custom.py with this machine's paths, and tell Cerebro the build started.
 
 Replaces the CI's set-repos-version, install_d3d12_sdk_windows.py, ANGLE and Mesa download,
-install_vulkan_sdk_macos.sh, godot-swappy download and cerebro-started steps. DSL provisions the Android SDK, NDK
-and JDK that platform/android/java/app/config.gradle declares, as the CI's setup-java and setup-android did. The working folder is the SConstruct's folder, the
-repository root."""
+install_vulkan_sdk_macos.sh, godot-swappy download, MoltenVK download and cerebro-started steps. DSL provisions the
+Android SDK, NDK and JDK that platform/android/java/app/config.gradle declares, as the CI's setup-java and
+setup-android did, and chooses the Xcode of an iOS build (its DEVELOPER_DIR), as the CI's `Select Xcode` did. The
+working folder is the SConstruct's folder, the repository root."""
 import hashlib
 import json
 import os
@@ -37,6 +38,8 @@ SWAPPY_DIR = pathlib.Path("thirdparty/swappy-frame-pacing")
 ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 # Where SCons puts the Android native libraries Gradle packs; Gradle packs every one it finds.
 ANDROID_LIBS = pathlib.Path("platform/android/java/lib/libs")
+# The folder of the MoltenVK release that holds the static xcframework the iOS export template carries.
+MOLTENVK_XCFRAMEWORK_IN_RELEASE = "MoltenVK/MoltenVK/static/MoltenVK.xcframework"
 
 
 def stamp_version(in_repo: pathlib.Path) -> None:
@@ -162,6 +165,35 @@ def install_swappy(in_repo: pathlib.Path, in_deps: pathlib.Path) -> None:
     print(f"Swappy {SWAPPY_VERSION} in {SWAPPY_DIR}.")
 
 
+def install_moltenvk() -> None:
+    """Extract the pinned MoltenVK release's static MoltenVK.xcframework to blazium_ci.moltenvk_xcframework() once;
+    it is renamed into place only when complete, and the staging folder goes either way."""
+    target = blazium_ci.moltenvk_xcframework()
+    if (target / "Info.plist").is_file():
+        print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} already installed.")
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=target.parent) as staging_name:
+        staging = pathlib.Path(staging_name)
+        archive = staging / "MoltenVK-all.tar"
+        blazium_ci.download(blazium_ci.MOLTENVK_URL, archive)
+        digest = blazium_ci.sha256_of(archive)
+        if digest != blazium_ci.MOLTENVK_SHA256:
+            raise SystemExit(f"{blazium_ci.MOLTENVK_URL} has SHA-256 {digest}, not the pinned "
+                             f"{blazium_ci.MOLTENVK_SHA256}. The release changed; check it, then update "
+                             "MOLTENVK_SHA256.")
+        subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(staging), MOLTENVK_XCFRAMEWORK_IN_RELEASE],
+                       check=True)
+        extracted = staging / MOLTENVK_XCFRAMEWORK_IN_RELEASE
+        if not (extracted / "Info.plist").is_file():
+            raise SystemExit(f"{blazium_ci.MOLTENVK_URL} holds no {MOLTENVK_XCFRAMEWORK_IN_RELEASE}/Info.plist; the "
+                             "release changed its layout. Update MOLTENVK_RELEASE and this step together.")
+        if target.exists():
+            shutil.rmtree(target)
+        extracted.rename(target)
+    print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} in {target}.")
+
+
 def write_custom_py(in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path) -> None:
     """Write custom.py, which Godot's SConstruct reads before the command line. It holds this machine's paths
     only: the build's own flags are the profile's command line, since SConstruct reads some (debug_symbols,
@@ -234,6 +266,22 @@ def android_dependencies(in_repo: pathlib.Path) -> tuple[dict[str, pathlib.Path]
     return {}, home / "scons_cache"
 
 
+def ios_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
+    """Install MoltenVK into the build account's home; return the custom.py paths and the SCons cache folder. The
+    toolchain is the Xcode DSL chose for this build (DEVELOPER_DIR), never Blazium's default /Applications/Xcode.app;
+    SCons finds the iOS SDK in it with xcrun."""
+    developer_dir = os.environ.get("DEVELOPER_DIR")
+    if not developer_dir:
+        raise SystemExit("DEVELOPER_DIR is not set, so this iOS build has no Xcode to build with. DSL sets it to the "
+                         "Xcode it chose for an iOS configuration; check that the configuration's platform is ios.")
+    toolchain = pathlib.Path(developer_dir) / "Toolchains" / "XcodeDefault.xctoolchain"
+    if not (toolchain / "usr" / "bin" / "clang").is_file():
+        raise SystemExit(f"DEVELOPER_DIR is {developer_dir}, which holds no Toolchains/XcodeDefault.xctoolchain/usr/"
+                         "bin/clang. Check that it is an Xcode's Contents/Developer folder.")
+    install_moltenvk()
+    return {"IOS_TOOLCHAIN_PATH": toolchain}, pathlib.Path.home() / ".blazium" / "scons_cache"
+
+
 def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
     """Nothing to install: DSL's Linux builders have Godot's build packages. Return the SCons cache folder."""
     return {}, pathlib.Path.home() / ".blazium" / "scons_cache"
@@ -243,8 +291,11 @@ def main() -> None:
     repo = pathlib.Path(os.environ["DSL_PROJECT_DIR"])
     stamp_version(repo)
     name = blazium_ci.profile()
-    if name is not None and blazium_ci.PROFILES[name].os == "android":
+    target_os = blazium_ci.PROFILES[name].os if name is not None else None
+    if target_os == "android":
         paths, cache = android_dependencies(repo)
+    elif target_os == "ios":
+        paths, cache = ios_dependencies()
     elif sys.platform == "darwin":
         paths, cache = macos_dependencies()
     elif sys.platform == "win32":

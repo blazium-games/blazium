@@ -1,6 +1,6 @@
-"""After DSL stored the build's artifact: pack bin/ (macOS: the zip of the .app; the Android editor: each of its three
-folders) as the CI's `<name>-<channel>[-<variant>].tar.gz`, upload each to the DigitalOcean Space, and tell Cerebro
-it completed with its CDN URL and SHA-256.
+"""After DSL stored the build's artifact: pack bin/ (macOS: the zip of the .app; iOS: the zip of the Xcode export
+template; the Android editor: each of its three folders) as the CI's `<name>-<channel>[-<variant>].tar.gz`, upload
+each to the DigitalOcean Space, and tell Cerebro it completed with its CDN URL and SHA-256.
 
 Replaces the CI's tar step, do-spaces-action and cerebro-completed. Runs only for a profile configuration; the DSL
 artifact (a zip of bin/) is kept by DSL either way."""
@@ -27,7 +27,7 @@ def main() -> None:
     for artifact in blazium_ci.artifacts(name):
         archive = pathlib.Path(os.environ["DSL_WORK_DIR"]) / f"{artifact.name}.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
-            # A folder's tarball holds its contents; the macOS one holds only the zip pre_archive.py made.
+            # A folder's tarball holds its contents; the macOS and iOS ones hold only their zip.
             tar.add(artifact.content, arcname="." if artifact.content.is_dir() else f"./{artifact.content.name}")
         blazium_ci.spaces_put(spaces, archive, f"{folder}/{archive.name}")
         if cerebro is not None:
