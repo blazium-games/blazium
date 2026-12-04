@@ -4,6 +4,9 @@ each to the DigitalOcean Space, and tell Cerebro it completed with its CDN URL a
 
 Replaces the CI's tar step, do-spaces-action and cerebro-completed. Runs only for a profile configuration; the DSL
 artifact (a zip of bin/) is kept by DSL either way."""
+
+from __future__ import annotations
+
 import os
 import pathlib
 import tarfile
@@ -32,9 +35,14 @@ def main() -> None:
         blazium_ci.spaces_put(spaces, archive, f"{folder}/{archive.name}")
         if cerebro is not None:
             blazium_ci.cerebro_post(
-                cerebro, f"/api/v1/enginebuilds/{os.environ['DSL_BUILD_UUID']}/completed/{artifact.name}", {
+                cerebro,
+                f"/api/v1/enginebuilds/{os.environ['DSL_BUILD_UUID']}/completed/{artifact.name}",
+                {
                     "file_url": f"{spaces['CDN_URL'].rstrip('/')}/{folder}/{archive.name}",
-                    "version": version, "checksum": blazium_ci.sha256_of(archive)})
+                    "version": version,
+                    "checksum": blazium_ci.sha256_of(archive),
+                },
+            )
 
 
 if __name__ == "__main__":

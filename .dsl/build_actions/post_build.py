@@ -16,6 +16,9 @@ Editor`/`Package Templates`, on Android its other `Compilation` steps, `Decode t
 steps, and on iOS its other `Compilation` steps, `Setup Template` and the zip of `Create Template`. The glue is
 generated here from this commit's own editor, so it always matches the engine it is built for. A .NET template build
 needs neither: the assemblies come with the editor."""
+
+from __future__ import annotations
+
 import base64
 import json
 import os
@@ -41,8 +44,11 @@ ANDROID_JAVA = pathlib.Path("platform/android/java")
 # Where Gradle puts the editor APKs; post_build moves each set into its artifact's folder.
 ANDROID_EDITOR_BUILDS = pathlib.Path("bin/android_editor_builds")
 # The Gradle task that packs each of the Android editor's artifacts, by variant ("" is the plain Android one).
-ANDROID_EDITOR_TASKS = {"": "generateGodotEditor", "meta": "generateGodotHorizonOSEditor",
-                        "pico": "generateGodotPicoOSEditor"}
+ANDROID_EDITOR_TASKS = {
+    "": "generateGodotEditor",
+    "meta": "generateGodotHorizonOSEditor",
+    "pico": "generateGodotPicoOSEditor",
+}
 # The CI's iOS libraries after the profile's own (template_release for the device): (target, arch, simulator), each
 # with the template's xcframework and slice it goes in.
 IOS_LIBRARIES = {
@@ -54,16 +60,20 @@ IOS_LIBRARIES = {
 IOS_TEMPLATE = pathlib.Path("misc/dist/ios_xcode")
 # The MoltenVK.xcframework slices the iOS export template leaves out, as the CI's `rm -rf .../{macos,tvos}*`.
 IOS_MOLTENVK_DROPPED_SLICES = ("macos", "tvos")
-ANDROID_SIGNING_KEYS = ("GODOT_ANDROID_SIGN_KEYSTORE_BAS64", "GODOT_ANDROID_KEYSTORE_ALIAS",
-                        "GODOT_ANDROID_SIGN_PASSWORD")
+ANDROID_SIGNING_KEYS = (
+    "GODOT_ANDROID_SIGN_KEYSTORE_BAS64",
+    "GODOT_ANDROID_KEYSTORE_ALIAS",
+    "GODOT_ANDROID_SIGN_PASSWORD",
+)
 
 
 def only_one(in_repo: pathlib.Path, in_pattern: str, in_hint: str) -> pathlib.Path:
     """The single file of bin/ matching the pattern; anything else fails the build."""
     found = sorted((in_repo / "bin").glob(in_pattern))
     if len(found) != 1:
-        raise SystemExit(f"Expected one bin/{in_pattern} from this build, found "
-                         f"{[path.name for path in found] or 'none'}. {in_hint}")
+        raise SystemExit(
+            f"Expected one bin/{in_pattern} from this build, found {[path.name for path in found] or 'none'}. {in_hint}"
+        )
     return found[0]
 
 
@@ -73,15 +83,26 @@ def build_dotnet(in_repo: pathlib.Path, in_editor: pathlib.Path, in_platform: st
         if (in_repo / generated).exists():
             shutil.rmtree(in_repo / generated)
     print(f"Generating the C# glue with {in_editor.name}")
-    subprocess.run([str(in_editor), "--headless", "--generate-mono-glue", str(in_repo / GLUE_DIR)], cwd=in_repo,
-                   check=True)
+    subprocess.run(
+        [str(in_editor), "--headless", "--generate-mono-glue", str(in_repo / GLUE_DIR)], cwd=in_repo, check=True
+    )
     missing = [str(generated) for generated in GENERATED_DIRS if not (in_repo / generated).is_dir()]
     if missing:
-        raise SystemExit(f"{in_editor.name} --generate-mono-glue exited 0 but did not write {', '.join(missing)}. "
-                         "Run it by hand in the build's workspace to see why.")
+        raise SystemExit(
+            f"{in_editor.name} --generate-mono-glue exited 0 but did not write {', '.join(missing)}. "
+            "Run it by hand in the build's workspace to see why."
+        )
     print("Building the GodotSharp assemblies into bin/GodotSharp")
-    subprocess.run([sys.executable, str(BUILD_ASSEMBLIES), f"--godot-output-dir={in_repo / 'bin'}",
-                    f"--godot-platform={in_platform}"], cwd=in_repo, check=True)
+    subprocess.run(
+        [
+            sys.executable,
+            str(BUILD_ASSEMBLIES),
+            f"--godot-output-dir={in_repo / 'bin'}",
+            f"--godot-platform={in_platform}",
+        ],
+        cwd=in_repo,
+        check=True,
+    )
 
 
 def windows_or_linux(in_repo: pathlib.Path, in_name: str, in_entry: blazium_ci.Profile) -> None:
@@ -102,8 +123,10 @@ def scons_again(in_repo: pathlib.Path, in_settings: dict[str, str]) -> None:
     for name, value in in_settings.items():
         matches = [index for index, word in enumerate(words) if word.startswith(f"{name}=")]
         if len(matches) != 1:
-            raise SystemExit(f"The build's scons command has {len(matches)} `{name}=` words ({words}); expected one. "
-                             f"Keep exactly one {name}= in the profile's args.")
+            raise SystemExit(
+                f"The build's scons command has {len(matches)} `{name}=` words ({words}); expected one. "
+                f"Keep exactly one {name}= in the profile's args."
+            )
         words[matches[0]] = f"{name}={value}"
     print(f"scons again: {executable} {' '.join(words)}")
     subprocess.run([executable, *words], cwd=in_repo, check=True)
@@ -112,8 +135,10 @@ def scons_again(in_repo: pathlib.Path, in_settings: dict[str, str]) -> None:
 def lipo(in_repo: pathlib.Path, in_target: str, in_suffix: str) -> pathlib.Path:
     """Join the arm64 and x86_64 binaries of a target into `<name>.macos.<target>.universal<suffix>`, removing the
     two, as the CI does."""
-    parts = [only_one(in_repo, f"*.macos.{in_target}.{arch}{in_suffix}", "Check the profile's target and arch args.")
-             for arch in MACOS_ARCHES]
+    parts = [
+        only_one(in_repo, f"*.macos.{in_target}.{arch}{in_suffix}", "Check the profile's target and arch args.")
+        for arch in MACOS_ARCHES
+    ]
     universal = parts[0].with_name(parts[0].name.replace(f".{MACOS_ARCHES[0]}{in_suffix}", f".universal{in_suffix}"))
     subprocess.run(["lipo", "-create", *map(str, parts), "-output", str(universal)], check=True)
     for part in parts:
@@ -146,8 +171,10 @@ def macos(in_repo: pathlib.Path, in_entry: blazium_ci.Profile) -> None:
         (app / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
         (app / "Contents" / "Resources").mkdir(parents=True, exist_ok=True)
         for target in MACOS_TEMPLATE_TARGETS:
-            kind = target.removeprefix("template_")
-            shutil.move(lipo(in_repo, target, suffix), app / "Contents" / "MacOS" / f"blazium_macos_{kind}.universal")
+            kind = target[len("template_") :]
+            shutil.move(
+                str(lipo(in_repo, target, suffix)), app / "Contents" / "MacOS" / f"blazium_macos_{kind}.universal"
+            )
     else:
         scons_again(in_repo, {"arch": MACOS_ARCHES[1]})
         universal = lipo(in_repo, "editor", suffix)
@@ -157,8 +184,8 @@ def macos(in_repo: pathlib.Path, in_entry: blazium_ci.Profile) -> None:
         if in_entry.mono:
             # The universal editor runs natively on this builder, whichever its architecture.
             build_dotnet(in_repo, universal, "macos")
-            shutil.move(bin_dir / "GodotSharp", app / "Contents" / "Resources" / "GodotSharp")
-        shutil.move(universal, app / "Contents" / "MacOS" / "Blazium")
+            shutil.move(str(bin_dir / "GodotSharp"), app / "Contents" / "Resources" / "GodotSharp")
+        shutil.move(str(universal), app / "Contents" / "MacOS" / "Blazium")
         stamp_info_plist(app)
     for executable in (app / "Contents" / "MacOS").iterdir():
         executable.chmod(0o755)
@@ -188,23 +215,27 @@ def android_editors(in_repo: pathlib.Path, in_name: str) -> None:
     if signing is not None:
         keystore.parent.mkdir(parents=True, exist_ok=True)
         keystore.write_bytes(base64.b64decode(signing["GODOT_ANDROID_SIGN_KEYSTORE_BAS64"]))
-        env.update(GODOT_ANDROID_SIGN_KEYSTORE=str(keystore),
-                   GODOT_ANDROID_KEYSTORE_ALIAS=signing["GODOT_ANDROID_KEYSTORE_ALIAS"],
-                   GODOT_ANDROID_SIGN_PASSWORD=signing["GODOT_ANDROID_SIGN_PASSWORD"])
+        env.update(
+            GODOT_ANDROID_SIGN_KEYSTORE=str(keystore),
+            GODOT_ANDROID_KEYSTORE_ALIAS=signing["GODOT_ANDROID_KEYSTORE_ALIAS"],
+            GODOT_ANDROID_SIGN_PASSWORD=signing["GODOT_ANDROID_SIGN_PASSWORD"],
+        )
     else:
         print("Signing the Android editor is off (no GODOT_ANDROID_* secrets); the release editors are unsigned.")
     builds = in_repo / ANDROID_EDITOR_BUILDS
     try:
         variants = ("", *blazium_ci.PROFILES[in_name].variants)
-        for variant, artifact in zip(variants, blazium_ci.artifacts(in_name), strict=True):
+        for variant, artifact in zip(variants, blazium_ci.artifacts(in_name)):
             task = ANDROID_EDITOR_TASKS[variant]
             if builds.exists():
                 shutil.rmtree(builds)
             gradle(in_repo, task, env)
             apks = sorted(builds.glob("*.apk"))
             if not apks:
-                raise SystemExit(f"gradlew {task} exited 0 but wrote no APK in {ANDROID_EDITOR_BUILDS}. Check that "
-                                 "SCons built the editor's libraries in platform/android/java/lib/libs/tools.")
+                raise SystemExit(
+                    f"gradlew {task} exited 0 but wrote no APK in {ANDROID_EDITOR_BUILDS}. Check that "
+                    "SCons built the editor's libraries in platform/android/java/lib/libs/tools."
+                )
             builds.rename(artifact.content)
             print(f"{artifact.name}: {', '.join(apk.name for apk in apks)}")
     finally:
@@ -223,9 +254,11 @@ def android(in_repo: pathlib.Path, in_name: str, in_entry: blazium_ci.Profile) -
     gradle(in_repo, "generateGodotMonoTemplates" if in_entry.mono else "generateGodotTemplates", dict(os.environ))
     apks = sorted((in_repo / "bin").glob("android_*.apk"))
     if not (in_repo / "bin" / "android_source.zip").is_file() or len(apks) != len(ANDROID_TEMPLATE_TARGETS):
-        raise SystemExit(f"Gradle wrote {[apk.name for apk in apks]} and "
-                         f"{'an' if (in_repo / 'bin' / 'android_source.zip').is_file() else 'no'} android_source.zip "
-                         "in bin/; expected a debug and a release APK and android_source.zip. Check its output above.")
+        raise SystemExit(
+            f"Gradle wrote {[apk.name for apk in apks]} and "
+            f"{'an' if (in_repo / 'bin' / 'android_source.zip').is_file() else 'no'} android_source.zip "
+            "in bin/; expected a debug and a release APK and android_source.zip. Check its output above."
+        )
     print(f"Packed {', '.join(apk.name for apk in apks)} and android_source.zip")
 
 
@@ -247,20 +280,24 @@ def ios(in_repo: pathlib.Path, in_name: str) -> None:
     shutil.copytree(in_repo / IOS_TEMPLATE, staging, symlinks=True)
     try:
         for (target, arch, simulator), slice_dir in IOS_LIBRARIES.items():
-            library = only_one(in_repo, f"libgodot.ios.{target}.{arch}{'.simulator' if simulator else ''}.a",
-                               "Check the profile's target, arch and ios_simulator args.")
-            shutil.move(library, staging / slice_dir / "libgodot.a")
+            library = only_one(
+                in_repo,
+                f"libgodot.ios.{target}.{arch}{'.simulator' if simulator else ''}.a",
+                "Check the profile's target, arch and ios_simulator args.",
+            )
+            shutil.move(str(library), staging / slice_dir / "libgodot.a")
         moltenvk = staging / "MoltenVK.xcframework"
         shutil.copytree(blazium_ci.moltenvk_xcframework(), moltenvk, symlinks=True)
-        for slice_dir in moltenvk.iterdir():
-            if slice_dir.is_dir() and slice_dir.name.startswith(IOS_MOLTENVK_DROPPED_SLICES):
-                shutil.rmtree(slice_dir)
+        for moltenvk_slice in moltenvk.iterdir():
+            if moltenvk_slice.is_dir() and moltenvk_slice.name.startswith(IOS_MOLTENVK_DROPPED_SLICES):
+                shutil.rmtree(moltenvk_slice)
         deliverable = blazium_ci.bin_zip(in_name)
         zip_folder_contents(staging, deliverable)
     finally:
         shutil.rmtree(staging)
-    print(f"Packed the Xcode export template into {deliverable.relative_to(in_repo)} "
-          f"({deliverable.stat().st_size} bytes)")
+    print(
+        f"Packed the Xcode export template into {deliverable.relative_to(in_repo)} ({deliverable.stat().st_size} bytes)"
+    )
 
 
 def main() -> None:
