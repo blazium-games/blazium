@@ -1,20 +1,21 @@
-# Blazium on Dev Stream Labs: Windows, macOS and Linux build actions
+# Blazium on Dev Stream Labs: Windows, macOS, Linux and Android build actions
 
 These files move the Windows x86_64 and x86_32 jobs, with and without .NET, of
-`ci_cd/.github/workflows/windows_builds.yml`, the macOS jobs of `macos_builds.yml` and the Linux x86_64 jobs of
-`linux_builds.yml` onto your `blazium` project on Dev Stream Labs (DSL). Each DSL build runs
-`scons -j<n> <profile args>` in the repository root, on a Windows builder with MSVC, a Mac with Xcode or a Linux builder with GCC, and the
-scripts here do what the workflows' other steps did.
+`ci_cd/.github/workflows/windows_builds.yml`, the macOS jobs of `macos_builds.yml`, the Linux x86_64 jobs of
+`linux_builds.yml` and the Android jobs of `android_builds.yml` onto your `blazium` project on Dev Stream Labs (DSL).
+Each DSL build runs `scons -j<n> <profile args>` in the repository root, on a Windows builder with MSVC (Android: with
+the Android SDK, NDK and JDK), a Mac with Xcode or a Linux builder with GCC, and the scripts here do what the
+workflows' other steps did.
 
 ## What runs when
 
 | File | When | What it does (the workflow step it replaces) |
 |---|---|---|
-| `.dsl/scons.toml` | read by DSL for each commit | The twelve Windows builds as SCons profiles: `win-x64-editor`, `win-x64-template-debug`, `win-x64-template-release`, the same three for `win-x86`, and each of the six again with `-mono` (the workflow's `w/ Mono` jobs: the same arguments plus `module_mono_enabled=yes`). Each becomes the configuration `preset-<name>-win32-release`, which a branch whose configurations follow detection builds. The arguments are the workflow's nightly command line (`SCONSFLAGS`, the matrix's `sconsflags`, `DEBUG_SCONSFLAGS`, and the editor crash reporter and analytics flags). The four macOS builds are `mac-editor`, `mac-editor-mono`, `mac-templates` and `mac-templates-mono` (configurations `preset-<name>-macos-release`); each profile's arguments are the arm64 half, and `post_build.py` builds the rest. The six Linux x86_64 builds are `linux-x64-editor`, `linux-x64-template-debug`, `linux-x64-template-release` and each with `-mono` (configurations `preset-<name>-linux-release`). |
-| `.dsl/build_actions/pre_build.py` | before SCons | Stamps `version.py` (`set-repos-version`): `external_major/minor/patch` from the branch's version in DSL, `external_status` from `CHANNEL`, `external_sha` from the commit. Runs `misc/scripts/install_d3d12_sdk_windows.py` once per installer version. Downloads ANGLE `chromium/6601.2` and Mesa `23.1.9-1` (msvc, x86_64 and x86_32) once. Deletes `bin/`, so an earlier build's files never reach this build's artifact. Linux needs nothing installed: DSL's Linux builders have Godot's build packages. On macOS, installs the Vulkan SDK `1.4.363.1` (for MoltenVK) once with LunarG's unattended installer (`install_vulkan_sdk_macos.sh`). Writes `custom.py` with those paths and an SCons cache. Tells Cerebro the build started (`cerebro-started`). |
-| `.dsl/build_actions/post_build.py` | after SCons | Windows and Linux, for a `-mono` editor only: generates the C# glue with the editor this build made (`--headless --generate-mono-glue`), then builds the GodotSharp assemblies into `bin/GodotSharp` (`Building C# Assemblies`). This replaces the workflow's glue download from `cdn.blazium.app/monoglue`, so `mono_glue_build.yml` is no longer needed and the glue always matches the commit. A `-mono` template needs neither. On macOS it reruns the build's own SCons command for `arch=x86_64` (templates: also both arches of `template_debug`), joins each pair with `lipo` into a universal binary, does the .NET steps above with the universal editor, and packs `bin/Blazium.app`, `bin/Blazium_mono.app` or `bin/macos_template.app` from `misc/dist` (`Prepare Editor`, `Prepare Templates`). |
+| `.dsl/scons.toml` | read by DSL for each commit | The twelve Windows builds as SCons profiles: `win-x64-editor`, `win-x64-template-debug`, `win-x64-template-release`, the same three for `win-x86`, and each of the six again with `-mono` (the workflow's `w/ Mono` jobs: the same arguments plus `module_mono_enabled=yes`). Each becomes the configuration `preset-<name>-win32-release`, which a branch whose configurations follow detection builds. The arguments are the workflow's nightly command line (`SCONSFLAGS`, the matrix's `sconsflags`, `DEBUG_SCONSFLAGS`, and the editor crash reporter and analytics flags). The four macOS builds are `mac-editor`, `mac-editor-mono`, `mac-templates` and `mac-templates-mono` (configurations `preset-<name>-macos-release`); each profile's arguments are the arm64 half, and `post_build.py` builds the rest. The six Linux x86_64 builds are `linux-x64-editor`, `linux-x64-template-debug`, `linux-x64-template-release` and each with `-mono` (configurations `preset-<name>-linux-release`). The three Android builds are `android-editor`, `android-templates` and `android-templates-mono` (configurations `preset-<name>-android-release`); each profile's arguments are the arm64 build, and `post_build.py` builds the other ABIs. |
+| `.dsl/build_actions/pre_build.py` | before SCons | Stamps `version.py` (`set-repos-version`): `external_major/minor/patch` from the branch's version in DSL, `external_status` from `CHANNEL`, `external_sha` from the commit. Runs `misc/scripts/install_d3d12_sdk_windows.py` once per installer version. Downloads ANGLE `chromium/6601.2` and Mesa `23.1.9-1` (msvc, x86_64 and x86_32) once. Deletes `bin/`, so an earlier build's files never reach this build's artifact. Linux needs nothing installed: DSL's Linux builders have Godot's build packages. On macOS, installs the Vulkan SDK `1.4.363.1` (for MoltenVK) once with LunarG's unattended installer (`install_vulkan_sdk_macos.sh`). For Android, extracts the Swappy frame pacing libraries `v2023.3.0.0` once (checked by their SHA-256) and copies them into `thirdparty/swappy-frame-pacing`, and deletes the native libraries an earlier build left in `platform/android/java/lib/libs`, which Gradle would otherwise pack. Writes `custom.py` with those paths and an SCons cache. Tells Cerebro the build started (`cerebro-started`). |
+| `.dsl/build_actions/post_build.py` | after SCons | Windows and Linux, for a `-mono` editor only: generates the C# glue with the editor this build made (`--headless --generate-mono-glue`), then builds the GodotSharp assemblies into `bin/GodotSharp` (`Building C# Assemblies`). This replaces the workflow's glue download from `cdn.blazium.app/monoglue`, so `mono_glue_build.yml` is no longer needed and the glue always matches the commit. A `-mono` template needs neither. On macOS it reruns the build's own SCons command for `arch=x86_64` (templates: also both arches of `template_debug`), joins each pair with `lipo` into a universal binary, does the .NET steps above with the universal editor, and packs `bin/Blazium.app`, `bin/Blazium_mono.app` or `bin/macos_template.app` from `misc/dist` (`Prepare Editor`, `Prepare Templates`). For Android it reruns the build's own SCons command for `arm32`, `x86_64` and `x86_32` (templates: also all four of `template_debug`), then runs Gradle: the templates give `android_debug.apk`, `android_release.apk` (`.NET`: `android_monoDebug.apk`, `android_monoRelease.apk`) and `android_source.zip` in `bin/`; the editor gives the Android, Meta Quest and Pico editors, one folder of `bin/` each (`generateGodotEditor`, `generateGodotHorizonOSEditor`, `generateGodotPicoOSEditor`), signed with your keystore when its secrets are set (`Decode the keystore`). |
 | `.dsl/build_actions/pre_archive.py` | before DSL stores the artifact | macOS only. Signs the editor `.app` with your Developer ID and notarizes and staples it when those secrets are set, then zips it with `ditto` as `bin/Blazium_macos.universal.zip` (templates: `bin/<name>-<channel>.zip`) and removes the `.app` (`Install the Apple certificate`, `Package Editor`, `Package Templates`). Templates are never signed, as in the workflow. |
-| `.dsl/build_actions/post_archive.py` | after DSL stored the artifact | Packs `bin/` (macOS: the zip alone) as `<name>-<channel>.tar.gz`, uploads it to your Space under `<windows, macos or linux>/<line>/<channel>[/template]/` (`do-spaces-action`), and tells Cerebro it completed, with the CDN URL and SHA-256 (`cerebro-completed`). |
+| `.dsl/build_actions/post_archive.py` | after DSL stored the artifact | Packs `bin/` (macOS: the zip alone; the Android editor: each of its three folders, as `android-editor-<channel>`, `-meta` and `-pico`) as `<name>-<channel>.tar.gz`, uploads it to your Space under `<windows, macos, linux or android>/<line>/<channel>[/template]/` (`do-spaces-action`), and tells Cerebro it completed, with the CDN URL and SHA-256 (`cerebro-completed`). |
 | `.dsl/build_actions/on_end.py` | after the verdict | On a failed build, tells Cerebro it failed (`cerebro-failed`). |
 | `.dsl/build_actions/blazium_ci.py` | imported by the five above | Settings (`CHANNEL`, `ENGINE_REFERENCE`), the profile-to-artifact-name table, and the Cerebro and Spaces calls. |
 
@@ -42,6 +43,11 @@ The scripts use Python's standard library only; DSL runs them on its pinned Pyth
     `notarytool` takes an Apple ID password only on its command line, where other processes on the builder can read
     it, and takes an API key as a file. Without them, the signed editor is not notarized.
 
+  - `GODOT_ANDROID_SIGN_KEYSTORE_BAS64`, `GODOT_ANDROID_KEYSTORE_ALIAS`, `GODOT_ANDROID_SIGN_PASSWORD`: sign the
+    Android editors, with the workflow's names. The keystore is written to the job's work folder for Gradle and
+    deleted when the editors are packed. Without them, the release editors are unsigned; the templates are never
+    signed, as in the workflow.
+
   A group with only some of its keys set fails the build and names the missing ones; notary secrets without signing
   secrets fail it too, since Apple notarizes only a signed app.
 
@@ -57,7 +63,13 @@ The scripts use Python's standard library only; DSL runs them on its pinned Pyth
 - macOS: the Vulkan SDK and the SCons cache live in the build account's `~/.blazium`. The SDK is pinned, where the
   workflow took LunarG's latest on each run, so a build is the same build tomorrow; raise `VULKAN_SDK_VERSION` in
   `pre_build.py` to move. A `-mono` macOS build needs the .NET SDK on the Mac, as on Windows.
-- Not yet: Linux x86_32, and the arm64 and arm32 cross builds.
+- Android: DSL installs the SDK platform, build tools and NDK that `platform/android/java/app/config.gradle` names
+  (today 34, 34.0.0 and 23.2.8568313) and JDK 17 on the builder, as the workflow's `setup-java` and `setup-android`
+  did, and hands their paths to SCons and these scripts. Swappy and the SCons cache live in the build account's
+  `%LOCALAPPDATA%\Blazium`. Swappy is pinned to `godotengine/godot-swappy` `v2023.3.0.0`; raise `SWAPPY_VERSION` and
+  `SWAPPY_SHA256` in `pre_build.py` together to move. A `.NET` template needs no glue: the assemblies come with the
+  editor.
+- Not yet: Web, Linux x86_32, and the arm64 and arm32 cross builds.
 
 ## Windows code signing
 

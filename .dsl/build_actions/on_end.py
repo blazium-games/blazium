@@ -15,9 +15,10 @@ def main() -> None:
         print(f"Build {result}; Cerebro was not told this job started, so it is not told it failed.")
         return
     cerebro = blazium_ci.secret_group(blazium_ci.secrets(), blazium_ci.CEREBRO_KEYS, "Cerebro notification")
-    artifact = blazium_ci.artifact_name(blazium_ci.profile())
     print(f"Build {result} in {os.environ.get('DSL_FAILED_PHASE')}: {os.environ.get('DSL_FAILURE_MESSAGE')}")
-    blazium_ci.cerebro_post(cerebro, f"/api/v1/enginebuilds/{os.environ['DSL_BUILD_UUID']}/failed/{artifact}", None)
+    for artifact in blazium_ci.artifacts(blazium_ci.profile()):
+        blazium_ci.cerebro_post(
+            cerebro, f"/api/v1/enginebuilds/{os.environ['DSL_BUILD_UUID']}/failed/{artifact.name}", None)
 
 
 if __name__ == "__main__":
