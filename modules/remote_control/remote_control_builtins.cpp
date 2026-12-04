@@ -34,11 +34,11 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/object/class_db.h"
-#include "core/object/script_language.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/object/class_db.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "scene/gui/control.h"
 #include "scene/main/node.h"
