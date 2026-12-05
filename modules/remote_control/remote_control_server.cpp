@@ -179,58 +179,107 @@ static bool token_matches(const String &p_got, const String &p_want) {
 }
 
 // A host name that only names this computer. Takes "host", "host:port", "[::1]" and "[::1]:port".
-static bool _is_loopback_name(const String &p_text) {
-	String host = p_text.strip_edges().to_lower();
-	if (host.begins_with("[")) {
-		const int close = host.find("]");
+// Matches MCPSessionManager::is_allowed_host_header to block DNS-rebinding Host headers.
+bool RemoteControlServer::is_allowed_host_header(const String &p_host, int p_port) {
+	const String authority = p_host.strip_edges().to_lower();
+	if (authority.is_empty() || authority.contains("/") || authority.contains("?") || authority.contains("#") || authority.contains("@") || authority.contains(" ") || authority.contains("\t") || authority.contains("\r") || authority.contains("\n")) {
+		return false;
+	}
+
+	String host;
+	String port;
+	if (authority.begins_with("[")) {
+		const int close = authority.find("]");
 		if (close < 0) {
 			return false;
 		}
-		return host.substr(1, close - 1) == "::1";
+		host = authority.substr(1, close - 1);
+		const String rest = authority.substr(close + 1);
+		if (!rest.is_empty()) {
+			if (!rest.begins_with(":")) {
+				return false;
+			}
+			port = rest.substr(1);
+			if (port.is_empty()) {
+				return false;
+			}
+		}
+		if (host != "::1") {
+			return false;
+		}
+	} else {
+		const int colon = authority.find(":");
+		if (colon >= 0) {
+			host = authority.substr(0, colon);
+			port = authority.substr(colon + 1);
+			if (port.is_empty() || port.contains(":")) {
+				return false;
+			}
+		} else {
+			host = authority;
+		}
+		if (host != "127.0.0.1" && host != "localhost") {
+			return false;
+		}
 	}
-	const int colon = host.find(":");
-	if (colon >= 0) {
-		host = host.substr(0, colon);
+
+	if (port.is_empty()) {
+		return p_port <= 0 || p_port == 80;
 	}
-	return host == "127.0.0.1" || host == "localhost";
+	if (!port.is_valid_int()) {
+		return false;
+	}
+	const int number = port.to_int();
+	if (number <= 0 || number > 65535) {
+		return false;
+	}
+	return p_port <= 0 || number == p_port;
+}
+
+bool RemoteControlServer::is_allowed_origin_string(const String &p_origin) {
+	String rest = p_origin.strip_edges().to_lower();
+	if (rest.begins_with("http://")) {
+		rest = rest.substr(7);
+	} else if (rest.begins_with("https://")) {
+		rest = rest.substr(8);
+	} else {
+		return false;
+	}
+	return is_allowed_host_header(rest, 0);
 }
 
 // A page in a browser cannot reach this server: its Origin names another site, or a rebound
 // name arrives in Host. Command line tools send neither. Only applies while bound to loopback.
-static bool _request_is_local(const Ref<HTTPRequestContext> &p_context, const String &p_bind_address) {
-	const String bind = p_bind_address.strip_edges();
-	if (!(bind.is_empty() || bind == "127.0.0.1" || bind == "localhost" || bind == "::1")) {
+static bool _request_is_local(const Ref<HTTPRequestContext> &p_context, const String &p_bind_address, int p_port) {
+	const String bind = p_bind_address.strip_edges().to_lower();
+	if (!(bind.is_empty() || bind == "127.0.0.1" || bind == "localhost" || bind == "::1" || bind == "[::1]")) {
 		return true;
 	}
-	const String host = p_context->get_header("Host");
-	if (!host.is_empty() && !_is_loopback_name(host)) {
+	const String host = p_context->get_header("Host").strip_edges();
+	if (!host.is_empty() && !RemoteControlServer::is_allowed_host_header(host, p_port)) {
 		return false;
 	}
-	const String origin = p_context->get_header("Origin");
-	if (!origin.is_empty()) {
-		String rest = origin.strip_edges().to_lower();
-		if (rest.begins_with("http://")) {
-			rest = rest.substr(7);
-		} else if (rest.begins_with("https://")) {
-			rest = rest.substr(8);
-		} else {
-			return false;
-		}
-		if (rest.contains("/") || rest.contains("@") || !_is_loopback_name(rest)) {
-			return false;
-		}
+	const String origin = p_context->get_header("Origin").strip_edges();
+	if (!origin.is_empty() && !RemoteControlServer::is_allowed_origin_string(origin)) {
+		return false;
 	}
 	return true;
 }
+
 bool RemoteControlServer::_authorized(const Ref<HTTPRequestContext> &p_context, Ref<HTTPResponse> p_response) const {
 	String current_token;
 	String current_bind;
+	int current_port = 0;
 	{
 		MutexLock lock(server_state_mutex);
 		current_token = token;
 		current_bind = bind_address;
+		current_port = active_port;
 	}
-	if (!_request_is_local(p_context, current_bind)) {
+	if (current_port <= 0 && HTTPServer::get_singleton()) {
+		current_port = HTTPServer::get_singleton()->get_port();
+	}
+	if (!_request_is_local(p_context, current_bind, current_port)) {
 		_json_error(p_response, 403, "Forbidden");
 		return false;
 	}
@@ -469,6 +518,20 @@ void RemoteControlServer::_handle_eval(Ref<HTTPRequestContext> p_context, Ref<HT
 }
 
 void RemoteControlServer::_handle_cors(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	String current_bind;
+	int current_port = 0;
+	{
+		MutexLock lock(server_state_mutex);
+		current_bind = bind_address;
+		current_port = active_port;
+	}
+	if (current_port <= 0 && HTTPServer::get_singleton()) {
+		current_port = HTTPServer::get_singleton()->get_port();
+	}
+	if (!_request_is_local(p_context, current_bind, current_port)) {
+		_json_error(p_response, 403, "Forbidden");
+		return;
+	}
 	p_response->set_status(204);
 	p_response->set_body("");
 }
