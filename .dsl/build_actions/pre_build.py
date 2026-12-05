@@ -1,7 +1,7 @@
 """Before SCons runs: stamp version.py, install the build dependencies once per machine (Windows: D3D12, ANGLE and
-Mesa; macOS: the Vulkan SDK; Linux: none; Android: the Swappy frame pacing libraries; iOS: MoltenVK; web: 7-Zip),
-clear the outputs of the previous build, write custom.py with this machine's paths, and tell Cerebro the build
-started.
+Mesa; macOS: the Vulkan SDK; Linux: Godot's Linux SDK; Android: the Swappy frame pacing libraries; iOS: MoltenVK;
+web: 7-Zip), clear the outputs of the previous build, write custom.py with this machine's paths, and tell Cerebro the
+build started.
 
 Replaces the CI's set-repos-version, install_d3d12_sdk_windows.py, ANGLE and Mesa download,
 install_vulkan_sdk_macos.sh, godot-swappy download, MoltenVK download, install_7z.sh and cerebro-started steps. DSL
@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zipfile
 
@@ -47,6 +48,15 @@ ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 ANDROID_LIBS = pathlib.Path("platform/android/java/lib/libs")
 # The folder of the MoltenVK release that holds the static xcframework the iOS export template carries.
 MOLTENVK_XCFRAMEWORK_IN_RELEASE = "MoltenVK/MoltenVK/static/MoltenVK.xcframework"
+# Godot's own Linux SDK (godotengine/buildroot): GCC 15.2 with a glibc 2.34 sysroot, checked by the SHA-256 GitHub
+# publishes for it. Linux binaries built with it start on any distribution with glibc 2.34 or newer, as the CI's
+# Ubuntu 22.04 builds did (glibc 2.35); a builder's own GCC links them against the builder's newer glibc.
+LINUX_SDK_RELEASE = "godot-2026.05.x-1"
+LINUX_SDK_FOLDER = "x86_64-godot-linux-gnu_sdk-buildroot"
+LINUX_SDK_URL = (
+    f"https://github.com/godotengine/buildroot/releases/download/{LINUX_SDK_RELEASE}/{LINUX_SDK_FOLDER}.tar.bz2"
+)
+LINUX_SDK_SHA256 = "9ecde61f7d500ffbd8cffddef3149a01984802c033ca19935d25e28293f34bb8"
 
 
 def stamp_version(in_repo: pathlib.Path) -> None:
@@ -261,19 +271,71 @@ def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
     return folder
 
 
+def install_linux_sdk(in_deps: pathlib.Path) -> pathlib.Path:
+    """Install Godot's pinned Linux SDK into `<deps>/<folder>-<release>` once; return its bin folder. Builds of this
+    organization may run at once on one builder, so the install holds a lock. The SDK is extracted under a staging
+    name, renamed into place, relocated there (its relocate-sdk.sh rewrites the paths it was built in to where it
+    lies, so it runs where the SDK stays) and marked complete last; a folder without the mark is a cut install,
+    which is removed and installed again."""
+    import fcntl  # Linux only; these build actions also run on Windows, which has no fcntl.
+
+    target = in_deps / f"{LINUX_SDK_FOLDER}-{LINUX_SDK_RELEASE}"
+    complete = target / ".dsl_installed"
+    in_deps.mkdir(parents=True, exist_ok=True)
+    with (in_deps / f"{target.name}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if complete.is_file() and complete.read_text(encoding="utf-8") == LINUX_SDK_SHA256:
+            print(f"Linux SDK {LINUX_SDK_RELEASE} already installed.")
+            return target / "bin"
+        # Under the lock no other build is installing, so a staging folder here was left by a killed one.
+        for leftover in [target, *in_deps.glob(f".{target.name}.*")]:
+            if leftover.exists():
+                shutil.rmtree(leftover)
+        with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=in_deps) as staging_name:
+            staging = pathlib.Path(staging_name)
+            archive = staging / f"{LINUX_SDK_FOLDER}.tar.bz2"
+            blazium_ci.download(LINUX_SDK_URL, archive)
+            digest = blazium_ci.sha256_of(archive)
+            if digest != LINUX_SDK_SHA256:
+                raise SystemExit(
+                    f"{LINUX_SDK_URL} has SHA-256 {digest}, not the pinned {LINUX_SDK_SHA256}. The release "
+                    "changed; check it, then update LINUX_SDK_SHA256."
+                )
+            with tarfile.open(archive, "r:bz2") as bundle:
+                bundle.extractall(staging, filter="data")
+            extracted = staging / LINUX_SDK_FOLDER
+            if not (extracted / "relocate-sdk.sh").is_file():
+                raise SystemExit(
+                    f"{LINUX_SDK_URL} holds no {LINUX_SDK_FOLDER}/relocate-sdk.sh; the release changed its "
+                    "layout. Update LINUX_SDK_RELEASE and this step together."
+                )
+            extracted.rename(target)
+        subprocess.run([str(target / "relocate-sdk.sh")], cwd=target, check=True)
+        complete.write_text(LINUX_SDK_SHA256, encoding="utf-8")
+    print(f"Linux SDK {LINUX_SDK_RELEASE} in {target}.")
+    return target / "bin"
+
+
 def write_custom_py(
-    in_repo: pathlib.Path, in_paths: dict[str, pathlib.Path], in_cache: pathlib.Path, in_tool_dirs: list[pathlib.Path]
+    in_repo: pathlib.Path,
+    in_paths: dict[str, pathlib.Path],
+    in_cache: pathlib.Path,
+    in_tool_dirs: list[pathlib.Path],
+    in_compile_with_tool_dirs: bool,
 ) -> None:
     """Write custom.py, which Godot's SConstruct reads before the command line. It holds this machine's paths
     only: the build's own flags are the profile's command line, since SConstruct reads some (debug_symbols,
     optimize) from the command line alone. `in_tool_dirs` go first on the PATH of the SCons process, which looks
-    its tools up there."""
+    some tools up there (7-Zip). With `in_compile_with_tool_dirs`, SConstruct also copies that PATH into the
+    environment it runs its compilers, archiver and linker in (`import_env_vars`), so they are the tool folders'
+    own; it applies `import_env_vars` after reading this file and before it looks the compilers up."""
     lines = [
         "# Written by .dsl/build_actions/pre_build.py for this build; never committed (custom.py is ignored).",
         "import os",
         "# methods.get_version_info reads BUILD_NAME from the environment; SCons runs this file in its own process.",
         'os.environ["BUILD_NAME"] = "blazium"',
         *(f'os.environ["PATH"] = {str(folder)!r} + os.pathsep + os.environ["PATH"]' for folder in in_tool_dirs),
+        *(['import_env_vars = "PATH"'] if in_compile_with_tool_dirs else []),
         *(f"{name} = {str(path)!r}" for name, path in in_paths.items()),
         f"cache_path = {str(in_cache)!r}",
         f'cache_limit = "{SCONS_CACHE_LIMIT_GIB}"',
@@ -393,9 +455,11 @@ def web_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path, list[path
     return {}, home / "scons_cache", [install_7za(home / "build_deps")]
 
 
-def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
-    """Nothing to install: DSL's Linux builders have Godot's build packages. Return the SCons cache folder."""
-    return {}, pathlib.Path.home() / ".blazium" / "scons_cache"
+def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path, list[pathlib.Path]]:
+    """Install Godot's Linux SDK into the build account's home; return the custom.py paths, the SCons cache folder
+    and the SDK's bin folder, whose GCC builds this build. The rest of Godot's build packages are the builder's."""
+    home = pathlib.Path.home() / ".blazium"
+    return {}, home / "scons_cache", [install_linux_sdk(home / "build_deps")]
 
 
 def main() -> None:
@@ -404,6 +468,7 @@ def main() -> None:
     name = blazium_ci.profile()
     target_os = blazium_ci.PROFILES[name].os if name is not None else None
     tool_dirs: list[pathlib.Path] = []
+    compile_with_tool_dirs = False
     if target_os == "web":
         paths, cache, tool_dirs = web_dependencies()
     elif target_os == "android":
@@ -415,7 +480,8 @@ def main() -> None:
     elif sys.platform == "win32":
         paths, cache = windows_dependencies(repo)
     elif sys.platform == "linux":
-        paths, cache = linux_dependencies()
+        paths, cache, tool_dirs = linux_dependencies()
+        compile_with_tool_dirs = True
     else:
         raise SystemExit(f"These build actions build on Windows, macOS and Linux builders; this one is {sys.platform}.")
     # A kept workspace keeps bin/ from the previous build of any configuration; this build's artifact is bin/.
@@ -423,7 +489,7 @@ def main() -> None:
         shutil.rmtree(repo / "bin")
     # SCons creates the cache folder itself but not its parent.
     cache.parent.mkdir(parents=True, exist_ok=True)
-    write_custom_py(repo, paths, cache, tool_dirs)
+    write_custom_py(repo, paths, cache, tool_dirs, compile_with_tool_dirs)
     tell_cerebro_started()
 
 
