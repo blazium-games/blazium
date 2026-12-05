@@ -1,0 +1,237 @@
+# Blazium's SCons build profiles for DSL: each becomes the configuration preset-<name>-<platform>-release, which a
+# branch whose configurations follow detection builds. `args` follow `scons -j<n>` as given.
+# These are the CI's nightly (non-production) Windows command lines from windows_builds.yml; this machine's
+# dependency paths (angle_libs, mesa_libs, cache_path) come from custom.py, which pre_build.py writes.
+
+[profiles.win-x64-editor]
+platform = "win32"
+args = ["platform=windows", "target=editor", "arch=x86_64",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.win-x64-template-debug]
+platform = "win32"
+args = ["platform=windows", "target=template_debug", "arch=x86_64",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+[profiles.win-x64-template-release]
+platform = "win32"
+args = ["platform=windows", "target=template_release", "arch=x86_64",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+[profiles.win-x86-editor]
+platform = "win32"
+args = ["platform=windows", "target=editor", "arch=x86_32",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.win-x86-template-debug]
+platform = "win32"
+args = ["platform=windows", "target=template_debug", "arch=x86_32",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+[profiles.win-x86-template-release]
+platform = "win32"
+args = ["platform=windows", "target=template_release", "arch=x86_32",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+# The same six builds with .NET (C#) support: the workflow's `Editor w/ Mono` and `Template w/ Mono` jobs.
+# post_build.py generates the C# glue and builds the GodotSharp assemblies for the two editors.
+
+[profiles.win-x64-editor-mono]
+platform = "win32"
+args = ["platform=windows", "module_mono_enabled=yes", "target=editor", "arch=x86_64",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.win-x64-template-debug-mono]
+platform = "win32"
+args = ["platform=windows", "module_mono_enabled=yes", "target=template_debug", "arch=x86_64",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+[profiles.win-x64-template-release-mono]
+platform = "win32"
+args = ["platform=windows", "module_mono_enabled=yes", "target=template_release", "arch=x86_64",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+[profiles.win-x86-editor-mono]
+platform = "win32"
+args = ["platform=windows", "module_mono_enabled=yes", "target=editor", "arch=x86_32",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.win-x86-template-debug-mono]
+platform = "win32"
+args = ["platform=windows", "module_mono_enabled=yes", "target=template_debug", "arch=x86_32",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+[profiles.win-x86-template-release-mono]
+platform = "win32"
+args = ["platform=windows", "module_mono_enabled=yes", "target=template_release", "arch=x86_32",
+        "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
+        "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
+        "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes"]
+
+# macOS, from macos_builds.yml: each profile builds arm64 here; post_build.py builds x86_64 (and, for the templates,
+# template_debug) with the same command, joins them with lipo and packs the .app; pre_archive.py signs and zips it.
+
+[profiles.mac-editor]
+platform = "macos"
+args = ["platform=macos", "target=editor", "arch=arm64", "verbose=yes", "warnings=no", "progress=no",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.mac-editor-mono]
+platform = "macos"
+args = ["platform=macos", "module_mono_enabled=yes", "target=editor", "arch=arm64", "verbose=yes", "warnings=no",
+        "progress=no", "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.mac-templates]
+platform = "macos"
+args = ["platform=macos", "target=template_release", "arch=arm64", "verbose=yes", "warnings=no", "progress=no",
+        "debug_symbols=no"]
+
+[profiles.mac-templates-mono]
+platform = "macos"
+args = ["platform=macos", "module_mono_enabled=yes", "target=template_release", "arch=arm64", "verbose=yes",
+        "warnings=no", "progress=no", "debug_symbols=no"]
+
+# The CI's Linux x86_64 command lines from linux_builds.yml (it passes no debug-symbol flags on Linux).
+
+[profiles.linux-x64-editor]
+platform = "linux"
+args = ["platform=linuxbsd", "target=editor", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.linux-x64-template-debug]
+platform = "linux"
+args = ["platform=linuxbsd", "target=template_debug", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no"]
+
+[profiles.linux-x64-template-release]
+platform = "linux"
+args = ["platform=linuxbsd", "target=template_release", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no"]
+
+[profiles.linux-x64-editor-mono]
+platform = "linux"
+args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=editor", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.linux-x64-template-debug-mono]
+platform = "linux"
+args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=template_debug", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no"]
+
+[profiles.linux-x64-template-release-mono]
+platform = "linux"
+args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=template_release", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no"]
+
+# Android, from android_builds.yml: each profile builds arm64 here; post_build.py builds arm32, x86_64 and x86_32
+# (templates: both targets of each) with the same command, then packs them with Gradle. DSL builds them on a Windows
+# builder, with the Android SDK, NDK and JDK that platform/android/java/app/config.gradle declares.
+
+[profiles.android-editor]
+platform = "android"
+args = ["platform=android", "target=editor", "arch=arm64", "verbose=yes", "warnings=no", "progress=no", "swappy=yes",
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
+        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
+        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+
+[profiles.android-templates]
+platform = "android"
+args = ["platform=android", "target=template_release", "arch=arm64", "verbose=yes", "warnings=no", "progress=no",
+        "swappy=yes"]
+
+[profiles.android-templates-mono]
+platform = "android"
+args = ["platform=android", "module_mono_enabled=yes", "target=template_release", "arch=arm64", "verbose=yes",
+        "warnings=no", "progress=no", "swappy=yes"]
+
+# iOS, from ios_builds.yml: each profile builds the device's template_release here; post_build.py builds its
+# template_debug and the x86_64 simulator's two targets with the same command, then packs the Xcode export template
+# with MoltenVK. DSL builds them on a Mac, with the newest Xcode 27 or later it has.
+
+[profiles.ios-templates]
+platform = "ios"
+args = ["platform=ios", "target=template_release", "arch=arm64", "ios_simulator=no", "verbose=yes", "warnings=no",
+        "progress=no"]
+
+[profiles.ios-templates-mono]
+platform = "ios"
+args = ["platform=ios", "module_mono_enabled=yes", "target=template_release", "arch=arm64", "ios_simulator=no",
+        "verbose=yes", "warnings=no", "progress=no"]
+
+# Web, from web_builds.yml: the editor and the eight export templates, one profile each as the CI's jobs, each packed
+# into its zip in bin/ by SCons with 7-Zip, which pre_build.py installs. DSL builds them on a Windows builder, with
+# the Emscripten 3.1.64 it installs (the CI's EM_VERSION).
+
+[profiles.web-editor]
+platform = "web"
+args = ["platform=web", "target=editor", "verbose=yes", "warnings=no", "progress=no", "use_closure_compiler=yes"]
+
+[profiles.web-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=yes"]
+
+[profiles.web-nothreads-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=no"]
+
+[profiles.web-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=yes"]
+
+[profiles.web-nothreads-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=no"]
+
+[profiles.web-dlink-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=yes", "dlink_enabled=yes"]
+
+[profiles.web-nothreads-dlink-template]
+platform = "web"
+args = ["platform=web", "target=template_release", "verbose=yes", "warnings=no", "progress=no", "threads=no", "dlink_enabled=yes"]
+
+[profiles.web-dlink-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=yes", "dlink_enabled=yes"]
+
+[profiles.web-nothreads-dlink-debug-template]
+platform = "web"
+args = ["platform=web", "target=template_debug", "verbose=yes", "warnings=no", "progress=no", "threads=no", "dlink_enabled=yes"]
