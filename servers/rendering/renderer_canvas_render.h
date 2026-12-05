@@ -327,11 +327,13 @@ public:
 		bool use_identity_transform : 1;
 
 		struct CanvasGroup {
-			RSE::CanvasGroupMode mode;
-			bool fit_empty;
-			float fit_margin;
-			bool blur_mipmaps;
-			float clear_margin;
+			// Defaults matter: canvas_item_set_mask_parent() allocates a group and
+			// reads `mode` before assigning it, so it must start as DISABLED.
+			RSE::CanvasGroupMode mode = RSE::CANVAS_GROUP_MODE_DISABLED;
+			bool fit_empty = false;
+			float fit_margin = 0.0;
+			bool blur_mipmaps = false;
+			float clear_margin = 5.0;
 		};
 
 		CanvasGroup *canvas_group = nullptr;
