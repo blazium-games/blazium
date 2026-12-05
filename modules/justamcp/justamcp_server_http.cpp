@@ -82,6 +82,9 @@ static String _justamcp_redact_debug_body(const String &p_body) {
 }
 
 void JustAMCPServer::_handle_cors_preflight(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return;
+	}
 	if (session_manager) {
 		session_manager->handle_cors_preflight(p_context, p_response);
 	} else {
@@ -90,7 +93,24 @@ void JustAMCPServer::_handle_cors_preflight(Ref<HTTPRequestContext> p_context, R
 	}
 }
 
+bool JustAMCPServer::_validate_host(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	// A server open to other machines (OAuth, bind_to_localhost_only off) is reached by names
+	// this check cannot know, so it only guards the loopback-only case.
+	if (!JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/bind_to_localhost_only", true)) {
+		return true;
+	}
+	if (MCPSessionManager::validate_host(p_context, get_listening_port())) {
+		return true;
+	}
+	p_response->set_status(403);
+	p_response->set_body("Forbidden - Invalid Host");
+	return false;
+}
+
 bool JustAMCPServer::_validate_mcp_oauth(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return false;
+	}
 #ifdef TOOLS_ENABLED
 	const bool oauth_enabled = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/oauth_enabled", false);
 	const String required_client_id = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_id");
@@ -535,6 +555,9 @@ void JustAMCPServer::_handle_oauth_client_metadata(Ref<HTTPRequestContext> p_con
 }
 
 void JustAMCPServer::_handle_mcp_apps_host(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return;
+	}
 	if (session_manager && !MCPSessionManager::validate_origin(p_context)) {
 		p_response->set_status(403);
 		p_response->set_body("Forbidden");
@@ -561,6 +584,9 @@ void JustAMCPServer::_handle_mcp_apps_host(Ref<HTTPRequestContext> p_context, Re
 }
 
 void JustAMCPServer::_handle_mcp_apps_proxy(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return;
+	}
 	if (session_manager && !MCPSessionManager::validate_origin(p_context)) {
 		p_response->set_status(403);
 		p_response->set_body("Forbidden");

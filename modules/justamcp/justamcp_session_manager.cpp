@@ -439,6 +439,73 @@ bool MCPSessionManager::is_allowed_origin_string(const String &p_origin) {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1";
 }
 
+bool MCPSessionManager::is_allowed_host_header(const String &p_host, int p_port) {
+	const String authority = p_host.strip_edges().to_lower();
+	if (authority.is_empty() || authority.contains("/") || authority.contains("?") || authority.contains("#") || authority.contains("@") || authority.contains(" ")) {
+		return false;
+	}
+
+	String host;
+	String port;
+	if (authority.begins_with("[")) {
+		const int close = authority.find("]");
+		if (close < 0) {
+			return false;
+		}
+		host = authority.substr(1, close - 1);
+		const String rest = authority.substr(close + 1);
+		if (!rest.is_empty()) {
+			if (!rest.begins_with(":")) {
+				return false;
+			}
+			port = rest.substr(1);
+			if (port.is_empty()) {
+				return false;
+			}
+		}
+		if (host != "::1") {
+			return false;
+		}
+	} else {
+		const int colon = authority.find(":");
+		if (colon >= 0) {
+			host = authority.substr(0, colon);
+			port = authority.substr(colon + 1);
+			if (port.is_empty() || port.contains(":")) {
+				return false;
+			}
+		} else {
+			host = authority;
+		}
+		if (host != "127.0.0.1" && host != "localhost") {
+			return false;
+		}
+	}
+
+	if (port.is_empty()) {
+		// A client leaves the port off only for the scheme's default port.
+		return p_port <= 0 || p_port == 80;
+	}
+	if (!port.is_valid_int()) {
+		return false;
+	}
+	const int number = port.to_int();
+	if (number <= 0 || number > 65535) {
+		return false;
+	}
+	return p_port <= 0 || number == p_port;
+}
+
+bool MCPSessionManager::validate_host(const Ref<HTTPRequestContext> &p_context, int p_port) {
+	// A browser always sends Host, and a rebinding page cannot change it. A request
+	// with none cannot come from a browser, so it is left to the token check.
+	const String host = get_header(p_context, "Host");
+	if (host.strip_edges().is_empty()) {
+		return true;
+	}
+	return is_allowed_host_header(host, p_port);
+}
+
 bool MCPSessionManager::validate_origin(const Ref<HTTPRequestContext> &p_context) {
 	const bool strict = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/streamable_http_strict_origin", true);
 	if (!strict) {
