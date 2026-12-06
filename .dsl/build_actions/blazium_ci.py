@@ -66,6 +66,12 @@ PROFILES = {
     "win-x86-editor-mono": Profile("windows-editor-mono-32bit", False, "x86_32", True, "windows"),
     "win-x86-template-debug-mono": Profile("windows-debug-template-mono-32bit", True, "x86_32", True, "windows"),
     "win-x86-template-release-mono": Profile("windows-template-mono-32bit", True, "x86_32", True, "windows"),
+    "win-arm64-editor": Profile("windows-editor-arm64", False, "arm64", False, "windows"),
+    "win-arm64-template-debug": Profile("windows-debug-template-arm64", True, "arm64", False, "windows"),
+    "win-arm64-template-release": Profile("windows-template-arm64", True, "arm64", False, "windows"),
+    "win-arm64-editor-mono": Profile("windows-editor-mono-arm64", False, "arm64", True, "windows"),
+    "win-arm64-template-debug-mono": Profile("windows-debug-template-mono-arm64", True, "arm64", True, "windows"),
+    "win-arm64-template-release-mono": Profile("windows-template-mono-arm64", True, "arm64", True, "windows"),
     "mac-editor": Profile("macos-editor", False, "universal", False, "macos"),
     "mac-editor-mono": Profile("macos-editor-mono", False, "universal", True, "macos"),
     "mac-templates": Profile("macos-template", True, "universal", False, "macos"),
@@ -76,6 +82,24 @@ PROFILES = {
     "linux-x64-editor-mono": Profile("linux-editor-mono-64bit", False, "x86_64", True, "linux"),
     "linux-x64-template-debug-mono": Profile("linux-debug-template-mono-64bit", True, "x86_64", True, "linux"),
     "linux-x64-template-release-mono": Profile("linux-template-mono-64bit", True, "x86_64", True, "linux"),
+    "linux-x86-editor": Profile("linux-editor-32bit", False, "x86_32", False, "linux"),
+    "linux-x86-template-debug": Profile("linux-debug-template-32bit", True, "x86_32", False, "linux"),
+    "linux-x86-template-release": Profile("linux-template-32bit", True, "x86_32", False, "linux"),
+    "linux-x86-editor-mono": Profile("linux-editor-mono-32bit", False, "x86_32", True, "linux"),
+    "linux-x86-template-debug-mono": Profile("linux-debug-template-mono-32bit", True, "x86_32", True, "linux"),
+    "linux-x86-template-release-mono": Profile("linux-template-mono-32bit", True, "x86_32", True, "linux"),
+    "linux-arm64-editor": Profile("linux-editor-arm64", False, "arm64", False, "linux"),
+    "linux-arm64-template-debug": Profile("linux-debug-template-arm64", True, "arm64", False, "linux"),
+    "linux-arm64-template-release": Profile("linux-template-arm64", True, "arm64", False, "linux"),
+    "linux-arm64-editor-mono": Profile("linux-editor-mono-arm64", False, "arm64", True, "linux"),
+    "linux-arm64-template-debug-mono": Profile("linux-debug-template-mono-arm64", True, "arm64", True, "linux"),
+    "linux-arm64-template-release-mono": Profile("linux-template-mono-arm64", True, "arm64", True, "linux"),
+    "linux-arm32-editor": Profile("linux-editor-arm32", False, "arm32", False, "linux"),
+    "linux-arm32-template-debug": Profile("linux-debug-template-arm32", True, "arm32", False, "linux"),
+    "linux-arm32-template-release": Profile("linux-template-arm32", True, "arm32", False, "linux"),
+    "linux-arm32-editor-mono": Profile("linux-editor-mono-arm32", False, "arm32", True, "linux"),
+    "linux-arm32-template-debug-mono": Profile("linux-debug-template-mono-arm32", True, "arm32", True, "linux"),
+    "linux-arm32-template-release-mono": Profile("linux-template-mono-arm32", True, "arm32", True, "linux"),
     "android-editor": Profile("android-editor", False, "arm64", False, "android", ("meta", "pico")),
     "android-templates": Profile("android-template", True, "arm64", False, "android"),
     "android-templates-mono": Profile("android-template-mono", True, "arm64", True, "android"),
@@ -107,6 +131,9 @@ SEVENZIP_SHA256 = "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e
 MOLTENVK_RELEASE = "vulkan-sdk-1.3.283.0-2"
 MOLTENVK_URL = f"https://github.com/godotengine/moltenvk-osxcross/releases/download/{MOLTENVK_RELEASE}/MoltenVK-all.tar"
 MOLTENVK_SHA256 = "a44131d70f4cfc90847767f4a16682d2a82f5460272ad11067ed8e42943e6d0a"
+
+# The architectures whose Windows and Linux editors the builders run, which are x86_64.
+BUILDER_ARCHES = {"windows": ("x86_64", "x86_32"), "linux": ("x86_64",)}
 
 SPACES_KEYS = ("DO_ACCESS_KEY", "DO_SECRET_KEY", "DO_SPACE_NAME", "DO_SPACE_REGION", "CDN_URL")
 CEREBRO_KEYS = ("CEREBRO_URL", "BLAZIUM_AUTH")
@@ -287,6 +314,22 @@ def sha256_of(in_file: pathlib.Path) -> str:
         for block in iter(lambda: stream.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def builds_glue_editor(in_profile: str) -> bool:
+    """Whether post_build.py generates a .NET editor's C# glue with an x86_64 .NET editor it builds for that: the
+    builders cannot run the editor itself (Windows arm64; Linux x86_32, arm64 and arm32, as the Linux builders have
+    no i386 libraries). Their CI likewise generates one glue for every architecture."""
+    entry = PROFILES[in_profile]
+    return (
+        entry.mono and not entry.template and entry.os in BUILDER_ARCHES and entry.arch not in BUILDER_ARCHES[entry.os]
+    )
+
+
+def glue_editor_profile() -> pathlib.Path:
+    """The SConstruct profile file (`profile=`) pre_build.py writes for that x86_64 editor, with this machine's paths
+    for it; SConstruct reads it after custom.py. It is in the job's work folder, which DSL sweeps after each job."""
+    return pathlib.Path(os.environ["DSL_WORK_DIR"]) / "blazium_glue_editor.py"
 
 
 def started_marker() -> pathlib.Path:

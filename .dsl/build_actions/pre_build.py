@@ -1,9 +1,10 @@
 """Before SCons runs: stamp version.py, install the build dependencies once per machine (Windows: D3D12, ANGLE and
-Mesa; macOS: the Vulkan SDK; Linux: Godot's Linux SDK; Android: the Swappy frame pacing libraries; iOS: MoltenVK;
-web: 7-Zip), clear the outputs of the previous build, write custom.py with this machine's paths, and tell Cerebro the
-build started.
+Mesa, and for arm64 llvm-mingw and ANGLE and Mesa for it; macOS: the Vulkan SDK; Linux: Godot's Linux SDK for the
+target architecture; Android: the Swappy frame pacing libraries; iOS: MoltenVK; web: 7-Zip), clear the outputs of the
+previous build, write custom.py with this machine's paths (and, for a .NET editor the builder cannot run, the profile
+of the x86_64 editor post_build.py generates its C# glue with), and tell Cerebro the build started.
 
-Replaces the CI's set-repos-version, install_d3d12_sdk_windows.py, ANGLE and Mesa download,
+Replaces the CI's set-repos-version, install_d3d12_sdk_windows.py, llvm-mingw install, ANGLE and Mesa download,
 install_vulkan_sdk_macos.sh, godot-swappy download, MoltenVK download, install_7z.sh and cerebro-started steps. DSL
 provisions the Android SDK, NDK and JDK that platform/android/java/app/config.gradle declares, as the CI's setup-java
 and setup-android did, chooses the Xcode of an iOS build (its DEVELOPER_DIR), as the CI's `Select Xcode` did, and
@@ -12,6 +13,8 @@ is the SConstruct's folder, the repository root."""
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -22,6 +25,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import typing
 import zipfile
 
 import blazium_ci
@@ -48,15 +52,59 @@ ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 ANDROID_LIBS = pathlib.Path("platform/android/java/lib/libs")
 # The folder of the MoltenVK release that holds the static xcframework the iOS export template carries.
 MOLTENVK_XCFRAMEWORK_IN_RELEASE = "MoltenVK/MoltenVK/static/MoltenVK.xcframework"
-# Godot's own Linux SDK (godotengine/buildroot): GCC 15.2 with a glibc 2.34 sysroot, checked by the SHA-256 GitHub
-# publishes for it. Linux binaries built with it start on any distribution with glibc 2.34 or newer, as the CI's
-# Ubuntu 22.04 builds did (glibc 2.35); a builder's own GCC links them against the builder's newer glibc.
+# Godot's own Linux SDKs (godotengine/buildroot): GCC 15.2 with a glibc 2.34 sysroot, one per target architecture,
+# each `<triple>_sdk-buildroot.tar.bz2` checked by the SHA-256 GitHub publishes for it. Linux binaries built with them
+# start on any distribution with glibc 2.34 or newer, as the CI's Ubuntu 22.04 builds did (glibc 2.35); a builder's
+# own GCC links them against the builder's newer glibc, and it builds no ARM.
 LINUX_SDK_RELEASE = "godot-2026.05.x-1"
-LINUX_SDK_FOLDER = "x86_64-godot-linux-gnu_sdk-buildroot"
-LINUX_SDK_URL = (
-    f"https://github.com/godotengine/buildroot/releases/download/{LINUX_SDK_RELEASE}/{LINUX_SDK_FOLDER}.tar.bz2"
+LINUX_SDK_DOWNLOADS = f"https://github.com/godotengine/buildroot/releases/download/{LINUX_SDK_RELEASE}"
+LINUX_SDKS = {
+    "x86_64": ("x86_64-godot-linux-gnu", "9ecde61f7d500ffbd8cffddef3149a01984802c033ca19935d25e28293f34bb8"),
+    "x86_32": ("i686-godot-linux-gnu", "f76169fc3e42af448597a4949d5bf3b97dfc3740ec0c1270c95d96c1d1cfe409"),
+    "arm64": ("aarch64-godot-linux-gnu", "2550952e511548d636fadce1ef09c7017a123f077918dac2a838975f4a2a43c3"),
+    "arm32": ("arm-godot-linux-gnueabihf", "218e636f0c53db7cc3aa37f9e0e5402101c6ead33d4c85cb67229158480b9a60"),
+}
+
+
+class Pinned(typing.NamedTuple):
+    """A download pre_build installs once per build account, checked by its SHA-256."""
+
+    # The folder it is installed as, in the build account's build_deps.
+    name: str
+    url: str
+    sha256: str
+    # The archive's one top folder, which becomes the installed folder; None when the archive's root is.
+    top: str | None
+    # A file the installed folder must hold, by which a changed release layout is caught.
+    expect: str
+
+
+# Windows arm64 is built with llvm-mingw, the release the CI cross-builds it with on Linux, in its Windows-hosted
+# build (GitHub publishes no SHA-256 for it; this is the digest of two downloads that agreed), and with ANGLE and
+# Mesa's arm64 libraries for llvm, as the CI's arm64 jobs.
+LLVM_MINGW = Pinned(
+    "llvm-mingw-20240619-ucrt-x86_64",
+    "https://github.com/mstorsjo/llvm-mingw/releases/download/20240619/llvm-mingw-20240619-ucrt-x86_64.zip",
+    "810703594a7e3eea03385b5329c7ea3bd65f5e496b44cf1b68c17ff436d265e7",
+    "llvm-mingw-20240619-ucrt-x86_64",
+    "bin/aarch64-w64-mingw32-clang++.exe",
 )
-LINUX_SDK_SHA256 = "9ecde61f7d500ffbd8cffddef3149a01984802c033ca19935d25e28293f34bb8"
+ANGLE_ARM64_LLVM = Pinned(
+    f"{ANGLE_FOLDER}-arm64-llvm",
+    f"{ANGLE_RELEASE}/godot-angle-static-arm64-llvm-release.zip",
+    "12566dc9abf8de750c9495a246fbf547e4230128da8c7798dd4f2f6df6b551f4",
+    None,
+    "libANGLE.windows.arm64.a",
+)
+MESA_ARM64_LLVM = Pinned(
+    f"{MESA_FOLDER}-arm64-llvm",
+    f"{MESA_RELEASE}/godot-nir-static-arm64-llvm-release.zip",
+    "4e7076cbf02469eefbca92d4f7947bd10903ea16730d0d768e2b34bdf5209051",
+    None,
+    "bin/libNIR.windows.arm64.a",
+)
+# The completion mark of a pinned install, holding its SHA-256, written last.
+INSTALLED_MARK = ".dsl_installed"
 
 
 def stamp_version(in_repo: pathlib.Path) -> None:
@@ -271,49 +319,99 @@ def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
     return folder
 
 
-def install_linux_sdk(in_deps: pathlib.Path) -> pathlib.Path:
-    """Install Godot's pinned Linux SDK into `<deps>/<folder>-<release>` once; return its bin folder. Builds of this
-    organization may run at once on one builder, so the install holds a lock. The SDK is extracted under a staging
-    name, renamed into place, relocated there (its relocate-sdk.sh rewrites the paths it was built in to where it
-    lies, so it runs where the SDK stays) and marked complete last; a folder without the mark is a cut install,
-    which is removed and installed again."""
-    import fcntl  # Linux only; these build actions also run on Windows, which has no fcntl.
+@contextlib.contextmanager
+def install_lock(in_path: pathlib.Path) -> typing.Iterator[None]:
+    """Hold an exclusive lock on the file while this build installs; builds of this organization may run at once on
+    one builder, and another one waits here until the install is done. The lock goes with the process, so a killed
+    build never leaves it held."""
+    with in_path.open("a") as lock:
+        if sys.platform == "win32":
+            import msvcrt
 
-    target = in_deps / f"{LINUX_SDK_FOLDER}-{LINUX_SDK_RELEASE}"
-    complete = target / ".dsl_installed"
+            lock.seek(0)
+            while True:
+                try:
+                    # LK_LOCK tries for 10 seconds, then raises EDEADLOCK; the install it waits for takes longer.
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno != errno.EDEADLOCK:
+                        raise
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+
+def install_pinned(
+    in_deps: pathlib.Path, in_pinned: Pinned, in_finish: typing.Callable[[pathlib.Path], None] | None = None
+) -> pathlib.Path:
+    """Install a pinned download into `<deps>/<name>` once and return that folder. It holds a lock while it installs.
+    The archive is checked against its SHA-256 and extracted under a staging name, the folder it installs is renamed
+    into place, `in_finish` then runs on it where it stays, and the completion mark, holding the SHA-256, is written
+    last; a folder without the mark is a cut install, which is removed and installed again."""
+    target = in_deps / in_pinned.name
+    complete = target / INSTALLED_MARK
     in_deps.mkdir(parents=True, exist_ok=True)
-    with (in_deps / f"{target.name}.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if complete.is_file() and complete.read_text(encoding="utf-8") == LINUX_SDK_SHA256:
-            print(f"Linux SDK {LINUX_SDK_RELEASE} already installed.")
-            return target / "bin"
+    with install_lock(in_deps / f"{in_pinned.name}.lock"):
+        if complete.is_file() and complete.read_text(encoding="utf-8") == in_pinned.sha256:
+            print(f"{in_pinned.name} already installed.")
+            return target
         # Under the lock no other build is installing, so a staging folder here was left by a killed one.
-        for leftover in [target, *in_deps.glob(f".{target.name}.*")]:
+        for leftover in [target, *in_deps.glob(f".{in_pinned.name}.*")]:
             if leftover.exists():
                 shutil.rmtree(leftover)
-        with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=in_deps) as staging_name:
+        with tempfile.TemporaryDirectory(prefix=f".{in_pinned.name}.", dir=in_deps) as staging_name:
             staging = pathlib.Path(staging_name)
-            archive = staging / f"{LINUX_SDK_FOLDER}.tar.bz2"
-            blazium_ci.download(LINUX_SDK_URL, archive)
+            archive = staging / in_pinned.url.rsplit("/", 1)[1]
+            blazium_ci.download(in_pinned.url, archive)
             digest = blazium_ci.sha256_of(archive)
-            if digest != LINUX_SDK_SHA256:
+            if digest != in_pinned.sha256:
                 raise SystemExit(
-                    f"{LINUX_SDK_URL} has SHA-256 {digest}, not the pinned {LINUX_SDK_SHA256}. The release "
-                    "changed; check it, then update LINUX_SDK_SHA256."
+                    f"{in_pinned.url} has SHA-256 {digest}, not the pinned {in_pinned.sha256}. The release "
+                    "changed; check it, then update its pin in pre_build.py."
                 )
-            with tarfile.open(archive, "r:bz2") as bundle:
-                bundle.extractall(staging, filter="data")
-            extracted = staging / LINUX_SDK_FOLDER
-            if not (extracted / "relocate-sdk.sh").is_file():
+            extracted = staging / "extracted"
+            if archive.suffix == ".zip":
+                with zipfile.ZipFile(archive) as bundle:
+                    bundle.extractall(extracted)
+            else:
+                with tarfile.open(archive) as bundle:
+                    bundle.extractall(extracted, filter="data")
+            root = extracted / in_pinned.top if in_pinned.top else extracted
+            if not (root / in_pinned.expect).is_file():
                 raise SystemExit(
-                    f"{LINUX_SDK_URL} holds no {LINUX_SDK_FOLDER}/relocate-sdk.sh; the release changed its "
-                    "layout. Update LINUX_SDK_RELEASE and this step together."
+                    f"{in_pinned.url} holds no {in_pinned.top + '/' if in_pinned.top else ''}{in_pinned.expect}; "
+                    "the release changed its layout. Update its pin in pre_build.py and this step together."
                 )
-            extracted.rename(target)
-        subprocess.run([str(target / "relocate-sdk.sh")], cwd=target, check=True)
-        complete.write_text(LINUX_SDK_SHA256, encoding="utf-8")
-    print(f"Linux SDK {LINUX_SDK_RELEASE} in {target}.")
-    return target / "bin"
+            root.rename(target)
+        if in_finish is not None:
+            in_finish(target)
+        complete.write_text(in_pinned.sha256, encoding="utf-8")
+    print(f"{in_pinned.name} in {target}.")
+    return target
+
+
+def relocate_linux_sdk(in_sdk: pathlib.Path) -> None:
+    """Run the SDK's relocate-sdk.sh where it stays; it rewrites the paths the SDK was built in to where it lies."""
+    subprocess.run([str(in_sdk / "relocate-sdk.sh")], cwd=in_sdk, check=True)
+
+
+def install_linux_sdk(in_deps: pathlib.Path, in_arch: str) -> pathlib.Path:
+    """Install Godot's pinned Linux SDK for the target architecture into `<deps>/<triple>_sdk-buildroot-<release>`
+    once; return its bin folder."""
+    triple, sha256 = LINUX_SDKS[in_arch]
+    folder = f"{triple}_sdk-buildroot"
+    pinned = Pinned(
+        f"{folder}-{LINUX_SDK_RELEASE}", f"{LINUX_SDK_DOWNLOADS}/{folder}.tar.bz2", sha256, folder, "relocate-sdk.sh"
+    )
+    return install_pinned(in_deps, pinned, relocate_linux_sdk) / "bin"
 
 
 def write_custom_py(
@@ -374,15 +472,23 @@ def tell_cerebro_started() -> None:
     blazium_ci.started_marker().write_text(json.dumps({"job": os.environ["DSL_JOB_UUID"]}), encoding="utf-8")
 
 
-def windows_dependencies(in_repo: pathlib.Path) -> tuple[dict[str, pathlib.Path], pathlib.Path]:
-    """Install D3D12, ANGLE and Mesa; return the custom.py paths and the SCons cache folder."""
+def windows_home() -> pathlib.Path:
+    """The build account's %LOCALAPPDATA%, where the D3D12 installer and SConstruct look for D3D12's dependencies and
+    these build actions keep theirs."""
     local_app_data = os.environ.get("LOCALAPPDATA")
     if not local_app_data:
         raise SystemExit(
             "LOCALAPPDATA is not set, so the D3D12 installer and SConstruct would disagree on where "
             "the dependencies are. Check the builder's account environment."
         )
-    deps_home = pathlib.Path(local_app_data)
+    return pathlib.Path(local_app_data)
+
+
+def windows_dependencies(in_repo: pathlib.Path, in_arch: str) -> tuple[dict[str, pathlib.Path], pathlib.Path]:
+    """Install D3D12 and the MSVC builds of ANGLE and Mesa, and for arm64 llvm-mingw and the llvm builds of ANGLE and
+    Mesa for arm64; return the custom.py paths and the SCons cache folder. An arm64 .NET editor's glue editor builds
+    with MSVC, so an arm64 build installs both."""
+    deps_home = windows_home()
     install_d3d12(in_repo, deps_home)
     deps = deps_home / "Blazium" / "build_deps"
     angle = install_zips(
@@ -391,7 +497,14 @@ def windows_dependencies(in_repo: pathlib.Path) -> tuple[dict[str, pathlib.Path]
     mesa = install_zips(
         deps, MESA_FOLDER, [f"{MESA_RELEASE}/godot-nir-static-{arch}-msvc-release.zip" for arch in ARCHES]
     )
-    return {"angle_libs": angle, "mesa_libs": mesa}, deps_home / "Blazium" / "scons_cache"
+    paths = {"angle_libs": angle, "mesa_libs": mesa}
+    if in_arch == "arm64":
+        paths = {
+            "mingw_prefix": install_pinned(deps, LLVM_MINGW),
+            "angle_libs": install_pinned(deps, ANGLE_ARM64_LLVM),
+            "mesa_libs": install_pinned(deps, MESA_ARM64_LLVM),
+        }
+    return paths, deps_home / "Blazium" / "scons_cache"
 
 
 def macos_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path]:
@@ -455,18 +568,42 @@ def web_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path, list[path
     return {}, home / "scons_cache", [install_7za(home / "build_deps")]
 
 
-def linux_dependencies() -> tuple[dict[str, pathlib.Path], pathlib.Path, list[pathlib.Path]]:
-    """Install Godot's Linux SDK into the build account's home; return the custom.py paths, the SCons cache folder
-    and the SDK's bin folder, whose GCC builds this build. The rest of Godot's build packages are the builder's."""
-    home = pathlib.Path.home() / ".blazium"
-    return {}, home / "scons_cache", [install_linux_sdk(home / "build_deps")]
+def linux_home() -> pathlib.Path:
+    """The build account's ~/.blazium, where these build actions keep Linux's dependencies and SCons cache."""
+    return pathlib.Path.home() / ".blazium"
+
+
+def linux_dependencies(in_arch: str) -> tuple[dict[str, pathlib.Path], pathlib.Path, list[pathlib.Path]]:
+    """Install Godot's Linux SDK for the target architecture into the build account's home; return the custom.py
+    paths, the SCons cache folder and the SDK's bin folder, whose GCC builds this build. The rest of Godot's build
+    packages are the builder's."""
+    return {}, linux_home() / "scons_cache", [install_linux_sdk(linux_home() / "build_deps", in_arch)]
+
+
+def write_glue_editor_profile(in_target_os: str) -> None:
+    """Write blazium_ci.glue_editor_profile(), which post_build.py's x86_64 .NET editor builds with after custom.py:
+    on Windows MSVC's ANGLE, as that editor builds with MSVC as the win-x64 profiles do; on Linux Godot's x86_64 SDK
+    first on PATH, ahead of the profile's own SDK."""
+    if in_target_os == "windows":
+        lines = [f"angle_libs = {str(windows_home() / 'Blazium' / 'build_deps' / ANGLE_FOLDER)!r}"]
+    else:
+        sdk_bin = install_linux_sdk(linux_home() / "build_deps", "x86_64")
+        lines = ["import os", f'os.environ["PATH"] = {str(sdk_bin)!r} + os.pathsep + os.environ["PATH"]']
+    lines.insert(0, "# Written by .dsl/build_actions/pre_build.py for the x86_64 .NET editor post_build.py builds.")
+    path = blazium_ci.glue_editor_profile()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{path.name}:\n" + "\n".join(lines))
 
 
 def main() -> None:
     repo = pathlib.Path(os.environ["DSL_PROJECT_DIR"])
     stamp_version(repo)
     name = blazium_ci.profile()
-    target_os = blazium_ci.PROFILES[name].os if name is not None else None
+    entry = blazium_ci.PROFILES[name] if name is not None else None
+    target_os = entry.os if entry is not None else None
+    # A configuration that is not a profile builds the builder's own architecture.
+    arch = entry.arch if entry is not None else "x86_64"
     tool_dirs: list[pathlib.Path] = []
     compile_with_tool_dirs = False
     if target_os == "web":
@@ -478,9 +615,9 @@ def main() -> None:
     elif sys.platform == "darwin":
         paths, cache = macos_dependencies()
     elif sys.platform == "win32":
-        paths, cache = windows_dependencies(repo)
+        paths, cache = windows_dependencies(repo, arch)
     elif sys.platform == "linux":
-        paths, cache, tool_dirs = linux_dependencies()
+        paths, cache, tool_dirs = linux_dependencies(arch)
         compile_with_tool_dirs = True
     else:
         raise SystemExit(f"These build actions build on Windows, macOS and Linux builders; this one is {sys.platform}.")
@@ -490,6 +627,8 @@ def main() -> None:
     # SCons creates the cache folder itself but not its parent.
     cache.parent.mkdir(parents=True, exist_ok=True)
     write_custom_py(repo, paths, cache, tool_dirs, compile_with_tool_dirs)
+    if name is not None and blazium_ci.builds_glue_editor(name):
+        write_glue_editor_profile(blazium_ci.PROFILES[name].os)
     tell_cerebro_started()
 
 

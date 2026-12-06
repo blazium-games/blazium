@@ -1,5 +1,7 @@
-"""After SCons. Windows and Linux, for a .NET (mono) editor profile: generate the C# glue with the editor this build made, then
-build the GodotSharp assemblies into bin/GodotSharp, so they are part of the build's artifact. macOS: build the
+"""After SCons. Windows and Linux, for a .NET (mono) editor profile: generate the C# glue with the editor this build
+made, then build the GodotSharp assemblies into bin/GodotSharp, so they are part of the build's artifact; where the
+builder cannot run that editor (Windows arm64; Linux x86_32, arm64 and arm32), build an x86_64 .NET editor with the
+build's own scons command to generate the glue with, and remove its files from bin/ after. macOS: build the
 other architectures (and, for templates, the debug target) with the build's own scons command, join each pair with
 lipo into a universal binary, do the .NET steps for a .NET editor, and move them into the .app the CI packs in bin/,
 so the .app (zipped by pre_archive.py) is the build's one deliverable, as in the CI. Android: build the other three
@@ -110,14 +112,36 @@ def windows_or_linux(in_repo: pathlib.Path, in_name: str, in_entry: blazium_ci.P
         print(f"{in_name}: no C# glue or assemblies to build (only a .NET editor build has them).")
         return
     hint = "Check that the profile's args hold target=editor and module_mono_enabled=yes."
+    godot_platform, suffix = ("windows", ".mono.console.exe") if in_entry.os == "windows" else ("linuxbsd", ".mono")
+    if not blazium_ci.builds_glue_editor(in_name):
+        build_dotnet(
+            in_repo, only_one(in_repo, f"*.{godot_platform}.editor.{in_entry.arch}{suffix}", hint), godot_platform
+        )
+        return
+    bin_dir = in_repo / "bin"
+    own = set(bin_dir.iterdir())
+    settings = {"arch": "x86_64"}
     if in_entry.os == "windows":
-        build_dotnet(in_repo, only_one(in_repo, f"*.windows.editor.{in_entry.arch}.mono.console.exe", hint), "windows")
-    else:
-        build_dotnet(in_repo, only_one(in_repo, f"*.linuxbsd.editor.{in_entry.arch}.mono", hint), "linuxbsd")
+        # MSVC, as the win-x64 profiles build, with the MSVC ANGLE of the glue editor's profile; no D3D12, whose
+        # DLLs the x86_64 build would copy over the profile's own in bin/. The glue does not depend on the renderer.
+        settings.update(use_mingw="no", use_llvm="no", d3d12="no")
+    scons_again(in_repo, settings, [f"profile={blazium_ci.glue_editor_profile()}"])
+    glue_editor_files = sorted(set(bin_dir.iterdir()) - own)
+    build_dotnet(
+        in_repo,
+        only_one(in_repo, f"*.{godot_platform}.editor.x86_64{suffix}", "Check the glue editor's scons output above."),
+        godot_platform,
+    )
+    for path in glue_editor_files:
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    print(f"Removed the x86_64 glue editor's {', '.join(path.name for path in glue_editor_files)} from bin/")
 
 
-def scons_again(in_repo: pathlib.Path, in_settings: dict[str, str]) -> None:
-    """Run the build's own scons command again with some `name=value` words replaced."""
+def scons_again(in_repo: pathlib.Path, in_settings: dict[str, str], in_extra: list[str] | None = None) -> None:
+    """Run the build's own scons command again with some `name=value` words replaced and `in_extra` words added."""
     executable = os.environ["DSL_TOOLCHAIN_EXECUTABLE"]
     words = json.loads(os.environ["DSL_TOOLCHAIN_ARGS"])
     for name, value in in_settings.items():
@@ -128,6 +152,7 @@ def scons_again(in_repo: pathlib.Path, in_settings: dict[str, str]) -> None:
                 f"Keep exactly one {name}= in the profile's args."
             )
         words[matches[0]] = f"{name}={value}"
+    words.extend(in_extra or [])
     print(f"scons again: {executable} {' '.join(words)}")
     subprocess.run([executable, *words], cwd=in_repo, check=True)
 
