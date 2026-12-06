@@ -134,82 +134,90 @@ def stamp_version(in_repo: pathlib.Path) -> None:
 
 
 def install_d3d12(in_repo: pathlib.Path, in_deps_home: pathlib.Path) -> None:
-    """Run the repository's D3D12 SDK installer when this machine has not run this exact installer yet. It installs
-    into %LOCALAPPDATA%\\Godot\\build_deps, which stays between builds of this organization."""
+    """Run the repository's D3D12 SDK installer, under the install lock, when this account has not run this exact
+    installer yet. It installs into %LOCALAPPDATA%\\Godot\\build_deps, which stays between builds of this
+    organization, deleting and extracting its folders in place."""
     installer = in_repo / D3D12_INSTALLER
     digest = hashlib.sha256(installer.read_bytes()).hexdigest()
     stamp = in_deps_home / "Godot" / "build_deps" / ".dsl_installer_sha256"
-    if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == digest:
-        print(f"D3D12 SDK components already installed by this installer ({digest[:12]}).")
-        return
-    subprocess.run([sys.executable, str(installer)], cwd=in_repo, check=True)
-    stamp.write_text(digest, encoding="utf-8")
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    with install_lock(stamp.with_name("d3d12.lock")):
+        if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == digest:
+            print(f"D3D12 SDK components already installed by this installer ({digest[:12]}).")
+            return
+        subprocess.run([sys.executable, str(installer)], cwd=in_repo, check=True)
+        stamp.write_text(digest, encoding="utf-8")
 
 
 def install_zips(in_root: pathlib.Path, in_folder: str, in_urls: list[str]) -> pathlib.Path:
-    """Download and extract the zips into `<root>/<folder>` once; the folder is renamed into place only when every
-    zip extracted, so a cut download leaves nothing that looks installed, and the staging folder goes either way."""
+    """Download and extract the zips into `<root>/<folder>` once, under the install lock; the folder is renamed into
+    place only when every zip extracted, so a cut download leaves nothing that looks installed, and the staging folder
+    goes either way."""
     target = in_root / in_folder
-    if target.is_dir():
-        print(f"{in_folder} already installed.")
-        return target
     in_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{in_folder}.", dir=in_root) as staging_name:
-        staging = pathlib.Path(staging_name)
-        extracted = staging / in_folder
-        for url in in_urls:
-            archive = staging / url.rsplit("/", 1)[1]
-            blazium_ci.download(url, archive)
-            with zipfile.ZipFile(archive) as bundle:
-                bundle.extractall(extracted)
-        extracted.rename(target)
-    return target
+    with install_lock(in_root / f"{in_folder}.lock"):
+        if target.is_dir():
+            print(f"{in_folder} already installed.")
+            return target
+        with tempfile.TemporaryDirectory(prefix=f".{in_folder}.", dir=in_root) as staging_name:
+            staging = pathlib.Path(staging_name)
+            extracted = staging / in_folder
+            for url in in_urls:
+                archive = staging / url.rsplit("/", 1)[1]
+                blazium_ci.download(url, archive)
+                with zipfile.ZipFile(archive) as bundle:
+                    bundle.extractall(extracted)
+            extracted.rename(target)
+        return target
 
 
 def install_vulkan_sdk(in_root: pathlib.Path) -> pathlib.Path:
-    """Install the pinned Vulkan SDK into `<root>/VulkanSDK-<version>` once, with LunarG's installer in unattended
-    mode; it is installed under a staging name and renamed into place only when it finished, and the staging folder
-    goes either way."""
+    """Install the pinned Vulkan SDK into `<root>/VulkanSDK-<version>` once, under the install lock, with LunarG's
+    installer in unattended mode; it is installed under a staging name and renamed into place only when it finished,
+    and the staging folder goes either way."""
     target = in_root / f"VulkanSDK-{VULKAN_SDK_VERSION}"
-    if (target / "macOS" / "lib" / "MoltenVK.xcframework").is_dir():
-        print(f"Vulkan SDK {VULKAN_SDK_VERSION} already installed.")
-        return target
     in_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".VulkanSDK-{VULKAN_SDK_VERSION}.", dir=in_root) as staging_name:
-        staging = pathlib.Path(staging_name)
-        archive = staging / "vulkan-sdk.zip"
-        blazium_ci.download(VULKAN_SDK_URL, archive)
-        # ditto keeps the installer app's executable bits and symlinks, which zipfile drops.
-        subprocess.run(["ditto", "-x", "-k", str(archive), str(staging)], check=True)
-        installer = (
-            staging
-            / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}.app"
-            / "Contents"
-            / "MacOS"
-            / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}"
-        )
-        if not installer.is_file():
-            raise SystemExit(
-                f"The Vulkan SDK download {VULKAN_SDK_URL} holds no {installer.relative_to(staging)}; "
-                "LunarG changed its layout. Update VULKAN_SDK_VERSION and this step together."
+    with install_lock(in_root / f"{target.name}.lock"):
+        if (target / "macOS" / "lib" / "MoltenVK.xcframework").is_dir():
+            print(f"Vulkan SDK {VULKAN_SDK_VERSION} already installed.")
+            return target
+        with tempfile.TemporaryDirectory(prefix=f".VulkanSDK-{VULKAN_SDK_VERSION}.", dir=in_root) as staging_name:
+            staging = pathlib.Path(staging_name)
+            archive = staging / "vulkan-sdk.zip"
+            blazium_ci.download(VULKAN_SDK_URL, archive)
+            # ditto keeps the installer app's executable bits and symlinks, which zipfile drops.
+            subprocess.run(["ditto", "-x", "-k", str(archive), str(staging)], check=True)
+            installer = (
+                staging
+                / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}.app"
+                / "Contents"
+                / "MacOS"
+                / f"vulkansdk-macOS-{VULKAN_SDK_VERSION}"
             )
-        sdk = staging / "sdk"
-        subprocess.run(
-            [
-                str(installer),
-                "--root",
-                str(sdk),
-                "--accept-licenses",
-                "--default-answer",
-                "--confirm-command",
-                "install",
-            ],
-            check=True,
-        )
-        if not (sdk / "macOS" / "lib" / "MoltenVK.xcframework").is_dir():
-            raise SystemExit(f"The Vulkan SDK installer exited 0 but {sdk}/macOS/lib/MoltenVK.xcframework is missing.")
-        sdk.rename(target)
-    return target
+            if not installer.is_file():
+                raise SystemExit(
+                    f"The Vulkan SDK download {VULKAN_SDK_URL} holds no {installer.relative_to(staging)}; "
+                    "LunarG changed its layout. Update VULKAN_SDK_VERSION and this step together."
+                )
+            sdk = staging / "sdk"
+            subprocess.run(
+                [
+                    str(installer),
+                    "--root",
+                    str(sdk),
+                    "--accept-licenses",
+                    "--default-answer",
+                    "--confirm-command",
+                    "install",
+                ],
+                check=True,
+            )
+            if not (sdk / "macOS" / "lib" / "MoltenVK.xcframework").is_dir():
+                raise SystemExit(
+                    f"The Vulkan SDK installer exited 0 but {sdk}/macOS/lib/MoltenVK.xcframework is missing."
+                )
+            sdk.rename(target)
+        return target
 
 
 def libarchive_tar() -> str:
@@ -220,30 +228,32 @@ def libarchive_tar() -> str:
 
 
 def install_swappy(in_repo: pathlib.Path, in_deps: pathlib.Path) -> None:
-    """Extract the pinned Swappy release into `<deps>/godot-swappy-<version>` once (renamed into place only when
-    complete), then copy its four libraries into the checkout's thirdparty/, where SCons looks for them."""
+    """Extract the pinned Swappy release into `<deps>/godot-swappy-<version>` once, under the install lock (renamed
+    into place only when complete), then copy its four libraries into the checkout's thirdparty/, where SCons looks
+    for them."""
     source = in_deps / f"godot-swappy-{SWAPPY_VERSION}"
-    if not all((source / abi / "libswappy_static.a").is_file() for abi in ANDROID_ABIS):
-        in_deps.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=f".godot-swappy-{SWAPPY_VERSION}.", dir=in_deps) as staging_name:
-            staging = pathlib.Path(staging_name)
-            archive = staging / "godot-swappy.7z"
-            blazium_ci.download(SWAPPY_URL, archive)
-            digest = blazium_ci.sha256_of(archive)
-            if digest != SWAPPY_SHA256:
-                raise SystemExit(
-                    f"{SWAPPY_URL} has SHA-256 {digest}, not the pinned {SWAPPY_SHA256}. The release "
-                    "changed; check it, then update SWAPPY_SHA256."
-                )
-            extracted = staging / "extracted"
-            extracted.mkdir()
-            subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
-            missing = [abi for abi in ANDROID_ABIS if not (extracted / abi / "libswappy_static.a").is_file()]
-            if missing:
-                raise SystemExit(f"{SWAPPY_URL} holds no libswappy_static.a for {', '.join(missing)}.")
-            if source.exists():
-                shutil.rmtree(source)
-            extracted.rename(source)
+    in_deps.mkdir(parents=True, exist_ok=True)
+    with install_lock(in_deps / f"{source.name}.lock"):
+        if not all((source / abi / "libswappy_static.a").is_file() for abi in ANDROID_ABIS):
+            with tempfile.TemporaryDirectory(prefix=f".godot-swappy-{SWAPPY_VERSION}.", dir=in_deps) as staging_name:
+                staging = pathlib.Path(staging_name)
+                archive = staging / "godot-swappy.7z"
+                blazium_ci.download(SWAPPY_URL, archive)
+                digest = blazium_ci.sha256_of(archive)
+                if digest != SWAPPY_SHA256:
+                    raise SystemExit(
+                        f"{SWAPPY_URL} has SHA-256 {digest}, not the pinned {SWAPPY_SHA256}. The release "
+                        "changed; check it, then update SWAPPY_SHA256."
+                    )
+                extracted = staging / "extracted"
+                extracted.mkdir()
+                subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
+                missing = [abi for abi in ANDROID_ABIS if not (extracted / abi / "libswappy_static.a").is_file()]
+                if missing:
+                    raise SystemExit(f"{SWAPPY_URL} holds no libswappy_static.a for {', '.join(missing)}.")
+                if source.exists():
+                    shutil.rmtree(source)
+                extracted.rename(source)
     for abi in ANDROID_ABIS:
         (in_repo / SWAPPY_DIR / abi).mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / abi / "libswappy_static.a", in_repo / SWAPPY_DIR / abi / "libswappy_static.a")
@@ -251,72 +261,74 @@ def install_swappy(in_repo: pathlib.Path, in_deps: pathlib.Path) -> None:
 
 
 def install_moltenvk() -> None:
-    """Extract the pinned MoltenVK release's static MoltenVK.xcframework to blazium_ci.moltenvk_xcframework() once;
-    it is renamed into place only when complete, and the staging folder goes either way."""
+    """Extract the pinned MoltenVK release's static MoltenVK.xcframework to blazium_ci.moltenvk_xcframework() once,
+    under the install lock; it is renamed into place only when complete, and the staging folder goes either way."""
     target = blazium_ci.moltenvk_xcframework()
-    if (target / "Info.plist").is_file():
-        print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} already installed.")
-        return
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=target.parent) as staging_name:
-        staging = pathlib.Path(staging_name)
-        archive = staging / "MoltenVK-all.tar"
-        blazium_ci.download(blazium_ci.MOLTENVK_URL, archive)
-        digest = blazium_ci.sha256_of(archive)
-        if digest != blazium_ci.MOLTENVK_SHA256:
-            raise SystemExit(
-                f"{blazium_ci.MOLTENVK_URL} has SHA-256 {digest}, not the pinned "
-                f"{blazium_ci.MOLTENVK_SHA256}. The release changed; check it, then update "
-                "MOLTENVK_SHA256."
+    with install_lock(target.parent / f"{target.name}.lock"):
+        if (target / "Info.plist").is_file():
+            print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} already installed.")
+            return
+        with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=target.parent) as staging_name:
+            staging = pathlib.Path(staging_name)
+            archive = staging / "MoltenVK-all.tar"
+            blazium_ci.download(blazium_ci.MOLTENVK_URL, archive)
+            digest = blazium_ci.sha256_of(archive)
+            if digest != blazium_ci.MOLTENVK_SHA256:
+                raise SystemExit(
+                    f"{blazium_ci.MOLTENVK_URL} has SHA-256 {digest}, not the pinned "
+                    f"{blazium_ci.MOLTENVK_SHA256}. The release changed; check it, then update "
+                    "MOLTENVK_SHA256."
+                )
+            subprocess.run(
+                [libarchive_tar(), "-xf", str(archive), "-C", str(staging), MOLTENVK_XCFRAMEWORK_IN_RELEASE], check=True
             )
-        subprocess.run(
-            [libarchive_tar(), "-xf", str(archive), "-C", str(staging), MOLTENVK_XCFRAMEWORK_IN_RELEASE], check=True
-        )
-        extracted = staging / MOLTENVK_XCFRAMEWORK_IN_RELEASE
-        if not (extracted / "Info.plist").is_file():
-            raise SystemExit(
-                f"{blazium_ci.MOLTENVK_URL} holds no {MOLTENVK_XCFRAMEWORK_IN_RELEASE}/Info.plist; the "
-                "release changed its layout. Update MOLTENVK_RELEASE and this step together."
-            )
-        if target.exists():
-            shutil.rmtree(target)
-        extracted.rename(target)
-    print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} in {target}.")
+            extracted = staging / MOLTENVK_XCFRAMEWORK_IN_RELEASE
+            if not (extracted / "Info.plist").is_file():
+                raise SystemExit(
+                    f"{blazium_ci.MOLTENVK_URL} holds no {MOLTENVK_XCFRAMEWORK_IN_RELEASE}/Info.plist; the "
+                    "release changed its layout. Update MOLTENVK_RELEASE and this step together."
+                )
+            if target.exists():
+                shutil.rmtree(target)
+            extracted.rename(target)
+        print(f"MoltenVK {blazium_ci.MOLTENVK_RELEASE} in {target}.")
 
 
 def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
-    """Extract the pinned 7-Zip release into `<deps>/7zip-<version>` once (renamed into place only when complete);
-    return the folder of its 64-bit console 7za.exe."""
+    """Extract the pinned 7-Zip release into `<deps>/7zip-<version>` once, under the install lock (renamed into place
+    only when complete); return the folder of its 64-bit console 7za.exe."""
     target = in_deps / f"7zip-{blazium_ci.SEVENZIP_VERSION}"
     folder = target / "x64"
-    if (folder / "7za.exe").is_file():
-        print(f"7-Zip {blazium_ci.SEVENZIP_VERSION} already installed.")
-        return folder
     in_deps.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=in_deps) as staging_name:
-        staging = pathlib.Path(staging_name)
-        archive = staging / blazium_ci.SEVENZIP_URL.rsplit("/", 1)[1]
-        blazium_ci.download(blazium_ci.SEVENZIP_URL, archive)
-        digest = blazium_ci.sha256_of(archive)
-        if digest != blazium_ci.SEVENZIP_SHA256:
-            raise SystemExit(
-                f"{blazium_ci.SEVENZIP_URL} has SHA-256 {digest}, not the pinned "
-                f"{blazium_ci.SEVENZIP_SHA256}. The release changed; check it, then update "
-                "SEVENZIP_SHA256."
-            )
-        extracted = staging / "extracted"
-        extracted.mkdir()
-        subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
-        if not (extracted / "x64" / "7za.exe").is_file():
-            raise SystemExit(
-                f"{blazium_ci.SEVENZIP_URL} holds no x64/7za.exe; the release changed its layout. "
-                "Update SEVENZIP_VERSION and this step together."
-            )
-        if target.exists():
-            shutil.rmtree(target)
-        extracted.rename(target)
-    print(f"7-Zip {blazium_ci.SEVENZIP_VERSION} in {target}.")
-    return folder
+    with install_lock(in_deps / f"{target.name}.lock"):
+        if (folder / "7za.exe").is_file():
+            print(f"7-Zip {blazium_ci.SEVENZIP_VERSION} already installed.")
+            return folder
+        with tempfile.TemporaryDirectory(prefix=f".{target.name}.", dir=in_deps) as staging_name:
+            staging = pathlib.Path(staging_name)
+            archive = staging / blazium_ci.SEVENZIP_URL.rsplit("/", 1)[1]
+            blazium_ci.download(blazium_ci.SEVENZIP_URL, archive)
+            digest = blazium_ci.sha256_of(archive)
+            if digest != blazium_ci.SEVENZIP_SHA256:
+                raise SystemExit(
+                    f"{blazium_ci.SEVENZIP_URL} has SHA-256 {digest}, not the pinned "
+                    f"{blazium_ci.SEVENZIP_SHA256}. The release changed; check it, then update "
+                    "SEVENZIP_SHA256."
+                )
+            extracted = staging / "extracted"
+            extracted.mkdir()
+            subprocess.run([libarchive_tar(), "-xf", str(archive), "-C", str(extracted)], check=True)
+            if not (extracted / "x64" / "7za.exe").is_file():
+                raise SystemExit(
+                    f"{blazium_ci.SEVENZIP_URL} holds no x64/7za.exe; the release changed its layout. "
+                    "Update SEVENZIP_VERSION and this step together."
+                )
+            if target.exists():
+                shutil.rmtree(target)
+            extracted.rename(target)
+        print(f"7-Zip {blazium_ci.SEVENZIP_VERSION} in {target}.")
+        return folder
 
 
 @contextlib.contextmanager
