@@ -1,5 +1,5 @@
-# Blazium's SCons build profiles for DSL: each becomes the configuration preset-<name>-<platform>-release, which a
-# branch whose configurations follow detection builds. `args` follow `scons -j<n>` as given.
+# Blazium's SCons build profiles for DSL: each becomes the configurations profile-<name>-<flavor> and, on a branch
+# whose configurations follow detection, preset-<name>-<platform>-release. `args` follow `scons -j<n>` as given.
 # These are the CI's nightly (non-production) Windows command lines from windows_builds.yml; this machine's
 # dependency paths (angle_libs, mesa_libs, mingw_prefix, cache_path) come from custom.py, which pre_build.py writes.
 

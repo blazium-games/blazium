@@ -144,10 +144,11 @@ CEREBRO_STARTED_MARKER = "blazium_cerebro_started.json"
 
 
 def profile() -> str | None:
-    """The .dsl/scons.toml profile this build runs, read from its configuration name
-    (`preset-<name>-<platform>-<flavor>`), or None for a configuration that is not one of PROFILES."""
+    """The .dsl/scons.toml profile this build runs, read from its configuration name (`profile-<name>-<flavor>`, or
+    `preset-<name>-<platform>-release` on a branch whose configurations follow detection), or None for a configuration
+    that is not one of PROFILES."""
     configuration = os.environ.get("DSL_CONFIGURATION", "")
-    matches = [name for name in PROFILES if configuration.startswith(f"preset-{name}-")]
+    matches = [name for name in PROFILES if configuration.startswith((f"profile-{name}-", f"preset-{name}-"))]
     return max(matches, key=len) if matches else None
 
 
