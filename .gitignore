@@ -32,6 +32,9 @@ misc/hooks/pre-commit-custom-*
 # Buildsystem
 bin
 *.gen.*
+
+# OpenSSL 4.1 sources and static libs built for modules/openssl_tls.
+/thirdparty/openssl/
 compile_commands.json
 platform/windows/godot_res.res
 
