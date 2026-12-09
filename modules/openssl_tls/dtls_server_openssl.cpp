@@ -32,6 +32,8 @@
 
 #include "packet_peer_openssl_dtls.h"
 
+#include "core/object/class_db.h"
+
 Error DTLSServerOpenSSL::setup(Ref<TLSOptions> p_options) {
 	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
 	tls_options = p_options;

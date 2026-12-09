@@ -31,6 +31,7 @@
 #include "stream_peer_openssl.h"
 
 #include "core/io/stream_peer_tcp.h"
+#include "core/object/class_db.h"
 
 #include <openssl/bio.h>
 

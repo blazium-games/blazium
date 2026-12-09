@@ -30,16 +30,15 @@
 
 #pragma once
 
-#include "modules/openssl_tls/dtls_server_openssl.h"
-#include "modules/openssl_tls/packet_peer_openssl_dtls.h"
-#include "modules/openssl_tls/stream_peer_openssl.h"
-
 #include "core/crypto/crypto.h"
 #include "core/io/ip_address.h"
 #include "core/io/packet_peer_udp.h"
 #include "core/os/os.h"
-
 #include "tests/test_macros.h"
+
+#include "modules/openssl_tls/dtls_server_openssl.h"
+#include "modules/openssl_tls/packet_peer_openssl_dtls.h"
+#include "modules/openssl_tls/stream_peer_openssl.h"
 
 namespace {
 constexpr const char *HYBRID_GROUP = "x25519mlkem768";

@@ -30,6 +30,8 @@
 
 #include "packet_peer_openssl_dtls.h"
 
+#include "core/object/class_db.h"
+
 #include <sys/time.h>
 
 BIO_METHOD *PacketPeerOpenSSLDTLS::bio_method() {

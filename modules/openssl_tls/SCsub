@@ -14,14 +14,13 @@ Import("env_modules")
 # Checksum from openssl-4.1.0.tar.gz.sha256 published with the release.
 OPENSSL_VERSION = "4.1.0"
 OPENSSL_SHA256 = "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd"
-OPENSSL_URL = "https://github.com/openssl/openssl/releases/download/openssl-%s/openssl-%s.tar.gz" % (
-    OPENSSL_VERSION,
-    OPENSSL_VERSION,
+OPENSSL_URL = (
+    f"https://github.com/openssl/openssl/releases/download/openssl-{OPENSSL_VERSION}/openssl-{OPENSSL_VERSION}.tar.gz"
 )
 
 openssl_root = Dir("#thirdparty/openssl").abspath
-tarball = os.path.join(openssl_root, "openssl-%s.tar.gz" % OPENSSL_VERSION)
-source_dir = os.path.join(openssl_root, "openssl-%s" % OPENSSL_VERSION)
+tarball = os.path.join(openssl_root, f"openssl-{OPENSSL_VERSION}.tar.gz")
+source_dir = os.path.join(openssl_root, f"openssl-{OPENSSL_VERSION}")
 prefix = os.path.join(openssl_root, "install")
 lib_dir = os.path.join(prefix, "lib")
 include_dir = os.path.join(prefix, "include")
@@ -41,11 +40,11 @@ def ensure_openssl():
         return
     os.makedirs(openssl_root, exist_ok=True)
     if not os.path.exists(tarball):
-        print("Downloading OpenSSL %s" % OPENSSL_VERSION)
+        print(f"Downloading OpenSSL {OPENSSL_VERSION}")
         urllib.request.urlretrieve(OPENSSL_URL, tarball)
     actual = _sha256(tarball)
     if actual != OPENSSL_SHA256:
-        raise RuntimeError("OpenSSL tarball checksum mismatch: %s" % actual)
+        raise RuntimeError(f"OpenSSL tarball checksum mismatch: {actual}")
     if not os.path.isdir(source_dir):
         subprocess.check_call(["tar", "-xzf", tarball, "-C", openssl_root])
     subprocess.check_call(
@@ -55,13 +54,13 @@ def ensure_openssl():
             "no-tests",
             "no-docs",
             "-fPIC",
-            "--prefix=%s" % prefix,
+            f"--prefix={prefix}",
             "--libdir=lib",
         ],
         cwd=source_dir,
     )
     jobs = str(os.cpu_count() or 2)
-    subprocess.check_call(["make", "-j%s" % jobs], cwd=source_dir)
+    subprocess.check_call(["make", f"-j{jobs}"], cwd=source_dir)
     subprocess.check_call(["make", "install_sw"], cwd=source_dir)
 
 
@@ -79,12 +78,26 @@ env_openssl.Prepend(CPPPATH=[include_dir])
 # this module's test header and therefore the OpenSSL headers.
 env.Prepend(CPPPATH=[include_dir])
 # Default trust anchors stay in the mbedtls module. Its headers need the
-# same include path and config the mbedtls module compiles with.
+# same include paths and config the mbedtls module compiles with.
 if env["builtin_mbedtls"]:
-    env_openssl.Prepend(CPPPATH=["#thirdparty/mbedtls/include/"])
-    mbedtls_config = "thirdparty/mbedtls/include/godot_module_mbedtls_config.h"
-    mbedtls_config = f"<{mbedtls_config}>" if env["ninja"] and env.msvc else f'\\"{mbedtls_config}\\"'
-    env_openssl.Append(CPPDEFINES=[("MBEDTLS_CONFIG_FILE", mbedtls_config)])
+    env_openssl.Prepend(
+        CPPPATH=[
+            "#thirdparty/mbedtls/godot/",
+            "#thirdparty/mbedtls/include/",
+            "#thirdparty/mbedtls/tf-psa-crypto/include/",
+            "#thirdparty/mbedtls/tf-psa-crypto/drivers/builtin/include/",
+        ]
+    )
+
+    def _escape_define(config):
+        return f"<{config}>" if env["ninja"] and env.msvc else f'\\"{config}\\"'
+
+    env_openssl.Append(
+        CPPDEFINES=[
+            ("TF_PSA_CRYPTO_CONFIG_FILE", _escape_define("godot_psa_config.h")),
+            ("MBEDTLS_CONFIG_FILE", _escape_define("godot_mbedtls_config.h")),
+        ]
+    )
 # Static libssl must be linked into the engine binary, not only the module objects.
 env.Prepend(LIBS=["ssl", "crypto"])
 env.Prepend(LIBPATH=[lib_dir])
