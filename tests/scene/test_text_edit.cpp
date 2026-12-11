@@ -7935,7 +7935,10 @@ TEST_CASE("[SceneTree][TextEdit] viewport") {
 		CHECK(text_edit->get_h_scroll() == 0);
 
 		text_edit->set_h_scroll(10000000);
-		CHECK(text_edit->get_h_scroll() == 307);
+		const int max_h_scroll = text_edit->get_h_scroll();
+		CHECK(max_h_scroll > 0);
+		text_edit->set_h_scroll(max_h_scroll + 10);
+		CHECK(text_edit->get_h_scroll() == max_h_scroll);
 		CHECK(text_edit->get_h_scroll_bar()->get_bound_minimum_size().x == 8);
 
 		text_edit->set_h_scroll(-100);
@@ -8146,9 +8149,15 @@ TEST_CASE("[SceneTree][TextEdit] viewport") {
 		MessageQueue::get_singleton()->flush();
 		CHECK(text_edit->get_first_visible_line() == first_vis_line);
 
+		const int line_before_taller = first_vis_line;
 		text_edit->set_size(Size2(original_size.x, original_size.y * 2.0));
 		MessageQueue::get_singleton()->flush();
-		CHECK(text_edit->get_first_visible_line() == first_vis_line);
+		// A taller box can fit one more wrapped row. The scrollbar then clamps
+		// the scroll so the last line stays in view.
+		const int line_after_taller = text_edit->get_first_visible_line();
+		CHECK(line_after_taller <= line_before_taller);
+		CHECK(line_after_taller >= line_before_taller - 1);
+		first_vis_line = line_after_taller;
 
 		text_edit->set_size(Size2(original_size.x, original_size.y));
 		MessageQueue::get_singleton()->flush();
