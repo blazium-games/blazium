@@ -88,6 +88,18 @@ def _first_perl(candidates, want_msys):
     return None
 
 
+def _msvc_link_dir(run_env):
+    # Git for Windows ships GNU coreutils link.exe, which nmake will pick
+    # up before the Visual C++ linker if Git's usr\\bin is earlier on PATH.
+    for folder in run_env.get("PATH", "").split(os.pathsep):
+        if not folder or not os.path.isfile(os.path.join(folder, "link.exe")):
+            continue
+        norm = folder.replace("/", "\\").lower()
+        if "\\vc\\tools\\msvc\\" in norm:
+            return folder
+    return None
+
+
 def _find_perl(run_env):
     if os.name != "nt":
         found = _which("perl", run_env)
@@ -441,6 +453,13 @@ def ensure_openssl():
             # On Unix that directory is /usr/bin, which would hide the NDK clang.
             if os.name == "nt":
                 run_env["PATH"] = os.path.dirname(perl) + os.pathsep + run_env.get("PATH", "")
+        if spec["use_nmake"]:
+            link_dir = _msvc_link_dir(run_env)
+            if not link_dir:
+                raise RuntimeError(
+                    "The Visual C++ linker was not found. OpenSSL's nmake build must not use Git's link.exe."
+                )
+            run_env["PATH"] = link_dir + os.pathsep + run_env.get("PATH", "")
         if spec["target"] in ("VC-WIN64A", "VC-WIN32") and _which("nasm", run_env) is None:
             raise RuntimeError(
                 "NASM is required to build OpenSSL for x86 Windows. Install it from https://www.nasm.us/ and put nasm on PATH."
