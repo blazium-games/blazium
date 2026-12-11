@@ -403,6 +403,10 @@ def ensure_openssl():
     if os.path.isdir(build_dir):
         _rmtree(build_dir)
     os.makedirs(build_dir, exist_ok=True)
+    # no-apps still writes apps/include/configuration.h into the build tree.
+    # Configure does not create that directory, so the out-of-tree build stops.
+    if "no-apps" in spec.get("extra_args", []):
+        os.makedirs(os.path.join(build_dir, "apps", "include"), exist_ok=True)
 
     prefix_arg = prefix.replace("\\", "/")
     args = ["no-shared", "no-tests", "no-docs"]
