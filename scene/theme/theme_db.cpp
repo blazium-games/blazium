@@ -44,6 +44,7 @@
 #include "scene/resources/style_box.h"
 #include "scene/resources/texture.h"
 #include "scene/theme/blazium_default_theme.h"
+#include "scene/theme/default_theme.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/text/text_server.h"
 
@@ -527,6 +528,13 @@ Ref<ImageTexture> ThemeDB::theme_get_icon(const String &p_icon_name) {
 PackedStringArray ThemeDB::theme_get_icons_list() {
 	return get_icons_list();
 }
+
+#ifdef TOOLS_ENABLED
+// Debug icons re-scaling.
+void ThemeDB::regenerate_debug_icons(float p_scale) {
+	::regenerate_debug_icons(default_theme, p_scale);
+}
+#endif
 
 // Object methods.
 

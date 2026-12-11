@@ -45,6 +45,14 @@
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
 #endif
 
+// Clang 22 warns that __COUNTER__ is a C2y extension, so doctest names anonymous
+// test symbols with __LINE__. Module tests are included together into test_main,
+// and headers that register a TEST_CASE on the same line then redefine one symbol.
+// A unique counter keeps those symbols distinct. -Wc2y-extensions is not enabled.
+#if defined(__clang__) && defined(__clang_major__) && __clang_major__ >= 22
+#define DOCTEST_COUNTER __COUNTER__
+#endif
+
 // See documentation for doctest at:
 // https://github.com/onqtam/doctest/blob/master/doc/markdown/readme.md#reference
 #include <thirdparty/doctest/doctest.h>
