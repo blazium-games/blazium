@@ -171,6 +171,7 @@ private:
 	void _deferred_legacy_message_json_rpc(const String &p_body, const String &p_session_id_param);
 	void _deferred_held_json_rpc(int p_client_id, const String &p_body, const String &p_session_id, const Ref<HTTPResponse> &p_response);
 	void _deferred_sse_replay(int p_connection_id, const String &p_last_event_id);
+	bool _validate_host(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response);
 	bool _validate_mcp_oauth(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response);
 	MCPToolQueueEntry *_enqueue_tool_request(const Variant &p_request_id, const String &p_tool_name, const Dictionary &p_args, Ref<HTTPResponse> p_response, Dictionary &r_queue_full_error, const Dictionary &p_options = Dictionary());
 	void _dispatch_task_augmented_tools_call(const Variant &p_request_id);

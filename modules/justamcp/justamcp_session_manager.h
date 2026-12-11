@@ -127,6 +127,9 @@ public:
 #if defined(MODULE_HTTPSERVER_ENABLED)
 	static String get_header(const Ref<HTTPRequestContext> &p_context, const String &p_name);
 	static bool validate_origin(const Ref<HTTPRequestContext> &p_context);
+	// DNS-rebinding guard: the Host header must name this machine and the bound port.
+	static bool is_allowed_host_header(const String &p_host, int p_port);
+	static bool validate_host(const Ref<HTTPRequestContext> &p_context, int p_port);
 	static bool is_allowed_origin_string(const String &p_origin);
 	static bool accepts_json_and_sse_header(const String &p_accept);
 	static bool validate_protocol_header(const Ref<HTTPRequestContext> &p_context, String &r_error);

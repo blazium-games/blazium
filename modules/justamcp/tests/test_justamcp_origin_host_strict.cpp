@@ -49,6 +49,32 @@ void test_justamcp_origin_host_strict() {
 	CHECK(!MCPSessionManager::is_allowed_origin_string("ftp://127.0.0.1"));
 	CHECK(!MCPSessionManager::is_allowed_origin_string("http://127.0.0.1/path"));
 	CHECK(!MCPSessionManager::is_allowed_origin_string("http://user@127.0.0.1"));
+
+	// Host header: loopback names with the bound port only (DNS rebinding guard).
+	CHECK(MCPSessionManager::is_allowed_host_header("127.0.0.1:39221", 39221));
+	CHECK(MCPSessionManager::is_allowed_host_header("localhost:39221", 39221));
+	CHECK(MCPSessionManager::is_allowed_host_header("LOCALHOST:39221", 39221));
+	CHECK(MCPSessionManager::is_allowed_host_header("[::1]:39221", 39221));
+	CHECK(MCPSessionManager::is_allowed_host_header("127.0.0.1", 80));
+	CHECK(MCPSessionManager::is_allowed_host_header("127.0.0.1:39221", 0));
+
+	CHECK(!MCPSessionManager::is_allowed_host_header("evil.com:39221", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("rebind.attacker.net", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1.evil.com:39221", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("localhost.attacker:39221", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1:39222", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1:", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1:abc", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1:99999", 0));
+	CHECK(!MCPSessionManager::is_allowed_host_header("[::2]:39221", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("[::1", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("[::1]x", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("user@127.0.0.1:39221", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1:39221/x", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("127.0.0.1:1:2", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("localhost.:39221", 39221));
+	CHECK(!MCPSessionManager::is_allowed_host_header("", 39221));
 }
 
 #endif

@@ -82,6 +82,9 @@ static String _justamcp_redact_debug_body(const String &p_body) {
 }
 
 void JustAMCPServer::_handle_cors_preflight(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return;
+	}
 	if (session_manager) {
 		session_manager->handle_cors_preflight(p_context, p_response);
 	} else {
@@ -90,7 +93,24 @@ void JustAMCPServer::_handle_cors_preflight(Ref<HTTPRequestContext> p_context, R
 	}
 }
 
+bool JustAMCPServer::_validate_host(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	// A server open to other machines (OAuth, bind_to_localhost_only off) is reached by names
+	// this check cannot know, so it only guards the loopback-only case.
+	if (!JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/bind_to_localhost_only", true)) {
+		return true;
+	}
+	if (MCPSessionManager::validate_host(p_context, get_listening_port())) {
+		return true;
+	}
+	p_response->set_status(403);
+	p_response->set_body("Forbidden - Invalid Host");
+	return false;
+}
+
 bool JustAMCPServer::_validate_mcp_oauth(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return false;
+	}
 #ifdef TOOLS_ENABLED
 	const bool oauth_enabled = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/oauth_enabled", false);
 	const String required_client_id = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_id");
@@ -170,8 +190,29 @@ bool JustAMCPServer::_validate_mcp_oauth(Ref<HTTPRequestContext> p_context, Ref<
 		}
 	}
 #else
-	(void)p_context;
-	(void)p_response;
+	// Export builds carry no OAuth settings. An app (the launcher) turns the bearer on with
+	// blazium/justamcp/require_local_bearer=true in project.godot and puts a random value in
+	// blazium/justamcp/local_bearer at start. Until it does, every request is refused. The default stays
+	// off so games that expose game control keep working.
+	if (JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/require_local_bearer", false)) {
+		const String expected = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/local_bearer", String());
+		Dictionary headers = p_context->get_headers();
+		String authorization = String(headers.get("authorization", headers.get("Authorization", ""))).strip_edges();
+		if (authorization.begins_with("Bearer ")) {
+			authorization = authorization.substr(7).strip_edges();
+		}
+		const PackedByteArray trusted = expected.to_utf8_buffer();
+		const PackedByteArray received = authorization.to_utf8_buffer();
+		uint8_t diff = (expected.is_empty() || trusted.size() != received.size()) ? 1 : 0;
+		for (int i = 0; i < trusted.size() && i < received.size(); i++) {
+			diff |= trusted[i] ^ received[i];
+		}
+		if (diff != 0) {
+			p_response->set_status(401);
+			p_response->set_body("Unauthorized - local bearer required");
+			return false;
+		}
+	}
 #endif
 	return true;
 }
@@ -514,6 +555,9 @@ void JustAMCPServer::_handle_oauth_client_metadata(Ref<HTTPRequestContext> p_con
 }
 
 void JustAMCPServer::_handle_mcp_apps_host(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return;
+	}
 	if (session_manager && !MCPSessionManager::validate_origin(p_context)) {
 		p_response->set_status(403);
 		p_response->set_body("Forbidden");
@@ -540,6 +584,9 @@ void JustAMCPServer::_handle_mcp_apps_host(Ref<HTTPRequestContext> p_context, Re
 }
 
 void JustAMCPServer::_handle_mcp_apps_proxy(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	if (!_validate_host(p_context, p_response)) {
+		return;
+	}
 	if (session_manager && !MCPSessionManager::validate_origin(p_context)) {
 		p_response->set_status(403);
 		p_response->set_body("Forbidden");

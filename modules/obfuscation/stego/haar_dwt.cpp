@@ -29,40 +29,60 @@
 
 #include "stego/haar_dwt.h"
 
+// Full multi-level 1D Haar decomposition, in place.
+// Each pass halves the active length: averages go to [0, half) and details to
+// [half, 2 * half). When the active length is odd, its last sample has no pair,
+// so it is left untouched at index (n - 1) and carried through unchanged.
+// For power-of-two lengths this is identical to a plain dyadic Haar transform.
 static void haar_1d_fwd(float *v, int n) {
+	if (n < 2) {
+		return;
+	}
 	Vector<float> tmp;
 	tmp.resize(n);
 	while (n >= 2) {
-		int half = n / 2;
+		const int half = n / 2;
 		for (int i = 0; i < half; i++) {
 			float a = v[i * 2];
 			float b = v[i * 2 + 1];
 			tmp.write[i] = (a + b) * 0.5f;
 			tmp.write[half + i] = (a - b) * 0.5f;
 		}
-		for (int i = 0; i < n; i++) {
+		// Only write back the paired samples; an odd trailing sample stays at v[n - 1].
+		for (int i = 0; i < half * 2; i++) {
 			v[i] = tmp[i];
 		}
 		n = half;
 	}
 }
 
+// Exact inverse of haar_1d_fwd for any length. Replays the forward passes in
+// reverse order using the same sequence of active lengths (n, n / 2, n / 4, ...),
+// so non-power-of-two lengths reconstruct correctly instead of being scrambled.
 static void haar_1d_inv(float *v, int n) {
+	if (n < 2) {
+		return;
+	}
+	int lengths[32];
+	int count = 0;
+	for (int len = n; len >= 2 && count < 32; len /= 2) {
+		lengths[count++] = len;
+	}
 	Vector<float> tmp;
 	tmp.resize(n);
-	int len = 2;
-	while (len <= n) {
-		int half = len / 2;
+	for (int pass = count - 1; pass >= 0; pass--) {
+		const int len = lengths[pass];
+		const int half = len / 2;
 		for (int i = 0; i < half; i++) {
 			float s = v[i];
 			float d = v[half + i];
 			tmp.write[i * 2] = s + d;
 			tmp.write[i * 2 + 1] = s - d;
 		}
-		for (int i = 0; i < len; i++) {
+		// The odd trailing sample (if any) was never transformed; leave v[len - 1] as is.
+		for (int i = 0; i < half * 2; i++) {
 			v[i] = tmp[i];
 		}
-		len *= 2;
 	}
 }
 
