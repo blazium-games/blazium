@@ -535,23 +535,31 @@ if env["builtin_mbedtls"]:
     mbedtls_config = "thirdparty/mbedtls/include/godot_module_mbedtls_config.h"
     mbedtls_config = f"<{mbedtls_config}>" if env["ninja"] and env.msvc else f'\\"{mbedtls_config}\\"'
     env_openssl.Append(CPPDEFINES=[("MBEDTLS_CONFIG_FILE", mbedtls_config)])
+
+
+def _openssl_archive(stem):
+    for candidate in ("lib%s.lib" % stem, "lib%s.a" % stem, "%s.lib" % stem):
+        path = os.path.join(lib_dir, candidate)
+        if os.path.isfile(path):
+            return path
+    raise RuntimeError("OpenSSL %s library was not found in %s." % (stem, lib_dir))
+
+
 # Static libssl must be linked into the engine binary, not only the module objects.
-# iOS libtool takes LIBS as source files, and a short name is resolved next to
-# platform/ios/SCsub. Pass the built archives instead.
-if env["platform"] == "ios":
-    env.Prepend(
-        LIBS=[
-            env.File(os.path.join(lib_dir, "libssl.a")),
-            env.File(os.path.join(lib_dir, "libcrypto.a")),
-        ]
-    )
-elif os.path.isfile(os.path.join(lib_dir, "libssl.lib")):
-    env.Prepend(LIBS=["libssl", "libcrypto"])
+# iOS libtool and the Windows MSVC/clang-cl link lines treat a short LIBS name as
+# an engine archive (ssl.windows....a). Pass the built files instead.
+windows_msvc = env["platform"] == "windows" and not env["use_mingw"]
+if env["platform"] == "ios" or windows_msvc:
+    env.Prepend(LIBS=[env.File(_openssl_archive("ssl")), env.File(_openssl_archive("crypto"))])
 else:
     env.Prepend(LIBS=["ssl", "crypto"])
-env.Prepend(LIBPATH=[lib_dir])
-for _lib in _system_libs():
-    env.Append(LIBS=[_lib])
+    env.Prepend(LIBPATH=[lib_dir])
+if windows_msvc:
+    # detect.py puts Win32 import libs on the link line as name.lib, not in LIBS.
+    env.Append(LINKFLAGS=[name + ".lib" for name in _system_libs()])
+else:
+    for _lib in _system_libs():
+        env.Append(LIBS=[_lib])
 
 module_obj = []
 env_openssl.add_source_files(module_obj, "*.cpp")
