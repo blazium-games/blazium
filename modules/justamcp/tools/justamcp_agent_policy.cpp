@@ -43,6 +43,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -673,7 +674,16 @@ static Dictionary _session_dict(const JustAMCPAgentSession &p_session) {
 String JustAMCPAgentPolicy::instance_bearer() {
 	MutexLock lock(g_policy_mutex);
 	if (g_bearer.is_empty()) {
-		g_bearer = "jamcp-" + String::num_uint64(OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 1);
+		// 128 bits from the system random source. The process tick counter alone can be guessed.
+		uint8_t random_bytes[16];
+		CryptoCore::RandomGenerator generator;
+		String hex;
+		if (generator.init() == OK && generator.get_random_bytes(random_bytes, sizeof(random_bytes)) == OK) {
+			hex = String::hex_encode_buffer(random_bytes, sizeof(random_bytes));
+		} else {
+			hex = String::num_uint64(OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 1);
+		}
+		g_bearer = "jamcp-" + hex;
 	}
 	return g_bearer;
 }

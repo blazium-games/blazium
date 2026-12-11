@@ -32,10 +32,13 @@
 #include "remote_control_registry.h"
 #include "remote_control_server.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/object/class_db.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "scene/gui/control.h"
 #include "scene/main/node.h"
@@ -205,16 +208,79 @@ Dictionary remote_control_cmd_set_property(const Dictionary &p_args) {
 	return _ok(ret);
 }
 
-static bool _method_allowed(const String &p_method) {
-	static const char *blocked[] = {
-		"queue_free", "free", "call_deferred", "set_script", "duplicate", nullptr
+// Methods that are refused even when an app lists them: they free nodes, run other code, change the
+// scene tree or rewire signals.
+static bool _method_never(const String &p_method) {
+	static const char *never[] = {
+		"queue_free", "free", "call_deferred", "call", "callv", "call_thread_safe", "set_script",
+		"duplicate", "emit_signal", "connect", "disconnect", "add_child", "remove_child", "reparent",
+		"replace_by", "propagate_call", "rpc", "rpc_id", "notification", "set", "set_deferred",
+		"set_indexed", "set_meta", "add_user_signal", "set_message_translation", nullptr
 	};
-	for (int i = 0; blocked[i]; i++) {
-		if (p_method == blocked[i]) {
-			return false;
+	for (int i = 0; never[i]; i++) {
+		if (p_method == never[i]) {
+			return true;
 		}
 	}
-	return true;
+	return false;
+}
+
+// True when the project setting blazium/remote_control/allowed_methods lists the method. An entry is
+// "method" (any node) or "node_path:method", where the path is "*" for any node.
+static bool _method_listed(const String &p_requested_path, const String &p_node_path, const String &p_method) {
+	if (!ProjectSettings::get_singleton() || !ProjectSettings::get_singleton()->has_setting("blazium/remote_control/allowed_methods")) {
+		return false;
+	}
+	const PackedStringArray entries = ProjectSettings::get_singleton()->get_setting("blazium/remote_control/allowed_methods");
+	for (const String &entry : entries) {
+		const String text = entry.strip_edges();
+		if (text.is_empty()) {
+			continue;
+		}
+		const int colon = text.rfind(":");
+		if (colon < 0) {
+			if (text == p_method) {
+				return true;
+			}
+			continue;
+		}
+		if (text.substr(colon + 1) != p_method) {
+			continue;
+		}
+		const String where = text.substr(0, colon);
+		if (where == "*" || where == p_node_path || where == p_requested_path) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// call_method in a running app (not the editor) runs only what the app allows. Reading native state
+// (get_, is_ and has_ methods of the engine class) and moving focus are always allowed. Every other
+// method, including every script method, has to be listed in blazium/remote_control/allowed_methods.
+// The editor keeps the earlier rule that only refuses the methods in _method_never, because agents
+// drive the edited scene through it.
+static bool _method_allowed(Node *p_node, const String &p_requested_path, const String &p_method) {
+	if (_method_never(p_method)) {
+		return false;
+	}
+	if (Engine::get_singleton()->is_editor_hint()) {
+		return true;
+	}
+	if (_method_listed(p_requested_path, String(p_node->get_path()), p_method)) {
+		return true;
+	}
+	if (p_method == "grab_focus" || p_method == "release_focus") {
+		return ClassDB::has_method(p_node->get_class_name(), p_method);
+	}
+	if (!(p_method.begins_with("get_") || p_method.begins_with("is_") || p_method.begins_with("has_"))) {
+		return false;
+	}
+	Ref<Script> script = p_node->get_script();
+	if (script.is_valid() && script->has_method(p_method)) {
+		return false;
+	}
+	return ClassDB::has_method(p_node->get_class_name(), p_method);
 }
 
 Dictionary remote_control_cmd_call_method(const Dictionary &p_args) {
@@ -224,12 +290,15 @@ Dictionary remote_control_cmd_call_method(const Dictionary &p_args) {
 	if (path.is_empty() || method.is_empty()) {
 		return _err("Node path and method required");
 	}
-	if (!_method_allowed(method)) {
+	if (_method_never(method)) {
 		return _err("Method not allowed: " + method);
 	}
 	Node *node = _resolve_node(path);
 	if (!node) {
 		return _err("Node not found: " + path);
+	}
+	if (!_method_allowed(node, path, method)) {
+		return _err("Method not allowed: " + method + ". The app must list it in blazium/remote_control/allowed_methods.");
 	}
 	if (!node->has_method(method)) {
 		return _err("Method not found: " + method);
@@ -909,7 +978,7 @@ void remote_control_register_builtin_commands(RemoteControlRegistry *p_registry)
 	p_registry->register_command("get_scene_tree", callable_mp_static(remote_control_cmd_get_scene_tree), "Scene tree summary");
 	p_registry->register_command("get_node", callable_mp_static(remote_control_cmd_get_node), "Node info by path");
 	p_registry->register_command("set_property", callable_mp_static(remote_control_cmd_set_property), "Set a node property");
-	p_registry->register_command("call_method", callable_mp_static(remote_control_cmd_call_method), "Call an allowlisted node method");
+	p_registry->register_command("call_method", callable_mp_static(remote_control_cmd_call_method), "Call a node method the app allows (blazium/remote_control/allowed_methods) or a native getter");
 	p_registry->register_command("play_main_scene", callable_mp_static(remote_control_cmd_play_main_scene), "Play project main/default scene (editor)");
 	p_registry->register_command("play_default_scene", callable_mp_static(remote_control_cmd_play_main_scene), "Alias for play_main_scene");
 	p_registry->register_command("play_current_scene", callable_mp_static(remote_control_cmd_play_current_scene), "Play currently edited scene (editor)");
