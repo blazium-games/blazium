@@ -48,6 +48,17 @@ namespace Godot.SourceGenerators
             return false;
         }
 
+        public static string? GetPropertyInfoClassName(this INamedTypeSymbol memberSymbol)
+        {
+            if (memberSymbol.GetAttributes()
+                .Any(a => a.AttributeClass?.IsGodotGlobalClassAttribute() ?? false))
+            {
+                return memberSymbol.Name;
+            }
+
+            return memberSymbol.GetGodotScriptNativeClassName();
+        }
+
         public static INamedTypeSymbol? GetGodotScriptNativeClass(this INamedTypeSymbol classTypeSymbol)
         {
             var symbol = classTypeSymbol;
@@ -425,8 +436,8 @@ namespace Godot.SourceGenerators
                     return null;
                 }
             } while (
-                // Ignore while the type is extern AND...
-                top.IsExtern && (
+                // Ignore metadata types AND...
+                top.DeclaringSyntaxReferences.Length == 0 && (
                     // not accessible from a derived class in this project OR...
                     !IsExternSymbolAccessibleFromDerivedClass(top) ||
                     // doesn't contain a GodotInternal type THAT IS...

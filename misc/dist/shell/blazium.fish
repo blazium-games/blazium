@@ -54,6 +54,7 @@ complete -c blazium -l quit -d "Quit after the first iteration"
 complete -c blazium -s l -l language -d "Use a specific locale (<locale> being a two-letter code)" -x
 complete -c blazium -l path -d "Path to a project (<directory> must contain a 'project.blazium/project.godot' file)" -r
 complete -c blazium -s u -l upwards -d "Scan folders upwards for project.blazium/project.godot file"
+complete -c blazium -l scene -d "Path or UID of a scene in the project that should be started" -r
 complete -c blazium -l main-pack -d "Path to a pack (.pck) file to load" -r
 complete -c blazium -l render-thread -d "Set the render thread mode" -x -a "unsafe safe separate"
 complete -c blazium -l remote-fs -d "Use a remote filesystem (<host/IP>[:<port>] address)" -x

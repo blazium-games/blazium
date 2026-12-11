@@ -441,16 +441,16 @@ Dictionary CanvasItemEditor::_get_context_data() {
 bool CanvasItemEditor::_select_click_on_item(const Variant &p_node, bool p_append) {
 	Node *node = Object::cast_to<Node>(p_node);
 	bool still_selected = true;
-	const List<Node *> &top_node_list = editor_selection->get_top_selected_node_list();
+	const List<Node *> &full_node_list = editor_selection->get_full_selected_node_list();
 
-	if (p_append && !top_node_list.is_empty()) {
+	if (p_append && !full_node_list.is_empty()) {
 		if (editor_selection->is_selected(node)) {
 			// Already in the selection, remove it from the selected nodes
 			editor_selection->remove_node(node);
 			still_selected = false;
 
-			if (top_node_list.size() == 1) {
-				EditorNode::get_singleton()->push_item(top_node_list.front()->get());
+			if (full_node_list.size() == 1) {
+				EditorNode::get_singleton()->push_item(full_node_list.front()->get());
 			}
 		} else {
 			// Add the item to the selection
@@ -749,7 +749,7 @@ void CanvasItemEditor::_commit_canvas_state_requested(const Array &p_selection, 
 	undo_redo->add_undo_method(viewport, "queue_redraw");
 	undo_redo->commit_action();
 
-	if (!key_auto_insert_button->is_pressed()) {
+	if (!key_auto_insert_button->is_pressed() || !key_auto_insert_button->is_visible_in_tree()) {
 		return;
 	}
 
@@ -834,7 +834,7 @@ void CanvasItemEditor::_add_node_pressed(int p_result) {
 			add_node_dialog->popup_create(true);
 		} break;
 		case ADD_INSTANCE: {
-			EditorNode::get_singleton()->get_quick_open_dialog()->popup_dialog(Vector<StringName>{ "PackedScene" }, callable_mp(this, &CanvasItemEditor::_instantiate_scene));
+			EditorNode::get_singleton()->get_quick_open_dialog()->popup_dialog_for_instantiating_scenes(callable_mp(this, &CanvasItemEditor::_instantiate_scene));
 		} break;
 		case ADD_PASTE: {
 			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
@@ -1272,6 +1272,18 @@ bool CanvasItemEditor::cyclical_dependency_exists(const String &p_target_scene_p
 	return false;
 }
 
+static Transform2D get_parent_screen_transform(Node *p_node) {
+	CanvasItem *ci = Object::cast_to<CanvasItem>(p_node);
+	if (ci) {
+		return ci->get_screen_transform();
+	}
+	SubViewport *vp = Object::cast_to<SubViewport>(p_node);
+	if (vp) {
+		return vp->get_popup_base_transform();
+	}
+	return Transform2D();
+}
+
 void CanvasItemEditor::add_node_to_scene(Node *p_parent, Node *p_child, const Vector2 &p_target_position) {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	if (p_parent) {
@@ -1298,9 +1310,8 @@ void CanvasItemEditor::add_node_to_scene(Node *p_parent, Node *p_child, const Ve
 	if (Object::cast_to<CanvasItem>(p_child)) {
 		// There's nothing to be used as source position, so snapping will work as absolute if enabled.
 		Vector2 target_position = ci_manipulator->snap_point(p_target_position);
-		CanvasItem *parent_ci = Object::cast_to<CanvasItem>(p_parent);
 		// Set position via undo_redo for proper live editing support.
-		undo_redo->add_do_method(p_child, "set_position", parent_ci ? parent_ci->get_global_transform().affine_inverse().xform(target_position) : target_position);
+		undo_redo->add_do_method(p_child, "set_position", get_parent_screen_transform(p_parent).affine_inverse().xform(target_position));
 	}
 
 	undo_redo->add_do_method(editor_selection, "add_node", p_child);
@@ -1826,7 +1837,7 @@ void CanvasItemEditor::_draw_control_helpers(Control *control) {
 		}
 
 		if (dragged_anchor >= 0) {
-			// Draw the 4 lines when dragged
+			// Draw the 4 lines when dragged.
 			Color color_snapped = Color(0.64, 0.93, 0.67, 0.5);
 
 			Vector2 corners_pos[4];
@@ -1844,7 +1855,7 @@ void CanvasItemEditor::_draw_control_helpers(Control *control) {
 				viewport->draw_line(line_starts[i], line_ends[i], anchor_snapped ? color_snapped : color_base, (i == dragged_anchor || (i + 3) % 4 == dragged_anchor) ? 2 : 1);
 			}
 
-			// Display the percentages next to the lines
+			// Display the percentages next to the lines.
 			real_t percent_val;
 			percent_val = anchors_values[(dragged_anchor + 2) % 4] - anchors_values[dragged_anchor];
 			percent_val = (dragged_anchor >= 2) ? -percent_val : percent_val;
@@ -1863,17 +1874,24 @@ void CanvasItemEditor::_draw_control_helpers(Control *control) {
 			_draw_percentage_at_position(percent_val, (line_ends[(dragged_anchor + 1) % 4] + anchors_pos[dragged_anchor]) / 2, (Side)((dragged_anchor + 1) % 4));
 		}
 
-		// Draw the margin values and the node width/height when dragging control side
+		// Draw the margin values and the node width/height when dragging control side.
 		const real_t ratio = 0.33;
 		Transform2D parent_transform = xform * control->get_transform().affine_inverse();
 		real_t node_pos_in_parent[4];
 
 		Rect2 parent_rect = control->get_parent_anchorable_rect();
 
-		node_pos_in_parent[0] = control->get_anchor(SIDE_LEFT) * parent_rect.size.width + control->get_offset(SIDE_LEFT) + parent_rect.position.x;
 		node_pos_in_parent[1] = control->get_anchor(SIDE_TOP) * parent_rect.size.height + control->get_offset(SIDE_TOP) + parent_rect.position.y;
-		node_pos_in_parent[2] = control->get_anchor(SIDE_RIGHT) * parent_rect.size.width + control->get_offset(SIDE_RIGHT) + parent_rect.position.x;
 		node_pos_in_parent[3] = control->get_anchor(SIDE_BOTTOM) * parent_rect.size.height + control->get_offset(SIDE_BOTTOM) + parent_rect.position.y;
+
+		bool rtl = control->is_layout_rtl();
+		if (rtl) {
+			node_pos_in_parent[0] = (parent_rect.size.width - control->get_anchor(SIDE_LEFT) * parent_rect.size.width) - control->get_offset(SIDE_LEFT) + parent_rect.position.x;
+			node_pos_in_parent[2] = (parent_rect.size.width - control->get_anchor(SIDE_RIGHT) * parent_rect.size.width) - control->get_offset(SIDE_RIGHT) + parent_rect.position.x;
+		} else {
+			node_pos_in_parent[0] = control->get_anchor(SIDE_LEFT) * parent_rect.size.width + control->get_offset(SIDE_LEFT) + parent_rect.position.x;
+			node_pos_in_parent[2] = control->get_anchor(SIDE_RIGHT) * parent_rect.size.width + control->get_offset(SIDE_RIGHT) + parent_rect.position.x;
+		}
 
 		Point2 start, end;
 		switch (drag_type) {
@@ -1883,9 +1901,15 @@ void CanvasItemEditor::_draw_control_helpers(Control *control) {
 				_draw_margin_at_position(control->get_size().width, parent_transform.xform(Vector2((node_pos_in_parent[0] + node_pos_in_parent[2]) / 2, node_pos_in_parent[3])) + Vector2(0, 5), SIDE_BOTTOM);
 				[[fallthrough]];
 			case CanvasItemManipulator::DRAG_MOVE:
-				start = Vector2(node_pos_in_parent[0], Math::lerp(node_pos_in_parent[1], node_pos_in_parent[3], ratio));
-				end = start - Vector2(control->get_offset(SIDE_LEFT), 0);
-				_draw_margin_at_position(control->get_offset(SIDE_LEFT), parent_transform.xform((start + end) / 2), SIDE_TOP);
+				if (rtl) {
+					start = Vector2(node_pos_in_parent[2], Math::lerp(node_pos_in_parent[3], node_pos_in_parent[1], ratio));
+					end = start + Vector2(control->get_offset(SIDE_RIGHT), 0);
+					_draw_margin_at_position(control->get_offset(SIDE_RIGHT), parent_transform.xform((start + end) / 2), SIDE_BOTTOM);
+				} else {
+					start = Vector2(node_pos_in_parent[0], Math::lerp(node_pos_in_parent[1], node_pos_in_parent[3], ratio));
+					end = start - Vector2(control->get_offset(SIDE_LEFT), 0);
+					_draw_margin_at_position(control->get_offset(SIDE_LEFT), parent_transform.xform((start + end) / 2), SIDE_TOP);
+				}
 				viewport->draw_line(parent_transform.xform(start), parent_transform.xform(end), color_base, Math::round(EDSCALE));
 				break;
 			default:
@@ -1898,9 +1922,15 @@ void CanvasItemEditor::_draw_control_helpers(Control *control) {
 				_draw_margin_at_position(control->get_size().width, parent_transform.xform(Vector2((node_pos_in_parent[0] + node_pos_in_parent[2]) / 2, node_pos_in_parent[3])) + Vector2(0, 5), SIDE_BOTTOM);
 				[[fallthrough]];
 			case CanvasItemManipulator::DRAG_MOVE:
-				start = Vector2(node_pos_in_parent[2], Math::lerp(node_pos_in_parent[3], node_pos_in_parent[1], ratio));
-				end = start - Vector2(control->get_offset(SIDE_RIGHT), 0);
-				_draw_margin_at_position(control->get_offset(SIDE_RIGHT), parent_transform.xform((start + end) / 2), SIDE_BOTTOM);
+				if (rtl) {
+					start = Vector2(node_pos_in_parent[0], Math::lerp(node_pos_in_parent[1], node_pos_in_parent[3], ratio));
+					end = start + Vector2(control->get_offset(SIDE_LEFT), 0);
+					_draw_margin_at_position(control->get_offset(SIDE_LEFT), parent_transform.xform((start + end) / 2), SIDE_TOP);
+				} else {
+					start = Vector2(node_pos_in_parent[2], Math::lerp(node_pos_in_parent[3], node_pos_in_parent[1], ratio));
+					end = start - Vector2(control->get_offset(SIDE_RIGHT), 0);
+					_draw_margin_at_position(control->get_offset(SIDE_RIGHT), parent_transform.xform((start + end) / 2), SIDE_BOTTOM);
+				}
 				viewport->draw_line(parent_transform.xform(start), parent_transform.xform(end), color_base, Math::round(EDSCALE));
 				break;
 			default:
@@ -1938,7 +1968,7 @@ void CanvasItemEditor::_draw_control_helpers(Control *control) {
 		}
 
 		switch (drag_type) {
-			//Draw the ghost rect if the node if rotated/scaled
+			// Draw the ghost rect if the node if rotated/scaled.
 			case CanvasItemManipulator::DRAG_LEFT:
 			case CanvasItemManipulator::DRAG_TOP_LEFT:
 			case CanvasItemManipulator::DRAG_TOP:
@@ -2572,6 +2602,7 @@ void CanvasItemEditor::_update_editor_settings() {
 
 	ci_manipulator->set_grab_distance(EDITOR_GET("editors/polygon_editor/point_grab_radius"));
 	ci_manipulator->set_shortcut(CanvasItemManipulator::SHORTCUT_CANCEL_TRANSFORM, ED_GET_SHORTCUT("canvas_item_editor/cancel_transform"));
+	ci_manipulator->set_handle_scale(EDITOR_GET("interface/touchscreen/scale_gizmo_handles"));
 
 	resample_delay = EDITOR_GET("editors/2d/auto_resample_delay");
 	resample_timer->set_wait_time(resample_delay);
@@ -2609,7 +2640,6 @@ void CanvasItemEditor::_notification(int p_what) {
 					callable_mp(EditorNode::get_singleton(), &EditorNode::get_edited_scene),
 					callable_mp(this, &CanvasItemEditor::_select_click_on_item),
 					callable_mp(this, &CanvasItemEditor::_get_selection_callback),
-					callable_mp(viewport_scrollable, &Control::get_transform),
 					callable_mp((Viewport *)EditorNode::get_singleton()->get_scene_root(), &Viewport::get_global_canvas_transform),
 					callable_mp((CanvasItem *)viewport, &CanvasItem::get_local_mouse_position),
 					callable_mp(EditorNode::get_singleton()->get_editor_plugins_over(), &EditorPluginList::forward_gui_input));
@@ -2940,6 +2970,9 @@ void CanvasItemEditor::_button_tool_select(int p_index) {
 	}
 
 	ci_manipulator->set_tool((CanvasItemManipulator::Tool)p_index);
+	if (ci_manipulator->get_tool() == CanvasItemManipulator::TOOL_EDIT_PIVOT && Input::get_singleton()->is_key_pressed(Key::SHIFT)) {
+		ci_manipulator->center_temp_pivot_on_selection();
+	}
 
 	viewport->queue_redraw();
 	emit_signal("canvas_item_tool_changed", ci_manipulator->get_tool());
@@ -3097,47 +3130,56 @@ void CanvasItemEditor::_popup_callback(int p_op) {
 		} break;
 		case SNAP_USE_NODE_ANCHORS: {
 			int snap_mode = ci_manipulator->get_snap_mode() ^ CanvasItemManipulator::SNAP_NODE_ANCHORS;
+			ci_manipulator->set_snap_mode(snap_mode);
 			int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_ANCHORS);
 			smartsnap_config_popup->set_item_checked(idx, snap_mode & CanvasItemManipulator::SNAP_NODE_ANCHORS);
 		} break;
 		case SNAP_USE_NODE_SIDES: {
 			int snap_mode = ci_manipulator->get_snap_mode() ^ CanvasItemManipulator::SNAP_NODE_SIDES;
+			ci_manipulator->set_snap_mode(snap_mode);
 			int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_SIDES);
 			smartsnap_config_popup->set_item_checked(idx, snap_mode & CanvasItemManipulator::SNAP_NODE_SIDES);
 		} break;
 		case SNAP_USE_NODE_CENTER: {
 			int snap_mode = ci_manipulator->get_snap_mode() ^ CanvasItemManipulator::SNAP_NODE_CENTER;
+			ci_manipulator->set_snap_mode(snap_mode);
 			int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_CENTER);
 			smartsnap_config_popup->set_item_checked(idx, snap_mode & CanvasItemManipulator::SNAP_NODE_CENTER);
 		} break;
 		case SNAP_USE_OTHER_NODES: {
 			int snap_mode = ci_manipulator->get_snap_mode() ^ CanvasItemManipulator::SNAP_OTHER_NODES;
+			ci_manipulator->set_snap_mode(snap_mode);
 			int idx = smartsnap_config_popup->get_item_index(SNAP_USE_OTHER_NODES);
 			smartsnap_config_popup->set_item_checked(idx, snap_mode & CanvasItemManipulator::SNAP_OTHER_NODES);
 		} break;
 		case SNAP_USE_GUIDES: {
 			int snap_mode = ci_manipulator->get_snap_mode() ^ CanvasItemManipulator::SNAP_GUIDES;
+			ci_manipulator->set_snap_mode(snap_mode);
 			int idx = smartsnap_config_popup->get_item_index(SNAP_USE_GUIDES);
 			smartsnap_config_popup->set_item_checked(idx, snap_mode & CanvasItemManipulator::SNAP_GUIDES);
 		} break;
 		case SNAP_USE_ROTATION: {
 			bool snap_rotation = !ci_manipulator->is_snap_rotation_enabled();
+			ci_manipulator->set_snap_rotation_enabled(snap_rotation);
 			int idx = snap_config_menu->get_popup()->get_item_index(SNAP_USE_ROTATION);
 			snap_config_menu->get_popup()->set_item_checked(idx, snap_rotation);
 		} break;
 		case SNAP_USE_SCALE: {
 			bool snap_scale = !ci_manipulator->is_snap_scale_enabled();
+			ci_manipulator->set_snap_scale_enabled(snap_scale);
 			int idx = snap_config_menu->get_popup()->get_item_index(SNAP_USE_SCALE);
 			snap_config_menu->get_popup()->set_item_checked(idx, snap_scale);
 		} break;
 		case SNAP_RELATIVE: {
 			bool snap_relative = !ci_manipulator->is_snap_relative_enabled();
+			ci_manipulator->set_snap_relative_enabled(snap_relative);
 			int idx = snap_config_menu->get_popup()->get_item_index(SNAP_RELATIVE);
 			snap_config_menu->get_popup()->set_item_checked(idx, snap_relative);
 			viewport->queue_redraw();
 		} break;
 		case SNAP_USE_PIXEL: {
 			int snap_mode = ci_manipulator->get_snap_mode() ^ CanvasItemManipulator::SNAP_PIXEL;
+			ci_manipulator->set_snap_mode(snap_mode);
 			int idx = snap_config_menu->get_popup()->get_item_index(SNAP_USE_PIXEL);
 			snap_config_menu->get_popup()->set_item_checked(idx, snap_mode & CanvasItemManipulator::SNAP_PIXEL);
 		} break;
@@ -3523,16 +3565,16 @@ Dictionary CanvasItemEditor::get_state() const {
 	state["primary_grid_step"] = primary_grid_step;
 	state["snap_rotation_offset"] = ci_manipulator->get_snap_rotation_offset();
 	state["snap_rotation_step"] = ci_manipulator->get_snap_rotation_step();
-	state["snap_scale_step"] = ci_manipulator->get_snap_rotation_step();
+	state["snap_scale_step"] = ci_manipulator->get_snap_scale_step();
 	state["smart_snap_active"] = ci_manipulator->is_smart_snap_enabled();
 	state["grid_snap_active"] = ci_manipulator->is_grid_snap_enabled();
 	int snap_mode = ci_manipulator->get_snap_mode();
-	state["snap_node_parent"] = snap_mode & CanvasItemManipulator::SNAP_NODE_PARENT;
-	state["snap_node_anchors"] = snap_mode & CanvasItemManipulator::SNAP_NODE_ANCHORS;
-	state["snap_node_sides"] = snap_mode & CanvasItemManipulator::SNAP_NODE_SIDES;
-	state["snap_node_center"] = snap_mode & CanvasItemManipulator::SNAP_NODE_CENTER;
-	state["snap_other_nodes"] = snap_mode & CanvasItemManipulator::SNAP_OTHER_NODES;
-	state["snap_guides"] = snap_mode & CanvasItemManipulator::SNAP_GUIDES;
+	state["snap_node_parent"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_NODE_PARENT);
+	state["snap_node_anchors"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_NODE_ANCHORS);
+	state["snap_node_sides"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_NODE_SIDES);
+	state["snap_node_center"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_NODE_CENTER);
+	state["snap_other_nodes"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_OTHER_NODES);
+	state["snap_guides"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_GUIDES);
 	state["grid_visibility"] = grid_visibility;
 	state["show_origin"] = show_origin;
 	state["show_viewport"] = show_viewport;
@@ -3549,7 +3591,7 @@ Dictionary CanvasItemEditor::get_state() const {
 	state["snap_rotation"] = ci_manipulator->is_snap_rotation_enabled();
 	state["snap_scale"] = ci_manipulator->is_snap_scale_enabled();
 	state["snap_relative"] = ci_manipulator->is_snap_relative_enabled();
-	state["snap_pixel"] = snap_mode & CanvasItemManipulator::SNAP_PIXEL;
+	state["snap_pixel"] = static_cast<bool>(snap_mode & CanvasItemManipulator::SNAP_PIXEL);
 	return state;
 }
 
@@ -3616,45 +3658,51 @@ void CanvasItemEditor::set_state(const Dictionary &p_state) {
 	}
 
 	if (state.has("snap_node_parent")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_node_parent"];
+		int val = static_cast<int>(state["snap_node_parent"]) * CanvasItemManipulator::SNAP_NODE_PARENT;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_NODE_PARENT) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_PARENT);
-		smartsnap_config_popup->set_item_checked(idx, snap_mode);
+		smartsnap_config_popup->set_item_checked(idx, state["snap_node_parent"]);
 	}
 
 	if (state.has("snap_node_anchors")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_node_anchors"];
+		int val = static_cast<int>(state["snap_node_anchors"]) * CanvasItemManipulator::SNAP_NODE_ANCHORS;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_NODE_ANCHORS) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_ANCHORS);
-		smartsnap_config_popup->set_item_checked(idx, snap_mode);
+		smartsnap_config_popup->set_item_checked(idx, state["snap_node_anchors"]);
 	}
 
 	if (state.has("snap_node_sides")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_node_sides"];
+		int val = static_cast<int>(state["snap_node_sides"]) * CanvasItemManipulator::SNAP_NODE_SIDES;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_NODE_SIDES) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_SIDES);
-		smartsnap_config_popup->set_item_checked(idx, snap_mode);
+		smartsnap_config_popup->set_item_checked(idx, state["snap_node_sides"]);
 	}
 
 	if (state.has("snap_node_center")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_node_center"];
+		int val = static_cast<int>(state["snap_node_center"]) * CanvasItemManipulator::SNAP_NODE_CENTER;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_NODE_CENTER) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = smartsnap_config_popup->get_item_index(SNAP_USE_NODE_CENTER);
-		smartsnap_config_popup->set_item_checked(idx, snap_mode);
+		smartsnap_config_popup->set_item_checked(idx, state["snap_node_center"]);
 	}
 
 	if (state.has("snap_other_nodes")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_other_nodes"];
+		int val = static_cast<int>(state["snap_other_nodes"]) * CanvasItemManipulator::SNAP_OTHER_NODES;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_OTHER_NODES) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = smartsnap_config_popup->get_item_index(SNAP_USE_OTHER_NODES);
-		smartsnap_config_popup->set_item_checked(idx, snap_mode);
+		smartsnap_config_popup->set_item_checked(idx, state["snap_other_nodes"]);
 	}
 
 	if (state.has("snap_guides")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_guides"];
+		int val = static_cast<int>(state["snap_guides"]) * CanvasItemManipulator::SNAP_GUIDES;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_GUIDES) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = smartsnap_config_popup->get_item_index(SNAP_USE_GUIDES);
-		smartsnap_config_popup->set_item_checked(idx, snap_mode);
+		smartsnap_config_popup->set_item_checked(idx, state["snap_guides"]);
 	}
 
 	if (state.has("grid_visibility")) {
@@ -3755,10 +3803,11 @@ void CanvasItemEditor::set_state(const Dictionary &p_state) {
 	}
 
 	if (state.has("snap_pixel")) {
-		bool snap_mode = ci_manipulator->get_snap_mode() | (int)state["snap_pixel"];
+		int val = static_cast<int>(state["snap_pixel"]) * CanvasItemManipulator::SNAP_PIXEL;
+		int snap_mode = (ci_manipulator->get_snap_mode() & ~CanvasItemManipulator::SNAP_PIXEL) | val;
 		ci_manipulator->set_snap_mode(snap_mode);
 		int idx = snap_config_menu->get_popup()->get_item_index(SNAP_USE_PIXEL);
-		snap_config_menu->get_popup()->set_item_checked(idx, snap_mode);
+		snap_config_menu->get_popup()->set_item_checked(idx, state["snap_pixel"]);
 	}
 
 	if (update_scrollbars) {
@@ -4029,8 +4078,8 @@ CanvasItemEditor::CanvasItemEditor() {
 
 	ci_manipulator.instantiate();
 	ci_manipulator->set_editor_mode_enabled(true);
+	ci_manipulator->set_local_space_enabled(true);
 	ci_manipulator->set_scale(EDSCALE);
-	ci_manipulator->set_drag_threshold(8);
 	// Enable pixel snapping even if pixel snap rendering is disabled in the Project Settings.
 	// This results in crisper visuals by preventing 2D nodes from being placed at subpixel coordinates.
 	ci_manipulator->set_snap_mode(SNAP_NODE_PARENT | SNAP_NODE_ANCHORS | SNAP_NODE_SIDES | SNAP_NODE_CENTER | SNAP_OTHER_NODES | SNAP_GUIDES | SNAP_PIXEL);
@@ -4471,7 +4520,7 @@ void CanvasItemEditorPlugin::edit(Object *p_object) {
 }
 
 bool CanvasItemEditorPlugin::handles(Object *p_object) const {
-	return Object::cast_to<CanvasItem>(p_object);
+	return Object::cast_to<CanvasItem>(p_object) != nullptr || Object::cast_to<CanvasLayer>(p_object) != nullptr || Object::cast_to<Window>(p_object) != nullptr;
 }
 
 void CanvasItemEditorPlugin::make_visible(bool p_visible) {
@@ -4726,11 +4775,7 @@ bool CanvasItemEditorViewport::_create_instance(Node *p_parent, const String &p_
 	if (instance_ci) {
 		Vector2 target_pos = canvas_item_editor->get_canvas_transform().affine_inverse().xform(p_point);
 		target_pos = canvas_item_editor->get_canvas_item_manipulator()->snap_point(target_pos);
-
-		CanvasItem *parent_ci = Object::cast_to<CanvasItem>(p_parent);
-		if (parent_ci) {
-			target_pos = parent_ci->get_global_transform_with_canvas().affine_inverse().xform(target_pos);
-		}
+		target_pos = get_parent_screen_transform(p_parent).affine_inverse().xform(target_pos);
 		// Preserve instance position of the original scene.
 		target_pos += instance_ci->_edit_get_position();
 
