@@ -53,6 +53,44 @@ def _which(name, run_env):
     return shutil.which(name, path=run_env.get("PATH") if run_env else None)
 
 
+def _is_msys_perl(path):
+    # Git Bash and MSYS perl rewrite FindBin to the build directory, so an
+    # out-of-tree Configure cannot see OpenSSL::fallback in the source tree.
+    norm = path.replace("/", "\\").lower()
+    return any(
+        part in norm
+        for part in (
+            "\\git\\usr\\bin\\",
+            "\\msys64\\usr\\bin\\",
+            "\\msys32\\usr\\bin\\",
+            "\\msys2\\usr\\bin\\",
+        )
+    )
+
+
+def _find_perl(run_env):
+    if os.name != "nt":
+        found = _which("perl", run_env)
+        if not found:
+            raise RuntimeError("perl is required to build OpenSSL for %s." % env["platform"])
+        return found
+    candidates = [r"C:\Strawberry\perl\bin\perl.exe"]
+    for folder in (run_env or os.environ).get("PATH", "").split(os.pathsep):
+        candidates.append(os.path.join(folder, "perl.exe"))
+    seen = set()
+    for candidate in candidates:
+        if not os.path.isfile(candidate) or _is_msys_perl(candidate):
+            continue
+        key = os.path.normcase(os.path.abspath(candidate))
+        if key in seen:
+            continue
+        seen.add(key)
+        return candidate
+    raise RuntimeError(
+        "OpenSSL on Windows needs a native perl such as Strawberry Perl. Git's perl cannot configure an out-of-tree build."
+    )
+
+
 def _tool_path(key):
     if key not in env:
         return ""
@@ -340,20 +378,23 @@ def ensure_openssl():
     # Linux keeps the process environment so `config` sees the same compiler
     # the merged build did. Other targets get an explicit toolchain.
     run_env = None
+    perl = None
     if not spec["use_config_script"]:
         run_env = os.environ.copy()
         for key in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CPPFLAGS"):
             run_env.pop(key, None)
         run_env.update(spec["env_updates"])
-        if _which("perl", run_env) is None:
-            raise RuntimeError("perl is required to build OpenSSL for %s." % env["platform"])
+        perl = _find_perl(run_env)
+        # The generated makefile records this perl. Keep it ahead of Git and
+        # MSYS, which also ship a perl.exe that cannot see the source tree.
+        run_env["PATH"] = os.path.dirname(perl) + os.pathsep + run_env.get("PATH", "")
         if spec["target"] in ("VC-WIN64A", "VC-WIN32") and _which("nasm", run_env) is None:
             raise RuntimeError(
                 "NASM is required to build OpenSSL for x86 Windows. Install it from https://www.nasm.us/ and put nasm on PATH."
             )
         if spec["use_nmake"] and _which("nmake", run_env) is None:
             raise RuntimeError("nmake was not found. Build OpenSSL for MSVC from a Visual Studio developer prompt.")
-        cmd = ["perl", os.path.join(source_dir, "Configure"), spec["target"]] + args
+        cmd = [perl, os.path.join(source_dir, "Configure"), spec["target"]] + args
     else:
         cmd = [os.path.join(source_dir, "config")] + args
 
@@ -371,6 +412,9 @@ def ensure_openssl():
                 run_env = os.environ.copy()
             run_env["SHELL"] = r"C:\msys64\usr\bin\sh.exe"
             run_env["PATH"] = r"C:\msys64\usr\bin" + os.pathsep + run_env.get("PATH", "")
+            # MSYS usr\bin also contains perl.exe. The native perl must stay first.
+            if perl:
+                run_env["PATH"] = os.path.dirname(perl) + os.pathsep + run_env["PATH"]
         jobs = str(os.cpu_count() or 2)
         _run([make, "-j%s" % jobs], build_dir, run_env)
         _run([make, "install_sw"], build_dir, run_env)
