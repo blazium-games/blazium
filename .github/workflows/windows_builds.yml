@@ -276,11 +276,18 @@ jobs:
             Write-Error 'MSYS2 is required to build OpenSSL with MinGW.'
             exit 1
           }
-          # The base perl package does not ship Pod::Usage, which mkerr.pl loads.
-          & $pacman -Sy --noconfirm --needed make perl perl-Pod-Usage
+          # Pod::Usage ships inside the msys perl package (virtual perl-pod-usage).
+          # The runner's perl is older and does not include that module.
+          & $pacman -Sy --noconfirm --needed make perl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Join-Path $prefix 'perl.exe') -MPod::Usage -e "print qq{Pod::Usage ok`n}"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $perl = Join-Path $prefix 'perl.exe'
+          & $perl -MPod::Usage -e "exit 0"
+          if ($LASTEXITCODE -ne 0) {
+            & $pacman -S --noconfirm perl
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $perl -MPod::Usage -e "print qq{Pod::Usage ok`n}"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Setup MSVC for Xbox module
         if: matrix.xbox_module_test
