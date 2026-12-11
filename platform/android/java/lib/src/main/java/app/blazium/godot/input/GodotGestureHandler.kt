@@ -35,7 +35,7 @@ import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ScaleGestureDetector.OnScaleGestureListener
-import org.godotengine.godot.Godot
+import app.blazium.godot.Godot
 
 /**
  * Handles regular and scale gesture input related events for the [GodotView] view.
