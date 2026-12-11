@@ -272,25 +272,15 @@ jobs:
         run: |
           $prefix = 'C:\msys64\usr\bin'
           $pacman = Join-Path $prefix 'pacman.exe'
-          $missing = @()
-          foreach ($tool in @('make', 'perl')) {
-            if (-not (Test-Path (Join-Path $prefix "$tool.exe"))) { $missing += $tool }
-          }
-          if ($missing.Count -eq 0) {
-            Write-Host "Using $prefix"
-            exit 0
-          }
           if (-not (Test-Path $pacman)) {
-            Write-Error "MSYS2 is required to build OpenSSL with MinGW. Missing: $($missing -join ', ')."
+            Write-Error 'MSYS2 is required to build OpenSSL with MinGW.'
             exit 1
           }
-          & $pacman -Sy --noconfirm --needed @missing
-          foreach ($tool in $missing) {
-            if (-not (Test-Path (Join-Path $prefix "$tool.exe"))) {
-              Write-Error "$tool.exe was not installed."
-              exit 1
-            }
-          }
+          # The base perl package does not ship Pod::Usage, which mkerr.pl loads.
+          & $pacman -Sy --noconfirm --needed make perl perl-Pod-Usage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $prefix 'perl.exe') -MPod::Usage -e "print qq{Pod::Usage ok`n}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Setup MSVC for Xbox module
         if: matrix.xbox_module_test

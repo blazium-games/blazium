@@ -155,6 +155,12 @@ def _variant():
 
 
 def _find_make(run_env):
+    # OpenSSL's MinGW makefile is a Unix makefile. The make.exe next to the
+    # MinGW gcc is mingw32-make, and it cannot run that makefile.
+    if os.name == "nt" and not env.msvc:
+        msys_make = r"C:\msys64\usr\bin\make.exe"
+        if os.path.isfile(msys_make):
+            return msys_make
     for name in ("make", "gmake"):
         found = _which(name, run_env)
         if found:
