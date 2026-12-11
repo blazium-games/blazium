@@ -264,24 +264,32 @@ jobs:
           & $nasm.Source -v
           Split-Path $nasm.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      # MinGW OpenSSL uses a Unix makefile. The runner's gcc is not paired with GNU make on PATH.
-      - name: Install GNU make for MinGW OpenSSL
+      # MinGW OpenSSL uses an MSYS makefile and MSYS perl. Strawberry Perl
+      # refuses the mingw64 target, and Git's perl path contains spaces.
+      - name: Install MSYS2 make and perl for MinGW OpenSSL
         if: matrix.compiler == 'gcc'
         shell: pwsh
         run: |
-          $make = 'C:\msys64\usr\bin\make.exe'
-          if (Test-Path $make) {
-            Write-Host "Using $make"
+          $prefix = 'C:\msys64\usr\bin'
+          $pacman = Join-Path $prefix 'pacman.exe'
+          $missing = @()
+          foreach ($tool in @('make', 'perl')) {
+            if (-not (Test-Path (Join-Path $prefix "$tool.exe"))) { $missing += $tool }
+          }
+          if ($missing.Count -eq 0) {
+            Write-Host "Using $prefix"
             exit 0
           }
-          if (-not (Test-Path 'C:\msys64\usr\bin\pacman.exe')) {
-            Write-Error 'MSYS2 is required to build OpenSSL with MinGW, and make.exe was not found.'
+          if (-not (Test-Path $pacman)) {
+            Write-Error "MSYS2 is required to build OpenSSL with MinGW. Missing: $($missing -join ', ')."
             exit 1
           }
-          & 'C:\msys64\usr\bin\pacman.exe' -Sy --noconfirm --needed make
-          if (-not (Test-Path $make)) {
-            Write-Error 'GNU make was not installed.'
-            exit 1
+          & $pacman -Sy --noconfirm --needed @missing
+          foreach ($tool in $missing) {
+            if (-not (Test-Path (Join-Path $prefix "$tool.exe"))) {
+              Write-Error "$tool.exe was not installed."
+              exit 1
+            }
           }
 
       - name: Setup MSVC for Xbox module

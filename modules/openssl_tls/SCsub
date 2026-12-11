@@ -68,27 +68,61 @@ def _is_msys_perl(path):
     )
 
 
-def _find_perl(run_env):
-    if os.name != "nt":
-        found = _which("perl", run_env)
-        if not found:
-            raise RuntimeError("perl is required to build OpenSSL for %s." % env["platform"])
-        return found
-    candidates = [r"C:\Strawberry\perl\bin\perl.exe"]
+def _perl_candidates(run_env, extra):
+    candidates = list(extra)
     for folder in (run_env or os.environ).get("PATH", "").split(os.pathsep):
         candidates.append(os.path.join(folder, "perl.exe"))
+    return candidates
+
+
+def _first_perl(candidates, want_msys):
     seen = set()
     for candidate in candidates:
-        if not os.path.isfile(candidate) or _is_msys_perl(candidate):
+        if not os.path.isfile(candidate) or _is_msys_perl(candidate) != want_msys:
             continue
         key = os.path.normcase(os.path.abspath(candidate))
         if key in seen:
             continue
         seen.add(key)
         return candidate
-    raise RuntimeError(
-        "OpenSSL on Windows needs a native perl such as Strawberry Perl. Git's perl cannot configure an out-of-tree build."
+    return None
+
+
+def _find_perl(run_env):
+    if os.name != "nt":
+        found = _which("perl", run_env)
+        if not found:
+            raise RuntimeError("perl is required to build OpenSSL for %s." % env["platform"])
+        return found
+    found = _first_perl(
+        _perl_candidates(run_env, [r"C:\Strawberry\perl\bin\perl.exe"]),
+        want_msys=False,
     )
+    if found:
+        return found
+    raise RuntimeError(
+        "OpenSSL's Visual C++ build needs a native perl such as Strawberry Perl. Git's perl cannot configure an out-of-tree build."
+    )
+
+
+def _find_msys_perl(run_env):
+    # mingw64 rejects Strawberry Perl because it does not emit Unix paths.
+    # Git's perl does, but only when Configure is a path it can resolve.
+    found = _first_perl(
+        _perl_candidates(
+            run_env,
+            [
+                # Prefer MSYS2. Git's perl lives under "Program Files" and the
+                # generated makefile does not quote $(PERL).
+                r"C:\msys64\usr\bin\perl.exe",
+                r"C:\Program Files\Git\usr\bin\perl.exe",
+            ],
+        ),
+        want_msys=True,
+    )
+    if found:
+        return found
+    raise RuntimeError("OpenSSL's MinGW build needs MSYS perl from Git for Windows or MSYS2.")
 
 
 def _tool_path(key):
@@ -384,17 +418,26 @@ def ensure_openssl():
         for key in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CPPFLAGS"):
             run_env.pop(key, None)
         run_env.update(spec["env_updates"])
-        perl = _find_perl(run_env)
-        # The generated makefile records this perl. Keep it ahead of Git and
-        # MSYS, which also ship a perl.exe that cannot see the source tree.
-        run_env["PATH"] = os.path.dirname(perl) + os.pathsep + run_env.get("PATH", "")
+        configure = os.path.join(source_dir, "Configure")
+        if os.name == "nt" and not spec["use_nmake"]:
+            # MinGW and other Unix-style targets need MSYS perl. A relative
+            # Configure path keeps FindBin in the source tree; a Windows path
+            # makes Git's perl look in the build directory instead.
+            perl = _find_msys_perl(run_env)
+            configure = os.path.relpath(configure, build_dir).replace("\\", "/")
+        else:
+            perl = _find_perl(run_env)
+            # Only the Visual C++ build may put its perl directory first.
+            # On Unix that directory is /usr/bin, which would hide the NDK clang.
+            if os.name == "nt":
+                run_env["PATH"] = os.path.dirname(perl) + os.pathsep + run_env.get("PATH", "")
         if spec["target"] in ("VC-WIN64A", "VC-WIN32") and _which("nasm", run_env) is None:
             raise RuntimeError(
                 "NASM is required to build OpenSSL for x86 Windows. Install it from https://www.nasm.us/ and put nasm on PATH."
             )
         if spec["use_nmake"] and _which("nmake", run_env) is None:
             raise RuntimeError("nmake was not found. Build OpenSSL for MSVC from a Visual Studio developer prompt.")
-        cmd = [perl, os.path.join(source_dir, "Configure"), spec["target"]] + args
+        cmd = [perl, configure, spec["target"]] + args
     else:
         cmd = [os.path.join(source_dir, "config")] + args
 
