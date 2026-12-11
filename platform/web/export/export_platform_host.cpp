@@ -350,7 +350,7 @@ Error EditorExportPlatformHost::run(const Ref<EditorExportPreset> &p_preset, int
 	return EditorExportPlatformWeb::run(p_preset, p_option, p_debug_flags);
 }
 
-Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags) {
+Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify) {
 	if (folder) {
 		return export_folder(p_preset, p_debug, p_path, p_flags);
 	}
@@ -376,7 +376,7 @@ Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_
 		return glue_err;
 	}
 
-	Error err = EditorExportPlatformWeb::export_project(p_preset, p_debug, html_path, p_flags);
+	Error err = EditorExportPlatformWeb::export_project(p_preset, p_debug, html_path, p_flags, p_notify);
 	if (err != OK) {
 		return err;
 	}
