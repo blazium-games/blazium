@@ -16,7 +16,7 @@ jobs:
   ios-template:
     runs-on: macos-15
     name: Template (target=template_release)
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout

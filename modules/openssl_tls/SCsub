@@ -4,7 +4,9 @@ from misc.utility.scons_hints import *
 
 import hashlib
 import os
+import shutil
 import subprocess
+import sys
 import urllib.request
 
 Import("env")
@@ -12,6 +14,7 @@ Import("env_modules")
 
 # Upstream release that implements TLS 1.3 and DTLS 1.3 group X25519MLKEM768.
 # Checksum from openssl-4.1.0.tar.gz.sha256 published with the release.
+# The tarball is downloaded at build time and is not vendored into the engine.
 OPENSSL_VERSION = "4.1.0"
 OPENSSL_SHA256 = "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd"
 OPENSSL_URL = "https://github.com/openssl/openssl/releases/download/openssl-%s/openssl-%s.tar.gz" % (
@@ -22,10 +25,6 @@ OPENSSL_URL = "https://github.com/openssl/openssl/releases/download/openssl-%s/o
 openssl_root = Dir("#thirdparty/openssl").abspath
 tarball = os.path.join(openssl_root, "openssl-%s.tar.gz" % OPENSSL_VERSION)
 source_dir = os.path.join(openssl_root, "openssl-%s" % OPENSSL_VERSION)
-prefix = os.path.join(openssl_root, "install")
-lib_dir = os.path.join(prefix, "lib")
-include_dir = os.path.join(prefix, "include")
-libssl = os.path.join(lib_dir, "libssl.a")
 
 
 def _sha256(path):
@@ -36,42 +35,377 @@ def _sha256(path):
     return digest.hexdigest()
 
 
-def ensure_openssl():
-    if os.path.exists(libssl):
-        return
+def _rmtree(path):
+    def _onerror(function, target, _exc_info):
+        os.chmod(target, 0o700)
+        function(target)
+
+    shutil.rmtree(path, onerror=_onerror)
+
+
+def _run(cmd, cwd, run_env):
+    print(" ".join(cmd))
+    sys.stdout.flush()
+    subprocess.check_call(cmd, cwd=cwd, env=run_env)
+
+
+def _which(name, run_env):
+    return shutil.which(name, path=run_env.get("PATH") if run_env else None)
+
+
+def _tool_path(key):
+    if key not in env:
+        return ""
+    return env.subst(str(env[key])).strip()
+
+
+def _assignment(name, value):
+    return "%s=%s" % (name, value.replace("\\", "/"))
+
+
+def _variant():
+    platform = env["platform"]
+    arch = env["arch"]
+    if platform == "windows":
+        if env.msvc:
+            tool = "clang-cl" if env.get("use_llvm") else "msvc"
+        else:
+            tool = "mingw-clang" if env.get("use_llvm") else "mingw"
+    elif platform == "ios":
+        tool = "simulator" if env.get("ios_simulator") else "device"
+    elif platform == "macos" and env.get("osxcross"):
+        tool = "osxcross"
+    elif platform == "android":
+        tool = "ndk" + str(env.get("ndk_platform", "android-21")).split("-")[-1]
+    else:
+        tool = "native"
+    return "%s-%s-%s" % (platform, arch, tool)
+
+
+def _find_make(run_env):
+    for name in ("make", "gmake"):
+        found = _which(name, run_env)
+        if found:
+            return found
+    siblings = []
+    if os.name == "nt":
+        siblings.extend(
+            [
+                r"C:\msys64\usr\bin\make.exe",
+                r"C:\msys64\mingw64\bin\mingw32-make.exe",
+            ]
+        )
+        for compiler in ("gcc", "clang"):
+            cc = _which(compiler, run_env)
+            if cc:
+                folder = os.path.dirname(cc)
+                siblings.append(os.path.join(folder, "make.exe"))
+                siblings.append(os.path.join(folder, "mingw32-make.exe"))
+    for candidate in siblings:
+        if os.path.isfile(candidate):
+            return candidate
+    raise RuntimeError("GNU make is required to build OpenSSL, and it was not found on PATH.")
+
+
+def _ensure_source():
     os.makedirs(openssl_root, exist_ok=True)
     if not os.path.exists(tarball):
         print("Downloading OpenSSL %s" % OPENSSL_VERSION)
+        sys.stdout.flush()
         urllib.request.urlretrieve(OPENSSL_URL, tarball)
     actual = _sha256(tarball)
     if actual != OPENSSL_SHA256:
         raise RuntimeError("OpenSSL tarball checksum mismatch: %s" % actual)
-    if not os.path.isdir(source_dir):
-        subprocess.check_call(["tar", "-xzf", tarball, "-C", openssl_root])
-    subprocess.check_call(
-        [
-            "./config",
-            "no-shared",
-            "no-tests",
-            "no-docs",
-            "-fPIC",
-            "--prefix=%s" % prefix,
-            "--libdir=lib",
-        ],
-        cwd=source_dir,
-    )
-    jobs = str(os.cpu_count() or 2)
-    subprocess.check_call(["make", "-j%s" % jobs], cwd=source_dir)
-    subprocess.check_call(["make", "install_sw"], cwd=source_dir)
+    configure = os.path.join(source_dir, "Configure")
+    # An in-source Makefile would poison every later architecture. The Linux
+    # build used to configure in the source tree; keep that tree pristine.
+    dirty = os.path.isfile(os.path.join(source_dir, "Makefile")) or os.path.isfile(os.path.join(source_dir, "makefile"))
+    if os.path.isfile(configure) and not dirty:
+        return
+    if os.path.isdir(source_dir):
+        _rmtree(source_dir)
+    subprocess.check_call(["tar", "-xzf", tarball, "-C", openssl_root])
+    if not os.path.isfile(configure):
+        raise RuntimeError("OpenSSL source did not contain Configure after extract.")
 
 
-ensure_openssl()
+def _ndk_bin(ndk):
+    prebuilt = os.path.join(ndk, "toolchains", "llvm", "prebuilt")
+    if sys.platform.startswith("linux"):
+        candidates = ["linux-x86_64"]
+    elif sys.platform.startswith("darwin"):
+        candidates = ["darwin-x86_64", "darwin-arm64"]
+    elif sys.platform.startswith("win"):
+        candidates = ["windows-x86_64", "windows-x86"]
+    else:
+        candidates = []
+    for name in candidates:
+        path = os.path.join(prebuilt, name, "bin")
+        if os.path.isdir(path):
+            return path
+    raise RuntimeError("Could not find the NDK LLVM toolchain under %s." % prebuilt)
 
-license_src = os.path.join(source_dir, "LICENSE.txt")
-if os.path.isfile(license_src):
-    import shutil
 
-    shutil.copy(license_src, os.path.join(prefix, "LICENSE.OpenSSL.txt"))
+def _windows_spec():
+    arch = env["arch"]
+    llvm = bool(env.get("use_llvm"))
+    extra = []
+    if env.msvc:
+        if arch == "x86_64":
+            target = "VC-WIN64A"
+        elif arch == "x86_32":
+            target = "VC-WIN32"
+        elif arch == "arm64":
+            target = "VC-CLANG-WIN64-CLANGASM-ARM" if llvm else "VC-WIN64-ARM"
+            llvm = False
+        elif arch == "arm32":
+            target = "VC-WIN32-ARM"
+            llvm = False
+        else:
+            raise RuntimeError("OpenSSL has no Visual C++ target for Windows arch %s." % arch)
+        if llvm:
+            extra.append("CC=clang-cl")
+        # nmake dependency scanning dominates a one-shot static build.
+        extra.append("no-makedepend")
+        return {"target": target, "extra_args": extra, "use_nmake": True}
+
+    if arch == "x86_64":
+        target = "mingw64"
+    elif arch == "x86_32":
+        target = "mingw"
+    elif arch == "arm64":
+        target = "mingwarm64"
+    else:
+        raise RuntimeError("OpenSSL has no MinGW target for Windows arch %s." % arch)
+    for key in ("CC", "AR", "RANLIB"):
+        tool = _tool_path(key)
+        base = os.path.basename(tool).lower()
+        if tool and base not in ("gcc", "gcc.exe", "ar", "ar.exe", "ranlib", "ranlib.exe", "cc", "cc.exe"):
+            extra.append(_assignment(key, tool))
+    return {"target": target, "extra_args": extra, "use_nmake": False}
+
+
+def _macos_spec():
+    arch = env["arch"]
+    if arch == "arm64":
+        target = "darwin64-arm64"
+        extra = ["-mmacosx-version-min=11.0"]
+    elif arch == "x86_64":
+        target = "darwin64-x86_64"
+        extra = ["-mmacosx-version-min=10.13"]
+    else:
+        raise RuntimeError("OpenSSL has no macOS target for arch %s." % arch)
+    extra.append("-fPIC")
+    if env.get("osxcross"):
+        cc = _tool_path("CC")
+        if cc:
+            extra.append(_assignment("CC", cc))
+        cxx = _tool_path("CXX")
+        if cxx:
+            extra.append(_assignment("CXX", cxx))
+    return {"target": target, "extra_args": extra, "use_nmake": False, "env_updates": {}}
+
+
+def _ios_spec():
+    arch = env["arch"]
+    simulator = bool(env.get("ios_simulator", False))
+    updates = {}
+    if simulator and arch == "arm64":
+        target = "iossimulator-arm64-xcrun"
+        extra = ["-mios-simulator-version-min=12.0"]
+    elif simulator and arch == "x86_64":
+        target = "iossimulator-x86_64-xcrun"
+        extra = ["-mios-simulator-version-min=12.0"]
+    elif arch == "arm64" and not simulator:
+        target = "ios64-xcrun"
+        extra = ["-miphoneos-version-min=12.0"]
+    else:
+        raise RuntimeError("OpenSSL has no iOS target for arch %s (simulator=%s)." % (arch, simulator))
+    extra.append("-fPIC")
+    if env.get("osxcross"):
+        if simulator:
+            raise RuntimeError("The iOS simulator OpenSSL build needs Xcode xcrun.")
+        sdk = env.subst(str(env.get("IOS_SDK_PATH", ""))).strip()
+        toolchain = env.subst(str(env.get("IOS_TOOLCHAIN_PATH", ""))).strip()
+        if not sdk or not toolchain:
+            raise RuntimeError("The iOS OpenSSL cross build needs IOS_SDK_PATH and IOS_TOOLCHAIN_PATH.")
+        sdk_name = os.path.basename(sdk.rstrip("\\/"))
+        sdks_dir = os.path.dirname(sdk)
+        cross_top = os.path.dirname(sdks_dir) if os.path.basename(sdks_dir) == "SDKs" else sdks_dir
+        updates["CROSS_TOP"] = cross_top
+        updates["CROSS_SDK"] = sdk_name
+        updates["CROSS_COMPILE"] = os.path.join(toolchain, "usr", "bin") + os.sep
+        target = "ios64-cross"
+    return {"target": target, "extra_args": extra, "use_nmake": False, "env_updates": updates}
+
+
+def _android_spec():
+    targets = {
+        "arm64": "android-arm64",
+        "arm32": "android-arm",
+        "x86_64": "android-x86_64",
+        "x86_32": "android-x86",
+    }
+    arch = env["arch"]
+    if arch not in targets:
+        raise RuntimeError("OpenSSL has no Android target for arch %s." % arch)
+    ndk = str(env.get("ANDROID_NDK_ROOT", ""))
+    if not ndk or not os.path.isdir(ndk):
+        raise RuntimeError("ANDROID_NDK_ROOT is not set. OpenSSL for Android is built with the NDK.")
+    api = str(env.get("ndk_platform", "android-21")).split("-")[-1]
+    extra = ["-fPIC", "-D__ANDROID_API__=%s" % api]
+    if arch == "arm64":
+        # Same Cortex-A53 workaround the Android platform passes to the engine.
+        extra.append("-mfix-cortex-a53-835769")
+    if arch == "x86_32":
+        extra.append("-mstackrealign")
+    bin_dir = _ndk_bin(ndk)
+    path = bin_dir + os.pathsep + os.environ.get("PATH", "")
+    return {
+        "target": targets[arch],
+        "extra_args": extra,
+        "use_nmake": False,
+        "env_updates": {"ANDROID_NDK_ROOT": ndk, "PATH": path},
+    }
+
+
+def _spec():
+    platform = env["platform"]
+    if platform == "linuxbsd":
+        # Same arguments as the merged Linux build. `config` picks the host
+        # target, including the assembler, instead of a hardcoded name.
+        return {
+            "use_config_script": True,
+            "target": None,
+            "extra_args": ["-fPIC"],
+            "use_nmake": False,
+            "env_updates": {},
+        }
+    spec = {
+        "windows": _windows_spec,
+        "macos": _macos_spec,
+        "ios": _ios_spec,
+        "android": _android_spec,
+    }[platform]()
+    spec["use_config_script"] = False
+    spec.setdefault("env_updates", {})
+    # The engine only links the static libraries. Skipping the openssl CLI
+    # avoids a MinGW windres dependency and shortens the single-threaded
+    # Visual C++ build. Linux still builds the same way it did before.
+    spec["extra_args"] = ["no-apps"] + spec["extra_args"]
+    return spec
+
+
+def _find_lib_dir(prefix):
+    found = []
+    for root, _dirs, files in os.walk(prefix):
+        if "libssl.a" in files or "libssl.lib" in files:
+            found.append(root)
+    if not found:
+        raise RuntimeError("OpenSSL install at %s did not produce libssl." % prefix)
+    found.sort(key=lambda path: (len(path), path))
+    return found[0]
+
+
+def _install_ready(prefix):
+    marker = os.path.join(prefix, "libdir.txt")
+    header = os.path.join(prefix, "include", "openssl", "ssl.h")
+    if not os.path.isfile(marker) or not os.path.isfile(header):
+        return None
+    lib_dir = open(marker, encoding="utf-8").read().strip()
+    if os.path.isfile(os.path.join(lib_dir, "libssl.a")) or os.path.isfile(os.path.join(lib_dir, "libssl.lib")):
+        return lib_dir
+    return None
+
+
+def ensure_openssl():
+    spec = _spec()
+    tag = _variant()
+    prefix = os.path.join(openssl_root, "install-" + tag)
+    lib_dir = _install_ready(prefix)
+    if lib_dir:
+        return lib_dir, os.path.join(prefix, "include")
+
+    _ensure_source()
+    build_dir = os.path.join(openssl_root, "build-" + tag)
+    if os.path.isdir(build_dir):
+        _rmtree(build_dir)
+    os.makedirs(build_dir, exist_ok=True)
+
+    prefix_arg = prefix.replace("\\", "/")
+    args = ["no-shared", "no-tests", "no-docs"]
+    args.extend(spec["extra_args"])
+    args.extend(["--prefix=%s" % prefix_arg, "--libdir=lib"])
+
+    # Linux keeps the process environment so `config` sees the same compiler
+    # the merged build did. Other targets get an explicit toolchain.
+    run_env = None
+    if not spec["use_config_script"]:
+        run_env = os.environ.copy()
+        for key in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CPPFLAGS"):
+            run_env.pop(key, None)
+        run_env.update(spec["env_updates"])
+        if _which("perl", run_env) is None:
+            raise RuntimeError("perl is required to build OpenSSL for %s." % env["platform"])
+        if spec["target"] in ("VC-WIN64A", "VC-WIN32") and _which("nasm", run_env) is None:
+            raise RuntimeError(
+                "NASM is required to build OpenSSL for x86 Windows. Install it from https://www.nasm.us/ and put nasm on PATH."
+            )
+        if spec["use_nmake"] and _which("nmake", run_env) is None:
+            raise RuntimeError("nmake was not found. Build OpenSSL for MSVC from a Visual Studio developer prompt.")
+        cmd = ["perl", os.path.join(source_dir, "Configure"), spec["target"]] + args
+    else:
+        cmd = [os.path.join(source_dir, "config")] + args
+
+    print("Building OpenSSL %s (%s)" % (OPENSSL_VERSION, tag))
+    _run(cmd, build_dir, run_env)
+    if spec["use_nmake"]:
+        _run(["nmake"], build_dir, run_env)
+        _run(["nmake", "install_sw"], build_dir, run_env)
+    else:
+        make_env = run_env if run_env is not None else os.environ.copy()
+        make = _find_make(make_env)
+        # MSYS make looks for a Unix shell. Point it at MSYS sh when that is the make we found.
+        if os.name == "nt" and "msys64" in make.replace("\\", "/").lower():
+            if run_env is None:
+                run_env = os.environ.copy()
+            run_env["SHELL"] = r"C:\msys64\usr\bin\sh.exe"
+            run_env["PATH"] = r"C:\msys64\usr\bin" + os.pathsep + run_env.get("PATH", "")
+        jobs = str(os.cpu_count() or 2)
+        _run([make, "-j%s" % jobs], build_dir, run_env)
+        _run([make, "install_sw"], build_dir, run_env)
+
+    lib_dir = _find_lib_dir(prefix)
+    header = os.path.join(prefix, "include", "openssl", "ssl.h")
+    if not os.path.isfile(header):
+        raise RuntimeError("OpenSSL headers were not installed at %s." % header)
+    with open(os.path.join(prefix, "libdir.txt"), "w", encoding="utf-8") as handle:
+        handle.write(lib_dir)
+
+    license_src = os.path.join(source_dir, "LICENSE.txt")
+    if os.path.isfile(license_src):
+        shutil.copy(license_src, os.path.join(prefix, "LICENSE.OpenSSL.txt"))
+    return lib_dir, os.path.join(prefix, "include")
+
+
+def _system_libs():
+    platform = env["platform"]
+    if platform == "linuxbsd":
+        return ["pthread", "dl"]
+    if platform == "windows":
+        # Union of the Visual C++ and MinGW ex_libs from OpenSSL 4.1.
+        # bcrypt is also pulled in by a pragma comment on MSVC.
+        return ["ws2_32", "gdi32", "advapi32", "crypt32", "user32", "bcrypt"]
+    if platform == "android":
+        libs = ["dl", "m"]
+        if env["arch"] in ("arm32", "x86_32"):
+            libs.append("atomic")
+        return libs
+    # macOS and iOS resolve pthread and dl from libSystem.
+    return []
+
+
+lib_dir, include_dir = ensure_openssl()
 
 env_openssl = env_modules.Clone()
 env_openssl.Prepend(CPPPATH=[include_dir])
@@ -86,9 +420,13 @@ if env["builtin_mbedtls"]:
     mbedtls_config = f"<{mbedtls_config}>" if env["ninja"] and env.msvc else f'\\"{mbedtls_config}\\"'
     env_openssl.Append(CPPDEFINES=[("MBEDTLS_CONFIG_FILE", mbedtls_config)])
 # Static libssl must be linked into the engine binary, not only the module objects.
-env.Prepend(LIBS=["ssl", "crypto"])
+if os.path.isfile(os.path.join(lib_dir, "libssl.lib")):
+    env.Prepend(LIBS=["libssl", "libcrypto"])
+else:
+    env.Prepend(LIBS=["ssl", "crypto"])
 env.Prepend(LIBPATH=[lib_dir])
-env.Append(LIBS=["pthread", "dl"])
+for _lib in _system_libs():
+    env.Append(LIBS=[_lib])
 
 module_obj = []
 env_openssl.add_source_files(module_obj, "*.cpp")
