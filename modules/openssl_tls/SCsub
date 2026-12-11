@@ -536,7 +536,16 @@ if env["builtin_mbedtls"]:
     mbedtls_config = f"<{mbedtls_config}>" if env["ninja"] and env.msvc else f'\\"{mbedtls_config}\\"'
     env_openssl.Append(CPPDEFINES=[("MBEDTLS_CONFIG_FILE", mbedtls_config)])
 # Static libssl must be linked into the engine binary, not only the module objects.
-if os.path.isfile(os.path.join(lib_dir, "libssl.lib")):
+# iOS libtool takes LIBS as source files, and a short name is resolved next to
+# platform/ios/SCsub. Pass the built archives instead.
+if env["platform"] == "ios":
+    env.Prepend(
+        LIBS=[
+            env.File(os.path.join(lib_dir, "libssl.a")),
+            env.File(os.path.join(lib_dir, "libcrypto.a")),
+        ]
+    )
+elif os.path.isfile(os.path.join(lib_dir, "libssl.lib")):
     env.Prepend(LIBS=["libssl", "libcrypto"])
 else:
     env.Prepend(LIBS=["ssl", "crypto"])
