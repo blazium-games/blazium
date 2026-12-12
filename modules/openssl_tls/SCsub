@@ -35,6 +35,14 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+# ./config with no target selects the host ABI. A 32-bit Linux build needs a 32-bit
+# OpenSSL; otherwise ld skips the 64-bit libssl.a and fails with "cannot find -lssl".
+def _openssl_target_args():
+    if env["platform"] == "linuxbsd" and env["arch"] == "x86_32":
+        return ["linux-x86"]
+    return []
+
+
 def ensure_openssl():
     if os.path.exists(libssl):
         return
@@ -50,6 +58,7 @@ def ensure_openssl():
     subprocess.check_call(
         [
             "./config",
+            *_openssl_target_args(),
             "no-shared",
             "no-tests",
             "no-docs",
