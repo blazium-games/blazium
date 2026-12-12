@@ -76,17 +76,17 @@ void MiniGameApi<T>::bind_host_extra() {
 
 template <class T>
 void MiniGameApi<T>::login() {
-	this->host_call("login");
+	(void)this->host_call("login");
 }
 
 template <class T>
 void MiniGameApi<T>::check_session() {
-	this->host_call("checkSession");
+	(void)this->host_call("checkSession");
 }
 
 template <class T>
 void MiniGameApi<T>::get_profile() {
-	this->host_call("getProfile");
+	(void)this->host_call("getProfile");
 }
 
 template <class T>
@@ -94,7 +94,7 @@ void MiniGameApi<T>::set_storage(const String &p_key, const String &p_value) {
 	Dictionary args;
 	args["key"] = p_key;
 	args["value"] = p_value;
-	this->host_call("setStorage", args);
+	(void)this->host_call("setStorage", args);
 }
 
 template <class T>
@@ -108,31 +108,31 @@ template <class T>
 void MiniGameApi<T>::remove_storage(const String &p_key) {
 	Dictionary args;
 	args["key"] = p_key;
-	this->host_call("removeStorage", args);
+	(void)this->host_call("removeStorage", args);
 }
 
 template <class T>
 void MiniGameApi<T>::clear_storage() {
-	this->host_call("clearStorage");
+	(void)this->host_call("clearStorage");
 }
 
 template <class T>
 void MiniGameApi<T>::show_rewarded_ad(const String &p_ad_unit_id) {
 	Dictionary args;
 	args["adUnitId"] = p_ad_unit_id;
-	this->host_call("showRewardedAd", args);
+	(void)this->host_call("showRewardedAd", args);
 }
 
 template <class T>
 void MiniGameApi<T>::share(const Dictionary &p_payload) {
-	this->host_call("share", p_payload);
+	(void)this->host_call("share", p_payload);
 }
 
 template <class T>
 void MiniGameApi<T>::set_clipboard(const String &p_text) {
 	Dictionary args;
 	args["text"] = p_text;
-	this->host_call("setClipboard", args);
+	(void)this->host_call("setClipboard", args);
 }
 
 template <class T>
@@ -144,7 +144,7 @@ template <class T>
 void MiniGameApi<T>::show_toast(const String &p_message) {
 	Dictionary args;
 	args["message"] = p_message;
-	this->host_call("showToast", args);
+	(void)this->host_call("showToast", args);
 }
 
 template <class T>
@@ -152,7 +152,7 @@ void MiniGameApi<T>::show_modal(const String &p_title, const String &p_content) 
 	Dictionary args;
 	args["title"] = p_title;
 	args["content"] = p_content;
-	this->host_call("showModal", args);
+	(void)this->host_call("showModal", args);
 }
 
 template <class T>
@@ -169,7 +169,7 @@ template <class T>
 void MiniGameApi<T>::load_subpackage(const String &p_name) {
 	Dictionary args;
 	args["name"] = p_name;
-	this->host_call("loadSubpackage", args);
+	(void)this->host_call("loadSubpackage", args);
 }
 
 template <class T>
@@ -196,14 +196,14 @@ void MiniGameApi<T>::write_host_file(const String &p_path, const PackedByteArray
 	Dictionary args;
 	args["path"] = p_path;
 	args["data"] = p_data.is_empty() ? String() : CryptoCore::b64_encode_str(p_data.ptr(), p_data.size());
-	this->host_call("writeHostFile", args);
+	(void)this->host_call("writeHostFile", args);
 }
 
 template <class T>
 void MiniGameApi<T>::play_inner_audio(const String &p_path) {
 	Dictionary args;
 	args["path"] = p_path;
-	this->host_call("playInnerAudio", args);
+	(void)this->host_call("playInnerAudio", args);
 }
 
 WeChat::WeChat() {
@@ -216,7 +216,7 @@ void WeChat::_bind_methods() {
 }
 
 void WeChat::request_midas_payment(const Dictionary &p_options) {
-	host_call("requestMidasPayment", p_options);
+	(void)host_call("requestMidasPayment", p_options);
 }
 
 Douyin::Douyin() {
@@ -229,7 +229,7 @@ void Douyin::_bind_methods() {
 }
 
 void Douyin::request_game_payment(const Dictionary &p_options) {
-	host_call("requestGamePayment", p_options);
+	(void)host_call("requestGamePayment", p_options);
 }
 
 TikTok::TikTok() {

@@ -74,27 +74,27 @@ void YouTube::_on_audio(bool p_enabled) {
 }
 
 void YouTube::send_first_frame() {
-	host_call("firstFrame");
+	(void)host_call("firstFrame");
 }
 
 void YouTube::game_ready() {
-	host_call("gameReady");
+	(void)host_call("gameReady");
 }
 
 void YouTube::send_score(int p_score) {
 	Dictionary args;
 	args["score"] = p_score;
-	host_call("sendScore", args);
+	(void)host_call("sendScore", args);
 }
 
 void YouTube::save_data(const String &p_data) {
 	Dictionary args;
 	args["data"] = p_data;
-	host_call("saveData", args);
+	(void)host_call("saveData", args);
 }
 
 void YouTube::load_data() {
-	host_call("loadData");
+	(void)host_call("loadData");
 }
 
 String YouTube::get_language() {
@@ -136,13 +136,13 @@ Dictionary Telegram::get_safe_area() {
 }
 
 void Telegram::request_fullscreen() {
-	host_call("requestFullscreen");
+	(void)host_call("requestFullscreen");
 }
 
 void Telegram::send_data(const String &p_data) {
 	Dictionary args;
 	args["data"] = p_data;
-	host_call("sendData", args);
+	(void)host_call("sendData", args);
 }
 
 Reddit::Reddit() {
@@ -162,7 +162,7 @@ String Reddit::get_username() {
 void Reddit::submit_score(int p_score) {
 	Dictionary args;
 	args["score"] = p_score;
-	host_call("submitScore", args);
+	(void)host_call("submitScore", args);
 }
 
 Newgrounds::Newgrounds() {
@@ -179,27 +179,27 @@ void Newgrounds::_bind_methods() {
 }
 
 void Newgrounds::log_in() {
-	host_call("logIn");
+	(void)host_call("logIn");
 }
 
 void Newgrounds::unlock_medal(int p_id) {
 	Dictionary args;
 	args["id"] = p_id;
-	host_call("unlockMedal", args);
+	(void)host_call("unlockMedal", args);
 }
 
 void Newgrounds::submit_score(const String &p_board, int p_score) {
 	Dictionary args;
 	args["board"] = p_board;
 	args["score"] = p_score;
-	host_call("submitScore", args);
+	(void)host_call("submitScore", args);
 }
 
 void Newgrounds::cloud_save(const String &p_key, const String &p_value) {
 	Dictionary args;
 	args["key"] = p_key;
 	args["value"] = p_value;
-	host_call("cloudSave", args);
+	(void)host_call("cloudSave", args);
 }
 
 String Newgrounds::cloud_load(const String &p_key) {
@@ -222,19 +222,19 @@ void CrazyGames::_bind_methods() {
 }
 
 void CrazyGames::gameplay_start() {
-	host_call("gameplayStart");
+	(void)host_call("gameplayStart");
 }
 
 void CrazyGames::gameplay_stop() {
-	host_call("gameplayStop");
+	(void)host_call("gameplayStop");
 }
 
 void CrazyGames::request_midgame_ad() {
-	host_call("requestMidgameAd");
+	(void)host_call("requestMidgameAd");
 }
 
 void CrazyGames::request_rewarded_ad() {
-	host_call("requestRewardedAd");
+	(void)host_call("requestRewardedAd");
 }
 
 String CrazyGames::get_environment() {
@@ -265,19 +265,19 @@ void Poki::_on_break_done(const String &p_kind) {
 }
 
 void Poki::gameplay_start() {
-	host_call("gameplayStart");
+	(void)host_call("gameplayStart");
 }
 
 void Poki::gameplay_stop() {
-	host_call("gameplayStop");
+	(void)host_call("gameplayStop");
 }
 
 void Poki::commercial_break() {
-	host_call("commercialBreak");
+	(void)host_call("commercialBreak");
 }
 
 void Poki::rewarded_break() {
-	host_call("rewardedBreak");
+	(void)host_call("rewardedBreak");
 }
 
 String Poki::get_shareable_url() {
@@ -332,7 +332,7 @@ void GameDistribution::_bind_methods() {
 }
 
 void GameDistribution::show_ad() {
-	host_call("showAd");
+	(void)host_call("showAd");
 }
 
 Betacade::Betacade() {
@@ -473,14 +473,14 @@ void Betacade::set_state(const Variant &p_state) {
 	Dictionary args;
 	args["json"] = JSON::stringify(p_state);
 	args["replay"] = has_connections(SNAME("replay_state"));
-	web_call("setState", args);
+	(void)web_call("setState", args);
 }
 
 void Betacade::event(const String &p_name, const Dictionary &p_fields) {
 	Dictionary args;
 	args["name"] = p_name;
 	args["fields"] = p_fields;
-	web_call("track", args);
+	(void)web_call("track", args);
 }
 
 bool Betacade::save(const String &p_key, const Variant &p_value) {
@@ -538,11 +538,11 @@ void Betacade::remove(const String &p_key) {
 void Betacade::submit_score(double p_score) {
 	Dictionary args;
 	args["score"] = p_score;
-	web_call("submitScore", args);
+	(void)web_call("submitScore", args);
 }
 
 void Betacade::achieve(const String &p_key) {
 	Dictionary args;
 	args["key"] = p_key;
-	web_call("achieve", args);
+	(void)web_call("achieve", args);
 }

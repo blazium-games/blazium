@@ -865,18 +865,18 @@ void Discord::_on_embed_result(const String &p_json) {
 }
 
 void Discord::ready() {
-	_call_embed("ready");
+	(void)_call_embed("ready");
 }
 
 void Discord::set_activity(const String &p_details, const String &p_state) {
 	Dictionary args;
 	args["details"] = p_details;
 	args["state"] = p_state;
-	_call_embed("setActivity", args);
+	(void)_call_embed("setActivity", args);
 }
 
 void Discord::clear_activity() {
-	_call_embed("clearActivity");
+	(void)_call_embed("clearActivity");
 }
 
 int Discord::get_relationships_count() const {
