@@ -30,7 +30,7 @@
 #include "portal_runtime.h"
 
 #ifdef WEB_ENABLED
-#include "core/object/callable_method_pointer.h"
+#include "core/object/callable_mp.h"
 
 #include "platform/web/api/javascript_bridge_singleton.h"
 

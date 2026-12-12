@@ -36,7 +36,7 @@
 #include "core/io/config_file.h"
 #include "core/os/os.h"
 #endif
-#include "core/object/callable_method_pointer.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
 #ifdef WEB_ENABLED

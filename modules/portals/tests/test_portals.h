@@ -35,7 +35,7 @@
 
 #include "core/config/engine.h"
 #include "core/io/file_access.h"
-#include "core/object/callable_method_pointer.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "tests/test_macros.h"

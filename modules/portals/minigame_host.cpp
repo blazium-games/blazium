@@ -32,7 +32,7 @@
 #include "portal_runtime.h"
 
 #include "core/crypto/crypto_core.h"
-#include "core/object/callable_method_pointer.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
 template <class T>
