@@ -21,7 +21,7 @@ jobs:
     # at -j2 so MSVC /O2 + tests do not starve the hosted runner.
     runs-on: windows-latest
     name: ${{ matrix.name }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -245,6 +245,49 @@ jobs:
           Start-Process -FilePath "$env:RUNNER_TEMP\llvm.exe" -ArgumentList "/S", "/D=C:\llvm22" -Wait
           "C:\llvm22\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           & "C:\llvm22\bin\clang-cl.exe" --version
+
+      # OpenSSL's VC-WIN32 and VC-WIN64A targets assemble with NASM. MinGW uses gas.
+      - name: Install NASM
+        if: matrix.compiler != 'gcc'
+        shell: pwsh
+        run: |
+          $nasm = Get-Command nasm -ErrorAction SilentlyContinue
+          if (-not $nasm) {
+            choco install nasm -y --no-progress
+            $env:PATH = "$(Join-Path $env:ProgramData 'chocolatey\bin');$env:PATH"
+            foreach ($dir in @('C:\Program Files\NASM', 'C:\Program Files (x86)\NASM')) {
+              if (Test-Path (Join-Path $dir 'nasm.exe')) { $env:PATH = "$dir;$env:PATH" }
+            }
+            $nasm = Get-Command nasm -ErrorAction Stop
+          }
+          Write-Host "Using $($nasm.Source)"
+          & $nasm.Source -v
+          Split-Path $nasm.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # MinGW OpenSSL uses an MSYS makefile and MSYS perl. Strawberry Perl
+      # refuses the mingw64 target, and Git's perl path contains spaces.
+      - name: Install MSYS2 make and perl for MinGW OpenSSL
+        if: matrix.compiler == 'gcc'
+        shell: pwsh
+        run: |
+          $prefix = 'C:\msys64\usr\bin'
+          $pacman = Join-Path $prefix 'pacman.exe'
+          if (-not (Test-Path $pacman)) {
+            Write-Error 'MSYS2 is required to build OpenSSL with MinGW.'
+            exit 1
+          }
+          # Pod::Usage ships inside the msys perl package (virtual perl-pod-usage).
+          # The runner's perl is older and does not include that module.
+          & $pacman -Sy --noconfirm --needed make perl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $perl = Join-Path $prefix 'perl.exe'
+          & $perl -MPod::Usage -e "exit 0"
+          if ($LASTEXITCODE -ne 0) {
+            & $pacman -S --noconfirm perl
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $perl -MPod::Usage -e "print qq{Pod::Usage ok`n}"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Setup MSVC for Xbox module
         if: matrix.xbox_module_test

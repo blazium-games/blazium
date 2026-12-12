@@ -192,7 +192,7 @@ Error X509CertificateMbedTLS::save(const String &p_path) {
 	while (crt) {
 		unsigned char w[4096];
 		size_t wrote = 0;
-		int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, cert.raw.p, cert.raw.len, w, sizeof(w), &wrote);
+		int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, crt->raw.p, crt->raw.len, w, sizeof(w), &wrote);
 		if (ret != 0 || wrote == 0) {
 			ERR_FAIL_V_MSG(FAILED, "Error writing certificate '" + itos(ret) + "'.");
 		}
@@ -209,10 +209,10 @@ String X509CertificateMbedTLS::save_to_string() {
 	while (crt) {
 		unsigned char w[4096];
 		size_t wrote = 0;
-		int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, cert.raw.p, cert.raw.len, w, sizeof(w), &wrote);
+		int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, crt->raw.p, crt->raw.len, w, sizeof(w), &wrote);
 		ERR_FAIL_COND_V_MSG(ret != 0 || wrote == 0, String(), "Error saving the certificate.");
 
-		buffer += String((char *)w, wrote);
+		buffer += String((char *)w, wrote - 1); // pem_write_buffer includes a trailing NUL.
 		crt = crt->next;
 	}
 	if (buffer.length() <= PEM_MIN_SIZE) {

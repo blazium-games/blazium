@@ -42,6 +42,11 @@ env_astcenc.Prepend(CPPPATH=[thirdparty_dir])
 env_thirdparty = env_astcenc.Clone()
 env_thirdparty.disable_warnings()
 
+# MSVC 14.44 (VS 2022 17.14) crashes with C1001 compiling astcenc_weight_align.cpp for x86_32 under /fp:strict;
+# the encoder needs no strict floating point, so it builds with MSVC's default /fp:precise there.
+if env.msvc and env["arch"] == "x86_32":
+    env_thirdparty["CCFLAGS"] = [flag for flag in env_thirdparty["CCFLAGS"] if flag != "/fp:strict"] + ["/fp:precise"]
+
 # Build the encoder only for editor builds
 astc_encoder = env.editor_build
 

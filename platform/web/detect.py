@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,14 @@ from platform_methods import validate_arch
 
 if TYPE_CHECKING:
     from SCons.Script.SConscript import SConsEnvironment
+
+
+def response_file_arg(arg):
+    """An argument as SCons writes it to a response file: quoted when it holds a space, with forward slashes for
+    Windows path separators."""
+    from SCons.Subst import quote_spaces
+
+    return re.sub(r"\\([^\"'\\]|$)", r"/\1", quote_spaces(arg))
 
 
 def get_name():
@@ -202,6 +211,11 @@ def configure(env: "SConsEnvironment"):
     # Use POSIX-style paths, required with TempFileMunge.
     env["ARCOM_POSIX"] = env["ARCOM"].replace("$TARGET", "$TARGET.posix").replace("$SOURCES", "$SOURCES.posix")
     env["ARCOM"] = "${TEMPFILE('$ARCOM_POSIX','$ARCOMSTR')}"
+    # The program's link line is too long for cmd.exe as well, so on Windows link through a response file too. emcc
+    # splits a response file as a POSIX shell does, so its paths take forward slashes there.
+    if os.name == "nt":
+        env["LINKCOM"] = "${TEMPFILE('%s','$LINKCOMSTR')}" % env["LINKCOM"]
+        env["TEMPFILEARGESCFUNC"] = response_file_arg
 
     # All intermediate files are just object files.
     env["OBJPREFIX"] = ""

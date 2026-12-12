@@ -8,11 +8,13 @@ from SCons.Util import WhereIs
 
 
 def run_closure_compiler(target, source, env, for_signature):
+    # The package's own entry point: node_modules/.bin/google-closure-compiler links to it on Linux and macOS, but on
+    # Windows it is a shell script, which node cannot run.
     closure_bin = os.path.join(
         os.path.dirname(WhereIs("emcc")),
         "node_modules",
-        ".bin",
         "google-closure-compiler",
+        "cli.js",
     )
     cmd = [WhereIs("node"), closure_bin]
     cmd.extend(["--compilation_level", "ADVANCED_OPTIMIZATIONS"])
