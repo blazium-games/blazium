@@ -749,7 +749,11 @@
 		<member name="blazium/justamcp/accepted_protocol_versions" type="String" setter="" getter="" default="&quot;&quot;">
 			Optional comma-separated allowlist of MCP protocol versions this process will serve. Empty accepts every implemented version ([code]2026-07-28[/code] through [code]2024-11-05[/code]).
 		</member>
+		<member name="blazium/justamcp/allow_eval" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/allow_execute_tool_bypass" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/allow_quit" type="bool" setter="" getter="" default="false">
 		</member>
 		<member name="blazium/justamcp/bind_to_localhost_only" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the JustAMCP HTTP server listens only on [code]127.0.0.1[/code]. Disable only on trusted networks when remote MCP clients must connect.
@@ -881,6 +885,8 @@
 		</member>
 		<member name="blazium/justamcp/protocol_version" type="String" setter="" getter="" default="&quot;2026-07-28&quot;">
 			Advertised latest MCP protocol version. [code]2026-07-28[/code] is the modern/stateless revision; [code]initialize[/code] still negotiates a legacy date ([code]2025-11-25[/code] and earlier) for Cursor and other handshake clients. Override with [code]--mcp-protocol-version[/code].
+		</member>
+		<member name="blazium/justamcp/pump_budget_usec" type="int" setter="" getter="" default="8000">
 		</member>
 		<member name="blazium/justamcp/readonly_worker_concurrency" type="int" setter="" getter="" default="2">
 		</member>
@@ -1498,6 +1504,44 @@
 		<member name="blazium/justamcp/tools/blueprint_tools/blazium_blueprint_setup_camera_preset" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_blueprint_setup_camera_preset[/code] tool from the Blueprint Tools family to MCP clients. Configures Camera2D or Camera3D nodes for specific gameplay paradigms (top-down, platformer, cinematic, action).
 		</member>
+		<member name="blazium/justamcp/tools/debugger_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_breakpoint_clear" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_breakpoint_list" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_breakpoint_set" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_errors" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_eval" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_frame_vars" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_pause" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_resume" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_run" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_session_current" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_session_list" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_session_select" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_stack" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_status" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_step" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_step_into" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_step_out" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_stop" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/documentation_tools" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Documentation Tools tool family for JustAMCP MCP clients. Enabled by default because this category is part of the core JustAMCP workflow. Individual tools under [code]blazium/justamcp/tools/documentation_tools/[/code] can be toggled separately.
 		</member>
@@ -1527,6 +1571,8 @@
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_clear_output" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_clear_output[/code] tool from the Editor Tools family to MCP clients. Clears the editor output panel through the native command palette.
+		</member>
+		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_dialog_close" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_dismiss_dialog" type="bool" setter="" getter="" default="true">
 		</member>
@@ -1593,6 +1639,8 @@
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_set_settings" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_set_settings[/code] tool from the Editor Tools family to MCP clients. Manipulates current user-level Editor configurations dynamically applying layout changes instantly.
 		</member>
+		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_state" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_stop_play" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_stop_play[/code] tool from the Editor Tools family to MCP clients. Terminates an active play session.
 		</member>
@@ -1639,6 +1687,42 @@
 		</member>
 		<member name="blazium/justamcp/tools/environment_tools/blazium_environment_create" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_environment_create[/code] tool from the Environment Tools family to MCP clients. Creates a complex Environment (+ optional Sky + ProceduralSkyMaterial) chain and assigns it to a WorldEnvironment node via presets.
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_animation_preset" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_animation_tween" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_file_get" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_file_send" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_node_find" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_node_fit_shape" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_node_generate_collision" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_clear" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_get" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_list" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_remove" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_set" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_resource_inspect" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_scene_extract" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_scene_reload" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_script_outline" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_ui_build" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/export_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Export Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/export_tools/[/code] can be toggled separately.
@@ -2621,6 +2705,10 @@
 		<member name="blazium/justamcp/tools/shader_tools/blazium_set_visual_shader_node_property" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_set_visual_shader_node_property[/code] tool. Sets a property on a visual shader node.
 		</member>
+		<member name="blazium/justamcp/tools/shader_tools/blazium_validate_shader" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/shader_tools/blazium_visual_shader_edit" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/spatial_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Spatial Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/spatial_tools/[/code] can be toggled separately.
 		</member>
@@ -2654,6 +2742,62 @@
 		</member>
 		<member name="blazium/justamcp/tools/spatial_tools/blazium_spatial_suggest_placement" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_spatial_suggest_placement[/code] tool from the Spatial Tools family to MCP clients. Calculates empty coordinates suitable for placing nodes.
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_create" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_info" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_play" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_set_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_set_frames" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_set_options" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_stop" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_add_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_add_frame" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_clear_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_copy_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_create" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_duplicate_frame" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_import_folder" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_info" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_list_animations" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_list_frames" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_move_frame" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_remove_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_remove_frame" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_rename_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_reverse_animation" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_animation_loop" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_animation_speed" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_frame" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_frame_duration" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_slice_spritesheet" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/theme_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Theme Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/theme_tools/[/code] can be toggled separately.
@@ -2706,8 +2850,14 @@
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_configure_atlas" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_configure_atlas[/code] tool from the TileMap Tools family to MCP clients. Configures a TileSet atlas source and its cells in one call.
 		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_convert_legacy" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_h_line" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_draw_h_line[/code] tool from the TileMap Tools family to MCP clients. Draws a horizontal line of cells on a TileMap or TileMapLayer.
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_line" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_rect_outline" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_stairs" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_draw_stairs[/code] tool from the TileMap Tools family to MCP clients. Draws a stair-step line of cells on a TileMap or TileMapLayer.
@@ -2720,6 +2870,8 @@
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_fill_rect" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_fill_rect[/code] tool from the TileMap Tools family to MCP clients. Calculates ranges iterating assignment coordinates spanning bounds uniformly for TileMapLayers natively.
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_flood_fill" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_get_cell" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_get_cell[/code] tool from the TileMap Tools family to MCP clients. Queries active TileSet state identifiers parsing out structural metadata from TileMapLayers natively.
@@ -2738,6 +2890,34 @@
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_set_cells" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_set_cells[/code] tool. Sets several TileMapLayer cells in one call.
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_set_cells_terrain" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_set_pattern" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_atlas_source" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_pattern" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_scene_source" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_terrain" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_terrain_set" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_create" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_create_tile" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_info" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_list_patterns" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_remove_source" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_remove_tile" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_set_tile_data" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_validate_tilemap_structure" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_validate_tilemap_structure[/code] tool from the TileMap Tools family to MCP clients. Analyzes TileMap or TileMapLayer structure in a scene file.
@@ -2760,6 +2940,8 @@
 		</member>
 		<member name="blazium/justamcp/toolsets/Blueprint" type="bool" setter="" getter="" default="true">
 		</member>
+		<member name="blazium/justamcp/toolsets/Debugger" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/toolsets/Documentation" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Draw" type="bool" setter="" getter="" default="true">
@@ -2767,6 +2949,8 @@
 		<member name="blazium/justamcp/toolsets/Editor" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Environment" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/toolsets/Ergonomics" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Export" type="bool" setter="" getter="" default="true">
 		</member>
@@ -2808,6 +2992,8 @@
 		<member name="blazium/justamcp/toolsets/Shader" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Spatial" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/toolsets/SpriteFrames" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Theme" type="bool" setter="" getter="" default="true">
 		</member>
