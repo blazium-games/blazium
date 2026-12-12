@@ -129,6 +129,7 @@ Dictionary JustAMCPRuntime::_cmd_runtime_info(const Dictionary &p_params) {
 	ret["current_scene"] = current_scene_path;
 	ret["current_scene_name"] = current_scene_name;
 	ret["node_count"] = node_count;
+	ret["game_status"] = tree ? (tree->is_paused() ? "at-break" : "live") : "stopped";
 	return ret;
 }
 
@@ -219,7 +220,16 @@ Dictionary JustAMCPRuntime::_cmd_eval_expression(const Dictionary &p_params) {
 	if (expr_str.is_empty()) {
 		Dictionary ret;
 		ret["type"] = "error";
-		ret["message"] = "Missing 'expr'";
+		ret["message"] = "validation: Missing 'expr'";
+		return ret;
+	}
+	const int timeout_ms = CLAMP(int(p_params.get("timeout_ms", 10000)), 1, 60000);
+	const uint64_t start_usec = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : 0;
+	if (expr_str.contains("await ")) {
+		Dictionary ret;
+		ret["type"] = "error";
+		ret["message"] = "validation: 'await' coroutines require a GDScript function body rather than a single-line Expression.";
+		ret["timeout_ms"] = timeout_ms;
 		return ret;
 	}
 
@@ -257,6 +267,14 @@ Dictionary JustAMCPRuntime::_cmd_eval_expression(const Dictionary &p_params) {
 	ret["type"] = "eval_result";
 	ret["result"] = String(result_v);
 	ret["value"] = result_v;
+	ret["timeout_ms"] = timeout_ms;
+	if (Time::get_singleton() && start_usec > 0) {
+		const uint64_t elapsed_ms = (Time::get_singleton()->get_ticks_usec() - start_usec) / 1000ULL;
+		ret["elapsed_ms"] = int64_t(elapsed_ms);
+		if (elapsed_ms > uint64_t(timeout_ms)) {
+			ret["timeout_exceeded"] = true;
+		}
+	}
 	return ret;
 }
 

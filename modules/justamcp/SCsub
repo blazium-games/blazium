@@ -54,6 +54,7 @@ else:
         [
             "justamcp_cli_args.cpp",
             "justamcp_event_store.cpp",
+            "justamcp_image_registry.cpp",
             "justamcp_json_rpc_list.cpp",
             "justamcp_json_rpc_transport.cpp",
             "justamcp_log_levels.cpp",

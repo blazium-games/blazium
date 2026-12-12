@@ -33,6 +33,7 @@
 #include "../justamcp_read_limits.h"
 #include "../justamcp_tool_context.h"
 #include "justamcp_agent_policy.h"
+#include "justamcp_batch_validator.h"
 #include "justamcp_readonly_tools.h"
 #include "justamcp_tool_executor.h"
 
@@ -135,32 +136,61 @@ Dictionary JustAMCPBatchTools::execute_tool(const String &p_tool_name, const Dic
 		if (!owner) {
 			Dictionary err;
 			err["ok"] = false;
-			err["error"] = "batch_execute is unavailable without a tool executor.";
+			err["error"] = "not_ready: batch_execute is unavailable without a tool executor.";
 			return err;
 		}
 		Array steps = p_args.get("steps", Array());
-		bool stop_on_error = p_args.get("stop_on_error", true);
-		bool undo_on_error = p_args.get("undo_on_error", false);
+		bool stop_on_error = p_args.has("stop_on_failure") ? bool(p_args["stop_on_failure"]) : bool(p_args.get("stop_on_error", true));
+		bool undo_on_error = p_args.has("rollback_on_failure") ? bool(p_args["rollback_on_failure"]) : bool(p_args.get("undo_on_error", false));
 		bool transaction = p_args.get("transaction", true);
+		bool dry_run = p_args.get("dry_run", false);
+		bool strict = p_args.get("strict", false);
+		bool skip_prevalidation = p_args.get("skip_prevalidation", false);
+
+		Node *scene_root = JustAMCPEditorSceneAccess::get_edited_root();
+		Dictionary precheck = JustAMCPBatchValidator::prevalidate_steps(steps, scene_root, strict, undo_on_error);
+		if (dry_run) {
+			precheck["dry_run"] = true;
+			precheck["left_state"] = "clean";
+			return precheck;
+		}
+		if (!skip_prevalidation && !bool(precheck.get("valid", true))) {
+			precheck["ok"] = false;
+			precheck["prevalidation_failed"] = true;
+			precheck["rollback_scope"] = "none";
+			precheck["left_state"] = "clean";
+			Array errs = precheck.get("errors", Array());
+			String first_err = "validation: Batch pre-validation failed.";
+			if (!errs.is_empty() && errs[0].get_type() == Variant::DICTIONARY) {
+				first_err = String(Dictionary(errs[0]).get("error", first_err));
+			}
+			precheck["error"] = first_err;
+			return precheck;
+		}
+
 		Array results;
 		int completed = 0;
-		int writes = 0;
+		int undoable_writes = 0;
+		int non_undoable_writes = 0;
+		bool had_failure = false;
 		const int total_steps = steps.size();
 		justamcp_report_progress(0, total_steps > 0 ? total_steps : 1, "Starting batch_execute");
 		for (int i = 0; i < steps.size(); i++) {
 			if (justamcp_is_cancel_requested()) {
 				Dictionary err;
 				err["ok"] = false;
-				err["error"] = "cancelled";
+				err["error"] = "cancelled: batch_execute cancelled by caller.";
 				results.push_back(err);
+				had_failure = true;
 				break;
 			}
 			justamcp_report_progress(i, total_steps > 0 ? total_steps : 1, vformat("batch step %d", i + 1));
 			if (steps[i].get_type() != Variant::DICTIONARY) {
 				Dictionary step_error;
 				step_error["ok"] = false;
-				step_error["error"] = "Step is not an object.";
+				step_error["error"] = "validation: Step is not an object.";
 				results.push_back(step_error);
+				had_failure = true;
 				if (stop_on_error) {
 					break;
 				}
@@ -168,21 +198,13 @@ Dictionary JustAMCPBatchTools::execute_tool(const String &p_tool_name, const Dic
 			}
 			Dictionary step = steps[i];
 			String tool_name = step.get("tool_name", step.get("tool", ""));
-			if (tool_name == "batch_execute" || tool_name == "blazium_batch_execute") {
+			const JustAMCPBatchCapability cap = JustAMCPBatchValidator::get_tool_capability(tool_name);
+			if (cap == JUSTAMCP_BATCH_CAP_DISALLOWED) {
 				Dictionary step_error;
 				step_error["ok"] = false;
-				step_error["error"] = "Nested batch_execute is not allowed.";
+				step_error["error"] = vformat("validation: Tool '%s' is not allowed in batch_execute.", tool_name);
 				results.push_back(step_error);
-				if (stop_on_error) {
-					break;
-				}
-				continue;
-			}
-			if (tool_name == "execute_tool" || tool_name == "blazium_execute_tool") {
-				Dictionary step_error;
-				step_error["ok"] = false;
-				step_error["error"] = "execute_tool is not allowed in batch_execute.";
-				results.push_back(step_error);
+				had_failure = true;
 				if (stop_on_error) {
 					break;
 				}
@@ -193,8 +215,9 @@ Dictionary JustAMCPBatchTools::execute_tool(const String &p_tool_name, const Dic
 			results.push_back(step_result);
 			bool ok = step_result.get("ok", !step_result.has("error"));
 			if (!ok) {
-				if (undo_on_error && owner->editor_tools) {
-					for (int undo_idx = 0; undo_idx < completed; undo_idx++) {
+				had_failure = true;
+				if (undo_on_error && owner->editor_tools && undoable_writes > 0) {
+					for (int undo_idx = 0; undo_idx < undoable_writes; undo_idx++) {
 						owner->editor_tools->editor_undo(Dictionary());
 					}
 				}
@@ -203,19 +226,51 @@ Dictionary JustAMCPBatchTools::execute_tool(const String &p_tool_name, const Dic
 				}
 			} else {
 				completed++;
-				if (!JustAMCPReadonlyTools::is_readonly_tool(tool_name)) {
-					writes++;
+				if (cap == JUSTAMCP_BATCH_CAP_UNDO) {
+					undoable_writes++;
+				} else if (cap == JUSTAMCP_BATCH_CAP_NONE) {
+					non_undoable_writes++;
 				}
 			}
 		}
 		justamcp_report_progress(total_steps > 0 ? total_steps : 1, total_steps > 0 ? total_steps : 1, "batch_execute finished");
+
+		const int total_writes = undoable_writes + non_undoable_writes;
+		String rollback_scope = "none";
+		String left_state = "clean";
+		if (had_failure) {
+			if (total_writes == 0) {
+				rollback_scope = "none";
+				left_state = "clean";
+			} else if (undo_on_error && owner->editor_tools) {
+				if (non_undoable_writes == 0) {
+					rollback_scope = "full";
+					left_state = "clean";
+				} else if (undoable_writes > 0) {
+					rollback_scope = "partial";
+					left_state = "partial_rollback";
+				} else {
+					rollback_scope = "none";
+					left_state = "dirty";
+				}
+			} else {
+				rollback_scope = "none";
+				left_state = "dirty";
+			}
+		} else if (total_writes > 0) {
+			left_state = "committed";
+		}
+
 		Dictionary ret;
-		ret["ok"] = true;
+		ret["ok"] = !had_failure || !stop_on_error;
 		ret["results"] = results;
 		ret["completed"] = completed;
 		ret["count"] = results.size();
-		if (transaction && writes > 1) {
-			JustAMCPAgentPolicy::note_grouped_undo(writes);
+		ret["rollback_scope"] = rollback_scope;
+		ret["left_state"] = left_state;
+		ret["warnings"] = precheck.get("warnings", Array());
+		if (transaction && undoable_writes > 1 && !had_failure) {
+			JustAMCPAgentPolicy::note_grouped_undo(undoable_writes);
 			ret["undo_steps"] = 1;
 		}
 		return ret;

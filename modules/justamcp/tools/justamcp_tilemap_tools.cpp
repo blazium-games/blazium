@@ -142,6 +142,60 @@ Dictionary JustAMCPTileMapTools::execute_tool(const String &p_tool_name, const D
 	if (p_tool_name == "validate_tilemap_structure") {
 		return validate_tilemap_structure(p_args);
 	}
+	if (p_tool_name == "tileset_info") {
+		return tileset_info(p_args);
+	}
+	if (p_tool_name == "tileset_create") {
+		return tileset_create(p_args);
+	}
+	if (p_tool_name == "tileset_add_atlas_source") {
+		return tileset_add_atlas_source(p_args);
+	}
+	if (p_tool_name == "tileset_add_scene_source") {
+		return tileset_add_scene_source(p_args);
+	}
+	if (p_tool_name == "tileset_remove_source") {
+		return tileset_remove_source(p_args);
+	}
+	if (p_tool_name == "tileset_create_tile") {
+		return tileset_create_tile(p_args);
+	}
+	if (p_tool_name == "tileset_remove_tile") {
+		return tileset_remove_tile(p_args);
+	}
+	if (p_tool_name == "tileset_set_tile_data") {
+		return tileset_set_tile_data(p_args);
+	}
+	if (p_tool_name == "tileset_add_terrain_set") {
+		return tileset_add_terrain_set(p_args);
+	}
+	if (p_tool_name == "tileset_add_terrain") {
+		return tileset_add_terrain(p_args);
+	}
+	if (p_tool_name == "tileset_add_pattern") {
+		return tileset_add_pattern(p_args);
+	}
+	if (p_tool_name == "tileset_list_patterns") {
+		return tileset_list_patterns(p_args);
+	}
+	if (p_tool_name == "tilemap_set_cells_terrain") {
+		return tilemap_set_cells_terrain(p_args);
+	}
+	if (p_tool_name == "tilemap_set_pattern") {
+		return tilemap_set_pattern(p_args);
+	}
+	if (p_tool_name == "tilemap_draw_line") {
+		return tilemap_draw_line(p_args);
+	}
+	if (p_tool_name == "tilemap_draw_rect_outline") {
+		return tilemap_draw_rect_outline(p_args);
+	}
+	if (p_tool_name == "tilemap_flood_fill") {
+		return tilemap_flood_fill(p_args);
+	}
+	if (p_tool_name == "tilemap_convert_legacy") {
+		return tilemap_convert_legacy(p_args);
+	}
 	return Dictionary();
 }
 

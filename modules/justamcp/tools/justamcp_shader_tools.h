@@ -55,6 +55,10 @@ public:
 	Dictionary assign_shader_material(const Dictionary &p_params);
 	Dictionary set_shader_param(const Dictionary &p_params);
 	Dictionary get_shader_params(const Dictionary &p_params);
+	Dictionary validate_shader(const Dictionary &p_params);
+	Dictionary visual_shader_edit(const Dictionary &p_params);
+
+	static bool validate_shader_code(const String &p_code, bool p_is_include, String &r_error_text, int &r_error_line);
 
 	JustAMCPShaderTools();
 	~JustAMCPShaderTools();

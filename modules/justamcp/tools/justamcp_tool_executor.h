@@ -72,6 +72,9 @@ class JustAMCPScene3DTools;
 class JustAMCPShaderTools;
 class JustAMCPThemeTools;
 class JustAMCPTileMapTools;
+class JustAMCPSpriteFramesTools;
+class JustAMCPErgonomicsTools;
+class JustAMCPDebuggerTools;
 class JustAMCPAutoworkTools;
 class JustAMCPMultiuserTools;
 
@@ -112,6 +115,9 @@ private:
 	JustAMCPSpatialTools *spatial_tools = nullptr;
 	JustAMCPThemeTools *theme_tools = nullptr;
 	JustAMCPTileMapTools *tilemap_tools = nullptr;
+	JustAMCPSpriteFramesTools *spriteframes_tools = nullptr;
+	JustAMCPErgonomicsTools *ergonomics_tools = nullptr;
+	JustAMCPDebuggerTools *debugger_tools = nullptr;
 	JustAMCPAutoworkTools *autowork_tools = nullptr;
 	JustAMCPMultiuserTools *multiuser_tools = nullptr;
 
