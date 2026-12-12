@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPDebuggerBridge" inherits="EditorDebuggerPlugin" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor debugger plugin bridge backing interactive JustAMCP debugger tools.
+	</brief_description>
+	<description>
+		Tracks active [EditorDebuggerSession] lifecycles, breakpoint pauses, and session status inside the Blazium Editor so [JustAMCPDebuggerTools] can inspect and control running debug sessions over MCP.
+	</description>
+	<tutorials>
+		<link title="Model Context Protocol (MCP)">https://modelcontextprotocol.io/</link>
+	</tutorials>
+</class>

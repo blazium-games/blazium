@@ -224,15 +224,12 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(JustAMCPToolExecutor);
-		GDREGISTER_CLASS(JustAMCPSkillDialog);
-		GDREGISTER_CLASS(JustAMCPMcpSetupDialog);
 		GDREGISTER_CLASS(JustAMCPSceneTools);
 		GDREGISTER_CLASS(JustAMCPResourceTools);
 		GDREGISTER_CLASS(JustAMCPAnimationTools);
 		GDREGISTER_CLASS(JustAMCPAnalysisTools);
 		GDREGISTER_CLASS(JustAMCPAudioTools);
 		GDREGISTER_CLASS(JustAMCPBatchTools);
-		GDREGISTER_CLASS(JustAMCPDebuggerBridge);
 		GDREGISTER_CLASS(JustAMCPDebuggerTools);
 		GDREGISTER_CLASS(JustAMCPDocumentationTools);
 		GDREGISTER_CLASS(JustAMCPErgonomicsTools);
@@ -273,6 +270,9 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPSemanticSearchTools);
 	}
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(JustAMCPDebuggerBridge);
+		GDREGISTER_CLASS(JustAMCPSkillDialog);
+		GDREGISTER_CLASS(JustAMCPMcpSetupDialog);
 		JustAMCPProjectSettings::register_project_settings();
 
 		if (EditorSettings::get_singleton()) {

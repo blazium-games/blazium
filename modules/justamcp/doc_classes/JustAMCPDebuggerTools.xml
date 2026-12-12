@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPDebuggerTools" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Provides interactive debugger RPC tools for JustAMCP clients.
+	</brief_description>
+	<description>
+		Registers and executes interactive debugging tool schemas used by [JustAMCPToolExecutor], exposing breakpoint management, execution control (pause, resume, step), stack frames, local variables, expression evaluation, and debugger error inspection over MCP.
+	</description>
+	<tutorials>
+		<link title="Model Context Protocol (MCP)">https://modelcontextprotocol.io/</link>
+	</tutorials>
+</class>
