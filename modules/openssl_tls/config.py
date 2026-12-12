@@ -5,10 +5,9 @@
 
 
 def can_build(env, platform):
-    # OpenSSL 4.1 is built from the upstream release tarball for the host
-    # compiler. Cross builds (Android, iOS, web, Windows-from-Linux) stay on
-    # mbedTLS until that build is wired for those targets.
-    return platform == "linuxbsd"
+    # Web export uses the browser TLS stack. PS2 stays on mbedTLS. Every other
+    # native platform builds the same OpenSSL 4.1.0 static library as Linux.
+    return platform in ("linuxbsd", "windows", "macos", "android", "ios")
 
 
 def configure(env):

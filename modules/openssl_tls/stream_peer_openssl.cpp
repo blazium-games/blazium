@@ -282,8 +282,8 @@ void StreamPeerOpenSSL::poll() {
 		}
 		return;
 	}
-	uint8_t byte = 0;
-	const int ret = SSL_read(tls_ctx->get_ssl(), &byte, 0);
+	uint8_t probe = 0;
+	const int ret = SSL_read(tls_ctx->get_ssl(), &probe, 0);
 	if (ret < 0) {
 		const int err = SSL_get_error(tls_ctx->get_ssl(), ret);
 		if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {

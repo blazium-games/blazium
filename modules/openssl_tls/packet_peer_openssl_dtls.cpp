@@ -30,7 +30,11 @@
 
 #include "packet_peer_openssl_dtls.h"
 
+#include <string.h>
+// Windows receives struct timeval from winsock2.h via the OpenSSL headers.
+#ifndef _WIN32
 #include <sys/time.h>
+#endif
 
 BIO_METHOD *PacketPeerOpenSSLDTLS::bio_method() {
 	static BIO_METHOD *method = nullptr;
