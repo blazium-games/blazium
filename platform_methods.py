@@ -391,10 +391,10 @@ def setup_swift_builder(
         target_suffix = "macosx10.9"
 
     elif apple_platform == "ios":
-        target_suffix = "ios15.0"  # iOS 15.0 needed for SwiftUI lifecycle
+        target_suffix = "ios16.0"  # iOS 16.0 needed by the CxxStdlib Swift module (Xcode 16.2)
 
     elif apple_platform == "iossimulator":
-        target_suffix = "ios15.0-simulator"  # iOS 15.0 needed for SwiftUI lifecycle
+        target_suffix = "ios16.0-simulator"  # iOS 16.0 needed by the CxxStdlib Swift module (Xcode 16.2)
 
     elif apple_platform == "visionos":
         target_suffix = "xros26.0"
