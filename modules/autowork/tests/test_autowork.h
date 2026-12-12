@@ -179,15 +179,11 @@ inline void test_assert_results_and_stubs() {
 	logger->mark_current_skipped();
 	logger->set_current_duration_usec(1500000);
 	logger->end_test();
-	const String xml_path = "user://autowork_test_junit.xml";
+	const String xml_path = OS::get_singleton()->get_cache_path().path_join("autowork_test_junit.xml");
 	CHECK(logger->export_xml(xml_path));
-	Ref<FileAccess> xml = FileAccess::open(xml_path, FileAccess::READ);
-	CHECK(xml.is_valid());
-	if (xml.is_valid()) {
-		String text = xml->get_as_text();
-		CHECK(text.contains("<skipped/>"));
-		CHECK(text.contains("time=\"1.500000\""));
-	}
+	const String text = FileAccess::get_file_as_string(xml_path);
+	CHECK(text.contains("<skipped/>"));
+	CHECK(text.contains("time=\"1.500000\""));
 
 	memdelete(other);
 	memdelete(same);
