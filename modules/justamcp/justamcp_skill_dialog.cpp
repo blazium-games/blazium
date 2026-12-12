@@ -444,8 +444,9 @@ void JustAMCPSkillDialog::_on_cli_finished(const Dictionary &p_result) {
 		fallback_box->set_text(
 				"Install blazium-cli and ensure it is on PATH (or set BLAZIUM_CLI), then click Refresh.\n"
 				"Manual command:\n"
-				"  blazium-cli skill install --agent <id> --scope " + _selected_scope() + " --interface " + _selected_interface() + "\n"
-				"  blazium-cli skill mcp-setup --agent <id> --transport stdio");
+				"  blazium-cli skill install --agent <id> --scope " +
+				_selected_scope() + " --interface " + _selected_interface() + "\n"
+																			  "  blazium-cli skill mcp-setup --agent <id> --transport stdio");
 		return;
 	}
 	fallback_box->set_visible(false);
