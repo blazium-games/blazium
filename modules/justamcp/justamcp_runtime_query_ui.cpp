@@ -86,9 +86,9 @@ void JustAMCPRuntime::_find_ui_elements_recursive(Node *p_node, const String &p_
 					disabled = bool(dis_v);
 				}
 			}
-			const bool enabled = !disabled;
+			const bool is_enabled = !disabled;
 			const bool has_focus = control->has_focus();
-			const bool clickable = visible && enabled && control->get_mouse_filter() != Control::MOUSE_FILTER_IGNORE && (Object::cast_to<BaseButton>(control) != nullptr || control->get_focus_mode() != Control::FOCUS_NONE);
+			const bool clickable = visible && is_enabled && control->get_mouse_filter() != Control::MOUSE_FILTER_IGNORE && (Object::cast_to<BaseButton>(control) != nullptr || control->get_focus_mode() != Control::FOCUS_NONE);
 			Dictionary screen_rect;
 			screen_rect["x"] = rect.position.x;
 			screen_rect["y"] = rect.position.y;
@@ -101,7 +101,7 @@ void JustAMCPRuntime::_find_ui_elements_recursive(Node *p_node, const String &p_
 			entry["path"] = String(control->get_path());
 			entry["text"] = text;
 			entry["visible"] = visible;
-			entry["enabled"] = enabled;
+			entry["enabled"] = is_enabled;
 			entry["disabled"] = disabled;
 			entry["has_focus"] = has_focus;
 			entry["clickable"] = clickable;
