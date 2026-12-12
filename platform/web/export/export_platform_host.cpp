@@ -36,6 +36,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/os/shared_object.h"
 
 #include "modules/modules_enabled.gen.h"
 
