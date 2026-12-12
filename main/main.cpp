@@ -5638,7 +5638,7 @@ bool Main::iteration() {
 #endif
 
 #ifdef TOOLS_ENABLED
-	if (exit && quit_after_timeout && EditorNode::get_singleton()) {
+	if (exit && (quit_after_timeout || (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless")) && EditorNode::get_singleton()) {
 		EditorNode::get_singleton()->unload_editor_addons();
 	}
 #endif
