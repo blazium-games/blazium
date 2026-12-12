@@ -14,24 +14,28 @@
 			<param index="0" name="text" type="String" />
 			<param index="1" name="color" type="Color" />
 			<description>
+				Appends [param text] to the panel in [param color].
 			</description>
 		</method>
 		<method name="add_text">
 			<return type="void" />
 			<param index="0" name="text" type="String" />
 			<description>
+				Appends [param text] to the panel.
 			</description>
 		</method>
 		<method name="set_logger">
 			<return type="void" />
 			<param index="0" name="logger" type="Object" />
 			<description>
+				Sets the logger whose output this panel displays.
 			</description>
 		</method>
 		<method name="set_runner">
 			<return type="void" />
 			<param index="0" name="runner" type="Object" />
 			<description>
+				Sets the runner this panel is attached to.
 			</description>
 		</method>
 	</methods>

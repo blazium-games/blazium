@@ -109,7 +109,7 @@
 			<return type="bool" />
 			<param index="0" name="object" type="Object" />
 			<param index="1" name="method" type="StringName" />
-			<param index="2" name="args" type="Array" default="[]" />
+			<param index="2" name="args" type="Variant" default="null" />
 			<param index="3" name="text" type="String" default="&quot;&quot;" />
 			<description>
 				Asserts that a method was called on a stubbed or spied object.
@@ -123,7 +123,7 @@
 			<param index="0" name="object" type="Object" />
 			<param index="1" name="method" type="StringName" />
 			<param index="2" name="expected_count" type="int" />
-			<param index="3" name="args" type="Array" default="[]" />
+			<param index="3" name="args" type="Variant" default="null" />
 			<param index="4" name="text" type="String" default="&quot;&quot;" />
 			<description>
 				Asserts the spied method was called the expected number of times.
@@ -411,7 +411,7 @@
 			<return type="bool" />
 			<param index="0" name="object" type="Object" />
 			<param index="1" name="method" type="StringName" />
-			<param index="2" name="args" type="Array" default="[]" />
+			<param index="2" name="args" type="Variant" default="null" />
 			<param index="3" name="text" type="String" default="&quot;&quot;" />
 			<description>
 				Asserts that a method was not called on a stubbed or spied object.
@@ -667,10 +667,22 @@
 				Marks [param node] to be freed after the test finishes.
 			</description>
 		</method>
+		<method name="clear_double_state">
+			<return type="void" />
+			<description>
+				Clears recorded calls on the spy and stubs on the stubber used by this test.
+			</description>
+		</method>
 		<method name="clear_parameters">
 			<return type="void" />
 			<description>
 				Clears all stored test parameters for the current test context.
+			</description>
+		</method>
+		<method name="clear_skipped">
+			<return type="void" />
+			<description>
+				Clears the skipped flag for the current test.
 			</description>
 		</method>
 		<method name="create_double">
@@ -704,6 +716,12 @@
 				Marks the test as failing. Same as a failing assert.
 			</description>
 		</method>
+		<method name="free_all">
+			<return type="void" />
+			<description>
+				Frees every object registered with [method autofree] and [method autoqfree].
+			</description>
+		</method>
 		<method name="get_assert_count">
 			<return type="int" />
 			<description>
@@ -715,7 +733,7 @@
 			<return type="int" />
 			<param index="0" name="object" type="Object" />
 			<param index="1" name="method" type="StringName" />
-			<param index="2" name="args" type="Array" default="[]" />
+			<param index="2" name="args" type="Variant" default="null" />
 			<description>
 				Returns the call count for a [param method] with optional [param args].
 			</description>
@@ -811,6 +829,24 @@
 				Returns [code]true[/code] if this test has one or more parameter sets defined.
 			</description>
 		</method>
+		<method name="is_skipped" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the current test has been marked skipped.
+			</description>
+		</method>
+		<method name="mark_skipped">
+			<return type="void" />
+			<description>
+				Marks the current test as skipped. The runner records it as skipped after the test method returns.
+			</description>
+		</method>
+		<method name="note_orphan_baseline">
+			<return type="void" />
+			<description>
+				Records the current orphan node count. [method assert_no_new_orphans] compares later counts against this baseline.
+			</description>
+		</method>
 		<method name="p">
 			<return type="void" />
 			<param index="0" name="text" type="String" />
@@ -885,6 +921,15 @@
 				Simulate a number of frames by calling [method Node._process] or [method Node._physics_process] on an object and all of its descendents.
 				By default it will call both [method Node._process] and [method Node._physics_process].
 				If [param check_is_processing] is true, it will check if [param node] is can process, see [method Node.is_processing] and [method Node.is_physics_processing].
+			</description>
+		</method>
+		<method name="skip_if">
+			<return type="bool" />
+			<param index="0" name="condition" type="bool" />
+			<param index="1" name="text" type="String" default="&quot;&quot;" />
+			<description>
+				When [param condition] is [code]true[/code], marks the test skipped, prints [param text], and returns [code]true[/code] so the test can return.
+				When [param condition] is [code]false[/code], returns [code]false[/code] and the test continues.
 			</description>
 		</method>
 		<method name="skip_if_engine_version_lt">

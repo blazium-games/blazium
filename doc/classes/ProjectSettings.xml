@@ -851,8 +851,17 @@
 		<member name="blazium/justamcp/prompts/analyze_autowork_test_failures" type="bool" setter="" getter="" default="true">
 			Read-only MCP prompt template registered as [code]analyze_autowork_test_failures[/code]. Description: Diagnoses failing Autowork test output or Godot stack traces and returns structured root-cause analysis with corrected GDScript.
 		</member>
+		<member name="blazium/justamcp/prompts/blazium_autowork_doubles" type="bool" setter="" getter="" default="true">
+			Read-only MCP prompt template registered as [code]blazium_autowork_doubles[/code]. Description: create_double returns a double. An unstubbed method returns null. to_call_super runs the original method. to_do_nothing returns null and does not run the original. A spy records the call and then runs the original method unless a stub replaces it.
+		</member>
+		<member name="blazium/justamcp/prompts/blazium_autowork_e2e" type="bool" setter="" getter="" default="true">
+			Read-only MCP prompt template registered as [code]blazium_autowork_e2e[/code]. Description: The automation server is AutoworkE2EServer. It is not the unit runner. --aw-e2e does not run test_* methods.
+		</member>
 		<member name="blazium/justamcp/prompts/blazium_autowork_fix_loop" type="bool" setter="" getter="" default="true">
 			Read-only MCP prompt template registered as [code]blazium_autowork_fix_loop[/code]. Description: Runs Autowork tests, reads results, diagnoses failures, patches scripts when requested, validates, and reruns. Template v1.
+		</member>
+		<member name="blazium/justamcp/prompts/blazium_autowork_runner" type="bool" setter="" getter="" default="true">
+			Read-only MCP prompt template registered as [code]blazium_autowork_runner[/code]. Description: AutoworkTest is the unit runner base class. The tool family blazium/justamcp/tools/autowork_tools is off by default. --aw-e2e does not start a unit run. Exit 0 means no failed test. Exit 1 means a test failed.
 		</member>
 		<member name="blazium/justamcp/prompts/blazium_context" type="bool" setter="" getter="" default="true">
 			Read-only MCP prompt template registered as [code]blazium_context[/code]. Description: Retrieves Blazium Engine JustAMCP context and points users to the richer blazium_project_intake workflow.
@@ -1972,6 +1981,9 @@
 		</member>
 		<member name="blazium/justamcp/tools/input_tools/blazium_simulate_touch" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_simulate_touch[/code] tool from the Input Tools family to MCP clients. Mocks screen touch interactions passing accurate index, position, and tap evaluation vectors cleanly bypassing OS screens.
+		</member>
+		<member name="blazium/justamcp/tools/input_tools/blazium_wait_for_signal" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_wait_for_signal[/code] tool from the Input Tools family to MCP clients. Arms a signal watch and flushes the message queue until the signal arrives or the frame budget ends.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the MCP Client Bridge Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/mcp_client_tools/[/code] can be toggled separately.
