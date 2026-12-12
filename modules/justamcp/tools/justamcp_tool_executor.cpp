@@ -47,8 +47,10 @@
 #include "justamcp_category_executor_dispatch.h"
 #include "justamcp_category_registry.h"
 #include "justamcp_category_schemas.h"
+#include "justamcp_debugger_tools.h"
 #include "justamcp_documentation_tools.h"
 #include "justamcp_editor_tools.h"
+#include "justamcp_ergonomics_tools.h"
 #include "justamcp_export_tools.h"
 #include "justamcp_input_tools.h"
 #include "justamcp_mcp_client_bridge.h"
@@ -70,6 +72,7 @@
 #include "justamcp_settings_resolver.h"
 #include "justamcp_shader_tools.h"
 #include "justamcp_spatial_tools.h"
+#include "justamcp_spriteframes_tools.h"
 #include "justamcp_theme_tools.h"
 #include "justamcp_tilemap_tools.h"
 #include "justamcp_tool_dispatcher.h"
@@ -258,6 +261,15 @@ JustAMCPToolExecutor::~JustAMCPToolExecutor() {
 	if (environment_tools) {
 		memdelete(environment_tools);
 	}
+	if (debugger_tools) {
+		memdelete(debugger_tools);
+	}
+	if (spriteframes_tools) {
+		memdelete(spriteframes_tools);
+	}
+	if (ergonomics_tools) {
+		memdelete(ergonomics_tools);
+	}
 }
 
 void JustAMCPToolExecutor::set_editor_plugin(JustAMCPEditorPlugin *p_plugin) {
@@ -352,6 +364,15 @@ void JustAMCPToolExecutor::set_editor_plugin(JustAMCPEditorPlugin *p_plugin) {
 	if (environment_tools) {
 		environment_tools->set_editor_plugin(p_plugin);
 	}
+	if (debugger_tools) {
+		debugger_tools->set_editor_plugin(p_plugin);
+	}
+	if (spriteframes_tools) {
+		spriteframes_tools->set_editor_plugin(p_plugin);
+	}
+	if (ergonomics_tools) {
+		ergonomics_tools->set_editor_plugin(p_plugin);
+	}
 }
 
 void JustAMCPToolExecutor::_init_tools() {
@@ -387,6 +408,9 @@ void JustAMCPToolExecutor::_init_tools() {
 	shader_tools = memnew(JustAMCPShaderTools);
 	theme_tools = memnew(JustAMCPThemeTools);
 	tilemap_tools = memnew(JustAMCPTileMapTools);
+	spriteframes_tools = memnew(JustAMCPSpriteFramesTools);
+	ergonomics_tools = memnew(JustAMCPErgonomicsTools);
+	debugger_tools = memnew(JustAMCPDebuggerTools);
 
 #ifdef MODULE_AUTOWORK_ENABLED
 	autowork_tools = memnew(JustAMCPAutoworkTools);

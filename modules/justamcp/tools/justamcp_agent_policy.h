@@ -102,6 +102,8 @@ public:
 
 	static Dictionary commit_knobs(const Dictionary &p_knobs);
 	static Dictionary current_knobs();
+	static bool allow_eval();
+	static bool allow_quit();
 };
 
 #endif

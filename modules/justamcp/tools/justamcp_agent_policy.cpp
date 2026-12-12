@@ -901,6 +901,18 @@ bool JustAMCPAgentPolicy::before_execute(const String &p_tool_name, const Dictio
 			}
 
 			const bool read = _read_tool(name);
+			const bool is_eval_tool = (name == "eval_expression" || name == "execute_gdscript_snippet" || name == "runtime_execute_gdscript" || name == "runtime_eval" || name == "debug_eval" || name == "remote_control_eval");
+			if (is_eval_tool && !allow_eval()) {
+				r_early = _err("denied: eval tools are disabled by policy (blazium/justamcp/allow_eval=false)");
+				r_early["error_category"] = "denied";
+				return true;
+			}
+			const bool is_quit_tool = (name == "runtime_quit" || name == "editor_quit");
+			if (is_quit_tool && !allow_quit()) {
+				r_early = _err("denied: quit tools are disabled by policy (blazium/justamcp/allow_quit=false)");
+				r_early["error_category"] = "denied";
+				return true;
+			}
 			if (!read && session.read_only) {
 				r_early = _err("session is read-only");
 				r_early["read_only"] = true;
@@ -1449,10 +1461,12 @@ void JustAMCPAgentPolicy::attach_annotations(Dictionary &p_schema) {
 	const bool read = _read_tool(name);
 	const bool destructive = !read && (name.contains("delete") || name.contains("remove") || name.contains("drop") || name == "restore_checkpoint");
 	const bool snapshot = name == "create_script" || name == "edit_script" || name.contains("tilemap") || name.contains("animation") || name.contains("resource");
+	const bool open_world = name.begins_with("network_") || name.begins_with("remote_control_") || name.begins_with("export_") || name.begins_with("bridge_") || name.contains("http") || name.contains("webhook");
 	Dictionary annotations;
 	annotations["readOnlyHint"] = read;
 	annotations["destructiveHint"] = destructive;
 	annotations["idempotentHint"] = read;
+	annotations["openWorldHint"] = open_world;
 	annotations["reversible"] = read ? String("none") : (snapshot ? String("snapshot") : String("undo"));
 	p_schema["annotations"] = annotations;
 	if (read) {
@@ -2115,6 +2129,14 @@ Dictionary JustAMCPAgentPolicy::current_knobs() {
 		shared = g_knobs;
 	}
 	return shared.duplicate();
+}
+
+bool JustAMCPAgentPolicy::allow_eval() {
+	return JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/allow_eval", true);
+}
+
+bool JustAMCPAgentPolicy::allow_quit() {
+	return JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/allow_quit", false);
 }
 
 #endif

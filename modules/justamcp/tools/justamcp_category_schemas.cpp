@@ -80,8 +80,12 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{}, Vector<String>{});
 	add_schema("editor_screenshot_game", "Captures the visible game display to a PNG file.",
 			Vector<String>{}, Vector<String>{});
-	add_schema("editor_get_output_log", "Returns recent output lines captured by the JustAMCP engine log hook.",
-			Vector<String>{ "limit", "number", "cursor", "string" }, Vector<String>{}, "forbidden", "worker");
+	add_schema("editor_get_output_log", "Returns recent output lines captured by the JustAMCP engine log hook. Supports pagination cursor, since_index, and format ('lines' or 'ndjson').",
+			Vector<String>{ "limit", "number", "cursor", "string", "since_index", "number", "format", "string" }, Vector<String>{}, "forbidden", "worker");
+	add_schema("editor_state", "Returns a live editor snapshot: open scene, playing state, game_status, open dialogs, and new_errors_since_last_request.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("editor_dialog_close", "Closes a visible editor dialog by title or the topmost open dialog. Optional action: ok, cancel, reload, keep.",
+			Vector<String>{ "title", "string", "action", "string" }, Vector<String>{});
 	add_schema("editor_get_errors", "Returns recent error and warning lines captured by the JustAMCP engine log hook.",
 			Vector<String>{ "limit", "number" }, Vector<String>{}, "forbidden", "worker");
 	add_schema("logs_read", "Reads recent JustAMCP/editor log lines with optional filtering and MCP notification replay.",
@@ -529,8 +533,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "type", "string", "property", "string", "value", "any" }, Vector<String>{ "type", "property", "value" });
 	add_schema("batch_add_nodes", "Adds multiple nodes to the currently edited scene in one call.",
 			Vector<String>{ "nodes", "array" }, Vector<String>{ "nodes" });
-	add_schema("batch_execute", "Executes multiple JustAMCP tools sequentially with optional undo on failure.",
-			Vector<String>{ "steps", "array", "stop_on_error", "boolean", "undo_on_error", "boolean" }, Vector<String>{ "steps" }, "optional");
+	add_schema("batch_execute", "Executes multiple JustAMCP tools sequentially with virtual scene pre-validation, dry_run, strict mode, and structured rollback_scope/left_state reporting.",
+			Vector<String>{ "steps", "array", "stop_on_error", "boolean", "stop_on_failure", "boolean", "undo_on_error", "boolean", "rollback_on_failure", "boolean", "dry_run", "boolean", "strict", "boolean", "transaction", "boolean" }, Vector<String>{ "steps" }, "optional");
 	add_schema("find_node_references", "Searches file system recursively for reference nodes by string pattern.",
 			Vector<String>{ "pattern", "string" }, Vector<String>{ "pattern" });
 	add_schema("cross_scene_set_property", "Modifies properties identically across scene files matching parameters saving changes into file system.",
@@ -697,8 +701,12 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "shader_path", "string" }, Vector<String>{ "node_path", "shader_path" });
 	add_schema("set_shader_param", "Reflective native evaluation bounding GDScript variable evaluation parsing shader uniforms natively.",
 			Vector<String>{ "node_path", "string", "param", "string", "value", "any" }, Vector<String>{ "node_path", "param" });
-	add_schema("get_shader_params", "Extracts Godot shader variables directly from Inspector metadata representations natively.",
+	add_schema("get_shader_params", "Extracts Blazium shader variables directly from Inspector metadata representations natively.",
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
+	add_schema("validate_shader", "Compiles shader source code or a .gdshader file in memory without writing to disk, returning any syntax or type error with line number.",
+			Vector<String>{ "path", "string", "code", "string", "is_include", "boolean" }, Vector<String>{});
+	add_schema("visual_shader_edit", "Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.",
+			Vector<String>{ "path", "string", "operations", "array", "create_if_missing", "boolean", "mode", "string" }, Vector<String>{ "path", "operations" });
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -1184,6 +1192,178 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	is_core = false;
 	add_schema("create_export_preset", "Appends an export preset to export_presets.cfg.",
 			Vector<String>{ "path", "string", "name", "string", "platform", "string" }, Vector<String>{});
+
+	current_category = "debugger_tools";
+	is_core = false;
+	add_schema("debug_run", "Launches the main or specified scene under the interactive Blazium debugger. Optional scene_path and wait_ms.",
+			Vector<String>{ "scene_path", "string", "wait_ms", "number" }, Vector<String>{});
+	add_schema("debug_stop", "Stops the running debugged game session.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("debug_status", "Returns live debugger status (stopped, launching, live, at-break), active session id, break state, and breakpoint count.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("debug_session_list", "Lists all active and available debugger sessions in EditorDebuggerNode.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("debug_session_current", "Returns the currently selected debugger session.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("debug_session_select", "Selects the active debugger session by session_id.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{ "session_id" });
+	add_schema("debug_breakpoint_list", "Lists all registered script breakpoints.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("debug_breakpoint_set", "Sets a script breakpoint at path (res://...) and 1-based line.",
+			Vector<String>{ "path", "string", "line", "number" }, Vector<String>{ "path", "line" });
+	add_schema("debug_breakpoint_clear", "Clears one breakpoint (path + line) or all breakpoints (all=true).",
+			Vector<String>{ "path", "string", "line", "number", "all", "boolean" }, Vector<String>{});
+	add_schema("debug_pause", "Requests a debugger break/pause on the active session.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{});
+	add_schema("debug_resume", "Resumes execution of a paused debugger session.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{});
+	add_schema("debug_step", "Steps over the current line in a paused debugger session.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{});
+	add_schema("debug_step_into", "Steps into the current call in a paused debugger session.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{});
+	add_schema("debug_step_out", "Steps out of the current frame in a paused debugger session.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{});
+	add_schema("debug_stack", "Returns the current call stack frames for the paused debugger session.",
+			Vector<String>{ "session_id", "number" }, Vector<String>{});
+	add_schema("debug_frame_vars", "Returns local, member, and global variables for stack frame_index.",
+			Vector<String>{ "session_id", "number", "frame_index", "number" }, Vector<String>{});
+	add_schema("debug_eval", "Evaluates a GDScript expression in the active debugger frame (gated by allow_eval).",
+			Vector<String>{ "expression", "string", "session_id", "number", "frame_index", "number" }, Vector<String>{ "expression" });
+	add_schema("debug_errors", "Returns recent debugger and runtime errors/warnings (optional limit, since_index).",
+			Vector<String>{ "limit", "number", "since_index", "number" }, Vector<String>{});
+
+	current_category = "spriteframes_tools";
+	is_core = false;
+	add_schema("spriteframes_create", "Creates and saves a new SpriteFrames .tres/.res resource.",
+			Vector<String>{ "path", "string", "keep_default", "boolean" }, Vector<String>{ "path" });
+	add_schema("spriteframes_info", "Inspects animations, frame counts, fps, and loop settings of a SpriteFrames resource or AnimatedSprite node.",
+			Vector<String>{ "path", "string", "node_path", "string" }, Vector<String>{});
+	add_schema("spriteframes_list_animations", "Lists animation names and metadata in a SpriteFrames resource or AnimatedSprite node.",
+			Vector<String>{ "path", "string", "node_path", "string" }, Vector<String>{});
+	add_schema("spriteframes_add_animation", "Adds an animation to a SpriteFrames resource with optional fps and loop.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "fps", "number", "loop", "boolean" }, Vector<String>{ "animation" });
+	add_schema("spriteframes_remove_animation", "Removes an animation from a SpriteFrames resource.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string" }, Vector<String>{ "animation" });
+	add_schema("spriteframes_rename_animation", "Renames an animation in a SpriteFrames resource.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "new_name", "string" }, Vector<String>{ "animation", "new_name" });
+	add_schema("spriteframes_clear_animation", "Clears all frames from an animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string" }, Vector<String>{ "animation" });
+	add_schema("spriteframes_set_animation_speed", "Sets playback FPS of a SpriteFrames animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "fps", "number" }, Vector<String>{ "animation", "fps" });
+	add_schema("spriteframes_set_animation_loop", "Sets whether a SpriteFrames animation loops.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "loop", "boolean" }, Vector<String>{ "animation", "loop" });
+	add_schema("spriteframes_list_frames", "Lists frames (index, duration, texture, atlas region) in an animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string" }, Vector<String>{ "animation" });
+	add_schema("spriteframes_add_frame", "Adds a Texture2D or AtlasTexture region frame to an animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "texture_path", "string", "duration", "number", "index", "number", "region", "object" }, Vector<String>{ "animation", "texture_path" });
+	add_schema("spriteframes_remove_frame", "Removes a frame at index from an animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "index", "number" }, Vector<String>{ "animation", "index" });
+	add_schema("spriteframes_set_frame", "Replaces the texture and optional duration of an existing frame.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "index", "number", "texture_path", "string", "duration", "number" }, Vector<String>{ "animation", "index", "texture_path" });
+	add_schema("spriteframes_set_frame_duration", "Sets the relative duration multiplier of a frame.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "index", "number", "duration", "number" }, Vector<String>{ "animation", "index", "duration" });
+	add_schema("spriteframes_move_frame", "Moves a frame from from_index to to_index.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "from_index", "number", "to_index", "number" }, Vector<String>{ "animation", "from_index", "to_index" });
+	add_schema("spriteframes_duplicate_frame", "Duplicates the frame at index.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "index", "number" }, Vector<String>{ "animation", "index" });
+	add_schema("spriteframes_slice_spritesheet", "Slices a grid spritesheet into AtlasTexture frames for an animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "texture_path", "string", "columns", "number", "rows", "number", "start_frame", "number", "frame_count", "number", "margin_x", "number", "margin_y", "number", "separation_x", "number", "separation_y", "number", "duration", "number", "fps", "number", "loop", "boolean", "clear_existing", "boolean" }, Vector<String>{ "animation", "texture_path", "columns", "rows" });
+	add_schema("spriteframes_import_folder", "Imports sorted image files from a res:// directory into an animation.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string", "folder_path", "string", "duration", "number" }, Vector<String>{ "animation", "folder_path" });
+	add_schema("spriteframes_copy_animation", "Copies an animation to a new name, optionally reversing frame order.",
+			Vector<String>{ "path", "string", "node_path", "string", "source", "string", "target", "string", "reverse", "boolean" }, Vector<String>{ "source", "target" });
+	add_schema("spriteframes_reverse_animation", "Reverses the frame order of an animation in place.",
+			Vector<String>{ "path", "string", "node_path", "string", "animation", "string" }, Vector<String>{ "animation" });
+	add_schema("animated_sprite_create", "Creates an AnimatedSprite2D or AnimatedSprite3D node in the edited scene.",
+			Vector<String>{ "parent_path", "string", "name", "string", "is_3d", "boolean", "spriteframes_path", "string" }, Vector<String>{});
+	add_schema("animated_sprite_set_frames", "Assigns a SpriteFrames resource to an AnimatedSprite2D or AnimatedSprite3D node.",
+			Vector<String>{ "node_path", "string", "spriteframes_path", "string" }, Vector<String>{ "node_path", "spriteframes_path" });
+	add_schema("animated_sprite_info", "Inspects an AnimatedSprite2D/3D node's animation, frame, playback, and SpriteFrames summary.",
+			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
+	add_schema("animated_sprite_set_animation", "Sets active animation, frame, and/or autoplay on an AnimatedSprite2D/3D.",
+			Vector<String>{ "node_path", "string", "animation", "string", "frame", "number", "autoplay", "string" }, Vector<String>{ "node_path" });
+	add_schema("animated_sprite_play", "Starts animation preview playback on an AnimatedSprite2D/3D.",
+			Vector<String>{ "node_path", "string", "animation", "string", "custom_speed", "number", "from_end", "boolean" }, Vector<String>{ "node_path" });
+	add_schema("animated_sprite_stop", "Stops or pauses animation preview playback on an AnimatedSprite2D/3D.",
+			Vector<String>{ "node_path", "string", "pause", "boolean" }, Vector<String>{ "node_path" });
+	add_schema("animated_sprite_set_options", "Configures speed_scale, centered, flip_h, flip_v, and offset on an AnimatedSprite2D/3D.",
+			Vector<String>{ "node_path", "string", "speed_scale", "number", "centered", "boolean", "flip_h", "boolean", "flip_v", "boolean", "offset_x", "number", "offset_y", "number" }, Vector<String>{ "node_path" });
+
+	current_category = "tilemap_tools";
+	is_core = false;
+	add_schema("tileset_info", "Inspects a TileSet resource or TileMap/TileMapLayer's TileSet (sources, layers, terrains, patterns).",
+			Vector<String>{ "tileset_path", "string", "node_path", "string" }, Vector<String>{});
+	add_schema("tileset_create", "Creates and saves a new TileSet .tres resource with tile_width, tile_height, tile_shape, and physics_layers.",
+			Vector<String>{ "path", "string", "tile_width", "number", "tile_height", "number", "tile_shape", "string", "physics_layers", "number" }, Vector<String>{ "path" });
+	add_schema("tileset_add_atlas_source", "Adds a TileSetAtlasSource with texture and optional auto-created tiles to a TileSet.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "texture_path", "string", "region_width", "number", "region_height", "number", "margins_x", "number", "margins_y", "number", "separation_x", "number", "separation_y", "number", "source_id", "number", "auto_create_tiles", "boolean" }, Vector<String>{ "texture_path" });
+	add_schema("tileset_add_scene_source", "Adds a TileSetScenesCollectionSource and registers PackedScene tiles.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "scenes", "array", "source_id", "number" }, Vector<String>{});
+	add_schema("tileset_remove_source", "Removes a source by source_id from a TileSet.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "source_id", "number" }, Vector<String>{ "source_id" });
+	add_schema("tileset_create_tile", "Creates a tile at atlas coordinates in a TileSetAtlasSource.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "source_id", "number", "atlas_x", "number", "atlas_y", "number", "size_x", "number", "size_y", "number" }, Vector<String>{ "atlas_x", "atlas_y" });
+	add_schema("tileset_remove_tile", "Removes a tile at atlas coordinates from a TileSetAtlasSource.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "source_id", "number", "atlas_x", "number", "atlas_y", "number" }, Vector<String>{ "atlas_x", "atlas_y" });
+	add_schema("tileset_set_tile_data", "Configures TileData (z_index, probability, terrain_set, terrain, collision_box, custom_data).",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "source_id", "number", "atlas_x", "number", "atlas_y", "number", "alternative", "number", "z_index", "number", "probability", "number", "terrain_set", "number", "terrain", "number", "collision_box", "boolean", "physics_layer", "number", "custom_data_layer", "string", "custom_data_value", "any" }, Vector<String>{ "atlas_x", "atlas_y" });
+	add_schema("tileset_add_terrain_set", "Adds a terrain set (corners_and_sides, corners, sides) to a TileSet.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "mode", "string" }, Vector<String>{});
+	add_schema("tileset_add_terrain", "Adds a named terrain with optional color to a TileSet terrain set.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "terrain_set", "number", "name", "string", "color", "string" }, Vector<String>{ "terrain_set" });
+	add_schema("tileset_add_pattern", "Adds a reusable TileMapPattern from a list of cell descriptors to a TileSet.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string", "cells", "array" }, Vector<String>{ "cells" });
+	add_schema("tileset_list_patterns", "Lists stored TileMapPatterns in a TileSet.",
+			Vector<String>{ "tileset_path", "string", "node_path", "string" }, Vector<String>{});
+	add_schema("tilemap_set_cells_terrain", "Paints cells with terrain autotiling (set_cells_terrain_connect or path_mode).",
+			Vector<String>{ "node_path", "string", "layer", "number", "cells", "array", "terrain_set", "number", "terrain", "number", "ignore_empty_terrains", "boolean", "path_mode", "boolean" }, Vector<String>{ "node_path", "cells" });
+	add_schema("tilemap_set_pattern", "Stamps a TileSet pattern onto a TileMap or TileMapLayer at (x, y).",
+			Vector<String>{ "node_path", "string", "layer", "number", "pattern_index", "number", "x", "number", "y", "number" }, Vector<String>{ "node_path", "pattern_index" });
+	add_schema("tilemap_draw_line", "Draws a Bresenham line of tiles from (x1, y1) to (x2, y2).",
+			Vector<String>{ "node_path", "string", "layer", "number", "x1", "number", "y1", "number", "x2", "number", "y2", "number", "source_id", "number", "atlas_x", "number", "atlas_y", "number" }, Vector<String>{ "node_path", "x1", "y1", "x2", "y2" });
+	add_schema("tilemap_draw_rect_outline", "Draws a rectangular border of tiles at (x, y, width, height).",
+			Vector<String>{ "node_path", "string", "layer", "number", "x", "number", "y", "number", "width", "number", "height", "number", "source_id", "number", "atlas_x", "number", "atlas_y", "number" }, Vector<String>{ "node_path", "x", "y", "width", "height" });
+	add_schema("tilemap_flood_fill", "Flood-fills contiguous matching cells starting at (x, y) up to max_cells.",
+			Vector<String>{ "node_path", "string", "layer", "number", "x", "number", "y", "number", "source_id", "number", "atlas_x", "number", "atlas_y", "number", "max_cells", "number" }, Vector<String>{ "node_path", "x", "y" });
+	add_schema("tilemap_convert_legacy", "Converts a legacy TileMap node's layers into modern TileMapLayer sibling nodes.",
+			Vector<String>{ "node_path", "string", "remove_legacy", "boolean" }, Vector<String>{ "node_path" });
+
+	current_category = "ergonomics_tools";
+	is_core = false;
+	add_schema("node_find", "Finds nodes in the open scene filtered by class/type, name pattern, group, script, or property.",
+			Vector<String>{ "root_path", "string", "class", "string", "type", "string", "name", "string", "group", "string", "script", "string", "property", "string", "property_value", "any", "limit", "number" }, Vector<String>{});
+	add_schema("node_fit_shape", "Fits a CollisionShape2D or CollisionShape3D to a sibling/source Sprite2D or MeshInstance3D AABB.",
+			Vector<String>{ "shape_path", "string", "node_path", "string", "source_path", "string", "margin", "number" }, Vector<String>{});
+	add_schema("node_generate_collision", "Generates a StaticBody2D/3D and CollisionShape2D/3D (box, convex, or trimesh) for a Sprite2D or MeshInstance3D.",
+			Vector<String>{ "node_path", "string", "mode", "string" }, Vector<String>{ "node_path" });
+	add_schema("project_shader_global_list", "Lists all global shader parameters configured in ProjectSettings.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("project_shader_global_get", "Gets a global shader parameter definition by name.",
+			Vector<String>{ "name", "string" }, Vector<String>{ "name" });
+	add_schema("project_shader_global_set", "Creates or updates a global shader parameter in ProjectSettings.",
+			Vector<String>{ "name", "string", "type", "string", "value", "any", "save", "boolean" }, Vector<String>{ "name", "type" });
+	add_schema("project_shader_global_remove", "Removes a global shader parameter from ProjectSettings.",
+			Vector<String>{ "name", "string", "save", "boolean" }, Vector<String>{ "name" });
+	add_schema("project_shader_global_clear", "Clears all global shader parameters from ProjectSettings.",
+			Vector<String>{ "save", "boolean" }, Vector<String>{});
+	add_schema("resource_inspect", "Inspects a resource and its sub-resource graph with deduplicated @ref object IDs.",
+			Vector<String>{ "path", "string", "max_depth", "number" }, Vector<String>{ "path" });
+	add_schema("script_outline", "Extracts class_name, extends, signals, enums, constants, @export vars, inner classes, and functions from a GDScript file or source string.",
+			Vector<String>{ "path", "string", "code", "string" }, Vector<String>{});
+	add_schema("scene_reload", "Reloads the edited scene (skipping unsaved scenes unless force=true) or reloads a specific script when script is provided.",
+			Vector<String>{ "script", "string", "force", "boolean" }, Vector<String>{});
+	add_schema("scene_extract", "Extracts a scene node subtree into a standalone PackedScene .tscn/.scn file.",
+			Vector<String>{ "node_path", "string", "target_path", "string" }, Vector<String>{ "node_path", "target_path" });
+	add_schema("ui_build", "Builds a nested Control UI hierarchy from a declarative JSON tree specification.",
+			Vector<String>{ "parent_path", "string", "tree", "object" }, Vector<String>{ "tree" });
+	add_schema("animation_preset", "Creates a named preset animation (fade_in, fade_out, pulse, bounce, shake) on an AnimationPlayer.",
+			Vector<String>{ "player_path", "string", "node_path", "string", "target_path", "string", "preset", "string", "animation", "string", "duration", "number", "amplitude", "number" }, Vector<String>{ "preset" });
+	add_schema("animation_tween", "Adds a keyframe tween track from 'from' to 'to' on an AnimationPlayer.",
+			Vector<String>{ "player_path", "string", "node_path", "string", "target_path", "string", "animation", "string", "property", "string", "from", "any", "to", "any", "start_time", "number", "duration", "number", "ease", "number" }, Vector<String>{ "property" });
+	add_schema("file_send", "Writes an inline base64-encoded file (up to 32 MiB) inside the project res:// sandbox.",
+			Vector<String>{ "path", "string", "base64", "string" }, Vector<String>{ "path", "base64" });
+	add_schema("file_get", "Reads a file (up to 32 MiB) from the project res:// sandbox and returns its base64-encoded bytes.",
+			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
 }
 
 #endif

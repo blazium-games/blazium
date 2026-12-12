@@ -41,6 +41,7 @@
 #include "../justamcp_tool_context.h"
 #include "justamcp_agent_helpers.h"
 #include "justamcp_agent_policy.h"
+#include "justamcp_debugger_tools.h"
 #include "justamcp_gap_fill.h"
 #include "justamcp_scene_tree_dump.h"
 
@@ -64,6 +65,7 @@
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
 #include "scene/gui/control.h"
+#include "scene/gui/dialogs.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -835,18 +837,134 @@ Dictionary JustAMCPEditorTools::editor_get_output_log(const Dictionary &p_args) 
 
 	Dictionary result;
 	Array logs;
-	int limit = p_args.get("limit", 200);
+	int limit = CLAMP(int(p_args.get("limit", 200)), 1, 2000);
+	int since_index = int(p_args.get("since_index", -1));
+	const String format = String(p_args.get("format", "lines")).to_lower();
+	int total_count = 0;
 	if (JustAMCPServer::get_singleton()) {
 		Vector<String> engine_logs = JustAMCPServer::get_singleton()->get_engine_logs();
-		int start = MAX(0, engine_logs.size() - limit);
-		for (int i = start; i < engine_logs.size(); i++) {
+		total_count = engine_logs.size();
+		int start = since_index >= 0 ? MIN(since_index, engine_logs.size()) : MAX(0, engine_logs.size() - limit);
+		int end = MIN(engine_logs.size(), start + limit);
+		for (int i = start; i < end; i++) {
 			logs.push_back(engine_logs[i]);
 		}
 	}
 	result["ok"] = true;
 	result["logs"] = logs;
 	result["count"] = logs.size();
+	result["next_index"] = total_count;
+	if (format == "ndjson") {
+		String ndjson;
+		for (int i = 0; i < logs.size(); i++) {
+			Dictionary row;
+			row["index"] = (since_index >= 0 ? since_index : MAX(0, total_count - logs.size())) + i;
+			row["line"] = String(logs[i]);
+			row["source"] = "editor";
+			ndjson += JSON::stringify(row) + "\n";
+		}
+		result["format"] = "ndjson";
+		result["ndjson"] = ndjson;
+	}
 	return result;
+}
+
+Dictionary JustAMCPEditorTools::editor_state(const Dictionary &p_args) {
+	(void)p_args;
+	static int64_t g_last_error_cursor = 0;
+	Dictionary result;
+	result["ok"] = true;
+
+	bool is_playing = false;
+	String active_scene;
+	if (EditorInterface::get_singleton()) {
+		is_playing = EditorInterface::get_singleton()->is_playing_scene();
+		Node *root = EditorInterface::get_singleton()->get_edited_scene_root();
+		if (root) {
+			active_scene = root->get_scene_file_path();
+		}
+	}
+	result["is_playing"] = is_playing;
+	result["active_scene"] = active_scene;
+	result["game_status"] = JustAMCPDebuggerTools::compute_game_status();
+
+	Dictionary dialogs_res = justamcp_editor_list_dialogs(Dictionary());
+	result["open_dialogs"] = dialogs_res.get("dialogs", Array());
+	result["open_dialog_count"] = int(dialogs_res.get("count", 0));
+
+	Array new_errors;
+	if (JustAMCPServer::get_singleton()) {
+		Vector<String> engine_logs = JustAMCPServer::get_singleton()->get_engine_logs();
+		const int64_t total = engine_logs.size();
+		if (g_last_error_cursor > total) {
+			g_last_error_cursor = 0;
+		}
+		for (int64_t i = g_last_error_cursor; i < total; i++) {
+			const String line = engine_logs[i];
+			const String lower = line.to_lower();
+			if (lower.contains("error") || lower.contains("warning") || lower.contains("failed")) {
+				new_errors.push_back(line);
+			}
+		}
+		g_last_error_cursor = total;
+	}
+	result["new_errors_since_last_request"] = new_errors;
+	result["new_error_count"] = new_errors.size();
+	return result;
+}
+
+Dictionary JustAMCPEditorTools::editor_dialog_close(const Dictionary &p_args) {
+	const String title = String(p_args.get("title", ""));
+	const String action = String(p_args.get("action", "cancel")).to_lower();
+	if (!EditorNode::get_singleton()) {
+		Dictionary err;
+		err["ok"] = false;
+		err["error"] = "not_ready: EditorNode is unavailable.";
+		return err;
+	}
+	Control *base = EditorNode::get_singleton()->get_gui_base();
+	Window *found = nullptr;
+	if (base) {
+		List<Node *> stack;
+		stack.push_back(base);
+		while (!stack.is_empty()) {
+			Node *node = stack.front()->get();
+			stack.pop_front();
+			Window *window = Object::cast_to<Window>(node);
+			if (window && window != base->get_window() && window->is_visible()) {
+				if (title.is_empty() || String(window->get_title()) == title || String(window->get_title()).containsn(title)) {
+					found = window;
+					if (!title.is_empty()) {
+						break;
+					}
+				}
+			}
+			for (int i = 0; i < node->get_child_count(); i++) {
+				stack.push_back(node->get_child(i));
+			}
+		}
+	}
+	if (!found) {
+		Dictionary err;
+		err["ok"] = false;
+		err["error"] = title.is_empty() ? "validation: No visible editor dialog found." : ("validation: No visible dialog matching title: " + title);
+		return err;
+	}
+	const String closed_title = String(found->get_title());
+	if (AcceptDialog *accept = Object::cast_to<AcceptDialog>(found)) {
+		if (action == "ok" || action == "confirm" || action == "reload") {
+			accept->emit_signal(SNAME("confirmed"));
+		} else {
+			accept->emit_signal(SNAME("canceled"));
+		}
+	}
+	found->hide();
+	Dictionary ret;
+	ret["ok"] = true;
+	ret["title"] = closed_title;
+	ret["action"] = action;
+	ret["closed"] = true;
+	return ret;
 }
 
 Dictionary JustAMCPEditorTools::editor_get_errors(const Dictionary &p_args) {
@@ -1269,6 +1387,12 @@ Dictionary JustAMCPEditorTools::execute_tool(const String &p_tool_name, const Di
 	}
 	if (p_tool_name == "editor_dismiss_dialog") {
 		return justamcp_editor_dismiss_dialog(p_args);
+	}
+	if (p_tool_name == "editor_dialog_close") {
+		return editor_dialog_close(p_args);
+	}
+	if (p_tool_name == "editor_state") {
+		return editor_state(p_args);
 	}
 	if (p_tool_name == "editor_list_actions") {
 		return justamcp_editor_list_actions(p_args);
