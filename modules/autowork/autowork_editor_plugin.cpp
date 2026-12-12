@@ -30,6 +30,7 @@
 #ifdef TOOLS_ENABLED
 
 #include "autowork_editor_plugin.h"
+
 #include "autowork_config.h"
 #include "autowork_logger.h"
 #include "autowork_main.h"
@@ -40,8 +41,8 @@
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "editor/editor_interface.h"
-#include "editor/script/script_editor_plugin.h"
 #include "editor/editor_node.h"
+#include "editor/script/script_editor_plugin.h"
 #include "scene/gui/code_edit.h"
 
 void AutoworkEditorPlugin::_bind_methods() {

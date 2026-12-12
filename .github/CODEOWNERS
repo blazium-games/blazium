@@ -397,6 +397,8 @@
 /modules/anticheat/                           @blazium-games
 /modules/assettags/                           @blazium-games
 /modules/autowork/                            @blazium-games
+/modules/autowork/doc_classes/                @blazium-games @godotengine/documentation
+/modules/autowork/tests/                      @blazium-games @godotengine/tests
 /modules/clickertools/                        @blazium-games
 /modules/coldstorage/                         @blazium-games
 /modules/crash_reporter/                      @blazium-games

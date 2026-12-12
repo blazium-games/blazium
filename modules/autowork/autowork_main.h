@@ -36,9 +36,9 @@
 #include "autowork_stubber.h"
 #include "autowork_test.h"
 
+#include "core/error/error_macros.h"
 #include "core/string/ustring.h"
 #include "core/templates/list.h"
-#include "core/error/error_macros.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 

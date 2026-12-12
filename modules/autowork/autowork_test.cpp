@@ -41,8 +41,8 @@
 #include "core/variant/variant.h"
 #include "main/performance.h"
 #include "scene/main/scene_tree.h"
-#include "scene/resources/packed_scene.h"
 #include "scene/main/window.h"
+#include "scene/resources/packed_scene.h"
 
 void AutoworkTest::_bind_methods() {
 	GDVIRTUAL_BIND(_before_all);

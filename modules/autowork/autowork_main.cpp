@@ -28,6 +28,7 @@
 /**************************************************************************/
 
 #include "autowork_main.h"
+
 #include "autowork_config.h"
 #include "autowork_doubler.h"
 #include "autowork_hook_script.h"
@@ -40,7 +41,6 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
-#include "core/os/time.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
@@ -49,6 +49,7 @@
 #include "core/object/script_instance.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"

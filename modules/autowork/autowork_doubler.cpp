@@ -31,11 +31,13 @@
 
 #include "autowork_spy.h"
 #include "autowork_stubber.h"
+
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
-#include "modules/gdscript/gdscript.h"
 #include "scene/resources/packed_scene.h"
+
+#include "modules/gdscript/gdscript.h"
 
 void AutoworkDoubler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_spy", "spy"), &AutoworkDoubler::set_spy);
