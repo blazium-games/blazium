@@ -29,12 +29,15 @@
 
 #include "autowork_test.h"
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "core/variant/variant.h"
+#include "main/performance.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/packed_scene.h"
 #include "scene/main/window.h"
 
 void AutoworkTest::_bind_methods() {
@@ -78,9 +81,9 @@ void AutoworkTest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("assert_string_ends_with", "got", "expected", "text"), &AutoworkTest::assert_string_ends_with, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("assert_freed", "object", "text"), &AutoworkTest::assert_freed, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("assert_not_freed", "object", "text"), &AutoworkTest::assert_not_freed, DEFVAL(""));
-	ClassDB::bind_method(D_METHOD("assert_called", "object", "method", "args", "text"), &AutoworkTest::assert_called, DEFVAL(Array()), DEFVAL(""));
-	ClassDB::bind_method(D_METHOD("assert_not_called", "object", "method", "args", "text"), &AutoworkTest::assert_not_called, DEFVAL(Array()), DEFVAL(""));
-	ClassDB::bind_method(D_METHOD("assert_called_count", "object", "method", "expected_count", "args", "text"), &AutoworkTest::assert_called_count, DEFVAL(Array()), DEFVAL(""));
+	ClassDB::bind_method(D_METHOD("assert_called", "object", "method", "args", "text"), &AutoworkTest::assert_called, DEFVAL(Variant()), DEFVAL(""));
+	ClassDB::bind_method(D_METHOD("assert_not_called", "object", "method", "args", "text"), &AutoworkTest::assert_not_called, DEFVAL(Variant()), DEFVAL(""));
+	ClassDB::bind_method(D_METHOD("assert_called_count", "object", "method", "expected_count", "args", "text"), &AutoworkTest::assert_called_count, DEFVAL(Variant()), DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("assert_same", "got", "expected", "text"), &AutoworkTest::assert_same, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("assert_not_same", "got", "expected", "text"), &AutoworkTest::assert_not_same, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("assert_signal_emitted", "object", "signal", "message"), &AutoworkTest::assert_signal_emitted, DEFVAL(""));
@@ -102,6 +105,7 @@ void AutoworkTest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("skip_if_engine_version_ne", "version", "check_godot"), &AutoworkTest::skip_if_engine_version_ne, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("skip_if_godot_version_lt", "version"), &AutoworkTest::skip_if_godot_version_lt);
 	ClassDB::bind_method(D_METHOD("skip_if_godot_version_ne", "version"), &AutoworkTest::skip_if_godot_version_ne);
+	ClassDB::bind_method(D_METHOD("skip_if", "condition", "text"), &AutoworkTest::skip_if, DEFVAL(""));
 
 	ClassDB::bind_method(D_METHOD("wait_seconds", "seconds", "message"), &AutoworkTest::wait_seconds, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("wait_process_frames", "frames", "message"), &AutoworkTest::wait_process_frames, DEFVAL(""));
@@ -110,7 +114,7 @@ void AutoworkTest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("wait_while", "callable", "max_wait", "message"), &AutoworkTest::wait_while, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("wait_for_signal", "signal", "max_wait", "message"), &AutoworkTest::wait_for_signal, DEFVAL(""));
 
-	ClassDB::bind_method(D_METHOD("get_call_count", "object", "method", "args"), &AutoworkTest::get_call_count, DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("get_call_count", "object", "method", "args"), &AutoworkTest::get_call_count, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("get_call_parameters", "object", "method", "index"), &AutoworkTest::get_call_parameters, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("get_signal_emit_count", "object", "signal"), &AutoworkTest::get_signal_emit_count);
 	ClassDB::bind_method(D_METHOD("get_signal_parameters", "object", "signal", "index"), &AutoworkTest::get_signal_parameters, DEFVAL(-1));
@@ -155,6 +159,12 @@ void AutoworkTest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("autoqfree", "node"), &AutoworkTest::autoqfree);
 	ClassDB::bind_method(D_METHOD("add_child_autofree", "child"), &AutoworkTest::add_child_autofree);
 	ClassDB::bind_method(D_METHOD("add_child_autoqfree", "child"), &AutoworkTest::add_child_autoqfree);
+	ClassDB::bind_method(D_METHOD("free_all"), &AutoworkTest::free_all);
+	ClassDB::bind_method(D_METHOD("clear_double_state"), &AutoworkTest::clear_double_state);
+	ClassDB::bind_method(D_METHOD("mark_skipped"), &AutoworkTest::mark_skipped);
+	ClassDB::bind_method(D_METHOD("clear_skipped"), &AutoworkTest::clear_skipped);
+	ClassDB::bind_method(D_METHOD("is_skipped"), &AutoworkTest::is_skipped);
+	ClassDB::bind_method(D_METHOD("note_orphan_baseline"), &AutoworkTest::note_orphan_baseline);
 
 	ClassDB::bind_method(D_METHOD("set_logger", "logger"), &AutoworkTest::set_logger);
 
@@ -280,7 +290,7 @@ bool AutoworkTest::assert_false(bool p_condition, const String &p_text) {
 	} else {
 		fail_test(p_text.is_empty() ? "assert_false failed" : p_text);
 	}
-	return p_condition;
+	return !p_condition;
 }
 
 bool AutoworkTest::assert_eq(const Variant &p_got, const Variant &p_expected, const String &p_text) {
@@ -621,10 +631,10 @@ bool AutoworkTest::assert_almost_ne(const Variant &p_got, const Variant &p_expec
 
 	if (passed) {
 		fail_test(vformat("%s (Expected %s almost not equal to %s)", p_text.is_empty() ? "assert_almost_ne failed" : p_text, p_got, p_expected));
-	} else {
-		pass_test(p_text.is_empty() ? "assert_almost_ne" : p_text);
+		return false;
 	}
-	return passed;
+	pass_test(p_text.is_empty() ? "assert_almost_ne" : p_text);
+	return true;
 }
 
 bool AutoworkTest::assert_has(const Variant &p_variant, const Variant &p_element, const String &p_text) {
@@ -756,6 +766,16 @@ bool AutoworkTest::assert_not_typeof(const Variant &p_variant, Variant::Type p_t
 bool AutoworkTest::assert_is(Object *p_object, const String &p_class, const String &p_text) {
 	ERR_FAIL_TEST(p_object == nullptr, false, "object is null", "assert_is");
 	bool passed = p_object->is_class(p_class);
+	if (!passed) {
+		Ref<Script> script = p_object->get_script();
+		while (script.is_valid()) {
+			if (script->get_global_name() == StringName(p_class)) {
+				passed = true;
+				break;
+			}
+			script = script->get_base_script();
+		}
+	}
 	if (passed) {
 		pass_test(p_text.is_empty() ? "assert_is" : p_text);
 	} else {
@@ -814,17 +834,29 @@ bool AutoworkTest::assert_not_freed(Object *p_object, const String &p_text) {
 	return passed;
 }
 
-bool AutoworkTest::assert_called(Object *p_object, const StringName &p_method, const Array &p_args, const String &p_text) {
-	ERR_PRINT("Not implemented.");
-	return false;
+bool AutoworkTest::assert_called(Object *p_object, const StringName &p_method, const Variant &p_args, const String &p_text) {
+	int calls = get_call_count(p_object, p_method, p_args);
+	bool passed = calls > 0;
+	if (passed) {
+		pass_test(p_text.is_empty() ? "assert_called" : p_text);
+	} else {
+		fail_test(p_text.is_empty() ? vformat("assert_called failed: %s was not called", p_method) : p_text);
+	}
+	return passed;
 }
 
-bool AutoworkTest::assert_not_called(Object *p_object, const StringName &p_method, const Array &p_args, const String &p_text) {
-	ERR_PRINT("Not implemented.");
-	return false;
+bool AutoworkTest::assert_not_called(Object *p_object, const StringName &p_method, const Variant &p_args, const String &p_text) {
+	int calls = get_call_count(p_object, p_method, p_args);
+	bool passed = calls == 0;
+	if (passed) {
+		pass_test(p_text.is_empty() ? "assert_not_called" : p_text);
+	} else {
+		fail_test(p_text.is_empty() ? vformat("assert_not_called failed: %s was called %s times", p_method, calls) : p_text);
+	}
+	return passed;
 }
 
-bool AutoworkTest::assert_called_count(Object *p_object, const StringName &p_method, int p_expected_count, const Array &p_args, const String &p_text) {
+bool AutoworkTest::assert_called_count(Object *p_object, const StringName &p_method, int p_expected_count, const Variant &p_args, const String &p_text) {
 	int calls = get_call_count(p_object, p_method, p_args);
 	bool passed = calls == p_expected_count;
 	if (passed) {
@@ -835,7 +867,7 @@ bool AutoworkTest::assert_called_count(Object *p_object, const StringName &p_met
 	return passed;
 }
 
-int AutoworkTest::get_call_count(Object *p_object, const StringName &p_method, const Array &p_args) {
+int AutoworkTest::get_call_count(Object *p_object, const StringName &p_method, const Variant &p_args) {
 	if (spy.is_valid()) {
 		return spy->call_count(p_object, p_method, p_args);
 	}
@@ -849,8 +881,15 @@ Array AutoworkTest::get_call_parameters(Object *p_object, const StringName &p_me
 	return Array();
 }
 
+bool AutoworkTest::_values_same(const Variant &p_got, const Variant &p_expected) {
+	if (p_got.get_type() == Variant::OBJECT || p_expected.get_type() == Variant::OBJECT) {
+		return p_got.get_type() == Variant::OBJECT && p_expected.get_type() == Variant::OBJECT && (Object *)p_got == (Object *)p_expected;
+	}
+	return p_got == p_expected;
+}
+
 bool AutoworkTest::assert_same(const Variant &p_got, const Variant &p_expected, const String &p_text) {
-	bool passed = p_got.hash() == p_expected.hash();
+	bool passed = _values_same(p_got, p_expected);
 	if (passed) {
 		pass_test(p_text.is_empty() ? "assert_same" : p_text);
 	} else {
@@ -860,7 +899,7 @@ bool AutoworkTest::assert_same(const Variant &p_got, const Variant &p_expected, 
 }
 
 bool AutoworkTest::assert_not_same(const Variant &p_got, const Variant &p_expected, const String &p_text) {
-	bool passed = p_got.hash() != p_expected.hash();
+	bool passed = !_values_same(p_got, p_expected);
 	if (passed) {
 		pass_test(p_text.is_empty() ? "assert_not_same" : p_text);
 	} else {
@@ -871,7 +910,24 @@ bool AutoworkTest::assert_not_same(const Variant &p_got, const Variant &p_expect
 
 void AutoworkTest::pending(const String &p_text) {
 	if (logger.is_valid()) {
-		logger->add_warning("Pending: " + p_text);
+		logger->add_pending(p_text.is_empty() ? "Pending" : p_text);
+	}
+}
+
+void AutoworkTest::mark_skipped() {
+	_skipped = true;
+}
+
+void AutoworkTest::clear_skipped() {
+	_skipped = false;
+}
+
+void AutoworkTest::clear_double_state() {
+	if (spy.is_valid()) {
+		spy->clear();
+	}
+	if (stubber.is_valid()) {
+		stubber->clear();
 	}
 }
 
@@ -951,14 +1007,14 @@ Array AutoworkTest::get_signal_parameters(Object *p_object, const StringName &p_
 bool AutoworkTest::assert_property(Object *p_object, const String &p_property, const Variant &p_default, const Variant &p_set_to) {
 	ERR_FAIL_TEST(p_object == nullptr, false, "object is null", "assert_property");
 	Variant v = p_object->get(p_property);
-	if (!assert_eq(v, p_default, String("Assert default property ") + p_property)) {
-		fail_test("assert_property failed: Initial value did not match default.");
+	if (v != p_default) {
+		fail_test(vformat("assert_property failed: Initial value of %s did not match default. Expected %s got %s", p_property, p_default, v));
 		return false;
 	}
 	p_object->set(p_property, p_set_to);
 	Variant set_val = p_object->get(p_property);
-	if (!assert_eq_deep(set_val, p_set_to, "")) {
-		fail_test("assert_property failed: Value was not set correctly.");
+	if (set_val != p_set_to) {
+		fail_test(vformat("assert_property failed: Value of %s was not set correctly. Expected %s got %s", p_property, p_set_to, set_val));
 		return false;
 	}
 	pass_test("assert_property pass");
@@ -969,7 +1025,7 @@ bool AutoworkTest::assert_set_property(Object *p_object, const String &p_propert
 	ERR_FAIL_TEST(p_object == nullptr, false, "object is null", "assert_set_property");
 	p_object->set(p_property, p_new_value);
 	Variant set_val = p_object->get(p_property);
-	bool passed = set_val != p_expected;
+	bool passed = set_val == p_expected;
 	if (passed) {
 		pass_test(p_text.is_empty() ? "assert_set_property" : p_text);
 	} else {
@@ -1075,14 +1131,24 @@ bool AutoworkTest::assert_exports(Object *p_object, const StringName &p_property
 	return false;
 }
 
+bool AutoworkTest::_connection_matches(const Object::Connection &p_connection, Object *p_target, const StringName &p_method) {
+	if (p_connection.callable.get_object() != p_target) {
+		return false;
+	}
+	if (p_method == StringName()) {
+		return true;
+	}
+	return p_connection.callable.get_method() == p_method;
+}
+
 bool AutoworkTest::assert_connected(Object *p_source, Object *p_target, const StringName &p_signal, const StringName &p_method_name) {
-	ERR_FAIL_TEST(p_source == nullptr, false, "source is null", "assert_exports");
-	ERR_FAIL_TEST(p_target == nullptr, false, "target is null", "assert_exports");
+	ERR_FAIL_TEST(p_source == nullptr, false, "source is null", "assert_connected");
+	ERR_FAIL_TEST(p_target == nullptr, false, "target is null", "assert_connected");
 
 	List<Object::Connection> signal_connections;
 	p_source->get_signal_connection_list(p_signal, &signal_connections);
 	for (const Object::Connection &c : signal_connections) {
-		if (c.callable.get_object() == p_target && c.callable.get_method() == p_method_name) {
+		if (_connection_matches(c, p_target, p_method_name)) {
 			pass_test("assert_connected");
 			return true;
 		}
@@ -1098,7 +1164,7 @@ bool AutoworkTest::assert_not_connected(Object *p_source, Object *p_target, cons
 	List<Object::Connection> signal_connections;
 	p_source->get_signal_connection_list(p_signal, &signal_connections);
 	for (const Object::Connection &c : signal_connections) {
-		if (c.callable.get_object() == p_target && c.callable.get_method() == p_method_name) {
+		if (_connection_matches(c, p_target, p_method_name)) {
 			fail_test("assert_not_connected failed");
 			return false;
 		}
@@ -1107,9 +1173,30 @@ bool AutoworkTest::assert_not_connected(Object *p_source, Object *p_target, cons
 	return true;
 }
 
+int AutoworkTest::_orphan_node_count() const {
+	Performance *performance = Performance::get_singleton();
+	if (!performance) {
+		return 0;
+	}
+	return (int)performance->get_monitor(Performance::OBJECT_ORPHAN_NODE_COUNT);
+}
+
+void AutoworkTest::note_orphan_baseline() {
+	_orphan_baseline = _orphan_node_count();
+}
+
 bool AutoworkTest::assert_no_new_orphans(const String &p_text) {
-	ERR_PRINT("Not implemented.");
-	return false;
+	if (_orphan_baseline < 0) {
+		note_orphan_baseline();
+	}
+	int now = _orphan_node_count();
+	bool passed = now <= _orphan_baseline;
+	if (passed) {
+		pass_test(p_text.is_empty() ? "assert_no_new_orphans" : p_text);
+	} else {
+		fail_test(p_text.is_empty() ? vformat("assert_no_new_orphans failed: %d new orphan nodes", now - _orphan_baseline) : p_text);
+	}
+	return passed;
 }
 
 Signal AutoworkTest::wait_seconds(double p_seconds, const String &p_msg) {
@@ -1118,7 +1205,7 @@ Signal AutoworkTest::wait_seconds(double p_seconds, const String &p_msg) {
 	ERR_FAIL_NULL_V_MSG(tree, _emit_deferred("timeout"), "SceneTree is invalid, this is a bug");
 
 	Ref<SceneTreeTimer> timer = tree->create_timer(p_seconds, true, true);
-	pending(vformat("(%d seconds) %s", p_seconds, p_msg));
+	print_log(vformat("(%d seconds) %s", p_seconds, p_msg));
 	return Signal(timer.ptr(), "timeout");
 }
 
@@ -1127,8 +1214,7 @@ Signal AutoworkTest::_wait_frames(int p_frames, const String &p_msg, bool p_phys
 	SceneTree *tree = SceneTree::get_singleton();
 	ERR_FAIL_NULL_V_MSG(tree, _emit_deferred("frameout"), "SceneTree is invalid, this is a bug");
 
-	// physics_process waits for one extra frame so we compensate, for now.
-	_frames_left = p_physics_frames ? p_frames - 1 : p_frames;
+	_frames_left = p_frames - 1;
 
 	String signal_name = p_physics_frames ? "physics_frame" : "process_frame";
 
@@ -1143,9 +1229,9 @@ Signal AutoworkTest::_wait_frames(int p_frames, const String &p_msg, bool p_phys
 	}
 
 	if (p_physics_frames) {
-		pending(vformat("(%d physics frames) %s", p_frames, p_msg));
+		print_log(vformat("(%d physics frames) %s", p_frames, p_msg));
 	} else {
-		pending(vformat("(%d process frames) %s", p_frames, p_msg));
+		print_log(vformat("(%d process frames) %s", p_frames, p_msg));
 	}
 
 	return Signal(this, "frameout");
@@ -1179,9 +1265,9 @@ Signal AutoworkTest::_wait_callable(const Callable &p_callable, double p_max_wai
 	}
 
 	if (p_wait_for_true) {
-		pending(vformat("(waiting until condition is true for a max of %f seconds) %s", p_max_wait, p_msg));
+		print_log(vformat("(waiting until condition is true for a max of %f seconds) %s", p_max_wait, p_msg));
 	} else {
-		pending(vformat("(waiting while condition is true for a max of %f seconds) %s", p_max_wait, p_msg));
+		print_log(vformat("(waiting while condition is true for a max of %f seconds) %s", p_max_wait, p_msg));
 	}
 
 	return Signal(this, "timeout");
@@ -1217,7 +1303,7 @@ Signal AutoworkTest::wait_for_signal(const Signal &p_signal, double p_max_wait, 
 	}
 
 	String obj_signal_name = vformat("%s.%s", p_signal.get_object()->get_class_name(), p_signal.get_name());
-	pending(vformat("(waiting for signal %s for a max of %f seconds) %s", obj_signal_name, p_max_wait, p_msg));
+	print_log(vformat("(waiting for signal %s for a max of %f seconds) %s", obj_signal_name, p_max_wait, p_msg));
 
 	return Signal(this, "timeout");
 }
@@ -1236,14 +1322,98 @@ void AutoworkTest::set_stubber(Ref<AutoworkStubber> p_stubber) {
 
 Variant AutoworkTest::double_resource(const String &p_path) {
 	if (doubler.is_valid()) {
-		return doubler->double_script(p_path);
+		return doubler->double_script(p_path, false);
 	}
 	return Variant();
 }
 
 Variant AutoworkTest::double_singleton(const String &p_name) {
-	ERR_PRINT("Not implemented.");
+	if (ClassDB::class_exists(p_name)) {
+		ERR_FAIL_V_MSG(Variant(), "Cannot double an engine singleton: " + p_name);
+	}
+	String setting = "autoload/" + p_name;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (!settings || !settings->has_setting(setting)) {
+		ERR_FAIL_V_MSG(Variant(), "No script autoload named: " + p_name);
+	}
+	String path = settings->get_setting(setting);
+	if (path.begins_with("*")) {
+		path = path.substr(1);
+	}
+	if (!doubler.is_valid() || path.is_empty()) {
+		return Variant();
+	}
+	return doubler->double_script(path, true);
+}
+
+Variant AutoworkTest::double_thing(const Variant &p_thing) {
+	if (p_thing.get_type() == Variant::STRING || p_thing.get_type() == Variant::STRING_NAME) {
+		return double_resource(p_thing);
+	}
+	if (p_thing.get_type() != Variant::OBJECT || !doubler.is_valid()) {
+		return Variant();
+	}
+	Object *obj = p_thing;
+	if (!obj) {
+		return Variant();
+	}
+	Ref<Script> as_script = p_thing;
+	if (as_script.is_valid()) {
+		if (as_script->get_path().is_empty()) {
+			ERR_FAIL_V_MSG(Variant(), "Script has no path to double.");
+		}
+		return doubler->double_script(as_script->get_path(), false);
+	}
+	if (Object::cast_to<PackedScene>(obj)) {
+		String path = obj->get("resource_path");
+		if (path.is_empty()) {
+			ERR_FAIL_V_MSG(Variant(), "Scene has no path to double.");
+		}
+		return doubler->double_scene(path);
+	}
+	Ref<Script> attached = obj->get_script();
+	if (attached.is_valid() && !attached->get_path().is_empty()) {
+		return doubler->double_script(attached->get_path(), false);
+	}
+	ERR_FAIL_V_MSG(Variant(), "Cannot double this value.");
 	return Variant();
+}
+
+Variant AutoworkTest::spy_thing(const Variant &p_thing) {
+	if (!doubler.is_valid()) {
+		return p_thing;
+	}
+	String path;
+	if (p_thing.get_type() == Variant::STRING || p_thing.get_type() == Variant::STRING_NAME) {
+		path = p_thing;
+	} else if (p_thing.get_type() == Variant::OBJECT) {
+		Ref<Script> as_script = p_thing;
+		if (as_script.is_valid()) {
+			path = as_script->get_path();
+		} else {
+			Object *obj = p_thing;
+			Ref<Script> attached;
+			if (obj) {
+				attached = obj->get_script();
+			}
+			if (attached.is_valid()) {
+				path = attached->get_path();
+			}
+		}
+	}
+	if (path.is_empty()) {
+		ERR_FAIL_V_MSG(p_thing, "Cannot spy this value.");
+	}
+	return doubler->double_script(path, true);
+}
+
+bool AutoworkTest::skip_if(bool p_condition, const String &p_text) {
+	if (!p_condition) {
+		return false;
+	}
+	mark_skipped();
+	print_log(p_text.is_empty() ? "Skipped" : p_text);
+	return true;
 }
 
 int AutoworkTest::get_fail_count() {
@@ -1253,7 +1423,7 @@ int AutoworkTest::get_pass_count() {
 	return logger.is_valid() ? logger->get_passes() : 0;
 }
 int AutoworkTest::get_pending_count() {
-	return logger.is_valid() ? logger->get_warnings() : 0;
+	return logger.is_valid() ? logger->get_pending() : 0;
 }
 int AutoworkTest::get_assert_count() {
 	return get_fail_count() + get_pass_count();
@@ -1344,7 +1514,8 @@ bool AutoworkTest::skip_if_engine_version_lt(const String &p_version, const bool
 	}
 
 	if (is_lt) {
-		pending(vformat("Skipped due to %s version < %s", p_check_godot ? "Godot" : "Blazium", p_version));
+		mark_skipped();
+		print_log(vformat("Skipped due to %s version < %s", p_check_godot ? "Godot" : "Blazium", p_version));
 	}
 	return is_lt;
 }
@@ -1368,7 +1539,8 @@ bool AutoworkTest::skip_if_engine_version_ne(const String &p_version, const bool
 
 	bool is_ne = (major != exp_major || minor != exp_minor || patch != exp_patch);
 	if (is_ne) {
-		pending(vformat("Skipped due to %s version != %s", p_check_godot ? "Godot" : "Blazium", p_version));
+		mark_skipped();
+		print_log(vformat("Skipped due to %s version != %s", p_check_godot ? "Godot" : "Blazium", p_version));
 	}
 	return is_ne;
 }

@@ -36,6 +36,7 @@
 #include "autowork_stubber.h"
 #include "autowork_test.h"
 #include "core/templates/list.h"
+#include "core/error/error_macros.h"
 #include "scene/main/node.h"
 
 class SceneTree;
@@ -46,6 +47,13 @@ class Autowork : public Node {
 	AutoworkTest *_get_test_instance(Dictionary script_info);
 	void _on_test_over();
 	void _restore_editor_scripting_if_needed();
+	void _install_error_handler();
+	void _remove_error_handler();
+	static void _on_script_error(void *p_userdata, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_explanation, bool p_editor_notify, ErrorHandlerType p_type);
+	static String _value_after_equals(const String &p_arg);
+
+	ErrorHandlerList error_handler;
+	bool error_handler_installed = false;
 
 #ifdef TOOLS_ENABLED
 	bool restore_editor_scripting = false;
@@ -57,6 +65,14 @@ class Autowork : public Node {
 	Ref<RefCounted> runner_script;
 	String json_output_path;
 	String xml_output_path;
+	String resolved_junit_path;
+	String resolved_json_path;
+	String resolved_pre_run_path;
+	String resolved_post_run_path;
+	bool junit_xml_timestamp = false;
+	bool errors_do_not_cause_failure = false;
+	double paint_after = 0.0;
+	String background_color = "262626ff";
 
 protected:
 	static void _bind_methods();
@@ -85,6 +101,17 @@ public:
 	static void start_from_cli(SceneTree *p_tree);
 	void set_json_output_path(const String &p_path) { json_output_path = p_path; }
 	void set_xml_output_path(const String &p_path) { xml_output_path = p_path; }
+	void set_pre_run_script(const String &p_path) { resolved_pre_run_path = p_path; }
+	void set_post_run_script(const String &p_path) { resolved_post_run_path = p_path; }
+	void set_junit_xml_timestamp(bool p_enabled) { junit_xml_timestamp = p_enabled; }
+	void set_errors_do_not_cause_failure(bool p_enabled) { errors_do_not_cause_failure = p_enabled; }
+	bool get_errors_do_not_cause_failure() const { return errors_do_not_cause_failure; }
+	void set_paint_after(double p_seconds) { paint_after = p_seconds; }
+	double get_paint_after() const { return paint_after; }
+	void set_background_color(const String &p_html) { background_color = p_html; }
+	String get_background_color() const { return background_color; }
+	int get_orphan_count() { return logger.is_valid() ? logger->get_orphans() : 0; }
+	int get_skipped_count() { return logger.is_valid() ? logger->get_skipped() : 0; }
 	bool is_finished() const { return finished; }
 	bool is_aborted() const;
 
@@ -92,7 +119,7 @@ public:
 	int get_assert_count() { return logger.is_valid() ? (logger->get_passes() + logger->get_fails()) : 0; }
 	int get_pass_count() { return logger.is_valid() ? logger->get_passes() : 0; }
 	int get_fail_count() { return logger.is_valid() ? logger->get_fails() : 0; }
-	int get_pending_count() { return logger.is_valid() ? logger->get_warnings() : 0; }
+	int get_pending_count() { return logger.is_valid() ? logger->get_pending() : 0; }
 	int get_test_script_count() { return collector.is_valid() ? collector->get_scripts().size() : 0; }
 
 	Ref<AutoworkCollector> get_test_collector() const { return collector; }

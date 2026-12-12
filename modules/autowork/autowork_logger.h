@@ -37,6 +37,8 @@ struct AutoworkTestMethodResult {
 	int passes = 0;
 	int fails = 0;
 	int orphans = 0;
+	bool skipped = false;
+	uint64_t duration_usec = 0;
 	Vector<String> fail_messages;
 };
 
@@ -49,9 +51,13 @@ protected:
 	int passes = 0;
 	int fails = 0;
 	int warnings = 0;
+	int pending = 0;
 	int orphans = 0;
+	int skipped_count = 0;
 	int test_count = 0;
+	int log_level = 1;
 	bool hide_orphans = false;
+	bool disable_colors = false;
 
 	Object *output_ui = nullptr;
 
@@ -74,12 +80,19 @@ public:
 	void add_pass(const String &p_message);
 	void add_fail(const String &p_message);
 	void add_warning(const String &p_message);
+	void add_pending(const String &p_message);
+	void mark_current_skipped();
+	void set_current_duration_usec(uint64_t p_usec);
 	void inc_orphans(int p_count);
 	void inc_test_count();
+	void set_log_level(int p_level) { log_level = p_level; }
+	void set_disable_colors(bool p_disable) { disable_colors = p_disable; }
+	int get_skipped() const { return skipped_count; }
 
 	int get_passes() const { return passes; }
 	int get_fails() const { return fails; }
 	int get_warnings() const { return warnings; }
+	int get_pending() const { return pending; }
 	int get_orphans() const { return orphans; }
 	int get_test_count() const { return test_count; }
 

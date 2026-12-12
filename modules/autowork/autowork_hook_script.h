@@ -37,6 +37,7 @@ class AutoworkHookScript : public RefCounted {
 
 protected:
 	int exit_code = 0;
+	bool exit_code_set = false;
 	bool aborted = false;
 
 	static void _bind_methods();
@@ -45,8 +46,12 @@ public:
 	AutoworkHookScript();
 	~AutoworkHookScript();
 
-	void set_exit_code(int p_code) { exit_code = p_code; }
+	void set_exit_code(int p_code) {
+		exit_code = p_code;
+		exit_code_set = true;
+	}
 	int get_exit_code() const { return exit_code; }
+	bool has_exit_code() const { return exit_code_set; }
 
 	void abort() { aborted = true; }
 	bool should_abort() const { return aborted; }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="AutoworkInputSender" inherits="RefCounted" experimental="Some methods may not be implemented and may be changed in future versions." xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="AutoworkInputSender" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Simulates input events for automated testing.
 	</brief_description>
@@ -8,6 +8,7 @@
 
 		It allows triggering input actions, keyboard events, and mouse interactions either globally or targeted at a specific [Node].
 		This is useful for testing gameplay systems, UI interactions, and input-driven logic without requiring manual input.
+		wait, wait_frames, and hold_for return signals. reset_inputs releases the keys, buttons, and actions this sender pressed.
 	</description>
 	<tutorials>
 	</tutorials>
