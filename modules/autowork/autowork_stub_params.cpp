@@ -64,18 +64,17 @@ Ref<AutoworkStubParams> AutoworkStubParams::to_do_nothing() {
 }
 
 Ref<AutoworkStubParams> AutoworkStubParams::to_call_super() {
-	// Current stubber implementation uses absence of return to fallthrough to super
-	// Actually we need a specific way to mark "call_super" true, but for now our doubler
-	// defaults to not calling super unless specified, OR defaults to super unless stubbed.
-	// In GUT, you stub it to do nothing OR to call super.
 	if (stubber.is_valid()) {
-		// Clear specifically this stub match to let it fallback to super if configured
-		stubber->set_return(target_object, target_method, Variant(), target_args);
+		stubber->mark_call_super(target_object, target_method, target_args);
 	}
 	return Ref<AutoworkStubParams>(this);
 }
 
 Ref<AutoworkStubParams> AutoworkStubParams::when_passed(const Variant &p_args) {
+	Variant previous = target_args;
 	target_args = p_args;
+	if (stubber.is_valid()) {
+		stubber->move_stub(target_object, target_method, previous, target_args);
+	}
 	return Ref<AutoworkStubParams>(this);
 }

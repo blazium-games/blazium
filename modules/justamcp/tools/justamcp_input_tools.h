@@ -42,6 +42,10 @@ private:
 	const String COMMANDS_PATH = "user://mcp_input_commands";
 
 	void _write_commands(const Array &p_events);
+	void _mark_signal();
+	bool signal_seen = false;
+
+	Dictionary _wait_for_signal(const Dictionary &p_args);
 
 	Dictionary _simulate_key(const Dictionary &p_params);
 	Dictionary _simulate_mouse_click(const Dictionary &p_params);

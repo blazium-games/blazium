@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="AutoworkInputSender" inherits="RefCounted" experimental="Some methods may not be implemented and may be changed in future versions." xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="AutoworkInputSender" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Simulates input events for automated testing.
 	</brief_description>
@@ -8,6 +8,7 @@
 
 		It allows triggering input actions, keyboard events, and mouse interactions either globally or targeted at a specific [Node].
 		This is useful for testing gameplay systems, UI interactions, and input-driven logic without requiring manual input.
+		wait, wait_frames, and hold_for return signals. reset_inputs releases the keys, buttons, and actions this sender pressed.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -33,6 +34,15 @@
 
 				The specified [param action] is released.
 				If [param target] is provided, the event is sent directly to that node.
+			</description>
+		</method>
+		<method name="hold_for">
+			<return type="Signal" />
+			<param index="0" name="action" type="StringName" />
+			<param index="1" name="seconds" type="float" />
+			<param index="2" name="strength" type="float" default="1.0" />
+			<description>
+				Presses [param action] at [param strength], holds it for [param seconds], releases it, and returns the [signal wait_done] signal that fires once the hold completes.
 			</description>
 		</method>
 		<method name="key_down">
@@ -117,5 +127,26 @@
 				This clears any active or "pressed" inputs previously triggered by the sender, ensuring a clean state for subsequent tests.
 			</description>
 		</method>
+		<method name="wait">
+			<return type="Signal" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Starts a timer for [param seconds] and returns the [signal wait_done] signal emitted when the wait elapses.
+			</description>
+		</method>
+		<method name="wait_frames">
+			<return type="Signal" />
+			<param index="0" name="frames" type="int" />
+			<description>
+				Waits for [param frames] process frames on the active [SceneTree] and returns the [signal wait_done] signal emitted once those frames have elapsed.
+			</description>
+		</method>
 	</methods>
+	<signals>
+		<signal name="wait_done">
+			<description>
+				Emitted when an active [method wait], [method wait_frames], or [method hold_for] operation completes.
+			</description>
+		</signal>
+	</signals>
 </class>

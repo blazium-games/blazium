@@ -33,6 +33,7 @@
 
 #include "justamcp_mcp_client_bridge.h"
 
+#include "justamcp_agent_gap_tools.h"
 #include "justamcp_analysis_tools.h"
 #include "justamcp_animation_tools.h"
 #include "justamcp_asset_tools.h"
@@ -41,10 +42,12 @@
 #include "justamcp_blueprint_tools.h"
 #include "justamcp_category_executor_dispatch.h"
 #include "justamcp_category_registry.h"
+#include "justamcp_debugger_tools.h"
 #include "justamcp_documentation_tools.h"
 #include "justamcp_draw_tools.h"
 #include "justamcp_editor_tools.h"
 #include "justamcp_environment_tools.h"
+#include "justamcp_ergonomics_tools.h"
 #include "justamcp_export_tools.h"
 #include "justamcp_input_tools.h"
 #include "justamcp_networking_tools.h"
@@ -60,6 +63,7 @@
 #include "justamcp_script_tools.h"
 #include "justamcp_shader_tools.h"
 #include "justamcp_spatial_tools.h"
+#include "justamcp_spriteframes_tools.h"
 #include "justamcp_theme_tools.h"
 #include "justamcp_tilemap_tools.h"
 #include "justamcp_tool_executor.h"
@@ -145,6 +149,12 @@ Dictionary JustAMCPCategoryExecutorDispatch::dispatch(JustAMCPToolExecutor *p_ex
 	if (p_category == "tilemap_tools" && p_executor->tilemap_tools) {
 		return p_executor->tilemap_tools->execute_tool(p_internal_name, p_args);
 	}
+	if (p_category == "spriteframes_tools" && p_executor->spriteframes_tools) {
+		return p_executor->spriteframes_tools->execute_tool(p_internal_name, p_args);
+	}
+	if (p_category == "ergonomics_tools" && p_executor->ergonomics_tools) {
+		return p_executor->ergonomics_tools->execute_tool(p_internal_name, p_args);
+	}
 	if (p_category == "asset_tools" && p_executor->asset_tools) {
 		return p_executor->asset_tools->execute_tool(p_internal_name, p_args);
 	}
@@ -159,6 +169,12 @@ Dictionary JustAMCPCategoryExecutorDispatch::dispatch(JustAMCPToolExecutor *p_ex
 	}
 	if (p_category == "analysis_tools" && p_executor->analysis_tools) {
 		return p_executor->analysis_tools->execute_tool(p_internal_name, p_args);
+	}
+	if (p_category == "debugger_tools" && p_executor->debugger_tools) {
+		return p_executor->debugger_tools->execute_tool(p_internal_name, p_args);
+	}
+	if (p_category == "agent_gap_tools" && JustAMCPAgentGapTools::handles(p_internal_name)) {
+		return JustAMCPAgentGapTools::execute(p_internal_name, p_args);
 	}
 	if (p_category == "mcp_client_tools") {
 		if (JustAMCPMCPClientBridge *bridge = JustAMCPMCPClientBridge::get_singleton()) {

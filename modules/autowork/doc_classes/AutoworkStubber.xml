@@ -32,6 +32,15 @@
 				Otherwise, [code]null[/code] is returned or the original method behavior is used depending on context.
 			</description>
 		</method>
+		<method name="has_return">
+			<return type="bool" />
+			<param index="0" name="object" type="Variant" />
+			<param index="1" name="method_name" type="StringName" />
+			<param index="2" name="args" type="Array" default="[]" />
+			<description>
+				Returns [code]true[/code] if an explicit stubbed return value is configured for [param method_name] on [param object] matching [param args].
+			</description>
+		</method>
 		<method name="set_return">
 			<return type="void" />
 			<param index="0" name="object" type="Variant" />

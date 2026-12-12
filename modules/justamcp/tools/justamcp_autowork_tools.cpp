@@ -142,6 +142,8 @@ static Dictionary _execute_autowork(Autowork *p_autowork, int p_timeout_sec) {
 	result["assert_count"] = p_autowork->get_assert_count();
 	result["test_count"] = p_autowork->get_test_count();
 	result["pending_count"] = p_autowork->get_pending_count();
+	result["orphan_count"] = p_autowork->get_orphan_count();
+	result["skipped_count"] = p_autowork->get_skipped_count();
 	result["timed_out"] = timed_out;
 
 	Array failures;
@@ -237,6 +239,9 @@ static void _apply_autowork_collector_args(Ref<AutoworkCollector> p_collector, c
 	}
 	if (p_args.has("select")) {
 		p_collector->script_pattern = String(p_args.get("select", "")).strip_edges();
+	}
+	if (p_args.has("inner_class")) {
+		p_collector->inner_class_pattern = String(p_args.get("inner_class", "")).strip_edges();
 	}
 }
 
@@ -366,6 +371,18 @@ static Dictionary _run_autowork_from_args(const Dictionary &p_args, const String
 	}
 	if (!filter.is_empty()) {
 		aw->set_test(filter);
+	}
+	if (p_args.has("log_level") && aw->get_logger().is_valid()) {
+		aw->get_logger()->set_log_level(int(p_args.get("log_level", 1)));
+	}
+	if (p_args.has("pre_run_script")) {
+		aw->set_pre_run_script(String(p_args.get("pre_run_script", "")).strip_edges());
+	}
+	if (p_args.has("post_run_script")) {
+		aw->set_post_run_script(String(p_args.get("post_run_script", "")).strip_edges());
+	}
+	if (p_args.has("double_strategy") && aw->get_doubler().is_valid()) {
+		aw->get_doubler()->set_include_native(String(p_args.get("double_strategy", "")) == "INCLUDE_NATIVE");
 	}
 	String junit_xml = String(p_args.get("junit_xml", "")).strip_edges();
 	if (!junit_xml.is_empty()) {

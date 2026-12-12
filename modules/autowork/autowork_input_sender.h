@@ -31,12 +31,21 @@
 
 #include "core/input/input_event.h"
 #include "core/object/ref_counted.h"
+#include "core/templates/hash_set.h"
 #include "scene/main/node.h"
 
 class AutoworkInputSender : public RefCounted {
 	GDCLASS(AutoworkInputSender, RefCounted);
 
 	void _send_event(Ref<InputEvent> p_event, Node *p_target);
+	void _on_wait_frame();
+	void _release_held_action(const StringName &p_action);
+
+	HashSet<int> held_keys;
+	HashSet<int> held_buttons;
+	HashSet<StringName> held_actions;
+	Vector2 last_mouse_position;
+	int frames_left = 0;
 
 protected:
 	static void _bind_methods();
@@ -58,4 +67,7 @@ public:
 
 	// Helpers
 	void reset_inputs();
+	Signal wait(double p_seconds);
+	Signal wait_frames(int p_frames);
+	Signal hold_for(const StringName &p_action, double p_seconds, float p_strength = 1.0);
 };

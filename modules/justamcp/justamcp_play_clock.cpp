@@ -334,7 +334,12 @@ bool justamcp_try_play_clock_command(const String &p_command, const Dictionary &
 		} else {
 			slices = MAX(1, int(p_params["duration_ms"]) / 16);
 		}
+		const int64_t tick_before = Engine::get_singleton() ? int64_t(Engine::get_singleton()->get_process_frames()) : 0;
 		r_result = _step_window(p_params, slices);
+		const int64_t tick_after = Engine::get_singleton() ? int64_t(Engine::get_singleton()->get_process_frames()) : tick_before;
+		r_result["process_tick_before"] = tick_before;
+		r_result["process_tick_after"] = tick_after;
+		r_result["frames_advanced"] = MAX(int64_t(0), tick_after - tick_before);
 		return true;
 	}
 	if (p_command == "step_until" || p_command == "runtime_step_until") {

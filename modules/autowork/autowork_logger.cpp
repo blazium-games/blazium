@@ -52,7 +52,7 @@ AutoworkLogger::~AutoworkLogger() {
 }
 
 void AutoworkLogger::begin_test(const StringName &p_script, const StringName &p_method) {
-	if (current_test.script_name != p_script) {
+	if (current_test.script_name != p_script && log_level >= 1) {
 		print_log(vformat("\n[b]=== Script: %s ===[/b]", p_script));
 	}
 
@@ -61,9 +61,13 @@ void AutoworkLogger::begin_test(const StringName &p_script, const StringName &p_
 	current_test.passes = 0;
 	current_test.fails = 0;
 	current_test.orphans = 0;
+	current_test.skipped = false;
+	current_test.duration_usec = 0;
 	current_test.fail_messages.clear();
 
-	print_log(vformat("  [b]%s[/b]", p_method));
+	if (log_level >= 1) {
+		print_log(vformat("  [b]%s[/b]", p_method));
+	}
 }
 
 void AutoworkLogger::end_test() {
@@ -73,6 +77,8 @@ void AutoworkLogger::end_test() {
 	current_test.passes = 0;
 	current_test.fails = 0;
 	current_test.orphans = 0;
+	current_test.skipped = false;
+	current_test.duration_usec = 0;
 	current_test.fail_messages.clear();
 }
 
@@ -85,13 +91,13 @@ void AutoworkLogger::print_log(const String &p_msg, bool p_error) {
 	String console_msg = p_msg;
 
 	// UI bbcode formatting
-	if (p_error || p_msg.contains("[FAIL]")) {
+	if (!disable_colors && (p_error || p_msg.contains("[FAIL]"))) {
 		bbmsg = "[color=red]" + p_msg + "[/color]";
 		console_msg = "\033[31;1m" + p_msg + "\033[0m";
-	} else if (p_msg.contains("[PASS]")) {
+	} else if (!disable_colors && p_msg.contains("[PASS]")) {
 		bbmsg = "[color=green]" + p_msg + "[/color]";
 		console_msg = "\033[32;1m" + p_msg + "\033[0m";
-	} else if (p_msg.contains("[WARN]")) {
+	} else if (!disable_colors && (p_msg.contains("[WARN]") || p_msg.contains("[PENDING]"))) {
 		bbmsg = "[color=yellow]" + p_msg + "[/color]";
 		console_msg = "\033[33;1m" + p_msg + "\033[0m";
 	}
@@ -104,11 +110,17 @@ void AutoworkLogger::print_log(const String &p_msg, bool p_error) {
 		print_line(console_msg);
 	}
 
+	StringName ui_method;
 	if (output_ui && output_ui->has_method("append_text")) {
+		ui_method = "append_text";
+	} else if (output_ui && output_ui->has_method("add_text")) {
+		ui_method = "add_text";
+	}
+	if (ui_method != StringName()) {
 		if (Engine::get_singleton() && Engine::get_singleton()->is_editor_hint()) {
-			output_ui->call_deferred("append_text", bbmsg + "\n");
+			output_ui->call_deferred(ui_method, bbmsg + "\n");
 		} else {
-			output_ui->call("append_text", bbmsg + "\n");
+			output_ui->call(ui_method, bbmsg + "\n");
 		}
 	}
 }
@@ -116,19 +128,41 @@ void AutoworkLogger::print_log(const String &p_msg, bool p_error) {
 void AutoworkLogger::add_pass(const String &p_message) {
 	passes++;
 	current_test.passes++;
-	print_log(vformat("\t\t[PASS] %s", p_message));
+	if (log_level >= 2) {
+		print_log(vformat("\t\t[PASS] %s", p_message));
+	}
 }
 
 void AutoworkLogger::add_fail(const String &p_message) {
 	fails++;
 	current_test.fails++;
 	current_test.fail_messages.push_back(p_message);
-	print_log(vformat("\t\t[FAIL] %s", p_message), true);
+	if (log_level >= 0) {
+		print_log(vformat("\t\t[FAIL] %s", p_message), true);
+	}
 }
 
 void AutoworkLogger::add_warning(const String &p_message) {
 	warnings++;
 	print_log(vformat("\t\t[WARN] %s", p_message));
+}
+
+void AutoworkLogger::add_pending(const String &p_message) {
+	pending++;
+	if (log_level >= 1) {
+		print_log(vformat("\t\t[PENDING] %s", p_message));
+	}
+}
+
+void AutoworkLogger::mark_current_skipped() {
+	if (!current_test.skipped) {
+		skipped_count++;
+	}
+	current_test.skipped = true;
+}
+
+void AutoworkLogger::set_current_duration_usec(uint64_t p_usec) {
+	current_test.duration_usec = p_usec;
 }
 
 void AutoworkLogger::inc_orphans(int p_count) {
@@ -166,6 +200,8 @@ bool AutoworkLogger::export_json(const String &p_file_path) {
 	root["fail_count"] = get_fails();
 	root["warning_count"] = get_warnings();
 	root["orphan_count"] = get_orphans();
+	root["pending_count"] = get_pending();
+	root["skipped_count"] = get_skipped();
 
 	const Vector<AutoworkTestMethodResult> &results = get_test_results();
 
@@ -178,6 +214,8 @@ bool AutoworkLogger::export_json(const String &p_file_path) {
 		t_dict["passes"] = res.passes;
 		t_dict["fails"] = res.fails;
 		t_dict["orphans"] = res.orphans;
+		t_dict["skipped"] = res.skipped;
+		t_dict["time"] = double(res.duration_usec) / 1000000.0;
 
 		Array errors_arr;
 		for (int k = 0; k < res.fail_messages.size(); k++) {
@@ -235,16 +273,27 @@ bool AutoworkLogger::export_xml(const String &p_file_path) {
 
 	for (const KeyValue<StringName, Vector<const AutoworkTestMethodResult *>> &E : script_map) {
 		int suite_fails = 0;
+		int suite_skipped = 0;
+		double suite_time = 0.0;
 		for (int i = 0; i < E.value.size(); i++) {
 			suite_fails += E.value[i]->fails;
+			if (E.value[i]->skipped) {
+				suite_skipped++;
+			}
+			suite_time += double(E.value[i]->duration_usec) / 1000000.0;
 		}
-		file->store_string(_xml_indent(1) + vformat("<testsuite name=\"%s\" tests=\"%d\" failures=\"%d\" skipped=\"%d\" time=\"0.0\">\n", _xml_escape(String(E.key)), E.value.size(), suite_fails, 0));
+		file->store_string(_xml_indent(1) + vformat("<testsuite name=\"%s\" tests=\"%d\" failures=\"%d\" skipped=\"%d\" time=\"%.6f\">\n", _xml_escape(String(E.key)), E.value.size(), suite_fails, suite_skipped, suite_time));
 		for (int i = 0; i < E.value.size(); i++) {
 			const AutoworkTestMethodResult *res = E.value[i];
 			const int assertions = res->passes + res->fails;
-			const String status = res->fails > 0 ? "fail" : "pass";
-			file->store_string(_xml_indent(2) + vformat("<testcase name=\"%s\" assertions=\"%d\" status=\"%s\" classname=\"%s\" time=\"0.0\"", _xml_escape(String(res->method_name)), assertions, status, _xml_escape(String(res->script_name))));
-			if (res->fails > 0) {
+			const String status = res->skipped ? "skipped" : (res->fails > 0 ? "fail" : "pass");
+			const double case_time = double(res->duration_usec) / 1000000.0;
+			file->store_string(_xml_indent(2) + vformat("<testcase name=\"%s\" assertions=\"%d\" status=\"%s\" classname=\"%s\" time=\"%.6f\"", _xml_escape(String(res->method_name)), assertions, status, _xml_escape(String(res->script_name)), case_time));
+			if (res->skipped) {
+				file->store_string(">\n");
+				file->store_string(_xml_indent(3) + "<skipped/>\n");
+				file->store_string(_xml_indent(2) + "</testcase>\n");
+			} else if (res->fails > 0) {
 				file->store_string(">\n");
 				String messages;
 				for (int k = 0; k < res->fail_messages.size(); k++) {

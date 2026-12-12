@@ -43,10 +43,22 @@ class AutoworkEditorPlugin : public EditorPlugin {
 
 	VBoxContainer *main_panel;
 	Button *run_button;
+	Button *run_script_button;
+	Button *run_test_button;
+	Button *rerun_button;
 	RichTextLabel *output_log;
+	String last_script;
+	String last_test;
 
 	void _run_tests_pressed();
+	void _run_script_pressed();
+	void _run_test_pressed();
+	void _rerun_pressed();
 	void _start_tests();
+	void _prepare_runner(Autowork *p_runner);
+	void _set_buttons_disabled(bool p_disabled);
+	String _current_script_path() const;
+	String _test_at_caret(const String &p_path) const;
 	void _on_tests_finished(Autowork *p_runner);
 
 protected:

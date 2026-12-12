@@ -384,6 +384,28 @@ void JustAMCPServer::_on_pending_tools_process_frame() {
 
 void JustAMCPServer::_process_pending_tools() {
 	pending_tools_drain_scheduled = false;
+	const uint64_t pump_start_usec = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : 0;
+	const int pump_budget_usec = CLAMP(JustAMCPSettingsResolver::resolve_int("blazium/justamcp/pump_budget_usec", 8000), 1000, 100000);
+
+	// Keep the editor awake briefly when tool traffic arrives so low-processor-usage mode
+	// does not throttle deferred main-thread MCP drains.
+	if (OS::get_singleton() && OS::get_singleton()->is_in_low_processor_usage_mode()) {
+		static int g_saved_low_proc_sleep_usec = -1;
+		static uint64_t g_keep_awake_until_usec = 0;
+		if (g_saved_low_proc_sleep_usec < 0) {
+			g_saved_low_proc_sleep_usec = OS::get_singleton()->get_low_processor_usage_mode_sleep_usec();
+		}
+		if (pump_start_usec > 0) {
+			g_keep_awake_until_usec = pump_start_usec + 2000000ULL;
+		}
+		if (OS::get_singleton()->get_low_processor_usage_mode_sleep_usec() > 7000) {
+			OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(7000);
+		}
+		if (g_saved_low_proc_sleep_usec > 7000 && pump_start_usec > g_keep_awake_until_usec) {
+			OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(g_saved_low_proc_sleep_usec);
+		}
+	}
+
 	MCPToolQueueEntry *entry = nullptr;
 	bool readonly_lane = false;
 	const int max_readonly = _justamcp_readonly_worker_concurrency();
@@ -434,7 +456,8 @@ void JustAMCPServer::_process_pending_tools() {
 
 	const bool schedule_worker = readonly_lane && JustAMCPReadonlyTools::is_worker_safe_tool(entry->tool_name);
 	if (schedule_worker && JustAMCPToolDispatch::try_schedule_worker_execute(this, entry->request_id, entry->tool_name, entry->args)) {
-		if (max_readonly > 1) {
+		const uint64_t elapsed_usec = (Time::get_singleton() && pump_start_usec > 0) ? (Time::get_singleton()->get_ticks_usec() - pump_start_usec) : 0;
+		if (max_readonly > 1 && elapsed_usec < uint64_t(pump_budget_usec)) {
 			call_deferred(SNAME("_process_pending_tools"));
 		}
 		return;

@@ -36,11 +36,16 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/math/expression.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/main/canvas_item.h"
 #include "scene/resources/material.h"
 #include "scene/resources/shader.h"
+#include "scene/resources/visual_shader.h"
+#include "servers/rendering/shader_language.h"
+#include "servers/rendering/shader_preprocessor.h"
+#include "servers/rendering/shader_types.h"
 
 #include "../justamcp_mcp_tool_macros.h"
 
@@ -84,6 +89,12 @@ Dictionary JustAMCPShaderTools::execute_tool(const String &p_tool_name, const Di
 	if (p_tool_name == "get_shader_params") {
 		return get_shader_params(p_args);
 	}
+	if (p_tool_name == "validate_shader") {
+		return validate_shader(p_args);
+	}
+	if (p_tool_name == "visual_shader_edit") {
+		return visual_shader_edit(p_args);
+	}
 
 	return Dictionary();
 }
@@ -114,6 +125,19 @@ Dictionary JustAMCPShaderTools::create_shader(const Dictionary &p_params) {
 		}
 	}
 
+	if (!bool(p_params.get("skip_validation", false))) {
+		String err_text;
+		int err_line = -1;
+		const bool is_inc = path.get_extension().to_lower() == "gdshaderinc";
+		if (!validate_shader_code(content, is_inc, err_text, err_line)) {
+			Dictionary err = MCP_ERROR(-32602, vformat("validation: Shader compilation failed at line %d: %s", err_line, err_text));
+			err["error_line"] = err_line;
+			err["compiler_error"] = err_text;
+			err["written"] = false;
+			return err;
+		}
+	}
+
 	String dir_path = path.get_base_dir();
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 	if (!da->dir_exists(dir_path)) {
@@ -134,6 +158,7 @@ Dictionary JustAMCPShaderTools::create_shader(const Dictionary &p_params) {
 	res["path"] = path;
 	res["shader_type"] = shader_type;
 	res["created"] = true;
+	res["validated"] = !bool(p_params.get("skip_validation", false));
 	return MCP_SUCCESS(res);
 }
 
@@ -181,11 +206,24 @@ Dictionary JustAMCPShaderTools::edit_shader(const Dictionary &p_params) {
 	}
 
 	int changes_made = 0;
+	const bool validate_before_write = !bool(p_params.get("skip_validation", false));
+	const bool is_inc = path.get_extension().to_lower() == "gdshaderinc";
 
 	if (p_params.has("content")) {
 		const String content = p_params["content"];
 		if (content.is_empty()) {
 			return MCP_INVALID_PARAMS("content must be non-empty when replacing shader source");
+		}
+		if (validate_before_write) {
+			String err_text;
+			int err_line = -1;
+			if (!validate_shader_code(content, is_inc, err_text, err_line)) {
+				Dictionary err = MCP_ERROR(-32602, vformat("validation: Shader compilation failed at line %d: %s", err_line, err_text));
+				err["error_line"] = err_line;
+				err["compiler_error"] = err_text;
+				err["written"] = false;
+				return err;
+			}
 		}
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 		if (file.is_null()) {
@@ -218,10 +256,24 @@ Dictionary JustAMCPShaderTools::edit_shader(const Dictionary &p_params) {
 			}
 		}
 
-		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-		if (file.is_valid()) {
-			file->store_string(content);
-			file->close();
+		if (changes_made > 0 && validate_before_write) {
+			String err_text;
+			int err_line = -1;
+			if (!validate_shader_code(content, is_inc, err_text, err_line)) {
+				Dictionary err = MCP_ERROR(-32602, vformat("validation: Shader compilation failed at line %d: %s", err_line, err_text));
+				err["error_line"] = err_line;
+				err["compiler_error"] = err_text;
+				err["written"] = false;
+				return err;
+			}
+		}
+
+		if (changes_made > 0) {
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			if (file.is_valid()) {
+				file->store_string(content);
+				file->close();
+			}
 		}
 	}
 
@@ -381,6 +433,292 @@ Dictionary JustAMCPShaderTools::get_shader_params(const Dictionary &p_params) {
 	Dictionary res;
 	res["node_path"] = node_path;
 	res["params"] = shader_params;
+	return MCP_SUCCESS(res);
+}
+
+static RenderingServer::ShaderMode _shader_mode_from_string(const String &p_type) {
+	const String t = p_type.to_lower().strip_edges();
+	if (t == "canvas_item") {
+		return RenderingServer::SHADER_CANVAS_ITEM;
+	}
+	if (t == "particles") {
+		return RenderingServer::SHADER_PARTICLES;
+	}
+	if (t == "sky") {
+		return RenderingServer::SHADER_SKY;
+	}
+	if (t == "fog") {
+		return RenderingServer::SHADER_FOG;
+	}
+	return RenderingServer::SHADER_SPATIAL;
+}
+
+static VisualShader::Type _visual_shader_type_from_string(const String &p_type) {
+	const String t = p_type.to_lower().strip_edges();
+	if (t == "vertex") {
+		return VisualShader::TYPE_VERTEX;
+	}
+	if (t == "light") {
+		return VisualShader::TYPE_LIGHT;
+	}
+	if (t == "start") {
+		return VisualShader::TYPE_START;
+	}
+	if (t == "process") {
+		return VisualShader::TYPE_PROCESS;
+	}
+	if (t == "collide") {
+		return VisualShader::TYPE_COLLIDE;
+	}
+	if (t == "start_custom") {
+		return VisualShader::TYPE_START_CUSTOM;
+	}
+	if (t == "process_custom") {
+		return VisualShader::TYPE_PROCESS_CUSTOM;
+	}
+	if (t == "sky") {
+		return VisualShader::TYPE_SKY;
+	}
+	if (t == "fog") {
+		return VisualShader::TYPE_FOG;
+	}
+	return VisualShader::TYPE_FRAGMENT;
+}
+
+bool JustAMCPShaderTools::validate_shader_code(const String &p_code, bool p_is_include, String &r_error_text, int &r_error_line) {
+	r_error_text = "";
+	r_error_line = -1;
+	if (p_code.strip_edges().is_empty()) {
+		r_error_text = "Shader code is empty.";
+		r_error_line = 1;
+		return false;
+	}
+	if (!ShaderTypes::get_singleton() || !RenderingServer::get_singleton()) {
+		// In minimal headless unit tests where RenderingServer/ShaderTypes is not initialized,
+		// perform basic structural validation on shader_type declaration and brace balance.
+		if (!p_is_include && ShaderLanguage::get_shader_type(p_code).is_empty()) {
+			r_error_text = "Missing or invalid shader_type declaration.";
+			r_error_line = 1;
+			return false;
+		}
+		int depth = 0;
+		for (int i = 0; i < p_code.length(); i++) {
+			if (p_code[i] == '{') {
+				depth++;
+			} else if (p_code[i] == '}') {
+				depth--;
+				if (depth < 0) {
+					r_error_text = "Unmatched closing brace '}'.";
+					r_error_line = 1;
+					return false;
+				}
+			}
+		}
+		if (depth != 0) {
+			r_error_text = "Unclosed brace '{'.";
+			r_error_line = 1;
+			return false;
+		}
+		return true;
+	}
+
+	String preprocessed = p_code;
+	ShaderPreprocessor preprocessor;
+	String pp_error;
+	List<ShaderPreprocessor::FilePosition> pp_positions;
+	Error pp_err = preprocessor.preprocess(p_code, "", preprocessed, &pp_error, &pp_positions);
+	if (pp_err != OK) {
+		r_error_text = pp_error.is_empty() ? "Shader preprocessor error." : pp_error;
+		r_error_line = pp_positions.is_empty() ? 1 : pp_positions.back()->get().line;
+		return false;
+	}
+
+	const String shader_type = ShaderLanguage::get_shader_type(preprocessed);
+	if (!p_is_include && shader_type.is_empty()) {
+		r_error_text = "Missing or invalid shader_type declaration.";
+		r_error_line = 1;
+		return false;
+	}
+	const RenderingServer::ShaderMode mode = _shader_mode_from_string(shader_type);
+
+	ShaderLanguage parser;
+	ShaderLanguage::ShaderCompileInfo info;
+	info.functions = ShaderTypes::get_singleton()->get_functions(mode);
+	info.render_modes = ShaderTypes::get_singleton()->get_modes(mode);
+	info.shader_types = ShaderTypes::get_singleton()->get_types();
+	info.is_include = p_is_include;
+
+	Error err = parser.compile(preprocessed, info);
+	if (err != OK) {
+		r_error_text = parser.get_error_text();
+		r_error_line = parser.get_error_line();
+		return false;
+	}
+	return true;
+}
+
+Dictionary JustAMCPShaderTools::validate_shader(const Dictionary &p_params) {
+	String code = String(p_params.get("code", ""));
+	bool is_include = bool(p_params.get("is_include", false));
+	const String path = String(p_params.get("path", ""));
+	if (code.is_empty() && !path.is_empty()) {
+		if (!FileAccess::exists(path)) {
+			return MCP_ERROR(-32000, "validation: Shader file not found: " + path);
+		}
+		int64_t size = 0;
+		Dictionary limit_err;
+		if (!justamcp_read_utf8_within_limit(path, JUSTAMCP_MAX_SYNC_READ_BYTES, code, size, limit_err)) {
+			return MCP_ERROR(-32000, "Cannot read shader file: " + path);
+		}
+		if (path.get_extension().to_lower() == "gdshaderinc") {
+			is_include = true;
+		}
+	}
+	if (code.is_empty()) {
+		return MCP_INVALID_PARAMS("validation: Either 'code' or 'path' is required.");
+	}
+	String err_text;
+	int err_line = -1;
+	const bool ok = validate_shader_code(code, is_include, err_text, err_line);
+	Dictionary res;
+	res["ok"] = ok;
+	res["valid"] = ok;
+	res["shader_type"] = ShaderLanguage::get_shader_type(code);
+	if (!path.is_empty()) {
+		res["path"] = path;
+	}
+	if (!ok) {
+		res["error"] = vformat("validation: Shader compilation failed at line %d: %s", err_line, err_text);
+		res["error_line"] = err_line;
+		res["compiler_error"] = err_text;
+	}
+	return res;
+}
+
+Dictionary JustAMCPShaderTools::visual_shader_edit(const Dictionary &p_params) {
+	const String path = String(p_params.get("path", ""));
+	if (path.is_empty() || (!path.ends_with(".tres") && !path.ends_with(".res"))) {
+		return MCP_INVALID_PARAMS("validation: VisualShader path must end with .tres or .res.");
+	}
+	Array ops = p_params.get("operations", Array());
+	if (ops.is_empty()) {
+		return MCP_INVALID_PARAMS("validation: operations array must be non-empty.");
+	}
+
+	Ref<VisualShader> working;
+	if (ResourceLoader::exists(path)) {
+		Ref<Resource> loaded = ResourceLoader::load(path, "VisualShader", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		Ref<VisualShader> existing = loaded;
+		if (existing.is_null()) {
+			return MCP_ERROR(-32000, "validation: Resource at path is not a VisualShader: " + path);
+		}
+		working = existing->duplicate(true);
+	} else if (bool(p_params.get("create_if_missing", true))) {
+		working.instantiate();
+		if (p_params.has("mode")) {
+			working->set_mode(Shader::Mode(_shader_mode_from_string(String(p_params["mode"]))));
+		}
+	} else {
+		return MCP_ERROR(-32000, "validation: VisualShader not found: " + path);
+	}
+
+	int applied = 0;
+	for (int i = 0; i < ops.size(); i++) {
+		if (ops[i].get_type() != Variant::DICTIONARY) {
+			return MCP_INVALID_PARAMS(vformat("validation: operation %d is not a Dictionary.", i));
+		}
+		const Dictionary op = ops[i];
+		const String kind = String(op.get("op", op.get("type", ""))).to_lower();
+		const VisualShader::Type graph_type = _visual_shader_type_from_string(String(op.get("shader_func", op.get("graph", "fragment"))));
+
+		if (kind == "set_mode") {
+			working->set_mode(Shader::Mode(_shader_mode_from_string(String(op.get("mode", "spatial")))));
+			applied++;
+		} else if (kind == "add_node") {
+			const String cls = String(op.get("class", op.get("node_class", "")));
+			if (cls.is_empty() || !ClassDB::is_parent_class(cls, "VisualShaderNode")) {
+				return MCP_INVALID_PARAMS(vformat("validation: Invalid VisualShaderNode class '%s' at op %d.", cls, i));
+			}
+			Object *obj = ClassDB::instantiate(cls);
+			Ref<VisualShaderNode> vs_node = Object::cast_to<VisualShaderNode>(obj);
+			if (vs_node.is_null()) {
+				return MCP_ERROR(-32000, vformat("validation: Failed to instantiate VisualShaderNode '%s'.", cls));
+			}
+			const int id = op.has("id") ? int(op["id"]) : working->get_valid_node_id(graph_type);
+			const Vector2 pos(float(op.get("x", 0.0)), float(op.get("y", 0.0)));
+			if (op.has("properties") && op["properties"].get_type() == Variant::DICTIONARY) {
+				const Dictionary props = op["properties"];
+				Array keys = props.keys();
+				for (int k = 0; k < keys.size(); k++) {
+					vs_node->set(StringName(keys[k]), props[keys[k]]);
+				}
+			}
+			working->add_node(graph_type, vs_node, pos, id);
+			applied++;
+		} else if (kind == "remove_node") {
+			const int id = int(op.get("id", -1));
+			if (working->get_node(graph_type, id).is_null()) {
+				return MCP_INVALID_PARAMS(vformat("validation: VisualShader node id %d not found at op %d.", id, i));
+			}
+			working->remove_node(graph_type, id);
+			applied++;
+		} else if (kind == "connect") {
+			const int from_node = int(op.get("from_node", -1));
+			const int from_port = int(op.get("from_port", 0));
+			const int to_node = int(op.get("to_node", VisualShader::NODE_ID_OUTPUT));
+			const int to_port = int(op.get("to_port", 0));
+			Error cerr = working->connect_nodes(graph_type, from_node, from_port, to_node, to_port);
+			if (cerr != OK) {
+				return MCP_ERROR(-32602, vformat("validation: Failed to connect %d:%d -> %d:%d at op %d (err %d).", from_node, from_port, to_node, to_port, i, int(cerr)));
+			}
+			applied++;
+		} else if (kind == "disconnect") {
+			const int from_node = int(op.get("from_node", -1));
+			const int from_port = int(op.get("from_port", 0));
+			const int to_node = int(op.get("to_node", VisualShader::NODE_ID_OUTPUT));
+			const int to_port = int(op.get("to_port", 0));
+			working->disconnect_nodes(graph_type, from_node, from_port, to_node, to_port);
+			applied++;
+		} else if (kind == "set_node_property") {
+			const int id = int(op.get("id", -1));
+			Ref<VisualShaderNode> vs_node = working->get_node(graph_type, id);
+			if (vs_node.is_null()) {
+				return MCP_INVALID_PARAMS(vformat("validation: VisualShader node id %d not found at op %d.", id, i));
+			}
+			vs_node->set(StringName(op.get("property", "")), op.get("value", Variant()));
+			applied++;
+		} else {
+			return MCP_INVALID_PARAMS(vformat("validation: Unsupported VisualShader operation '%s' at op %d.", kind, i));
+		}
+	}
+
+	const String generated_code = working->get_code();
+	String err_text;
+	int err_line = -1;
+	if (!validate_shader_code(generated_code, false, err_text, err_line)) {
+		Dictionary err = MCP_ERROR(-32602, vformat("validation: Generated VisualShader failed compilation at line %d: %s", err_line, err_text));
+		err["error_line"] = err_line;
+		err["compiler_error"] = err_text;
+		err["written"] = false;
+		return err;
+	}
+
+	String dir_path = path.get_base_dir();
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+	if (da.is_valid() && !da->dir_exists(dir_path)) {
+		da->make_dir_recursive(dir_path);
+	}
+	Error save_err = ResourceSaver::save(working, path);
+	if (save_err != OK) {
+		return MCP_ERROR(-32000, vformat("Failed to save VisualShader to %s (err %d).", path, int(save_err)));
+	}
+	JustAMCPEditorFilesystem::refresh_path(path);
+
+	Dictionary res;
+	res["path"] = path;
+	res["applied_operations"] = applied;
+	res["validated"] = true;
+	res["written"] = true;
 	return MCP_SUCCESS(res);
 }
 

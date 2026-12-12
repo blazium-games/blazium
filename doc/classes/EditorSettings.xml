@@ -185,8 +185,10 @@
 			If [code]true[/code], the Asset Library uses multiple threads for its HTTP requests. This prevents the Asset Library from blocking the main thread for every loaded asset.
 		</member>
 		<member name="blazium/justamcp/bridge_url_allow_hosts" type="Array" setter="" getter="">
+			List of allowed hostnames or IP addresses that outbound JustAMCP MCP client bridge tools are permitted to connect to.
 		</member>
 		<member name="blazium/justamcp/mcp_clients" type="Array" setter="" getter="">
+			Array of configured outbound MCP client bridge definitions managed by the editor and exposed to MCP client tools.
 		</member>
 		<member name="debugger/auto_switch_to_remote_scene_tree" type="bool" setter="" getter="">
 			If [code]true[/code], automatically switches to the [b]Remote[/b] scene tree when running the project from the editor. If [code]false[/code], stays on the [b]Local[/b] scene tree when running the project from the editor.
