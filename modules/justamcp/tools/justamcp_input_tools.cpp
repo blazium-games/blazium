@@ -31,9 +31,9 @@
 
 #include "core/input/input_enums.h"
 #include "core/input/input_event.h"
-#include "core/object/message_queue.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -85,7 +85,7 @@ static bool _push_live_event(const Dictionary &p_event) {
 		Vector2 at(float(pos.get("x", 0.0)), float(pos.get("y", 0.0)));
 		button->set_position(at);
 		button->set_global_position(at);
-		button->set_button_index((MouseButton)int(p_event.get("button", 1)));
+		button->set_button_index((MouseButton) int(p_event.get("button", 1)));
 		button->set_pressed(bool(p_event.get("pressed", true)));
 		button->set_double_click(bool(p_event.get("double_click", false)));
 		ev = button;
@@ -128,7 +128,7 @@ static bool _push_live_event(const Dictionary &p_event) {
 		Ref<InputEventJoypadButton> button;
 		button.instantiate();
 		button->set_device(int(p_event.get("device", 0)));
-		button->set_button_index((JoyButton)int(p_event.get("button_index", 0)));
+		button->set_button_index((JoyButton) int(p_event.get("button_index", 0)));
 		button->set_pressed(bool(p_event.get("pressed", true)));
 		button->set_pressure(float(p_event.get("pressure", 1.0)));
 		ev = button;
@@ -136,7 +136,7 @@ static bool _push_live_event(const Dictionary &p_event) {
 		Ref<InputEventJoypadMotion> motion;
 		motion.instantiate();
 		motion->set_device(int(p_event.get("device", 0)));
-		motion->set_axis((JoyAxis)int(p_event.get("axis", 0)));
+		motion->set_axis((JoyAxis) int(p_event.get("axis", 0)));
 		motion->set_axis_value(float(p_event.get("axis_value", 0.0)));
 		ev = motion;
 	}

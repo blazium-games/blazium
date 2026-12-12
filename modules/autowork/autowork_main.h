@@ -35,8 +35,8 @@
 #include "autowork_spy.h"
 #include "autowork_stubber.h"
 #include "autowork_test.h"
-#include "core/templates/list.h"
 #include "core/error/error_macros.h"
+#include "core/templates/list.h"
 #include "scene/main/node.h"
 
 class SceneTree;

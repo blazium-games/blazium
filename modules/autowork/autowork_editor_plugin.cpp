@@ -38,8 +38,8 @@
 #include "core/io/resource_loader.h"
 #include "core/object/script_language.h"
 #include "editor/editor_interface.h"
-#include "editor/plugins/script_editor_plugin.h"
 #include "editor/editor_node.h"
+#include "editor/plugins/script_editor_plugin.h"
 #include "scene/gui/code_edit.h"
 
 void AutoworkEditorPlugin::_bind_methods() {
