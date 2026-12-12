@@ -418,10 +418,12 @@
 /modules/justaacp/                            @blazium-games
 /modules/justaacp/**/*.py                     @blazium-games @godotengine/buildsystem
 /modules/justaacp/**/SCsub                    @blazium-games @godotengine/buildsystem
+/modules/justaacp/doc_classes/                @blazium-games @godotengine/documentation
 /modules/justaacp/tests/                      @blazium-games @godotengine/tests
 /modules/justamcp/                            @blazium-games
 /modules/justamcp/**/*.py                     @blazium-games @godotengine/buildsystem
 /modules/justamcp/**/SCsub                    @blazium-games @godotengine/buildsystem
+/modules/justamcp/doc_classes/                @blazium-games @godotengine/documentation
 /modules/justamcp/tests/                      @blazium-games @godotengine/tests
 /modules/jwttool/                             @blazium-games
 /modules/kickapi/                             @blazium-games

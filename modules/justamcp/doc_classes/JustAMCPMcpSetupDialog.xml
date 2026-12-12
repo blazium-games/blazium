@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPMcpSetupDialog" inherits="AcceptDialog" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor dialog for configuring external AI coding agents to connect to JustAMCP.
+	</brief_description>
+	<description>
+		Provides a guided editor dialog backed by [code]blazium-cli skill mcp-setup[/code] to write or remove MCP client configuration entries for supported coding agents and ACP IDEs.
+	</description>
+	<tutorials>
+		<link title="Model Context Protocol (MCP)">https://modelcontextprotocol.io/</link>
+	</tutorials>
+	<members>
+		<member name="min_size" type="Vector2i" setter="set_min_size" getter="get_min_size" overrides="Window" default="Vector2i(540, 320)" />
+		<member name="size" type="Vector2i" setter="set_size" getter="get_size" overrides="Window" default="Vector2i(540, 320)" />
+		<member name="title" type="String" setter="set_title" getter="get_title" overrides="Window" default="&quot;Configure AI Agent MCP Connection&quot;" />
+	</members>
+</class>

@@ -675,10 +675,13 @@
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
 		</member>
 		<member name="blazium/assettags/strict_paths" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], rejects assigning asset tags to resource paths that do not currently exist on disk.
 		</member>
 		<member name="blazium/assettags/strict_tags" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], rejects assigning tag names that are not registered in the project asset tag dictionary.
 		</member>
 		<member name="blazium/assettags/taggable_extensions" type="String" setter="" getter="" default="&quot;glb,gltf,obj,fbx,blend,png,jpg,jpeg,webp,svg,exr,bmp,tga,tscn,scn,gd,luau,cs,tres,material,gdshader,gdshaderinc,res,remap&quot;">
+			Comma-separated list of file extensions eligible for asset tagging and dictionary indexing.
 		</member>
 		<member name="blazium/autowork/e2e_enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the Autowork framework will boot its WebSocket E2E server on startup, enabling orchestration from standard web runners (e.g. Playwright, Jest, Cypress).
@@ -750,19 +753,25 @@
 			Optional comma-separated allowlist of MCP protocol versions this process will serve. Empty accepts every implemented version ([code]2026-07-28[/code] through [code]2024-11-05[/code]).
 		</member>
 		<member name="blazium/justamcp/allow_eval" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], allows MCP clients to invoke dynamic expression or script evaluation tools such as [code]blazium_debug_eval[/code] and runtime code evaluation. Set to [code]false[/code] to block arbitrary code evaluation.
 		</member>
 		<member name="blazium/justamcp/allow_execute_tool_bypass" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], allows calling tools directly via [code]blazium_execute_tool[/code] even when their parent toolset has not been explicitly activated in the current session.
 		</member>
 		<member name="blazium/justamcp/allow_quit" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], allows MCP clients to terminate the running editor or game process via quit tools. Disabled by default to prevent accidental shutdowns.
 		</member>
 		<member name="blazium/justamcp/bind_to_localhost_only" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the JustAMCP HTTP server listens only on [code]127.0.0.1[/code]. Disable only on trusted networks when remote MCP clients must connect.
 		</member>
 		<member name="blazium/justamcp/bridge_url_allow_hosts" type="Array" setter="" getter="" default="[]">
+			List of allowed hostnames or IP addresses that outbound JustAMCP MCP client bridge tools are permitted to connect to.
 		</member>
 		<member name="blazium/justamcp/checkpoint_before_destructive" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], automatically captures a scene/project checkpoint before executing destructive write operations so changes can be diffed or restored.
 		</member>
 		<member name="blazium/justamcp/claim_wait_ms" type="int" setter="" getter="" default="30000">
+			Maximum time in milliseconds a session waits to acquire an exclusive scene or subtree claim held by another MCP session before timing out.
 		</member>
 		<member name="blazium/justamcp/client_id" type="String" setter="" getter="" default="&quot;&quot;">
 			OAuth 2.0 client identifier used when [member blazium/justamcp/oauth_enabled] is [code]true[/code]. Can also be supplied via the [code]--mcp-client-id[/code] command-line argument.
@@ -777,6 +786,7 @@
 			If [code]true[/code], JustAMCP sends JSON-RPC method names, validation failures, and HTTP payload traces to connected MCP clients as [code]debug[/code] log notifications ([code]logger: justamcp[/code]).
 		</member>
 		<member name="blazium/justamcp/enable_toolset_discovery" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables progressive toolset discovery so MCP clients start with a compact meta-tool surface and activate additional toolsets on demand.
 		</member>
 		<member name="blazium/justamcp/export_port" type="int" setter="" getter="" default="0">
 			TCP port for the exported or play-mode JustAMCP HTTP MCP host ([code]POST /mcp[/code]). [code]0[/code] means the editor [member blazium/justamcp/server_port] plus one (6506 → 6507). Override at launch with [code]--mcp-game-port[/code]. Must not equal the editor port. [code]remote_control[/code] defaults to 6508. If the game port is busy the host retries once on port+1.
@@ -788,15 +798,19 @@
 			If [code]true[/code], starts the game JustAMCP host (Streamable HTTP on the export port plus the TCP command bridge). Autowork [code]--aw-*[/code] does not start MCP unless [code]--enable-mcp[/code] or [code]--enable-mcp-game-control[/code] is also passed. Exported templates include the HTTP host only; editor tools are not compiled in.
 		</member>
 		<member name="blazium/justamcp/in_flight_cancel_deadline_ms" type="int" setter="" getter="" default="5000">
+			Grace period in milliseconds given to an in-flight MCP tool call to unwind cleanly after a cancellation request before forcing completion.
 		</member>
 		<member name="blazium/justamcp/list_page_size" type="int" setter="" getter="" default="50">
 			Maximum items per page for MCP list operations and paginated log reads ([code]tools/list[/code], [code]resources/list[/code], [code]blazium://logs/...[/code], etc.).
 		</member>
 		<member name="blazium/justamcp/max_enqueue_per_sec_per_session" type="int" setter="" getter="" default="10">
+			Rate limit specifying the maximum number of asynchronous MCP tool requests a single session may enqueue per second. Set to [code]0[/code] to disable rate limiting.
 		</member>
 		<member name="blazium/justamcp/max_pending_per_session" type="int" setter="" getter="" default="8">
+			Maximum number of queued or in-flight MCP requests permitted concurrently for a single session. Set to [code]0[/code] for unlimited.
 		</member>
 		<member name="blazium/justamcp/mcp_clients" type="Array" setter="" getter="" default="[]">
+			Array of configured outbound MCP client bridge definitions managed by the editor and exposed to MCP client tools.
 		</member>
 		<member name="blazium/justamcp/mcp_log_buffer_size" type="int" setter="" getter="" default="500">
 			Maximum buffered MCP [code]notifications/message[/code] entries retained for replay when clients missed SSE.
@@ -820,10 +834,13 @@
 			If [code]true[/code], JustAMCP reads server, tool, prompt, and resource toggles from [ProjectSettings] instead of [EditorSettings]. Headless sessions always use Project Settings. The [code]--enable-mcp[/code] flag enables the HTTP server without forcing this override.
 		</member>
 		<member name="blazium/justamcp/parallel_readonly_lane" type="bool" setter="" getter="" default="false">
+			Deprecated legacy flag for enabling parallel read-only tool execution. Configure [member blazium/justamcp/readonly_worker_concurrency] instead.
 		</member>
 		<member name="blazium/justamcp/pending_post_sse_timeout_sec" type="int" setter="" getter="" default="120">
+			Timeout in seconds for pending HTTP POST requests awaiting responses over Server-Sent Events (SSE) on the Streamable HTTP transport.
 		</member>
 		<member name="blazium/justamcp/play_mode_soft_cap" type="int" setter="" getter="" default="0">
+			Soft cap on the number of play-mode launches allowed per session before warning the client. Set to [code]0[/code] to disable the cap.
 		</member>
 		<member name="blazium/justamcp/project_mcp_dir" type="String" setter="" getter="" default="&quot;res://mcp&quot;">
 			Folder that holds project-owned MCP registration scripts. When game MCP starts, JustAMCP runs [code]register.gd[/code] and/or [code]register.luau[/code] from this directory so they can call [method JustAMCPRuntime.register_tool] and [method JustAMCPRuntime.register_prompt].
@@ -871,8 +888,10 @@
 			Read-only MCP prompt template registered as [code]blazium_ui_scaffolder[/code]. Description: Generates responsive Godot 4 UI layouts using Container nodes, anchors, and theme overrides. Never outputs hardcoded position or size values.
 		</member>
 		<member name="blazium/justamcp/prompts/blazium_version_migration" type="bool" setter="" getter="" default="true">
+			Read-only MCP prompt template registered as [code]blazium_version_migration[/code]. Description: Guides migrating a Blazium or Godot project across engine versions, checking API changes, deprecated symbols, and project settings.
 		</member>
 		<member name="blazium/justamcp/prompts/blazium_visual_proof" type="bool" setter="" getter="" default="true">
+			Read-only MCP prompt template registered as [code]blazium_visual_proof[/code]. Description: Guides capturing and verifying visual proof of a scene or running game using screenshots, layout checks, and runtime assertions.
 		</member>
 		<member name="blazium/justamcp/prompts/editor_state" type="bool" setter="" getter="" default="true">
 			Read-only MCP prompt template registered as [code]editor_state[/code]. Description: Provides real-time insight into the actively opened Godot Editor environment.
@@ -887,39 +906,52 @@
 			Advertised latest MCP protocol version. [code]2026-07-28[/code] is the modern/stateless revision; [code]initialize[/code] still negotiates a legacy date ([code]2025-11-25[/code] and earlier) for Cursor and other handshake clients. Override with [code]--mcp-protocol-version[/code].
 		</member>
 		<member name="blazium/justamcp/pump_budget_usec" type="int" setter="" getter="" default="8000">
+			Maximum main-thread time budget in microseconds spent pumping queued JustAMCP requests per editor frame to keep the UI responsive.
 		</member>
 		<member name="blazium/justamcp/readonly_worker_concurrency" type="int" setter="" getter="" default="2">
+			Number of concurrent worker threads allowed to execute thread-safe read-only MCP tools in parallel. Set to [code]0[/code] to run all tools on the main thread.
 		</member>
 		<member name="blazium/justamcp/request_route_ttl_sec" type="int" setter="" getter="" default="3600">
+			Time-to-live in seconds for cached MCP request routing entries mapping request IDs back to active transport streams.
 		</member>
 		<member name="blazium/justamcp/require_local_bearer" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], requires clients connecting to the local JustAMCP HTTP endpoint to present the generated local bearer token.
 		</member>
 		<member name="blazium/justamcp/require_read_before_write" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], requires an MCP session to read a script or resource before mutating it so edits are grounded in current file contents.
 		</member>
 		<member name="blazium/justamcp/resources" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], JustAMCP includes resources in [code]resources/list[/code]. Individual resource toggles under [code]blazium/justamcp/resources/[/code] still apply. Search and read still reach unlisted resources.
 		</member>
 		<member name="blazium/justamcp/resources/Action Audit" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Action Audit[/code]. Description: Recent agent tool calls.
 		</member>
 		<member name="blazium/justamcp/resources/Asset Generation Guide" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Asset Generation Guide[/code]. Description: How SVG-to-PNG asset generation works and how sizing options are applied.
 		</member>
 		<member name="blazium/justamcp/resources/Asset Tag Dictionary" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Asset Tag Dictionary[/code]. Description: Project asset tag dictionary tree.
 		</member>
 		<member name="blazium/justamcp/resources/Asset Tag Dictionary (Paginated)" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Asset Tag Dictionary (Paginated)[/code]. Description: Paginated asset tag dictionary entries.
 		</member>
 		<member name="blazium/justamcp/resources/Asset Tagging Guide" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Asset Tagging Guide[/code]. Description: How to list, assign, verify, and search project asset tags through JustAMCP.
 		</member>
 		<member name="blazium/justamcp/resources/Asset Tags" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Asset Tags[/code]. Description: Tags assigned to one res:// asset path.
 		</member>
 		<member name="blazium/justamcp/resources/Assets By Tag" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Assets By Tag[/code]. Description: Assets referencing a tag name.
 		</member>
 		<member name="blazium/justamcp/resources/Assets By Tag (Paginated)" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Assets By Tag (Paginated)[/code]. Description: Paginated assets referencing a tag name.
 		</member>
 		<member name="blazium/justamcp/resources/Autowork Latest Results" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Autowork Latest Results[/code]. Description: Streams the latest JUnit/JSON test results generated by the Autowork Godot testing framework directly into memory.
 		</member>
 		<member name="blazium/justamcp/resources/Benchmark Tasks" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Benchmark Tasks[/code]. Description: Static tool names for a manual benchmark. No model is called.
 		</member>
 		<member name="blazium/justamcp/resources/Blazium Documentation Classes" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Blazium Documentation Classes[/code]. Description: Internal class documentation summaries from the editor documentation database.
@@ -931,8 +963,10 @@
 			Read-only MCP resource metadata for [code]Class Documentation[/code]. Description: Read internal documentation for one Blazium class.
 		</member>
 		<member name="blazium/justamcp/resources/Client Setup" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Client Setup[/code]. Description: How to write a local MCP client config.
 		</member>
 		<member name="blazium/justamcp/resources/Community Toolsets" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Community Toolsets[/code]. Description: When to enable a smaller tool catalog.
 		</member>
 		<member name="blazium/justamcp/resources/Current Scene" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Current Scene[/code]. Description: Current scene path and play state.
@@ -941,36 +975,46 @@
 			Read-only MCP resource metadata for [code]Current Selection[/code]. Description: Currently selected editor nodes.
 		</member>
 		<member name="blazium/justamcp/resources/Data Handling" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Data Handling[/code]. Description: How tool arguments and checkpoints stay in the editor process.
 		</member>
 		<member name="blazium/justamcp/resources/Documentation Search" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Documentation Search[/code]. Description: Search internal Blazium class and member documentation.
 		</member>
 		<member name="blazium/justamcp/resources/Editor Dialogs" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Editor Dialogs[/code]. Description: Visible editor dialogs by title.
 		</member>
 		<member name="blazium/justamcp/resources/Editor State" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Editor State[/code]. Description: Current editor play mode, active scene, and selection summary.
 		</member>
 		<member name="blazium/justamcp/resources/Engine Docs" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Engine Docs[/code]. Description: Prefer live EditorHelp class docs over training data.
 		</member>
 		<member name="blazium/justamcp/resources/File First" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]File First[/code]. Description: Read project files and EditorHelp before rewriting calls.
 		</member>
 		<member name="blazium/justamcp/resources/Input Map" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Input Map[/code]. Description: Project input actions and their configured events.
 		</member>
 		<member name="blazium/justamcp/resources/JustAMCP MCP App UI" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]JustAMCP MCP App UI[/code]. Description: Interactive HTML/JS MCP App UI dashboard served over the ui://justamcp/app resource for inspecting server status and tools.
 		</member>
 		<member name="blazium/justamcp/resources/Languages" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Languages[/code]. Description: GDScript, Luau, and C# write checks.
 		</member>
 		<member name="blazium/justamcp/resources/Latest Screenshot" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Latest Screenshot[/code]. Description: Latest screenshot diff summary.
 		</member>
 		<member name="blazium/justamcp/resources/MCP Clients" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]MCP Clients[/code]. Description: Client config matrix.
 		</member>
 		<member name="blazium/justamcp/resources/MCP Compatibility" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]MCP Compatibility[/code]. Description: Small-model profile and EditorHelp instructions.
 		</member>
 		<member name="blazium/justamcp/resources/MCP Log Notifications" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]MCP Log Notifications[/code]. Description: Paginated buffered MCP notifications/message history. Use blazium://logs/mcp/start for the first page.
 		</member>
 		<member name="blazium/justamcp/resources/MCP Sessions" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]MCP Sessions[/code]. Description: Active JustAMCP editor session metadata.
 		</member>
 		<member name="blazium/justamcp/resources/Materials" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Materials[/code]. Description: Material resources found under res://.
@@ -979,6 +1023,7 @@
 			Read-only MCP resource metadata for [code]Member Documentation[/code]. Description: Read internal documentation for one method, property, signal, constant, enum, annotation, or theme property.
 		</member>
 		<member name="blazium/justamcp/resources/Multi Agent" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Multi Agent[/code]. Description: Sessions, claims, and queued writes for concurrent agents.
 		</member>
 		<member name="blazium/justamcp/resources/Node Children" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Node Children[/code]. Description: Direct children for a node path such as blazium://node/Main/children.
@@ -990,13 +1035,16 @@
 			Read-only MCP resource metadata for [code]Node Properties[/code]. Description: Editor-visible properties for a node path such as blazium://node/Main/Camera3D/properties.
 		</member>
 		<member name="blazium/justamcp/resources/Opt In" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Opt In[/code]. Description: How MCP, export, and Play Mode stay opt-in.
 		</member>
 		<member name="blazium/justamcp/resources/Performance" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code skip-lint]Performance[/code]. Description: [Performance] singleton snapshot.
 		</member>
 		<member name="blazium/justamcp/resources/Play Clock" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Play Clock[/code]. Description: Seed, fixed fps, frozen flag, pause, and time scale for the live play clock.
 		</member>
 		<member name="blazium/justamcp/resources/Project Conventions" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Project Conventions[/code]. Description: Bone and node naming conventions.
 		</member>
 		<member name="blazium/justamcp/resources/Project Info" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Project Info[/code]. Description: Project name, engine version, paths, active scene, and play state.
@@ -1020,28 +1068,40 @@
 			Read-only MCP resource metadata for [code]Script Source[/code]. Description: Read a script by omitting the res:// prefix, such as blazium://script/scripts/player.gd.
 		</member>
 		<member name="blazium/justamcp/resources/Self Hosted" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Self Hosted[/code]. Description: Localhost binding and shared bearer for many agents.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Asset Entry" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Asset Entry[/code]. Description: Semantic index entry for one res:// asset path.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Index Rebuild" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Index Rebuild[/code]. Description: Rebuild the semantic search index from tagged assets.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Index Stats" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Index Stats[/code]. Description: Semantic search index statistics.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Search" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Search[/code]. Description: Semantic search results for a query string (backend per project settings).
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Search (Limited)" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Search (Limited)[/code]. Description: Semantic search results with an explicit result limit.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Search (Paginated)" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Search (Paginated)[/code]. Description: Paginated semantic search results.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Search (Tag Filtered)" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Search (Tag Filtered)[/code]. Description: Semantic search filtered by asset tags.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Similar Assets" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Similar Assets[/code]. Description: Assets similar to a res:// path.
 		</member>
 		<member name="blazium/justamcp/resources/Semantic Similar Assets (Limited)" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Semantic Similar Assets (Limited)[/code]. Description: Similar assets with an explicit result limit.
 		</member>
 		<member name="blazium/justamcp/resources/Session Usage" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Session Usage[/code]. Description: Per-session tool call counts.
 		</member>
 		<member name="blazium/justamcp/resources/System Logs" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]System Logs[/code]. Description: Engine log lines as JSON. Paginate with blazium://system/logs/cursor/{cursor}.
 		</member>
 		<member name="blazium/justamcp/resources/System Logs (Paginated)" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]System Logs (Paginated)[/code]. Description: Paginated engine log lines as JSON. Use blazium://system/logs/start for the first page.
@@ -1056,8 +1116,10 @@
 			Read-only MCP resource metadata for [code]Tool Index Guide[/code]. Description: Goal-oriented guide to the main JustAMCP tool families.
 		</member>
 		<member name="blazium/justamcp/resources/Tool List Size" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Tool List Size[/code]. Description: Approximate tools/list payload size.
 		</member>
 		<member name="blazium/justamcp/resources/Tool Reference" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Tool Reference[/code]. Description: Generated tool reference for the live catalog.
 		</member>
 		<member name="blazium/justamcp/resources/Troubleshooting Guide" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Troubleshooting Guide[/code]. Description: Common failures and recovery steps for runtime, project, and tool workflows.
@@ -1066,10 +1128,13 @@
 			Read-only MCP resource metadata for [code]Video Recordings Cache[/code]. Description: Returns an index of all sequential video snapshot frames captured by the runtime recording hook.
 		</member>
 		<member name="blazium/justamcp/resources/Which Interface" type="bool" setter="" getter="" default="true">
+			Read-only MCP resource metadata for [code]Which Interface[/code]. Description: How to choose the editor host or the game host.
 		</member>
 		<member name="blazium/justamcp/save_requires_confirmation" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], requires explicit confirmation before MCP tools persist modified scenes or resources to disk.
 		</member>
 		<member name="blazium/justamcp/screenshot_soft_cap" type="int" setter="" getter="" default="0">
+			Soft cap on the number of screenshots an MCP session may capture before warning the client. Set to [code]0[/code] to disable the cap.
 		</member>
 		<member name="blazium/justamcp/server_enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], starts the editor JustAMCP MCP HTTP server when the editor loads. Also enabled by [code]--enable-mcp[/code]. Autowork [code]--aw-*[/code], [code]--test[/code], and [code]--export*[/code] skip MCP unless [code]--enable-mcp[/code] or [code]--enable-mcp-game-control[/code] is also on the command line. The server is not constructed when this is [code]false[/code].
@@ -1081,13 +1146,16 @@
 			If [code]true[/code], MCP clients may terminate a Streamable HTTP session with [code]DELETE /mcp[/code] and the [code]MCP-Session-Id[/code] header.
 		</member>
 		<member name="blazium/justamcp/session_starts_read_only" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], newly initialized MCP sessions start in read-only access mode until explicitly elevated via [code]blazium_session_set_access[/code].
 		</member>
 		<member name="blazium/justamcp/session_ttl_seconds" type="int" setter="" getter="" default="3600">
 			Idle lifetime in seconds for Streamable HTTP [code]MCP-Session-Id[/code] sessions. Expired sessions return HTTP 404 until the client re-initializes. Set to [code]0[/code] to disable expiry.
 		</member>
 		<member name="blazium/justamcp/stateless_tool_blocking" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], executes stateless HTTP tool calls synchronously until completion rather than returning immediately with a task handle.
 		</member>
 		<member name="blazium/justamcp/stateless_tool_timeout_ms" type="int" setter="" getter="" default="120000">
+			Maximum time in milliseconds to wait for a stateless HTTP MCP tool call to finish before returning a timeout error.
 		</member>
 		<member name="blazium/justamcp/streamable_http_allowed_origin" type="String" setter="" getter="" default="&quot;&quot;">
 			When [member blazium/justamcp/streamable_http_strict_origin] is [code]true[/code], only requests whose [code]Origin[/code] header matches this value are accepted on [code]/mcp[/code]. Leave empty to reject all cross-origin requests when strict mode is enabled.
@@ -1105,90 +1173,133 @@
 			Default suggested poll interval in milliseconds for MCP tasks.
 		</member>
 		<member name="blazium/justamcp/task_result_max_wait_ms" type="int" setter="" getter="" default="120000">
+			Maximum time in milliseconds a client wait call on an asynchronous MCP task will block before returning the current task status.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Agent Workflow and Session Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/agent_gap_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_agent_probe_increment" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_agent_probe_increment[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Test probe that increments a process counter and records an undo snapshot.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_agent_probe_reset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_agent_probe_reset[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Resets the agent probe counter and undo snapshots.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_agent_probe_value" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_agent_probe_value[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Reads the agent probe counter.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_apply_change_plan" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_apply_change_plan[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Applies a dry-run change plan.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_changes_since_disconnect" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_changes_since_disconnect[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns actions recorded since the last session change.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_checkpoint" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_checkpoint[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Snapshots allow-listed project files so they can be diffed and restored.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_claim_scene" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_claim_scene[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Leases a scene path so other agents queue writes instead of overlapping.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_claim_subtree" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_claim_subtree[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Leases a scene path and its nested paths.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_client_config" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_client_config[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns a client MCP config containing the local URL and bearer token.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_diff_checkpoint" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_diff_checkpoint[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Compares current files with a checkpoint snapshot.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_export_audit_log" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_export_audit_log[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns the in-memory agent action audit.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_list_checkpoints" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_list_checkpoints[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Lists checkpoint ids created in this editor process.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_list_claims" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_list_claims[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Lists scene and subtree claims held by connected agents.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_playtest_handoff" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_playtest_handoff[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns the current scene, what to try, and the latest editor error count.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_project_map" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_project_map[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Lists the edited scene, autoloads, input map, main scene, and recent errors.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_recipe_add_player_controller" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_recipe_add_player_controller[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Small-model recipe that describes, and optionally adds, a player controller.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_release_claim" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_release_claim[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Releases a claim and applies queued writes for that path.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_restore_checkpoint" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_restore_checkpoint[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Copies a checkpoint snapshot back onto the project files.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_revert_change_plan" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_revert_change_plan[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Reverts a change plan when the revision still matches.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_run_simulation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_run_simulation[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns one deterministic simulation row per run without starting Play Mode.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_runtime_commit_knobs" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_commit_knobs[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Applies runtime knobs, including Engine time scale, and can write them to a project JSON file.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_runtime_feel_metrics" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_feel_metrics[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns frame and input latency metrics.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_runtime_integration_report" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_integration_report[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns a short runtime integration report.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_scene_diff" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_scene_diff[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Captures or compares scene nodes, including parent changes.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_session_capabilities" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_session_capabilities[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns the current agent session access, revision, and profile.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_session_close" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_session_close[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Closes an agent session and drops its scene claims.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_session_open" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_session_open[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Opens a named agent session. Fresh sessions start read-only.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_session_set_access" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_session_set_access[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Sets a connected agent session to read or write.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_spatial_scene_relations" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spatial_scene_relations[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Reports rests-on, near, attached-to-bone, and shared-script relations.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_ui_resolution_sweep" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_ui_resolution_sweep[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Checks phone, tablet, and desktop tap targets and safe areas.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_validate_conventions" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_validate_conventions[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Checks bone names, empty translation keys, and allocations inside _process.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_validate_import" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_validate_import[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Checks that an import file and its .import sidecar match project conventions.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_validate_scene_grounding" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_validate_scene_grounding[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Flags floating nodes and bodies missing collision shapes.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_verify_change" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_verify_change[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Compares expected and actual values.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_verify_game_change" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_verify_game_change[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Runs the edited scene through the editor play path and reports whether play started without new editor errors.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_wait_until_ready" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_wait_until_ready[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Reports whether the editor scene is ready for the next check.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_what_changed_since" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_what_changed_since[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Returns the agent audit log.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_write_client_config" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_write_client_config[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Writes a client MCP config and pings initialize in-process.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_xr_capture" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_xr_capture[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Captures an XR view when an interface is active.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_xr_set_controller" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_xr_set_controller[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Sets an XR controller pose when an interface is active.
 		</member>
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_xr_set_head_pose" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_xr_set_head_pose[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Sets an XR head pose when an interface is active.
 		</member>
 		<member name="blazium/justamcp/tools/analysis_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Analysis Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/analysis_tools/[/code] can be toggled separately.
@@ -1365,40 +1476,58 @@
 			If [code]true[/code], exposes the [code]blazium_set_bone_rest[/code] tool. Sets a Skeleton3D bone rest origin.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Asset Tags Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/asset_tags_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_add" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_add[/code] tool from the Asset Tags Tools family to MCP clients. Adds a tag to the project dictionary. Only call after explicit user permission.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_add_to_asset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_add_to_asset[/code] tool from the Asset Tags Tools family to MCP clients. Adds tags to a project asset without replacing existing tags.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_batch_set_on_assets" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_batch_set_on_assets[/code] tool from the Asset Tags Tools family to MCP clients. Assigns tags to multiple assets in one batched registry transaction.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_can_undo" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_can_undo[/code] tool from the Asset Tags Tools family to MCP clients. Returns whether the last asset tag transaction can be undone.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_find_assets" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_find_assets[/code] tool from the Asset Tags Tools family to MCP clients. Finds res:// asset paths referencing a tag.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_get_info" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_get_info[/code] tool from the Asset Tags Tools family to MCP clients. Returns comment, source, and immediate child tags for a tag name.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_get_on_asset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_get_on_asset[/code] tool from the Asset Tags Tools family to MCP clients. Reads tags assigned to a project asset path.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_get_unused" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_get_unused[/code] tool from the Asset Tags Tools family to MCP clients. Lists dictionary tags that are not referenced by any asset.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_list" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_list[/code] tool from the Asset Tags Tools family to MCP clients. Lists project asset tags, optionally filtered to immediate children of a parent tag.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_remove" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_remove[/code] tool from the Asset Tags Tools family to MCP clients. Removes a tag from the project dictionary. Only call after explicit user permission.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_remove_from_asset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_remove_from_asset[/code] tool from the Asset Tags Tools family to MCP clients. Removes tags from a project asset. Tag names match exactly or by prefix (e.g. removing Environment also removes Environment.Nature).
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_rename" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_rename[/code] tool from the Asset Tags Tools family to MCP clients. Renames a tag and updates asset references. Only call after explicit user permission.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_rescan" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_rescan[/code] tool from the Asset Tags Tools family to MCP clients. Reloads the asset tag index from disk.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_search_assets" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_search_assets[/code] tool from the Asset Tags Tools family to MCP clients. Searches tagged assets by tag list, optional type filter, path glob, or path regex.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_set_on_asset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_set_on_asset[/code] tool from the Asset Tags Tools family to MCP clients. Assigns tags to a project asset path.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_undo_last_change" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_undo_last_change[/code] tool from the Asset Tags Tools family to MCP clients. Restores the asset tag dictionary and index from the last transaction snapshot.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tags_tools/blazium_tags_update_comment" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tags_update_comment[/code] tool from the Asset Tags Tools family to MCP clients. Updates the comment on a dictionary tag.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Asset Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/asset_tools/[/code] can be toggled separately.
@@ -1407,12 +1536,16 @@
 			If [code]true[/code], exposes the [code]blazium_asset_generate_2d_asset[/code] tool from the Asset Tools family to MCP clients. Renders raw SVG code directly into Godot Image instances saving PNG assets to disk and scanning filesystem repositories natively.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tools/blazium_asset_lib_info" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_asset_lib_info[/code] tool from the Asset Tools family to MCP clients. Reads one Asset Library entry by id from the configured repository.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tools/blazium_asset_lib_install" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_asset_lib_install[/code] tool from the Asset Tools family to MCP clients. Downloads an Asset Library entry and extracts it inside the open project.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tools/blazium_asset_lib_search" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_asset_lib_search[/code] tool from the Asset Tools family to MCP clients. Searches the Asset Library repository configured in Editor Settings.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tools/blazium_extract_zip" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_extract_zip[/code] tool from the Asset Tools family to MCP clients. Extracts a sandboxed res:// or user:// zip into a sandboxed destination. Does not download and does not spawn a process.
 		</member>
 		<member name="blazium/justamcp/tools/asset_tools/blazium_save_pixel_art" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_save_pixel_art[/code] tool from the Asset Tools family to MCP clients. Writes a sandboxed PNG and optional metadata under [code]res://assets/generated/[/code].
@@ -1505,42 +1638,61 @@
 			If [code]true[/code], exposes the [code]blazium_blueprint_setup_camera_preset[/code] tool from the Blueprint Tools family to MCP clients. Configures Camera2D or Camera3D nodes for specific gameplay paradigms (top-down, platformer, cinematic, action).
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables the Interactive Debugger Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/debugger_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_breakpoint_clear" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_breakpoint_clear[/code] tool from the Interactive Debugger Tools family to MCP clients. Clears one breakpoint (path + line) or all breakpoints (all=true).
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_breakpoint_list" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_breakpoint_list[/code] tool from the Interactive Debugger Tools family to MCP clients. Lists all registered script breakpoints.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_breakpoint_set" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_breakpoint_set[/code] tool from the Interactive Debugger Tools family to MCP clients. Sets a script breakpoint at path (res://...) and 1-based line.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_errors" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_errors[/code] tool from the Interactive Debugger Tools family to MCP clients. Returns recent debugger and runtime errors/warnings (optional limit, since_index).
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_eval" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_eval[/code] tool from the Interactive Debugger Tools family to MCP clients. Evaluates a GDScript expression in the active debugger frame (gated by allow_eval).
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_frame_vars" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_frame_vars[/code] tool from the Interactive Debugger Tools family to MCP clients. Returns local, member, and global variables for stack frame_index.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_pause" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_pause[/code] tool from the Interactive Debugger Tools family to MCP clients. Requests a debugger break/pause on the active session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_resume" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_resume[/code] tool from the Interactive Debugger Tools family to MCP clients. Resumes execution of a paused debugger session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_run" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_run[/code] tool from the Interactive Debugger Tools family to MCP clients. Launches the main or specified scene under the interactive Blazium debugger. Optional scene_path and wait_ms.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_session_current" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_session_current[/code] tool from the Interactive Debugger Tools family to MCP clients. Returns the currently selected debugger session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_session_list" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_session_list[/code] tool from the Interactive Debugger Tools family to MCP clients. Lists all active and available debugger sessions in EditorDebuggerNode.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_session_select" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_session_select[/code] tool from the Interactive Debugger Tools family to MCP clients. Selects the active debugger session by session_id.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_stack" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_stack[/code] tool from the Interactive Debugger Tools family to MCP clients. Returns the current call stack frames for the paused debugger session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_status" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_status[/code] tool from the Interactive Debugger Tools family to MCP clients. Returns live debugger status (stopped, launching, live, at-break), active session id, break state, and breakpoint count.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_step" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_step[/code] tool from the Interactive Debugger Tools family to MCP clients. Steps over the current line in a paused debugger session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_step_into" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_step_into[/code] tool from the Interactive Debugger Tools family to MCP clients. Steps into the current call in a paused debugger session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_step_out" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_step_out[/code] tool from the Interactive Debugger Tools family to MCP clients. Steps out of the current frame in a paused debugger session.
 		</member>
 		<member name="blazium/justamcp/tools/debugger_tools/blazium_debug_stop" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_debug_stop[/code] tool from the Interactive Debugger Tools family to MCP clients. Stops the running debugged game session.
 		</member>
 		<member name="blazium/justamcp/tools/documentation_tools" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Documentation Tools tool family for JustAMCP MCP clients. Enabled by default because this category is part of the core JustAMCP workflow. Individual tools under [code]blazium/justamcp/tools/documentation_tools/[/code] can be toggled separately.
@@ -1573,10 +1725,13 @@
 			If [code]true[/code], exposes the [code]blazium_editor_clear_output[/code] tool from the Editor Tools family to MCP clients. Clears the editor output panel through the native command palette.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_dialog_close" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_dialog_close[/code] tool from the Editor Tools family to MCP clients. Closes a visible editor dialog by title or the topmost open dialog. Optional action: ok, cancel, reload, keep.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_dismiss_dialog" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_dismiss_dialog[/code] tool from the Editor Tools family to MCP clients. Hides one visible editor dialog whose title matches.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_get_camera" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_get_camera[/code] tool from the Editor Tools family to MCP clients. Reads the 3D editor viewport camera position, rotation, and fov.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_get_errors" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_get_errors[/code] tool from the Editor Tools family to MCP clients. Returns recent error and warning lines captured by the JustAMCP engine log hook.
@@ -1594,13 +1749,16 @@
 			If [code]true[/code], exposes the [code]blazium_editor_get_signals[/code] tool from the Editor Tools family to MCP clients. Lists signals for a class or node in the edited scene.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_invoke_action" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_invoke_action[/code] tool from the Editor Tools family to MCP clients. Runs one editor command palette action by name.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_is_playing" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_is_playing[/code] tool from the Editor Tools family to MCP clients. Checks if a play session is currently active natively.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_list_actions" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_list_actions[/code] tool from the Editor Tools family to MCP clients. Lists editor command palette actions.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_list_dialogs" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_list_dialogs[/code] tool from the Editor Tools family to MCP clients. Lists visible editor dialogs by title.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_open_scene" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_open_scene[/code] tool from the Editor Tools family to MCP clients. Invokes the editor natively to swap active tabs opening a given `.tscn` file onto the viewport.
@@ -1621,6 +1779,7 @@
 			If [code]true[/code], exposes the [code]blazium_editor_run_scene[/code] tool from the Editor Tools family to MCP clients. Alias of timed [code]blazium_editor_play_scene[/code] playtest runs.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_save_all" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_save_all[/code] tool from the Editor Tools family to MCP clients. Saves all open editor scenes and scripts.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_save_all_scenes" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_save_all_scenes[/code] tool from the Editor Tools family to MCP clients. Saves all open editor scenes.
@@ -1632,6 +1791,7 @@
 			If [code]true[/code], exposes the [code]blazium_editor_select_node[/code] tool from the Editor Tools family to MCP clients. Changes the user's active selection in the Scene Tree dock.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_set_camera" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_set_camera[/code] tool from the Editor Tools family to MCP clients. Sets the 3D editor viewport camera position, rotation in degrees, and fov.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_set_main_screen" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_set_main_screen[/code] tool from the Editor Tools family to MCP clients. Switches between 2D, 3D, Script, and AssetLib views.
@@ -1640,6 +1800,7 @@
 			If [code]true[/code], exposes the [code]blazium_editor_set_settings[/code] tool from the Editor Tools family to MCP clients. Manipulates current user-level Editor configurations dynamically applying layout changes instantly.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_state" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_state[/code] tool from the Editor Tools family to MCP clients. Returns a live editor snapshot: open scene, playing state, game_status, open dialogs, and new_errors_since_last_request.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_stop_play" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_editor_stop_play[/code] tool from the Editor Tools family to MCP clients. Terminates an active play session.
@@ -1651,6 +1812,7 @@
 			If [code]true[/code], exposes the [code]blazium_editor_undo[/code] tool from the Editor Tools family to MCP clients. Triggers Editor global undo action.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_editor_unsaved_state" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_editor_unsaved_state[/code] tool from the Editor Tools family to MCP clients. Lists unsaved scenes and scripts.
 		</member>
 		<member name="blazium/justamcp/tools/editor_tools/blazium_logs_read" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_logs_read[/code] tool from the Editor Tools family to MCP clients. Reads recent JustAMCP/editor log lines with optional filtering.
@@ -1689,40 +1851,58 @@
 			If [code]true[/code], exposes the [code]blazium_environment_create[/code] tool from the Environment Tools family to MCP clients. Creates a complex Environment (+ optional Sky + ProceduralSkyMaterial) chain and assigns it to a WorldEnvironment node via presets.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables the Scene and Resource Ergonomics Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/ergonomics_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_animation_preset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animation_preset[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Creates a named preset animation (fade_in, fade_out, pulse, bounce, shake) on an AnimationPlayer.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_animation_tween" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animation_tween[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Adds a keyframe tween track from 'from' to 'to' on an AnimationPlayer.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_file_get" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_file_get[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Reads a file (up to 32 MiB) from the project res:// sandbox and returns its base64-encoded bytes.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_file_send" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_file_send[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Writes an inline base64-encoded file (up to 32 MiB) inside the project res:// sandbox.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_node_find" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_node_find[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Finds nodes in the open scene filtered by class/type, name pattern, group, script, or property.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_node_fit_shape" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_node_fit_shape[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Fits a CollisionShape2D or CollisionShape3D to a sibling/source Sprite2D or MeshInstance3D AABB.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_node_generate_collision" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_node_generate_collision[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Generates a StaticBody2D/3D and CollisionShape2D/3D (box, convex, or trimesh) for a Sprite2D or MeshInstance3D.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_clear" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_project_shader_global_clear[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Clears all global shader parameters from ProjectSettings.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_get" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_project_shader_global_get[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Gets a global shader parameter definition by name.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_list" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_project_shader_global_list[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Lists all global shader parameters configured in ProjectSettings.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_remove" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_project_shader_global_remove[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Removes a global shader parameter from ProjectSettings.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_project_shader_global_set" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_project_shader_global_set[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Creates or updates a global shader parameter in ProjectSettings.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_resource_inspect" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_resource_inspect[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Inspects a resource and its sub-resource graph with deduplicated @ref object IDs.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_scene_extract" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_scene_extract[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Extracts a scene node subtree into a standalone PackedScene .tscn/.scn file.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_scene_reload" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_scene_reload[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Reloads a scene path or the current edited scene.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_script_outline" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_script_outline[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Extracts class_name, extends, signals, enums, constants, @export vars, inner classes, and functions from a GDScript file or source string.
 		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_ui_build" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_ui_build[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Builds a nested Control UI hierarchy from a declarative JSON tree specification.
 		</member>
 		<member name="blazium/justamcp/tools/export_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Export Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/export_tools/[/code] can be toggled separately.
@@ -1740,6 +1920,7 @@
 			If [code]true[/code], exposes the [code]blazium_export_debug[/code] tool from the Export Tools family to MCP clients. Exports the project using the debug preset.
 		</member>
 		<member name="blazium/justamcp/tools/export_tools/blazium_export_patch_pck" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_export_patch_pck[/code] tool from the Export Tools family to MCP clients. Packs project files newer than a base pack, or an explicit file list, into a patch PCK.
 		</member>
 		<member name="blazium/justamcp/tools/export_tools/blazium_export_project" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_export_project[/code] tool from the Export Tools family to MCP clients. Triggers a headless Godot export operation.
@@ -1748,6 +1929,7 @@
 			If [code]true[/code], exposes the [code]blazium_export_release[/code] tool from the Export Tools family to MCP clients. Exports the project using the release preset.
 		</member>
 		<member name="blazium/justamcp/tools/export_tools/blazium_export_smoke" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_export_smoke[/code] tool from the Export Tools family to MCP clients. Launches an exported binary for a bounded interval and returns exit status, timeout, and the output tail.
 		</member>
 		<member name="blazium/justamcp/tools/export_tools/blazium_get_android_preset_info" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_get_android_preset_info[/code] tool from the Export Tools family to MCP clients. Reads Android export preset metadata.
@@ -1792,40 +1974,58 @@
 			If [code]true[/code], exposes the [code]blazium_simulate_touch[/code] tool from the Input Tools family to MCP clients. Mocks screen touch interactions passing accurate index, position, and tap evaluation vectors cleanly bypassing OS screens.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables the MCP Client Bridge Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/mcp_client_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_add_bridge" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_add_bridge[/code] tool from the MCP Client Bridge Tools family to MCP clients. Adds an outbound MCP bridge (name, url, protocol_version, optional auth_token).
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_call_remote_tool" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_call_remote_tool[/code] tool from the MCP Client Bridge Tools family to MCP clients. Proxies tools/call to a configured bridge.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_connect" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_connect[/code] tool from the MCP Client Bridge Tools family to MCP clients. Connects an outbound MCP bridge (discover or initialize).
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_disconnect" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_disconnect[/code] tool from the MCP Client Bridge Tools family to MCP clients. Disconnects an outbound MCP bridge.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_list_bridges" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_list_bridges[/code] tool from the MCP Client Bridge Tools family to MCP clients. Lists configured outbound MCP client bridges.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_list_remote_tools" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_list_remote_tools[/code] tool from the MCP Client Bridge Tools family to MCP clients. Proxies tools/list from a configured bridge.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_read_remote_resource" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_read_remote_resource[/code] tool from the MCP Client Bridge Tools family to MCP clients. Proxies resources/read to a configured bridge.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_remove_bridge" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_remove_bridge[/code] tool from the MCP Client Bridge Tools family to MCP clients. Removes a configured outbound MCP bridge.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_status" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_status[/code] tool from the MCP Client Bridge Tools family to MCP clients. Returns connection status for an outbound MCP bridge.
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools/blazium_mcp_client_update_bridge" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_mcp_client_update_bridge[/code] tool from the MCP Client Bridge Tools family to MCP clients. Updates fields on an existing outbound MCP bridge.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Meta and Discovery Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/meta_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools/blazium_call_toolset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_call_toolset[/code] tool from the Meta and Discovery Tools family to MCP clients. Executes a tool from a registered JustAMCP toolset.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools/blazium_describe_toolset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_describe_toolset[/code] tool from the Meta and Discovery Tools family to MCP clients. Returns the tool schemas for a registered JustAMCP toolset.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools/blazium_execute_tool" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_execute_tool[/code] tool from the Meta and Discovery Tools family to MCP clients. Dynamically bypasses context omission to execute ANY tool in the engine by name.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools/blazium_get_guide" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_get_guide[/code] tool from the Meta and Discovery Tools family to MCP clients. Lists or reads built-in JustAMCP workflow guides mirrored from godot-mcp resources.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools/blazium_list_toolsets" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_list_toolsets[/code] tool from the Meta and Discovery Tools family to MCP clients. Lists registered JustAMCP toolsets when lazy tool discovery is enabled.
 		</member>
 		<member name="blazium/justamcp/tools/meta_tools/blazium_search_tools" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_search_tools[/code] tool from the Meta and Discovery Tools family to MCP clients. Searches the engine native capabilities for a specific tool name matching your needs.
 		</member>
 		<member name="blazium/justamcp/tools/networking_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Networking Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/networking_tools/[/code] can be toggled separately.
@@ -2104,6 +2304,7 @@
 			If [code]true[/code], exposes the [code]blazium_remote_control_instance[/code] tool from the Remote Control Tools family to MCP clients. Returns instance id, port, and token summary for the HTTP sidecar.
 		</member>
 		<member name="blazium/justamcp/tools/remote_control_tools/blazium_remote_control_run_headless_script" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_remote_control_run_headless_script[/code] tool from the Remote Control Tools family to MCP clients. Runs one extends SceneTree script in a separate headless editor process sandboxed to the open project. execute_gdscript_snippet stays Expression-only.
 		</member>
 		<member name="blazium/justamcp/tools/remote_control_tools/blazium_remote_control_status" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_remote_control_status[/code] tool from the Remote Control Tools family to MCP clients. Returns in-process remote_control HTTP sidecar status.
@@ -2217,6 +2418,7 @@
 			If [code]true[/code], exposes the [code]blazium_runtime_click_button_by_text[/code] tool from the Runtime Tools family to MCP clients. Triggers a live BaseButton whose text matches the query.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_click_world" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_click_world[/code] tool from the Runtime Inspection Tools family to MCP clients. Projects a 3D pick from screen coordinates or a node, raycasts, and clicks that screen point with the existing mouse inject.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_compare_screenshots" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_runtime_compare_screenshots[/code] tool from the Runtime Tools family to MCP clients. Evaluates frame buffer pixel matches defining explicit rendering consistencies comparing layout tests natively validating UI shifts.
@@ -2228,6 +2430,7 @@
 			If [code]true[/code], exposes the [code]blazium_runtime_find_ui_elements[/code] tool from the Runtime Tools family to MCP clients. Finds visible Control nodes by text and/or class.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_freeze" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_freeze[/code] tool from the Runtime Inspection Tools family to MCP clients. Pauses or resumes the live SceneTree and records the play clock frozen flag. paused defaults to true.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_get_autoload" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_runtime_get_autoload[/code] tool from the Runtime Tools family to MCP clients. Reads runtime autoload configuration and loaded singleton node state.
@@ -2263,10 +2466,13 @@
 			If [code]true[/code], exposes the [code]blazium_runtime_run_autowork_tests[/code] tool from the Runtime Tools family to MCP clients. Runs Autowork tests in-process and waits for [code]user://autowork_results.json[/code].
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_set_time_scale" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_set_time_scale[/code] tool from the Runtime Inspection Tools family to MCP clients. Sets Engine.time_scale on the live runtime. Range 0 to 16.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_step" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_step[/code] tool from the Runtime Inspection Tools family to MCP clients. Unpauses, delivers optional inputs with the existing inject commands, advances duration_ms or frames, then pauses again if the clock was frozen. Provide duration_ms or frames, not both.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_runtime_step_until" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_step_until[/code] tool from the Runtime Inspection Tools family to MCP clients. Steps one frame at a time until a GDScript expression is true, or max_frames is reached.
 		</member>
 		<member name="blazium/justamcp/tools/runtime_tools/blazium_signal_emit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_signal_emit[/code] tool from the Runtime Tools family to MCP clients. Fires Godot Event bindings internally passing variable parameter objects mapping signal arguments natively across local instances.
@@ -2323,8 +2529,10 @@
 			If [code]true[/code], exposes the [code]blazium_scatter_multimesh[/code] tool. Scatters a MultiMesh, capped at 32 instances.
 		</member>
 		<member name="blazium/justamcp/tools/scene3d_tools/blazium_scene3d_render_probe" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_scene3d_render_probe[/code] tool from the 3D Scene Tools family to MCP clients. Reports whether Node3D instances are visible, inside the editor camera frustum, on the camera cull mask, and how their material cull mode is set.
 		</member>
 		<member name="blazium/justamcp/tools/scene3d_tools/blazium_scene3d_set_debug_draw" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_scene3d_set_debug_draw[/code] tool from the 3D Scene Tools family to MCP clients. Sets the 3D editor viewport debug draw mode.
 		</member>
 		<member name="blazium/justamcp/tools/scene3d_tools/blazium_set_csg_operation" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_set_csg_operation[/code] tool. Sets a CSG shape operation to union, intersection, or subtraction.
@@ -2645,20 +2853,28 @@
 			If [code]true[/code], exposes the [code]blazium_validate_script[/code] tool from the Script Tools family to MCP clients. Compiles a GDScript implicitly returning if valid or syntax errors mapped out.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables the Semantic Search Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/semantic_search_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_find_similar" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_find_similar[/code] tool from the Semantic Search Tools family to MCP clients. Find assets similar to a given res:// path.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_index_stats" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_index_stats[/code] tool from the Semantic Search Tools family to MCP clients. Return semantic index statistics for the active backend.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_rebuild_index" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_rebuild_index[/code] tool from the Semantic Search Tools family to MCP clients. Rebuild the semantic asset index from tags and asset metadata.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_search" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_search[/code] tool from the Semantic Search Tools family to MCP clients. Semantic search across indexed project assets (lexical, embedding, or hybrid per project settings).
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_search_cancel" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_search_cancel[/code] tool from the Semantic Search Tools family to MCP clients. Cancel an asynchronous semantic search job.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_search_enqueue" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_search_enqueue[/code] tool from the Semantic Search Tools family to MCP clients. Enqueue an asynchronous semantic search job.
 		</member>
 		<member name="blazium/justamcp/tools/semantic_search_tools/blazium_semantic_search_poll" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_semantic_search_poll[/code] tool from the Semantic Search Tools family to MCP clients. Poll the status or results of an asynchronous semantic search job.
 		</member>
 		<member name="blazium/justamcp/tools/shader_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Shader Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/shader_tools/[/code] can be toggled separately.
@@ -2706,8 +2922,10 @@
 			If [code]true[/code], exposes the [code]blazium_set_visual_shader_node_property[/code] tool. Sets a property on a visual shader node.
 		</member>
 		<member name="blazium/justamcp/tools/shader_tools/blazium_validate_shader" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_validate_shader[/code] tool from the Shader Tools family to MCP clients. Compiles shader source code or a .gdshader file in memory without writing to disk, returning any syntax or type error with line number.
 		</member>
 		<member name="blazium/justamcp/tools/shader_tools/blazium_visual_shader_edit" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_visual_shader_edit[/code] tool from the Shader Tools family to MCP clients. Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.
 		</member>
 		<member name="blazium/justamcp/tools/spatial_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Spatial Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/spatial_tools/[/code] can be toggled separately.
@@ -2737,67 +2955,97 @@
 			If [code]true[/code], exposes the [code]blazium_spatial_measure_distance[/code] tool from the Spatial Tools family to MCP clients. Calculates precise pathing distances between nodes.
 		</member>
 		<member name="blazium/justamcp/tools/spatial_tools/blazium_spatial_repeat_along" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spatial_repeat_along[/code] tool from the Spatial Reasoning Tools family to MCP clients. Duplicates a node along a segment. count is the number of copies and is capped at 32.
 		</member>
 		<member name="blazium/justamcp/tools/spatial_tools/blazium_spatial_snap_to_surface" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spatial_snap_to_surface[/code] tool from the Spatial Reasoning Tools family to MCP clients. Moves a Node3D onto the top of the nearest visual bounds below it, or onto an explicit target node.
 		</member>
 		<member name="blazium/justamcp/tools/spatial_tools/blazium_spatial_suggest_placement" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_spatial_suggest_placement[/code] tool from the Spatial Tools family to MCP clients. Calculates empty coordinates suitable for placing nodes.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables the SpriteFrames and AnimatedSprite Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/spriteframes_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_create" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_create[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Creates an AnimatedSprite2D or AnimatedSprite3D node in the edited scene.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_info" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_info[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Inspects an AnimatedSprite2D/3D node's animation, frame, playback, and SpriteFrames summary.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_play" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_play[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Starts animation preview playback on an AnimatedSprite2D/3D.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_set_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_set_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Sets active animation, frame, and/or autoplay on an AnimatedSprite2D/3D.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_set_frames" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_set_frames[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Assigns a SpriteFrames resource to an AnimatedSprite2D or AnimatedSprite3D node.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_set_options" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_set_options[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Configures speed_scale, centered, flip_h, flip_v, and offset on an AnimatedSprite2D/3D.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_animated_sprite_stop" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_animated_sprite_stop[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Stops or pauses animation preview playback on an AnimatedSprite2D/3D.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_add_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_add_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Adds an animation to a SpriteFrames resource with optional fps and loop.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_add_frame" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_add_frame[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Adds a Texture2D or AtlasTexture region frame to an animation.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_clear_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_clear_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Clears all frames from an animation.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_copy_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_copy_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Copies an animation to a new name, optionally reversing frame order.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_create" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_create[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Creates and saves a new SpriteFrames .tres/.res resource.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_duplicate_frame" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_duplicate_frame[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Duplicates the frame at index.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_import_folder" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_import_folder[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Imports sorted image files from a res:// directory into an animation.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_info" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_info[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Inspects animations, frame counts, fps, and loop settings of a SpriteFrames resource or AnimatedSprite node.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_list_animations" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_list_animations[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Lists animation names and metadata in a SpriteFrames resource or AnimatedSprite node.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_list_frames" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_list_frames[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Lists frames (index, duration, texture, atlas region) in an animation.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_move_frame" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_move_frame[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Moves a frame from from_index to to_index.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_remove_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_remove_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Removes an animation from a SpriteFrames resource.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_remove_frame" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_remove_frame[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Removes a frame at index from an animation.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_rename_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_rename_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Renames an animation in a SpriteFrames resource.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_reverse_animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_reverse_animation[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Reverses the frame order of an animation in place.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_animation_loop" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_set_animation_loop[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Sets whether a SpriteFrames animation loops.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_animation_speed" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_set_animation_speed[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Sets playback FPS of a SpriteFrames animation.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_frame" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_set_frame[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Replaces the texture and optional duration of an existing frame.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_set_frame_duration" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_set_frame_duration[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Sets the relative duration multiplier of a frame.
 		</member>
 		<member name="blazium/justamcp/tools/spriteframes_tools/blazium_spriteframes_slice_spritesheet" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_spriteframes_slice_spritesheet[/code] tool from the SpriteFrames and AnimatedSprite Tools family to MCP clients. Slices a grid spritesheet into AtlasTexture frames for an animation.
 		</member>
 		<member name="blazium/justamcp/tools/theme_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Theme Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/theme_tools/[/code] can be toggled separately.
@@ -2851,13 +3099,16 @@
 			If [code]true[/code], exposes the [code]blazium_tilemap_configure_atlas[/code] tool from the TileMap Tools family to MCP clients. Configures a TileSet atlas source and its cells in one call.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_convert_legacy" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tilemap_convert_legacy[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Converts a legacy TileMap node's layers into modern TileMapLayer sibling nodes.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_h_line" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_draw_h_line[/code] tool from the TileMap Tools family to MCP clients. Draws a horizontal line of cells on a TileMap or TileMapLayer.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_line" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tilemap_draw_line[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Draws a Bresenham line of tiles from (x1, y1) to (x2, y2).
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_rect_outline" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tilemap_draw_rect_outline[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Draws a rectangular border of tiles at (x, y, width, height).
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_draw_stairs" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_draw_stairs[/code] tool from the TileMap Tools family to MCP clients. Draws a stair-step line of cells on a TileMap or TileMapLayer.
@@ -2872,6 +3123,7 @@
 			If [code]true[/code], exposes the [code]blazium_tilemap_fill_rect[/code] tool from the TileMap Tools family to MCP clients. Calculates ranges iterating assignment coordinates spanning bounds uniformly for TileMapLayers natively.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_flood_fill" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tilemap_flood_fill[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Flood-fills contiguous matching cells starting at (x, y) up to max_cells.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_get_cell" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_tilemap_get_cell[/code] tool from the TileMap Tools family to MCP clients. Queries active TileSet state identifiers parsing out structural metadata from TileMapLayers natively.
@@ -2892,112 +3144,163 @@
 			If [code]true[/code], exposes the [code]blazium_tilemap_set_cells[/code] tool. Sets several TileMapLayer cells in one call.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_set_cells_terrain" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tilemap_set_cells_terrain[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Paints cells with terrain autotiling (set_cells_terrain_connect or path_mode).
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tilemap_set_pattern" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tilemap_set_pattern[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Stamps a TileSet pattern onto a TileMap or TileMapLayer at (x, y).
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_atlas_source" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_add_atlas_source[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Adds a TileSetAtlasSource with texture and optional auto-created tiles to a TileSet.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_pattern" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_add_pattern[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Adds a reusable TileMapPattern from a list of cell descriptors to a TileSet.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_scene_source" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_add_scene_source[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Adds a TileSetScenesCollectionSource and registers PackedScene tiles.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_terrain" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_add_terrain[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Adds a named terrain with optional color to a TileSet terrain set.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_add_terrain_set" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_add_terrain_set[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Adds a terrain set (corners_and_sides, corners, sides) to a TileSet.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_create" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_create[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Creates and saves a new TileSet .tres resource with tile_width, tile_height, tile_shape, and physics_layers.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_create_tile" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_create_tile[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Creates a tile at atlas coordinates in a TileSetAtlasSource.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_info" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_info[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Inspects a TileSet resource or TileMap/TileMapLayer's TileSet (sources, layers, terrains, patterns).
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_list_patterns" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_list_patterns[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Lists stored TileMapPatterns in a TileSet.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_remove_source" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_remove_source[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Removes a source by source_id from a TileSet.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_remove_tile" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_remove_tile[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Removes a tile at atlas coordinates from a TileSetAtlasSource.
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_tileset_set_tile_data" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_tileset_set_tile_data[/code] tool from the TileSet and TileMapLayer Tools family to MCP clients. Configures TileData (z_index, probability, terrain_set, terrain, collision_box, custom_data).
 		</member>
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_validate_tilemap_structure" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_validate_tilemap_structure[/code] tool from the TileMap Tools family to MCP clients. Analyzes TileMap or TileMapLayer structure in a scene file.
 		</member>
 		<member name="blazium/justamcp/toolsets/Agent" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Agent JustAMCP toolset. Multi-agent session, safety, verification, and client setup tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Analysis" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Analysis JustAMCP toolset. Project analysis and validation tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Animation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Animation JustAMCP toolset. Animation tree and playback tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Asset" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Asset JustAMCP toolset. Generic asset manipulation tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/AssetTags" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the AssetTags JustAMCP toolset. Project asset tag dictionary, assignment, and search tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Audio" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Audio JustAMCP toolset. Audio bus and playback tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Autowork" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Autowork JustAMCP toolset. Autowork test runner tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Batch" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Batch JustAMCP toolset. Batch scene and dependency analysis tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Blueprint" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Blueprint JustAMCP toolset. Blueprint workflow tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Debugger" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Debugger JustAMCP toolset. Interactive debugger RPC tools (breakpoints, pause/resume, stepping, stack frames, frame vars, eval, errors).
 		</member>
 		<member name="blazium/justamcp/toolsets/Documentation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Documentation JustAMCP toolset. Documentation and guide lookup tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Draw" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Draw JustAMCP toolset. 2D draw and canvas tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Editor" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Editor JustAMCP toolset. Editor playback, selection, settings, and workspace tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Environment" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Environment JustAMCP toolset. World environment tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Ergonomics" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Ergonomics JustAMCP toolset. Node discovery, collision fitting, shader globals, resource graph inspection, script outlines, UI builder, animation presets, and inline binary file transfer.
 		</member>
 		<member name="blazium/justamcp/toolsets/Export" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Export JustAMCP toolset. Export preset and packaging tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Input" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Input JustAMCP toolset. Input map and action tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/MCPClient" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the MCPClient JustAMCP toolset. Outbound MCP client bridges to external MCP servers.
 		</member>
 		<member name="blazium/justamcp/toolsets/Multiuser" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Multiuser JustAMCP toolset. Multiuser editor session tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/NavimeshExport" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the NavimeshExport JustAMCP toolset. Navigation mesh baking and export tools for generating and inspecting navigation meshes.
 		</member>
 		<member name="blazium/justamcp/toolsets/Networking" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Networking JustAMCP toolset. HTTP and networking helper tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Node" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Node JustAMCP toolset. Node property and hierarchy tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Particle" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Particle JustAMCP toolset. Particle system tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Physics" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Physics JustAMCP toolset. Physics layer and collision tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Profiling" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Profiling JustAMCP toolset. Profiler and performance inspection tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Project" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Project JustAMCP toolset. Project settings, export metadata, and info tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/RemoteControl" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the RemoteControl JustAMCP toolset. Privileged exec/eval tools inside it remain off unless their individual settings are enabled.
 		</member>
 		<member name="blazium/justamcp/toolsets/Resource" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Resource JustAMCP toolset. Resource import, inspection, and file tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Runtime" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Runtime JustAMCP toolset. Runtime diagnostics and game control tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Scene" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Scene JustAMCP toolset. Scene creation, node editing, and signal tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Scene3D" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Scene3D JustAMCP toolset. 3D scene and environment tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Script" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Script JustAMCP toolset. Script editing and search tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/SemanticSearch" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the SemanticSearch JustAMCP toolset. Semantic asset search and similarity tools (lexical/embedding/hybrid).
 		</member>
 		<member name="blazium/justamcp/toolsets/Shader" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Shader JustAMCP toolset. Shader file and material tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Spatial" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Spatial JustAMCP toolset. Spatial mapping and navigation tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/SpriteFrames" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the SpriteFrames JustAMCP toolset. SpriteFrames animation and AnimatedSprite2D/3D editing tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/Theme" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Theme JustAMCP toolset. Theme and UI styling tools.
 		</member>
 		<member name="blazium/justamcp/toolsets/TileMap" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the TileMap JustAMCP toolset. TileMap and TileSet editing tools.
 		</member>
 		<member name="blazium/justamcp/url_elicitation_demo_url" type="String" setter="" getter="" default="&quot;&quot;">
 			Optional URL used by the URL-mode elicitation demo. Empty disables URL elicitation demo requests.
@@ -3024,18 +3327,25 @@
 			Optional auth token for remote control requests. Override with [code]--remote-control-token=&lt;token&gt;[/code].
 		</member>
 		<member name="blazium/semanticsearch/async_job_ttl_ms" type="int" setter="" getter="" default="1800000">
+			Time-to-live in milliseconds for completed or expired asynchronous semantic search jobs retained in memory.
 		</member>
 		<member name="blazium/semanticsearch/backend" type="String" setter="" getter="" default="&quot;lexical&quot;">
+			Search backend used to index and query project assets ([code]lexical[/code], [code]embedding[/code], or [code]hybrid[/code]).
 		</member>
 		<member name="blazium/semanticsearch/embedding_http_timeout_ms" type="int" setter="" getter="" default="30000">
+			HTTP request timeout in milliseconds when querying an external embedding endpoint configured in [member blazium/semanticsearch/embedding_http_url].
 		</member>
 		<member name="blazium/semanticsearch/embedding_http_url" type="String" setter="" getter="" default="&quot;&quot;">
+			Endpoint URL for an external HTTP embedding service used when [member blazium/semanticsearch/embedding_provider] is set to [code]http[/code].
 		</member>
 		<member name="blazium/semanticsearch/embedding_provider" type="String" setter="" getter="" default="&quot;hash_vector&quot;">
+			Embedding generator used for vector similarity queries ([code]hash_vector[/code], [code]ngram[/code], or [code]http[/code]).
 		</member>
 		<member name="blazium/semanticsearch/max_concurrent_async_jobs" type="int" setter="" getter="" default="8">
+			Maximum number of asynchronous semantic search jobs allowed to run concurrently.
 		</member>
 		<member name="blazium/semanticsearch/scan_filesystem" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], automatically scans the project filesystem to keep the semantic search index synchronized with project assets.
 		</member>
 		<member name="blazium/warcry/host" type="String" setter="" getter="" default="&quot;127.0.0.1&quot;">
 			Default Politeia / Warcry server hostname used by [WarcryClient] and the editor admin dock.
