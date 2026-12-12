@@ -48,7 +48,7 @@ class JustAACPClient : public Object {
 public:
 	struct TerminalSession {
 		String id;
-		OS::ProcessID pid = 0;
+		ProcessID pid = 0;
 		Ref<FileAccess> stdio;
 		Ref<FileAccess> stderr_pipe;
 		String output_buffer;
@@ -58,7 +58,7 @@ public:
 	};
 
 private:
-	OS::ProcessID agent_pid = 0;
+	ProcessID agent_pid = 0;
 	Ref<FileAccess> agent_stdio;
 	Ref<FileAccess> agent_stderr;
 	Thread reader_thread;

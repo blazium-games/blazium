@@ -32,6 +32,8 @@
 #include "justaacp_agent_dock.h"
 
 #include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/separator.h"
 

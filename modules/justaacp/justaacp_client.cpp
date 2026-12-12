@@ -36,10 +36,12 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
-#include "editor/editor_file_system.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "editor/file_system/editor_file_system.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
-#include "editor/plugins/script_editor_plugin.h"
+#include "editor/script/script_editor_plugin.h"
 #include "modules/modules_enabled.gen.h"
 #include "scene/gui/code_edit.h"
 
@@ -141,7 +143,7 @@ Error JustAACPClient::start_agent(const String &p_command, const PackedStringArr
 	for (int i = 0; i < p_args.size(); i++) {
 		args.push_back(p_args[i]);
 	}
-	Dictionary proc = OS::get_singleton()->execute_with_pipe(p_command, args);
+	Dictionary proc = OS::get_singleton()->execute_with_pipe(p_command, args, false);
 	if (proc.is_empty() || !proc.has("stdio")) {
 		return ERR_CANT_CREATE;
 	}
@@ -700,7 +702,7 @@ void JustAACPClient::_poll_terminal_output(TerminalSession &r_term) {
 			const int to_read = int(MIN(avail, uint64_t(65536)));
 			PackedByteArray buf = r_term.stdio->get_buffer(to_read);
 			String chunk;
-			chunk.parse_utf8(reinterpret_cast<const char *>(buf.ptr()), buf.size());
+			chunk = String::utf8(reinterpret_cast<const char *>(buf.ptr()), buf.size());
 			r_term.output_buffer += chunk;
 			if (r_term.output_buffer.length() > r_term.max_bytes) {
 				r_term.output_buffer = r_term.output_buffer.substr(r_term.output_buffer.length() - r_term.max_bytes);
@@ -728,7 +730,7 @@ Dictionary JustAACPClient::_handle_terminal_create(const Dictionary &p_params, i
 	for (int i = 0; i < raw_args.size(); i++) {
 		args.push_back(String(raw_args[i]));
 	}
-	Dictionary proc = OS::get_singleton()->execute_with_pipe(command, args);
+	Dictionary proc = OS::get_singleton()->execute_with_pipe(command, args, false);
 	if (proc.is_empty() || !proc.has("pid")) {
 		r_err_code = -32000;
 		r_err_msg = "Failed to spawn terminal command: " + command;

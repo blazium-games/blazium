@@ -43,6 +43,8 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
 #include "editor/editor_data.h"
@@ -1018,7 +1020,7 @@ Dictionary JustAMCPErgonomicsTools::file_get(const Dictionary &p_args) {
 		if (enc_err != OK) {
 			return justamcp_make_error(JUSTAMCP_ERR_VALIDATION, "Base64 encoding failed.");
 		}
-		encoded.parse_utf8(reinterpret_cast<const char *>(out.ptr()), int(out_len));
+		encoded = String::utf8(reinterpret_cast<const char *>(out.ptr()), int(out_len));
 	}
 
 	Dictionary ret;

@@ -37,7 +37,7 @@
 #include "core/templates/hash_set.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
-#include "editor/plugins/editor_debugger_plugin.h"
+#include "editor/debugger/editor_debugger_plugin.h"
 
 class JustAMCPEditorPlugin;
 class ScriptEditorDebugger;

@@ -36,6 +36,8 @@
 #include "justamcp_agent_policy.h"
 #include "justamcp_error_taxonomy.h"
 
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/editor_interface.h"

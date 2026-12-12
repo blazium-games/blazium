@@ -29,6 +29,8 @@
 
 #include "register_types.h"
 
+#include "core/object/class_db.h"
+
 #ifdef TOOLS_ENABLED
 #include "editor/plugins/editor_plugin.h"
 #include "justaacp_agent_dock.h"

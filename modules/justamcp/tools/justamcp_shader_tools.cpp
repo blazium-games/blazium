@@ -42,7 +42,8 @@
 #include "scene/main/canvas_item.h"
 #include "scene/resources/material.h"
 #include "scene/resources/shader.h"
-#include "scene/resources/visual_shader.h"
+#include "modules/visual_shader/visual_shader.h"
+#include "servers/rendering/rendering_server.h"
 #include "servers/rendering/shader_language.h"
 #include "servers/rendering/shader_preprocessor.h"
 #include "servers/rendering/shader_types.h"
@@ -436,21 +437,21 @@ Dictionary JustAMCPShaderTools::get_shader_params(const Dictionary &p_params) {
 	return MCP_SUCCESS(res);
 }
 
-static RenderingServer::ShaderMode _shader_mode_from_string(const String &p_type) {
+static RSE::ShaderMode _shader_mode_from_string(const String &p_type) {
 	const String t = p_type.to_lower().strip_edges();
 	if (t == "canvas_item") {
-		return RenderingServer::SHADER_CANVAS_ITEM;
+		return RSE::SHADER_CANVAS_ITEM;
 	}
 	if (t == "particles") {
-		return RenderingServer::SHADER_PARTICLES;
+		return RSE::SHADER_PARTICLES;
 	}
 	if (t == "sky") {
-		return RenderingServer::SHADER_SKY;
+		return RSE::SHADER_SKY;
 	}
 	if (t == "fog") {
-		return RenderingServer::SHADER_FOG;
+		return RSE::SHADER_FOG;
 	}
-	return RenderingServer::SHADER_SPATIAL;
+	return RSE::SHADER_SPATIAL;
 }
 
 static VisualShader::Type _visual_shader_type_from_string(const String &p_type) {
@@ -526,7 +527,7 @@ bool JustAMCPShaderTools::validate_shader_code(const String &p_code, bool p_is_i
 	ShaderPreprocessor preprocessor;
 	String pp_error;
 	List<ShaderPreprocessor::FilePosition> pp_positions;
-	Error pp_err = preprocessor.preprocess(p_code, "", preprocessed, &pp_error, &pp_positions);
+	Error pp_err = preprocessor.preprocess_for_editor(p_code, "", preprocessed, &pp_error, &pp_positions);
 	if (pp_err != OK) {
 		r_error_text = pp_error.is_empty() ? "Shader preprocessor error." : pp_error;
 		r_error_line = pp_positions.is_empty() ? 1 : pp_positions.back()->get().line;
@@ -539,7 +540,7 @@ bool JustAMCPShaderTools::validate_shader_code(const String &p_code, bool p_is_i
 		r_error_line = 1;
 		return false;
 	}
-	const RenderingServer::ShaderMode mode = _shader_mode_from_string(shader_type);
+	const RSE::ShaderMode mode = _shader_mode_from_string(shader_type);
 
 	ShaderLanguage parser;
 	ShaderLanguage::ShaderCompileInfo info;
