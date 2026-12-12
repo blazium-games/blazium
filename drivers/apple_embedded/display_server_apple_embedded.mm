@@ -716,15 +716,11 @@ void DisplayServerAppleEmbedded::screen_set_orientation(DisplayServerEnums::Scre
 	[vc propagateUIPreferencesToRootViewController];
 
 	UIViewController *rootViewController = vc.view.window.rootViewController ?: vc;
-	if (@available(iOS 16.0, *)) {
-		[rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-		UIWindowScene *windowScene = rootViewController.view.window.windowScene;
-		if (windowScene) {
-			UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:[rootViewController supportedInterfaceOrientations]];
-			[windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:nil];
-		}
-	} else {
-		[UIViewController attemptRotationToDeviceOrientation];
+	[rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+	UIWindowScene *windowScene = rootViewController.view.window.windowScene;
+	if (windowScene) {
+		UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:[rootViewController supportedInterfaceOrientations]];
+		[windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:nil];
 	}
 #endif
 }
