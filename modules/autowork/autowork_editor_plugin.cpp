@@ -40,7 +40,7 @@
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "editor/editor_interface.h"
-#include "editor/plugins/script_editor_plugin.h"
+#include "editor/script/script_editor_plugin.h"
 #include "editor/editor_node.h"
 #include "scene/gui/code_edit.h"
 

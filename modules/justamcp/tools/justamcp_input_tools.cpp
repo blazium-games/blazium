@@ -31,6 +31,7 @@
 
 #include "core/input/input_enums.h"
 #include "core/input/input_event.h"
+#include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
