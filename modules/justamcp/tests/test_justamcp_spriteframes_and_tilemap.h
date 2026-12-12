@@ -35,12 +35,13 @@
 #include "../tools/justamcp_tool_executor.h"
 
 #include "scene/2d/animated_sprite_2d.h"
-#include "modules/tilemap/tile_map.h"
-#include "modules/tilemap/tile_map_layer.h"
 #include "scene/main/node.h"
-#include "modules/tilemap/tile_set.h"
 #include "scene/resources/sprite_frames.h"
 #include "tests/test_macros.h"
+
+#include "modules/tilemap/tile_map.h"
+#include "modules/tilemap/tile_map_layer.h"
+#include "modules/tilemap/tile_set.h"
 
 namespace TestJustAMCPSpriteFramesAndTileMap {
 

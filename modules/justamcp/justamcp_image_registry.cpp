@@ -29,11 +29,10 @@
 
 #include "justamcp_image_registry.h"
 
-#include "core/variant/variant.h"
-
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/vector.h"
+#include "core/variant/variant.h"
 
 struct JustAMCPStoredImage {
 	int64_t id = 0;

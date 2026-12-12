@@ -195,32 +195,32 @@ void JustAMCPDebuggerTools::_ensure_bridge_registered() {
 }
 
 ScriptEditorDebugger *JustAMCPDebuggerTools::_resolve_debugger(int p_session_override, int &r_resolved_id) const {
-	EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton();
-	if (!edn) {
+	EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton();
+	if (!editor_debugger) {
 		r_resolved_id = -1;
 		return nullptr;
 	}
 	int idx = p_session_override >= 0 ? p_session_override : selected_session_id;
-	ScriptEditorDebugger *dbg = edn->get_debugger(idx);
+	ScriptEditorDebugger *dbg = editor_debugger->get_debugger(idx);
 	if (dbg) {
 		r_resolved_id = idx;
 		return dbg;
 	}
-	dbg = edn->get_current_debugger();
+	dbg = editor_debugger->get_current_debugger();
 	if (dbg) {
 		r_resolved_id = 0;
 		return dbg;
 	}
-	dbg = edn->get_default_debugger();
+	dbg = editor_debugger->get_default_debugger();
 	r_resolved_id = dbg ? 0 : -1;
 	return dbg;
 }
 
 String JustAMCPDebuggerTools::compute_game_status() {
 	EditorInterface *ei = EditorInterface::get_singleton();
-	EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton();
-	if (edn) {
-		ScriptEditorDebugger *dbg = edn->get_current_debugger();
+	EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton();
+	if (editor_debugger) {
+		ScriptEditorDebugger *dbg = editor_debugger->get_current_debugger();
 		if (dbg && dbg->is_session_active()) {
 			return dbg->is_breaked() ? String("at-break") : String("live");
 		}
@@ -296,10 +296,10 @@ Dictionary JustAMCPDebuggerTools::debug_status(const Dictionary &p_args) {
 Dictionary JustAMCPDebuggerTools::debug_session_list(const Dictionary &p_args) {
 	_ensure_bridge_registered();
 	Array sessions;
-	EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton();
-	if (edn) {
+	EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton();
+	if (editor_debugger) {
 		for (int i = 0; i < 16; i++) {
-			ScriptEditorDebugger *dbg = edn->get_debugger(i);
+			ScriptEditorDebugger *dbg = editor_debugger->get_debugger(i);
 			if (!dbg) {
 				break;
 			}
@@ -336,8 +336,8 @@ Dictionary JustAMCPDebuggerTools::debug_session_select(const Dictionary &p_args)
 	if (target_id < 0) {
 		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "Parameter 'session_id' must be >= 0.");
 	}
-	EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton();
-	if (edn && !edn->get_debugger(target_id)) {
+	EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton();
+	if (editor_debugger && !editor_debugger->get_debugger(target_id)) {
 		return justamcp_make_error(JustAMCPErrorPrefix::NO_GAME_SESSION, vformat("Debugger session %d does not exist.", target_id));
 	}
 	selected_session_id = target_id;
@@ -349,9 +349,9 @@ Dictionary JustAMCPDebuggerTools::debug_session_select(const Dictionary &p_args)
 
 Dictionary JustAMCPDebuggerTools::debug_breakpoint_list(const Dictionary &p_args) {
 	Array parsed;
-	EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton();
-	if (edn) {
-		Array raw = edn->get_breakpoints_list();
+	EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton();
+	if (editor_debugger) {
+		Array raw = editor_debugger->get_breakpoints_list();
 		for (int i = 0; i < raw.size(); i++) {
 			String entry = String(raw[i]);
 			int sep = entry.rfind(":");
@@ -392,8 +392,8 @@ Dictionary JustAMCPDebuggerTools::debug_breakpoint_set(const Dictionary &p_args)
 	if (line <= 0) {
 		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "Parameter 'line' must be a 1-based positive integer.");
 	}
-	if (EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton()) {
-		edn->set_breakpoint(path, line, enabled);
+	if (EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton()) {
+		editor_debugger->set_breakpoint(path, line, enabled);
 	}
 	if (enabled) {
 		local_breakpoints[path].insert(line);
@@ -421,15 +421,15 @@ Dictionary JustAMCPDebuggerTools::debug_breakpoint_clear(const Dictionary &p_arg
 	}
 
 	int cleared = 0;
-	EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton();
+	EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton();
 	if (clear_all) {
-		if (edn) {
-			Array raw = edn->get_breakpoints_list();
+		if (editor_debugger) {
+			Array raw = editor_debugger->get_breakpoints_list();
 			for (int i = 0; i < raw.size(); i++) {
 				String entry = String(raw[i]);
 				int sep = entry.rfind(":");
 				if (sep > 0) {
-					edn->set_breakpoint(entry.substr(0, sep), entry.substr(sep + 1).to_int(), false);
+					editor_debugger->set_breakpoint(entry.substr(0, sep), entry.substr(sep + 1).to_int(), false);
 					cleared++;
 				}
 			}
@@ -440,24 +440,24 @@ Dictionary JustAMCPDebuggerTools::debug_breakpoint_clear(const Dictionary &p_arg
 		}
 		local_breakpoints.clear();
 	} else if (line > 0) {
-		if (edn) {
-			edn->set_breakpoint(path, line, false);
+		if (editor_debugger) {
+			editor_debugger->set_breakpoint(path, line, false);
 			cleared = 1;
 		}
 		if (local_breakpoints.has(path) && local_breakpoints[path].has(line)) {
 			local_breakpoints[path].erase(line);
-			if (!edn) {
+			if (!editor_debugger) {
 				cleared = 1;
 			}
 		}
 	} else {
-		if (edn) {
-			Array raw = edn->get_breakpoints_list();
+		if (editor_debugger) {
+			Array raw = editor_debugger->get_breakpoints_list();
 			for (int i = 0; i < raw.size(); i++) {
 				String entry = String(raw[i]);
 				int sep = entry.rfind(":");
 				if (sep > 0 && entry.substr(0, sep) == path) {
-					edn->set_breakpoint(path, entry.substr(sep + 1).to_int(), false);
+					editor_debugger->set_breakpoint(path, entry.substr(sep + 1).to_int(), false);
 					cleared++;
 				}
 			}
@@ -640,10 +640,10 @@ Dictionary JustAMCPDebuggerTools::debug_errors(const Dictionary &p_args) {
 		if (bool(p_args.get("clear", false))) {
 			dbg->clear_errors();
 		}
-	} else if (EditorDebuggerNode *edn = EditorDebuggerNode::get_singleton()) {
-		errors = edn->get_error_list();
+	} else if (EditorDebuggerNode *editor_debugger = EditorDebuggerNode::get_singleton()) {
+		errors = editor_debugger->get_error_list();
 		if (bool(p_args.get("clear", false))) {
-			edn->clear_errors();
+			editor_debugger->clear_errors();
 		}
 	}
 	Dictionary res;

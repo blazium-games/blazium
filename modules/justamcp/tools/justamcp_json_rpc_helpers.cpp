@@ -31,6 +31,7 @@
 
 #include "../justamcp_image_registry.h"
 #include "../justamcp_mcp_spec.h"
+
 #include "core/io/json.h"
 
 #ifdef TOOLS_ENABLED

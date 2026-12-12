@@ -31,8 +31,9 @@
 
 #ifdef TOOLS_ENABLED
 
-#include "editor/plugins/editor_plugin.h"
 #include "justaacp_agent_dock.h"
+
+#include "editor/plugins/editor_plugin.h"
 
 class JustAACPEditorPlugin : public EditorPlugin {
 	GDCLASS(JustAACPEditorPlugin, EditorPlugin);

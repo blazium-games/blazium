@@ -32,10 +32,11 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
-#include "editor/plugins/editor_plugin.h"
 #include "justaacp_agent_dock.h"
 #include "justaacp_client.h"
 #include "justaacp_editor_plugin.h"
+
+#include "editor/plugins/editor_plugin.h"
 #endif
 
 void initialize_justaacp_module(ModuleInitializationLevel p_level) {

@@ -31,9 +31,10 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "justamcp_tilemap_access.h"
+
 #include "core/object/class_db.h"
 #include "core/object/object.h"
-#include "justamcp_tilemap_access.h"
 #include "scene/main/node.h"
 
 class JustAMCPEditorPlugin;
