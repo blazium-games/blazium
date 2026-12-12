@@ -43,6 +43,10 @@ Error AutoworkVSCodeDebugger::_capture(void *p_user, const String &p_msg, const 
 		if (main_runner) {
 			String script = p_args.size() > 0 ? p_args[0] : "";
 			String test = p_args.size() > 1 ? p_args[1] : "";
+			if (main_runner->get_test_collector().is_valid()) {
+				main_runner->get_test_collector()->clear();
+			}
+			main_runner->set_test("");
 			if (!script.is_empty()) {
 				main_runner->add_script(script);
 			}

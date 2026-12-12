@@ -44,7 +44,7 @@ Dictionary JustAMCPPromptAutoworkTestGenerator::get_prompt() const {
 	Dictionary result;
 	result["name"] = "generate_autowork_test";
 	result["title"] = "Blazium Autowork Test Generator";
-	result["description"] = "Generates a complete Autowork test_*.gd suite for a given GDScript target, mapping public methods to TestContext assertion cases.";
+	result["description"] = "Generates an Autowork test script that extends AutoworkTest.";
 
 	Array arguments;
 	Dictionary target_script;
@@ -86,10 +86,10 @@ Dictionary JustAMCPPromptAutoworkTestGenerator::get_messages(const Dictionary &p
 	text += String("## Required File Structure\n");
 	text += String("- File name must use the prefix 'test_': test_inventory.gd, test_player.gd\n");
 	text += String("- Place in a 'tests/' directory adjacent to the source file, or in res://tests/\n");
-	text += String("- Root class must 'extends TestContext' (not Node or RefCounted)\n\n");
+	text += String("- Root class must 'extends AutoworkTest'\n\n");
 
 	text += String("## Required Test Structure Template\n");
-	text += String("extends TestContext\n\n");
+	text += String("extends AutoworkTest\n\n");
 	text += String("var subject: TargetClass\n\n");
 	text += String("func _before_each() -> void:\n");
 	text += String("    subject = TargetClass.new()\n");

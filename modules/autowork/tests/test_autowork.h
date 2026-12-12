@@ -21,6 +21,9 @@
 #include "modules/autowork/autowork_config.h"
 #include "modules/autowork/autowork_logger.h"
 #include "modules/autowork/autowork_main.h"
+#include "modules/autowork/autowork_stub_params.h"
+#include "modules/autowork/autowork_stubber.h"
+#include "modules/autowork/autowork_test.h"
 #include "modules/remote_control/remote_control_server.h"
 
 namespace TestAutowork {
@@ -140,6 +143,57 @@ inline void test_remote_control_default_port() {
 	CHECK(RemoteControlServer::configured_port() == 6508);
 }
 
+inline void test_assert_results_and_stubs() {
+	AutoworkTest *test = memnew(AutoworkTest);
+	Ref<AutoworkLogger> logger;
+	logger.instantiate();
+	test->set_logger(logger);
+	CHECK(test->assert_false(false));
+	CHECK_FALSE(test->assert_false(true));
+	Object *same = memnew(Object);
+	Object *other = memnew(Object);
+	CHECK(test->assert_same(same, same));
+	CHECK_FALSE(test->assert_same(same, other));
+	CHECK(test->assert_same(1, 1));
+	CHECK_FALSE(test->assert_same(1, 2));
+	CHECK(ClassDB::has_method("AutoworkTest", "free_all"));
+
+	Ref<AutoworkStubber> stubber;
+	stubber.instantiate();
+	Ref<AutoworkStubParams> call_super;
+	call_super.instantiate();
+	call_super->init(stubber, same, "run");
+	call_super->to_call_super();
+	CHECK(stubber->should_call_super(same, "run", Array()));
+
+	Ref<AutoworkStubParams> returned;
+	returned.instantiate();
+	returned->init(stubber, same, "value");
+	returned->to_return(5);
+	Array args;
+	args.push_back(1);
+	returned->when_passed(args);
+	CHECK(stubber->has_return(same, "value", args));
+
+	logger->begin_test("res://test_sample.gd", "test_skip");
+	logger->mark_current_skipped();
+	logger->set_current_duration_usec(1500000);
+	logger->end_test();
+	const String xml_path = "user://autowork_test_junit.xml";
+	CHECK(logger->export_xml(xml_path));
+	Ref<FileAccess> xml = FileAccess::open(xml_path, FileAccess::READ);
+	CHECK(xml.is_valid());
+	if (xml.is_valid()) {
+		String text = xml->get_as_text();
+		CHECK(text.contains("<skipped/>"));
+		CHECK(text.contains("time=\"1.500000\""));
+	}
+
+	memdelete(other);
+	memdelete(same);
+	memdelete(test);
+}
+
 } // namespace TestAutowork
 
 TEST_CASE("[Modules][Autowork] config apply_options sets include_subdirs before directories") {
@@ -164,6 +218,10 @@ TEST_CASE("[Modules][Autowork] unit-runner CLI flags ignore e2e-only args") {
 
 TEST_CASE("[Modules][Autowork] AutoworkTest assertions are ClassDB-bound") {
 	TestAutowork::test_assert_helpers_are_classdb_bound();
+}
+
+TEST_CASE("[Modules][Autowork] assert results, stubs, and JUnit skips") {
+	TestAutowork::test_assert_results_and_stubs();
 }
 
 TEST_CASE("[Modules][RemoteControl] default port is 6508") {

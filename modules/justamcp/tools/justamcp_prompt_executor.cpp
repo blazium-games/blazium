@@ -37,6 +37,7 @@
 #include "prompts/justamcp_prompt_asset_tagging_workflow.h"
 #include "prompts/justamcp_prompt_autowork_failure_analyzer.h"
 #include "prompts/justamcp_prompt_autowork_test_generator.h"
+#include "prompts/justamcp_prompt_autowork_topics.h"
 #include "prompts/justamcp_prompt_blazium_context.h"
 #include "prompts/justamcp_prompt_blazium_gdscript_linter.h"
 #include "prompts/justamcp_prompt_blazium_multiplayer_architect.h"
@@ -96,6 +97,12 @@ JustAMCPPromptExecutor::JustAMCPPromptExecutor() {
 	add_prompt(memnew(JustAMCPPromptProjectInfo));
 	add_prompt(memnew(JustAMCPPromptEditorState));
 	add_prompt(memnew(JustAMCPPromptAutoworkTestGenerator));
+	add_prompt(memnew(JustAMCPPromptAutoworkTopic("blazium_autowork_runner", "Autowork runner",
+			"AutoworkTest is the unit runner base class. Discover test_* methods. The tool family blazium/justamcp/tools/autowork_tools is off by default. --aw-e2e does not start a unit run. Results go to user://autowork_results.json. Exit 0 means no failed test. Exit 1 means a test failed.")));
+	add_prompt(memnew(JustAMCPPromptAutoworkTopic("blazium_autowork_doubles", "Autowork doubles",
+			"create_double returns a double. An unstubbed method returns null. to_call_super runs the original method. to_do_nothing returns null and does not run the original. when_passed applies to the stub that was just declared. A spy records the call and then runs the original method unless a stub replaces it. INCLUDE_NATIVE wraps native methods the script does not already override. Typed calls can still hit the original method.")));
+	add_prompt(memnew(JustAMCPPromptAutoworkTopic("blazium_autowork_e2e", "Autowork automation server",
+			"The automation server is AutoworkE2EServer. It is not the unit runner. --aw-e2e does not run test_* methods. Use the unit flags --aw-dir, --aw-file, and --aw-test for AutoworkTest scripts.")));
 	add_prompt(memnew(JustAMCPPromptAutoworkFailureAnalyzer));
 	add_prompt(memnew(JustAMCPPromptBlaziumOptimization));
 	add_prompt(memnew(JustAMCPPromptBlaziumSceneArchitect));

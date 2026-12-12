@@ -99,6 +99,7 @@ private:
 	void _deferred_exec(int p_client_id, String p_command, Dictionary p_args);
 	void _deferred_eval(int p_client_id, String p_expression, String p_language);
 	void _deferred_run_autowork(Dictionary p_args);
+	void _finish_remote_autowork(Object *p_runner);
 
 	Dictionary _eval_gdscript(const String &p_expression) const;
 	Dictionary _eval_luau(const String &p_expression) const;
