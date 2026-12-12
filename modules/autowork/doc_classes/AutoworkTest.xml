@@ -670,6 +670,7 @@
 		<method name="clear_double_state">
 			<return type="void" />
 			<description>
+				Clears recorded calls on the spy and stubs on the stubber used by this test.
 			</description>
 		</method>
 		<method name="clear_parameters">
@@ -681,6 +682,7 @@
 		<method name="clear_skipped">
 			<return type="void" />
 			<description>
+				Clears the skipped flag for the current test.
 			</description>
 		</method>
 		<method name="create_double">
@@ -717,6 +719,7 @@
 		<method name="free_all">
 			<return type="void" />
 			<description>
+				Frees every object registered with [method autofree] and [method autoqfree].
 			</description>
 		</method>
 		<method name="get_assert_count">
@@ -829,16 +832,19 @@
 		<method name="is_skipped" qualifiers="const">
 			<return type="bool" />
 			<description>
+				Returns [code]true[/code] when the current test has been marked skipped.
 			</description>
 		</method>
 		<method name="mark_skipped">
 			<return type="void" />
 			<description>
+				Marks the current test as skipped. The runner records it as skipped after the test method returns.
 			</description>
 		</method>
 		<method name="note_orphan_baseline">
 			<return type="void" />
 			<description>
+				Records the current orphan node count. [method assert_no_new_orphans] compares later counts against this baseline.
 			</description>
 		</method>
 		<method name="p">
@@ -922,6 +928,8 @@
 			<param index="0" name="condition" type="bool" />
 			<param index="1" name="text" type="String" default="&quot;&quot;" />
 			<description>
+				When [param condition] is [code]true[/code], marks the test skipped, prints [param text], and returns [code]true[/code] so the test can return.
+				When [param condition] is [code]false[/code], returns [code]false[/code] and the test continues.
 			</description>
 		</method>
 		<method name="skip_if_engine_version_lt">

@@ -42,6 +42,8 @@
 			<param index="1" name="seconds" type="float" />
 			<param index="2" name="strength" type="float" default="1.0" />
 			<description>
+				Presses [param action] at [param strength] and releases it after [param seconds].
+				Returns the timer's [signal SceneTreeTimer.timeout] signal.
 			</description>
 		</method>
 		<method name="key_down">
@@ -130,18 +132,22 @@
 			<return type="Signal" />
 			<param index="0" name="seconds" type="float" />
 			<description>
+				Returns a [SceneTreeTimer] timeout signal that fires after [param seconds].
 			</description>
 		</method>
 		<method name="wait_frames">
 			<return type="Signal" />
 			<param index="0" name="frames" type="int" />
 			<description>
+				Waits [param frames] process frames, counting the current frame as the first, then emits [signal wait_done].
+				Returns [signal wait_done].
 			</description>
 		</method>
 	</methods>
 	<signals>
 		<signal name="wait_done">
 			<description>
+				Emitted when [method wait_frames] finishes.
 			</description>
 		</signal>
 	</signals>

@@ -38,6 +38,7 @@
 			<param index="1" name="method_name" type="StringName" />
 			<param index="2" name="args" type="Array" default="[]" />
 			<description>
+				Returns [code]true[/code] when a stubbed return value is stored for [param object], [param method_name], and [param args].
 			</description>
 		</method>
 		<method name="set_return">

@@ -25,12 +25,15 @@
 			<param index="1" name="call_real" type="bool" default="false" />
 			<description>
 				Creates a test double for the script at the given [param path].
+				When [param call_real] is [code]true[/code], an unstubbed method records the call and then runs the original method. When [param call_real] is [code]false[/code], an unstubbed method returns [code]null[/code].
 			</description>
 		</method>
 		<method name="set_include_native">
 			<return type="void" />
 			<param index="0" name="include" type="bool" />
 			<description>
+				When [param include] is [code]true[/code], generated doubles also wrap native methods that the script does not already override.
+				A typed call can still reach the original method.
 			</description>
 		</method>
 		<method name="set_spy">
