@@ -234,7 +234,7 @@ const Engine = (function () {
 			 *
 			 * @export
 			 * @param {string} path The file to copy.
-			 * @return {*}
+			 * @return {*} The host adapter's copy of the file.
 			 */
 			copyFSToAdapter: function (path) {
 				if (this.rtenv == null) {
