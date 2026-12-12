@@ -283,8 +283,6 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{}, Vector<String>{});
 	add_schema("scene_set_current", "Switches the active editor scene tab by opening a scene path.",
 			Vector<String>{ "path", "string", "scenePath", "string" }, Vector<String>{});
-	add_schema("scene_reload", "Reloads a scene path or the current edited scene.",
-			Vector<String>{ "path", "string", "scenePath", "string" }, Vector<String>{});
 	add_schema("scene_duplicate_file", "Copies a scene file to a new project path.",
 			Vector<String>{ "source_path", "string", "dest_path", "string" }, Vector<String>{ "source_path", "dest_path" });
 	add_schema("scene_close", "Closes the current edited scene tab, or a specified open scene by path.",
@@ -1348,8 +1346,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "max_depth", "number" }, Vector<String>{ "path" });
 	add_schema("script_outline", "Extracts class_name, extends, signals, enums, constants, @export vars, inner classes, and functions from a GDScript file or source string.",
 			Vector<String>{ "path", "string", "code", "string" }, Vector<String>{});
-	add_schema("scene_reload", "Reloads the edited scene (skipping unsaved scenes unless force=true) or reloads a specific script when script is provided.",
-			Vector<String>{ "script", "string", "force", "boolean" }, Vector<String>{});
+	add_schema("scene_reload", "Reloads a scene by res:// path, the edited scene (skipping unsaved scenes unless force=true), or a specific script when script is provided.",
+			Vector<String>{ "path", "string", "scenePath", "string", "script", "string", "force", "boolean" }, Vector<String>{});
 	add_schema("scene_extract", "Extracts a scene node subtree into a standalone PackedScene .tscn/.scn file.",
 			Vector<String>{ "node_path", "string", "target_path", "string" }, Vector<String>{ "node_path", "target_path" });
 	add_schema("ui_build", "Builds a nested Control UI hierarchy from a declarative JSON tree specification.",
