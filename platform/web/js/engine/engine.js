@@ -230,6 +230,33 @@ const Engine = (function () {
 			},
 
 			/**
+			 * Copy a file from the instance file system to the host adapter.
+			 *
+			 * @export
+			 * @param {string} path The file to copy.
+			 * @return {*} The host adapter's copy of the file.
+			 */
+			copyFSToAdapter: function (path) {
+				if (this.rtenv == null) {
+					throw new Error('Engine must be inited before copying files');
+				}
+				return this.rtenv['copyFSToAdapter'](path);
+			},
+
+			/**
+			 * Create a directory in the instance file system.
+			 *
+			 * @export
+			 * @param {string} path The directory to create.
+			 */
+			ensureFSDirectory: function (path) {
+				if (this.rtenv == null) {
+					throw new Error('Engine must be inited before creating directories');
+				}
+				this.rtenv['ensureFSDirectory'](path);
+			},
+
+			/**
 			 * Request that the current instance quit.
 			 *
 			 * This is akin the user pressing the close button in the window manager, and will
@@ -315,4 +342,5 @@ const Engine = (function () {
 }());
 if (typeof window !== 'undefined') {
 	window['Engine'] = Engine;
+	window['BlaziumEngine'] = Engine;
 }
