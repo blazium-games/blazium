@@ -443,6 +443,8 @@
 /modules/twitchapi/                           @blazium-games
 /modules/warcry/                              @blazium-games
 /modules/xbox_module/                         @blazium-games
+/.dsl/                                        @blazium-games
+/.dsl/**/*.py                                 @blazium-games @godotengine/buildsystem
 
 # Platform
 
