@@ -53,14 +53,14 @@ jobs:
             blazium-cpp: true
             cache-limit: 2
 
-          - name: Editor with doubles and GCC sanitizers (target=editor, tests=yes, dev_build=yes, scu_build=yes, precision=double, use_asan=yes, use_ubsan=yes, linker=lld)
-            cache-name: linux-editor-double-sanitizers
+          - name: Editor with doubles and LLVM sanitizers (target=editor, tests=yes, dev_build=yes, precision=double, use_asan=yes, use_ubsan=yes, use_llvm=yes, linker=lld)
+            cache-name: linux-editor-double-llvm-sanitizers
             target: editor
             # Debug symbols disabled as they're huge on this build and we hit the 14 GB limit for runners.
-            # Use lld instead of mold: ASAN+double+SCU editor binaries exceed mold's R_X86_64_PC32 range.
-            # medium code model keeps large ASAN/static-libstdc++ data from blowing 32-bit PC relocations.
-            sconsflags: dev_build=yes scu_build=yes debug_symbols=no precision=double use_asan=yes use_ubsan=yes linker=lld ccflags=-mcmodel=medium
-            bin: ./bin/blazium.linuxbsd.editor.dev.tests.double.x86_64.san
+            # GCC+ASAN+double+tests cannot link: R_X86_64_PC32 relocations to shared libasan/libubsan exceed 2 GiB.
+            # Clang sanitizers already link this tree; keep double precision on that toolchain.
+            sconsflags: dev_build=yes debug_symbols=no precision=double use_asan=yes use_ubsan=yes use_llvm=yes linker=lld
+            bin: ./bin/blazium.linuxbsd.editor.dev.tests.double.x86_64.llvm.san
             build-mono: false
             tests: true
             proj-test: true
@@ -162,7 +162,7 @@ jobs:
       - name: Install lld linker
         if: matrix.proj-test
         run: |
-          # Doubles+GCC+ASAN editor links with -fuse-ld=lld; mold exceeds R_X86_64_PC32 range on this binary.
+          # Doubles+LLVM+ASAN editor links with -fuse-ld=lld; mold exceeds R_X86_64_PC32 range on this binary.
           sudo apt-get update
           sudo apt-get install -y lld
           ld.lld --version
