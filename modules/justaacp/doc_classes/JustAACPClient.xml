@@ -8,6 +8,172 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="build_session_new_params" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="cwd" type="String" />
+			<description>
+				Returns the [code]session/new[/code] request parameters for [param cwd], including the injected [code]mcpServers[/code] list with the [code]blazium-cli-mcp[/code] entry and, when JustAMCP is running, the [code]blazium-editor-mcp[/code] HTTP entry.
+			</description>
+		</method>
+		<method name="get_available_commands" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the slash commands most recently advertised by the agent through [code]available_commands_update[/code].
+			</description>
+		</method>
+		<method name="get_config_options" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the session configuration options most recently advertised by the agent, such as model or mode choices.
+			</description>
+		</method>
+		<method name="get_current_mode" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the identifier of the active session mode, or an empty string when no mode has been reported.
+			</description>
+		</method>
+		<method name="get_session_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the identifier of the active ACP session, or an empty string when no session is ready.
+			</description>
+		</method>
+		<method name="get_workspace_root" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the absolute workspace root that confines [code]fs/*[/code] and [code]terminal/*[/code] callbacks.
+			</description>
+		</method>
+		<method name="handle_incoming_message">
+			<return type="void" />
+			<param index="0" name="msg" type="Dictionary" />
+			<description>
+				Dispatches one decoded JSON-RPC message as if it had been read from the agent's stdout. Used by tests and by the transport reader.
+			</description>
+		</method>
+		<method name="is_connected_to_agent" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the ACP agent child process is running and its stdio pipes are attached.
+			</description>
+		</method>
+		<method name="is_initialized" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after the ACP [code]initialize[/code] handshake has succeeded.
+			</description>
+		</method>
+		<method name="respond_elicitation">
+			<return type="void" />
+			<param index="0" name="request_id" type="Variant" />
+			<param index="1" name="action" type="String" />
+			<param index="2" name="content" type="Dictionary" default="{}" />
+			<description>
+				Answers an [code]elicitation/create[/code] request with [param action] ([code]accept[/code], [code]decline[/code], or [code]cancel[/code]) and optional structured [param content].
+			</description>
+		</method>
+		<method name="respond_permission">
+			<return type="void" />
+			<param index="0" name="request_id" type="Variant" />
+			<param index="1" name="outcome" type="String" />
+			<param index="2" name="option_id" type="String" default="&quot;&quot;" />
+			<description>
+				Answers a [code]session/request_permission[/code] request. Pass [code]cancelled[/code] as [param outcome] to deny, or [code]selected[/code] with the chosen [param option_id].
+			</description>
+		</method>
+		<method name="send_initialize">
+			<return type="int" />
+			<description>
+				Sends the ACP [code]initialize[/code] request advertising protocol version and client capabilities. Returns the JSON-RPC request id.
+			</description>
+		</method>
+		<method name="send_session_cancel">
+			<return type="void" />
+			<description>
+				Sends a [code]session/cancel[/code] notification for the active session. Does nothing when no session is active.
+			</description>
+		</method>
+		<method name="send_session_list">
+			<return type="int" />
+			<description>
+				Sends a [code]session/list[/code] request scoped to the workspace root. Returns the JSON-RPC request id.
+			</description>
+		</method>
+		<method name="send_session_load">
+			<return type="int" />
+			<param index="0" name="session_id" type="String" />
+			<param index="1" name="cwd" type="String" default="&quot;&quot;" />
+			<description>
+				Sends a [code]session/load[/code] request to resume [param session_id]. An empty [param cwd] uses the workspace root. Returns the JSON-RPC request id.
+			</description>
+		</method>
+		<method name="send_session_new">
+			<return type="int" />
+			<param index="0" name="cwd" type="String" default="&quot;&quot;" />
+			<description>
+				Sends a [code]session/new[/code] request built by [method build_session_new_params]. An empty [param cwd] uses the workspace root. Returns the JSON-RPC request id.
+			</description>
+		</method>
+		<method name="send_session_prompt">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Sends a [code]session/prompt[/code] request containing [param text] to the active session. Returns the JSON-RPC request id; the result arrives through [signal prompt_completed].
+			</description>
+		</method>
+		<method name="send_session_set_config_option">
+			<return type="int" />
+			<param index="0" name="config_id" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Sends a [code]session/set_config_option[/code] request that changes the configuration option [param config_id] to [param value]. Returns the JSON-RPC request id.
+			</description>
+		</method>
+		<method name="send_session_set_mode">
+			<return type="int" />
+			<param index="0" name="mode_id" type="String" />
+			<description>
+				Sends a [code]session/set_mode[/code] request that switches the active session to [param mode_id]. Returns the JSON-RPC request id.
+			</description>
+		</method>
+		<method name="set_capture_outbound_for_tests">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				When [param enable] is [code]true[/code], outbound JSON-RPC messages are recorded in memory, even when no agent process is attached. Read them back with [method take_test_outbound_messages].
+			</description>
+		</method>
+		<method name="set_workspace_root">
+			<return type="void" />
+			<param index="0" name="root" type="String" />
+			<description>
+				Sets the absolute workspace root that confines [code]fs/*[/code] and [code]terminal/*[/code] callbacks and is sent as the default session [code]cwd[/code].
+			</description>
+		</method>
+		<method name="start_agent">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="String" />
+			<param index="1" name="args" type="PackedStringArray" />
+			<param index="2" name="workspace_root" type="String" />
+			<description>
+				Launches [param command] with [param args] as a child process over non-blocking NDJSON stdin and stdout pipes, rooted at [param workspace_root]. On success the [signal connected] signal is emitted and the [code]initialize[/code] handshake starts automatically.
+			</description>
+		</method>
+		<method name="stop_agent">
+			<return type="void" />
+			<description>
+				Terminates the ACP agent process, closes its pipes, stops the reader threads, kills any terminals it spawned, and clears pending requests and session state.
+			</description>
+		</method>
+		<method name="take_test_outbound_messages">
+			<return type="Array" />
+			<description>
+				Returns and clears the outbound JSON-RPC messages recorded while [method set_capture_outbound_for_tests] was enabled.
+			</description>
+		</method>
+	</methods>
 	<signals>
 		<signal name="agent_message_chunk">
 			<param index="0" name="text" type="String" />

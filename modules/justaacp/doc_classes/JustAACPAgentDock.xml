@@ -8,6 +8,14 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="get_client" qualifiers="const">
+			<return type="JustAACPClient" />
+			<description>
+				Returns the [JustAACPClient] that this dock owns and uses for the agent connection.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="custom_minimum_size" type="Vector2" setter="set_custom_minimum_size" getter="get_custom_minimum_size" overrides="Control" default="Vector2(340, 360)" />
 	</members>
