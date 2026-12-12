@@ -79,6 +79,10 @@
 		</member>
 		<member name="progressive_web_app/orientation" type="int" setter="" getter="">
 		</member>
+		<member name="threads/emscripten_pool_size" type="int" setter="" getter="">
+		</member>
+		<member name="threads/godot_pool_size" type="int" setter="" getter="">
+		</member>
 		<member name="variant/extensions_support" type="bool" setter="" getter="">
 		</member>
 		<member name="variant/thread_support" type="bool" setter="" getter="">
