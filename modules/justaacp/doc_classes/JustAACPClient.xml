@@ -142,7 +142,7 @@
 			<return type="void" />
 			<param index="0" name="enable" type="bool" />
 			<description>
-				When [param enable] is [code]true[/code], outbound JSON-RPC messages are recorded in memory instead of being written to the agent's stdin. Read them back with [method take_test_outbound_messages].
+				When [param enable] is [code]true[/code], outbound JSON-RPC messages are recorded in memory, even when no agent process is attached. Read them back with [method take_test_outbound_messages].
 			</description>
 		</method>
 		<method name="set_workspace_root">
@@ -153,7 +153,7 @@
 			</description>
 		</method>
 		<method name="start_agent">
-			<return type="Error" enum="Error" />
+			<return type="int" enum="Error" />
 			<param index="0" name="command" type="String" />
 			<param index="1" name="args" type="PackedStringArray" />
 			<param index="2" name="workspace_root" type="String" />
