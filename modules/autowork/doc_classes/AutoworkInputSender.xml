@@ -36,6 +36,15 @@
 				If [param target] is provided, the event is sent directly to that node.
 			</description>
 		</method>
+		<method name="hold_for">
+			<return type="Signal" />
+			<param index="0" name="action" type="StringName" />
+			<param index="1" name="seconds" type="float" />
+			<param index="2" name="strength" type="float" default="1.0" />
+			<description>
+				Presses [param action] at [param strength], holds it for [param seconds], releases it, and returns the [signal wait_done] signal that fires once the hold completes.
+			</description>
+		</method>
 		<method name="key_down">
 			<return type="void" />
 			<param index="0" name="keycode" type="int" />
@@ -118,5 +127,26 @@
 				This clears any active or "pressed" inputs previously triggered by the sender, ensuring a clean state for subsequent tests.
 			</description>
 		</method>
+		<method name="wait">
+			<return type="Signal" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Starts a timer for [param seconds] and returns the [signal wait_done] signal emitted when the wait elapses.
+			</description>
+		</method>
+		<method name="wait_frames">
+			<return type="Signal" />
+			<param index="0" name="frames" type="int" />
+			<description>
+				Waits for [param frames] process frames on the active [SceneTree] and returns the [signal wait_done] signal emitted once those frames have elapsed.
+			</description>
+		</method>
 	</methods>
+	<signals>
+		<signal name="wait_done">
+			<description>
+				Emitted when an active [method wait], [method wait_frames], or [method hold_for] operation completes.
+			</description>
+		</signal>
+	</signals>
 </class>
