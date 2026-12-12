@@ -118,6 +118,12 @@ protected:
 	bool _has_parameters = false;
 	Array _parameters;
 	int _current_parameter_index = 0;
+	bool _skipped = false;
+	int _orphan_baseline = -1;
+
+	static bool _values_same(const Variant &p_got, const Variant &p_expected);
+	static bool _connection_matches(const Object::Connection &p_connection, Object *p_target, const StringName &p_method);
+	int _orphan_node_count() const;
 
 	Vector<Object *> _to_free;
 	Vector<Node *> _to_queue_free;
@@ -144,6 +150,11 @@ public:
 	Node *add_child_autofree(Node *p_child);
 	Node *add_child_autoqfree(Node *p_child);
 	void free_all();
+	void clear_double_state();
+	void mark_skipped();
+	void clear_skipped();
+	bool is_skipped() const { return _skipped; }
+	void note_orphan_baseline();
 
 	void set_logger(Ref<AutoworkLogger> p_logger);
 
@@ -160,20 +171,9 @@ public:
 
 	Variant double_resource(const String &p_path);
 	Variant double_singleton(const String &p_name);
-
-	Variant double_thing(const Variant &p_thing) {
-		if (p_thing.get_type() == Variant::STRING) {
-			return double_resource(p_thing);
-		}
-		return double_singleton("");
-	}
-	Variant spy_thing(const Variant &p_thing) {
-		if (spy.is_valid() && p_thing.get_type() == Variant::OBJECT) {
-			Object *obj = p_thing;
-			obj->set("__autowork_spy", spy);
-		}
-		return p_thing;
-	}
+	Variant double_thing(const Variant &p_thing);
+	Variant spy_thing(const Variant &p_thing);
+	bool skip_if(bool p_condition, const String &p_text = "");
 
 	Ref<AutoworkStubParams> stub(const Variant &p_object, const StringName &p_method = StringName());
 
@@ -217,9 +217,9 @@ public:
 	bool assert_string_ends_with(const String &p_got, const String &p_expected, const String &p_text = "");
 	bool assert_freed(Object *p_object, const String &p_text = "");
 	bool assert_not_freed(Object *p_object, const String &p_text = "");
-	bool assert_called(Object *p_object, const StringName &p_method, const Array &p_args = Array(), const String &p_text = "");
-	bool assert_not_called(Object *p_object, const StringName &p_method, const Array &p_args = Array(), const String &p_text = "");
-	bool assert_called_count(Object *p_object, const StringName &p_method, int p_expected_count, const Array &p_args = Array(), const String &p_text = "");
+	bool assert_called(Object *p_object, const StringName &p_method, const Variant &p_args = Variant(), const String &p_text = "");
+	bool assert_not_called(Object *p_object, const StringName &p_method, const Variant &p_args = Variant(), const String &p_text = "");
+	bool assert_called_count(Object *p_object, const StringName &p_method, int p_expected_count, const Variant &p_args = Variant(), const String &p_text = "");
 	bool assert_same(const Variant &p_got, const Variant &p_expected, const String &p_text = "");
 	bool assert_not_same(const Variant &p_got, const Variant &p_expected, const String &p_text = "");
 	bool assert_signal_emitted(Object *p_object, const StringName &p_signal, const String &p_text = "");
@@ -237,7 +237,7 @@ public:
 	bool assert_not_connected(Object *p_source, Object *p_target, const StringName &p_signal, const StringName &p_method_name = "");
 	bool assert_no_new_orphans(const String &p_text = "");
 
-	int get_call_count(Object *p_object, const StringName &p_method, const Array &p_args = Array());
+	int get_call_count(Object *p_object, const StringName &p_method, const Variant &p_args = Variant());
 	Array get_call_parameters(Object *p_object, const StringName &p_method, int p_index = -1);
 	int get_signal_emit_count(Object *p_object, const StringName &p_signal);
 	Array get_signal_parameters(Object *p_object, const StringName &p_signal, int p_index = -1);

@@ -45,11 +45,20 @@ Dictionary JustAMCPGuidesResourceProvider::read(const String &p_uri, const Strin
 
 	if (slug == "testing-loop") {
 		title = "Testing a Running Blazium Game from MCP";
-		body = "1. Start the game with `blazium_editor_play_scene` or `blazium_editor_play_main`.\n"
-			   "2. Check `blazium_editor_is_playing`, `blazium_runtime_info`, and `blazium_editor_get_errors` before sending input.\n"
-			   "3. Drive input with `blazium_simulate_key`, `blazium_simulate_mouse_click`, `blazium_simulate_action`, or `blazium_send_input` when a runtime bridge is active.\n"
-			   "4. Use `blazium_wait` between actions, then inspect state with `blazium_runtime_inspect_node`, `blazium_query_runtime_node`, or `blazium_take_game_screenshot`.\n"
-			   "5. Stop with `blazium_editor_stop_play` before editing scripts that run every frame.\n";
+		body = "1. Open the scene with `blazium_editor_open_scene`, then wait until `blazium_editor_scene_is_loaded` reports loaded.\n"
+			   "2. Start the game with `blazium_editor_play_scene` or `blazium_editor_play_main`.\n"
+			   "3. Check `blazium_editor_is_playing`, `blazium_runtime_info`, and `blazium_editor_get_errors` before sending input.\n"
+			   "4. Drive input with `blazium_simulate_key`, `blazium_simulate_mouse_click`, `blazium_simulate_action`, or `blazium_send_input` when a runtime bridge is active. This loop is editor play, not the Autowork unit runner.\n"
+			   "5. Use `blazium_wait` between actions, then inspect state with `blazium_runtime_inspect_node`, `blazium_query_runtime_node`, or `blazium_take_game_screenshot`.\n"
+			   "6. Stop with `blazium_editor_stop_play` before editing scripts that run every frame.\n";
+	} else if (slug == "autowork") {
+		title = "Autowork";
+		body = "AutoworkTest is the unit-test base class. Tests are methods named test_ in scripts whose names use the configured prefix and suffix.\n"
+			   "The Autowork tool family is off until blazium/justamcp/tools/autowork_tools is enabled.\n"
+			   "Headless unit runs use --aw-dir, --aw-file, and --aw-test. --aw-e2e is the separate automation server and does not start a unit run.\n"
+			   "Results are written to user://autowork_results.json. A run exits 0 when no test failed and 1 when any test failed.\n"
+			   "Doubles record calls. An unstubbed method returns null. to_call_super runs the original method. A spy records the call and then runs the original method unless a stub replaces it.\n"
+			   "AutoworkInputSender sends mouse, key, and action events and can wait, wait frames, and hold an action. It is not the JustAMCP simulate_* tools.\n";
 	} else if (slug == "scene-editing") {
 		title = "Scene Editing Patterns";
 		body = "- Create scenes with `blazium_create_scene` and add nodes with `blazium_add_node`.\n"
@@ -75,6 +84,7 @@ Dictionary JustAMCPGuidesResourceProvider::read(const String &p_uri, const Strin
 			   "- Project: `blazium_project_list_settings`, `blazium_project_update_settings`, `blazium_project_get_input_actions`, `blazium_project_set_input_action`.\n"
 			   "- Runtime: `blazium_editor_play_scene`, `blazium_runtime_info`, `blazium_wait`, `blazium_take_game_screenshot`, `blazium_editor_stop_play`.\n"
 			   "- Docs: `blazium_docs_search`, `blazium_docs_get_class`, `blazium_classdb_query`.\n"
+			   "- Autowork, off until enabled: `blazium_autowork_list_tests`, `blazium_autowork_run_all_tests`, `blazium_autowork_run_test_script`, `blazium_autowork_run_test_by_name`, `blazium_runtime_get_test_results`. Read `blazium://guide/autowork`.\n"
 			   "- Asset tags: `blazium_tags_list`, `blazium_tags_set_on_asset`, `blazium_tags_find_assets`, `blazium_tags_search_assets`. Read `blazium://tags/dictionary` and use prompt `blazium_asset_tagging_workflow`.\n";
 	} else if (slug == "asset-tagging") {
 		title = "Asset Tagging";

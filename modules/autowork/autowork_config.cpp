@@ -55,6 +55,8 @@ AutoworkConfig::AutoworkConfig() {
 	options["junit_xml_timestamp"] = false;
 	options["log_level"] = 1;
 	options["paint_after"] = 0.1;
+	options["post_run_script"] = "";
+	options["pre_run_script"] = "";
 	options["prefix"] = "test_";
 	options["selected"] = "";
 	options["suffix"] = ".gd";
@@ -125,8 +127,38 @@ void AutoworkConfig::apply_options(Autowork *p_runner) {
 		}
 	}
 
-	if (options.has("hide_orphans") && p_runner->get_logger().is_valid()) {
-		p_runner->get_logger()->set_hide_orphans(bool(options["hide_orphans"]));
+	if (p_runner->get_logger().is_valid()) {
+		if (options.has("hide_orphans")) {
+			p_runner->get_logger()->set_hide_orphans(bool(options["hide_orphans"]));
+		}
+		if (options.has("log_level")) {
+			p_runner->get_logger()->set_log_level(int(options["log_level"]));
+		}
+		if (options.has("disable_colors")) {
+			p_runner->get_logger()->set_disable_colors(bool(options["disable_colors"]));
+		}
+	}
+	if (p_runner->get_doubler().is_valid() && options.has("double_strategy")) {
+		String strategy = options["double_strategy"];
+		p_runner->get_doubler()->set_include_native(strategy == "INCLUDE_NATIVE");
+	}
+	if (options.has("errors_do_not_cause_failure")) {
+		p_runner->set_errors_do_not_cause_failure(bool(options["errors_do_not_cause_failure"]));
+	}
+	if (options.has("junit_xml_timestamp")) {
+		p_runner->set_junit_xml_timestamp(bool(options["junit_xml_timestamp"]));
+	}
+	if (options.has("paint_after")) {
+		p_runner->set_paint_after(double(options["paint_after"]));
+	}
+	if (options.has("background_color")) {
+		p_runner->set_background_color(options["background_color"]);
+	}
+	if (options.has("pre_run_script")) {
+		p_runner->set_pre_run_script(options["pre_run_script"]);
+	}
+	if (options.has("post_run_script")) {
+		p_runner->set_post_run_script(options["post_run_script"]);
 	}
 	if (options.has("junit_xml_file")) {
 		const String junit = options["junit_xml_file"];
@@ -141,7 +173,8 @@ void AutoworkConfig::apply_options(Autowork *p_runner) {
 		}
 	}
 
-	if (options.has("dirs")) {
+	bool discover = !collector.is_valid() || collector->get_scripts().is_empty();
+	if (discover && options.has("dirs")) {
 		Array dirs = options["dirs"];
 		String prefix = options["prefix"];
 		String suffix = options["suffix"];
@@ -150,7 +183,7 @@ void AutoworkConfig::apply_options(Autowork *p_runner) {
 		}
 	}
 
-	if (options.has("tests")) {
+	if (discover && options.has("tests")) {
 		Array tests = options["tests"];
 		for (int i = 0; i < tests.size(); i++) {
 			p_runner->add_script(tests[i]);

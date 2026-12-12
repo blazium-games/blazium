@@ -29,6 +29,7 @@
 
 #include "autowork_main.h"
 
+#include "autowork_config.h"
 #include "autowork_doubler.h"
 #include "autowork_hook_script.h"
 #include "autowork_logger.h"
@@ -48,6 +49,7 @@
 #include "core/object/script_instance.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
@@ -180,6 +182,7 @@ void Autowork::abort() {
 	if (finished && aborted) {
 		return;
 	}
+	_remove_error_handler();
 	aborted = true;
 	_restore_editor_scripting_if_needed();
 	for (int i = get_child_count() - 1; i >= 0; i--) {
@@ -228,64 +231,16 @@ void Autowork::run_tests() {
 	}
 
 	if (!config_file.is_empty()) {
-		Ref<FileAccess> f = FileAccess::open(config_file, FileAccess::READ);
-		if (f.is_valid()) {
-			String json_text = f->get_as_text();
-			f->close();
-
-			Ref<JSON> json;
-			json.instantiate();
-
-			Error err = json->parse(json_text);
-			if (err == OK && json->get_data().get_type() == Variant::DICTIONARY) {
-				Dictionary dict = json->get_data();
-
-				if (dict.has("include_subdirs")) {
-					collector->include_subdirectories = dict["include_subdirs"];
-				}
-				if (dict.has("prefix")) {
-					collector->script_prefix = dict["prefix"];
-				}
-				if (dict.has("suffix")) {
-					collector->script_suffix = dict["suffix"];
-				}
-				if (dict.has("inner_class")) {
-					collector->inner_class_pattern = dict["inner_class"];
-				}
-				if (dict.has("unit_test_name")) {
-					collector->test_pattern = dict["unit_test_name"];
-				}
-
-				if (dict.has("pre_run_script")) {
-					pre_run_path = dict["pre_run_script"];
-				}
-				if (dict.has("post_run_script")) {
-					post_run_path = dict["post_run_script"];
-				}
-				if (dict.has("junit_xml_file")) {
-					junit_path = dict["junit_xml_file"];
-				}
-				if (dict.has("hide_orphans")) {
-					logger->set_hide_orphans(dict["hide_orphans"]);
-				}
-
-				if (dict.has("dirs") && dict["dirs"].get_type() == Variant::ARRAY) {
-					Array dirs = dict["dirs"];
-					for (int i = 0; i < dirs.size(); i++) {
-						collector->process_directory(dirs[i]);
-						dir_overriden = true;
-					}
-				}
-
-				if (dict.has("tests") && dict["tests"].get_type() == Variant::ARRAY) {
-					Array tests = dict["tests"];
-					for (int i = 0; i < tests.size(); i++) {
-						collector->add_script(tests[i]);
-					}
-				}
-			}
-		}
+		Ref<AutoworkConfig> loaded_config;
+		loaded_config.instantiate();
+		loaded_config->load_options(config_file);
+		loaded_config->apply_options(this);
+		dir_overriden = !collector->get_scripts().is_empty();
 	}
+	junit_path = xml_output_path;
+	json_path = json_output_path;
+	pre_run_path = resolved_pre_run_path;
+	post_run_path = resolved_post_run_path;
 
 	for (const String &arg : os->get_cmdline_args()) {
 		if (arg.begins_with("--aw-dir=") || arg.begins_with("-gdir=")) {
@@ -293,32 +248,42 @@ void Autowork::run_tests() {
 				collector->clear();
 				dir_overriden = true;
 			}
-			collector->process_directory(arg.get_slicec('=', 1));
+			collector->process_directory(_value_after_equals(arg));
 		} else if (arg.begins_with("--aw-test=") || arg.begins_with("-gunit_test_name=")) {
-			collector->test_pattern = arg.get_slicec('=', 1);
+			collector->test_pattern = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-select=") || arg.begins_with("-gselect=")) {
-			collector->script_pattern = arg.get_slicec('=', 1);
+			collector->script_pattern = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-file=") || arg.begins_with("-gtest=")) {
-			collector->add_script(arg.get_slicec('=', 1));
+			collector->add_script(_value_after_equals(arg));
 		} else if (arg.begins_with("--aw-prefix=") || arg.begins_with("-gprefix=")) {
-			collector->script_prefix = arg.get_slicec('=', 1);
+			collector->script_prefix = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-suffix=") || arg.begins_with("-gsuffix=")) {
-			collector->script_suffix = arg.get_slicec('=', 1);
+			collector->script_suffix = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-inner-class=") || arg.begins_with("-ginner_class=")) {
-			collector->inner_class_pattern = arg.get_slicec('=', 1);
+			collector->inner_class_pattern = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-include-subdirs") || arg.begins_with("-ginclude_subdirs")) {
 			collector->include_subdirectories = true;
 		} else if (arg.begins_with("--aw-junit=") || arg.begins_with("-gjunit_xml_file=")) {
-			junit_path = arg.get_slicec('=', 1);
+			junit_path = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-json=")) {
-			json_path = arg.get_slicec('=', 1);
+			json_path = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-pre-run=") || arg.begins_with("-gpre_run_script=")) {
-			pre_run_path = arg.get_slicec('=', 1);
+			pre_run_path = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-post-run=") || arg.begins_with("-gpost_run_script=")) {
-			post_run_path = arg.get_slicec('=', 1);
+			post_run_path = _value_after_equals(arg);
 		} else if (arg.begins_with("--aw-hide-orphans") || arg.begins_with("-ghide_orphans")) {
 			logger->set_hide_orphans(true);
 		}
+	}
+	resolved_junit_path = junit_path;
+	resolved_json_path = json_path;
+	resolved_pre_run_path = pre_run_path;
+	resolved_post_run_path = post_run_path;
+	if (!junit_path.is_empty()) {
+		set_xml_output_path(junit_path);
+	}
+	if (!json_path.is_empty()) {
+		set_json_output_path(json_path);
 	}
 
 	if (!junit_path.is_empty()) {
@@ -327,10 +292,6 @@ void Autowork::run_tests() {
 	if (!json_path.is_empty()) {
 		json_output_path = json_path;
 	}
-	if (!post_run_path.is_empty()) {
-		post_run_script_path = post_run_path;
-	}
-
 	if (!pre_run_path.is_empty()) {
 		Ref<Script> pre_s = ResourceLoader::load(pre_run_path);
 		if (pre_s.is_valid()) {
@@ -364,6 +325,9 @@ static func __run_tests__(
 	end_test: Callable,
 	should_abort: Callable,
 	yield_frames: bool,
+	mark_skipped: Callable,
+	set_duration: Callable,
+	paint_after: float,
 ):
 	for script: Dictionary in scripts:
 		if should_abort.is_valid() and should_abort.call():
@@ -388,10 +352,14 @@ static func __run_tests__(
 			if (test_instance.has_method("clear_parameters")):
 				test_instance.call("clear_parameters")
 
-			if (is_parameterized and test_instance.has_method("set_current_parameter_index")):
-				test_instance.call("set_current_parameter_index", param_index)
-
 			while (true):
+				if (test_instance.has_method("set_current_parameter_index")):
+					test_instance.call("set_current_parameter_index", param_index)
+				if (test_instance.has_method("clear_skipped")):
+					test_instance.call("clear_skipped")
+				if (test_instance.has_method("clear_double_state")):
+					test_instance.call("clear_double_state")
+
 				var ds: String = ' (param %d)' % param_index if is_parameterized else ""
 				begin_test.call(script["path"], test + ds)
 				if (!is_parameterized or param_index == 0):
@@ -400,17 +368,26 @@ static func __run_tests__(
 				var objects_before: int = 0
 				if Engine.has_singleton("Performance"):
 					objects_before = int(Engine.get_singleton("Performance").call("get_monitor", 10))
+				if (test_instance.has_method("note_orphan_baseline")):
+					test_instance.call("note_orphan_baseline")
 
+				var started_usec: int = Time.get_ticks_usec()
 				if (test_instance.has_method("_before_each")):
 					await test_instance.call("_before_each")
 
-				await test_instance.call(test)
+				var skipped_early: bool = test_instance.has_method("is_skipped") and bool(test_instance.call("is_skipped"))
+				if (!skipped_early):
+					await test_instance.call(test)
 
 				if (test_instance.has_method("_after_each")):
 					await test_instance.call("_after_each")
 
 				if (test_instance.has_method("free_all")):
 					test_instance.call("free_all")
+				if (set_duration.is_valid()):
+					set_duration.call(Time.get_ticks_usec() - started_usec)
+				if (mark_skipped.is_valid() and test_instance.has_method("is_skipped") and bool(test_instance.call("is_skipped"))):
+					mark_skipped.call()
 
 				var objects_after: int = objects_before
 				if Engine.has_singleton("Performance"):
@@ -442,6 +419,8 @@ static func __run_tests__(
 			var tree = Engine.get_main_loop()
 			if tree != null and tree.has_signal(&"process_frame"):
 				await tree.process_frame
+		if paint_after > 0.0 and Engine.get_main_loop() != null:
+			await Engine.get_main_loop().create_timer(paint_after).timeout
 
 	on_test_over.call()
 )";
@@ -468,8 +447,11 @@ static func __run_tests__(
 	Callable end_test = callable_mp(logger_ptr, &AutoworkLogger::end_test);
 
 	Callable should_abort = callable_mp(this, &Autowork::is_aborted);
+	Callable mark_skipped = callable_mp(logger_ptr, &AutoworkLogger::mark_current_skipped);
+	Callable set_duration = callable_mp(logger_ptr, &AutoworkLogger::set_current_duration_usec);
 	runner_script = gd_proxy_runner;
-	gd_proxy_runner->call("__run_tests__", scripts, get_test_instance, on_test_over, begin_test, inc_test_count, inc_orphans, end_test, should_abort, yield_frames);
+	_install_error_handler();
+	gd_proxy_runner->call("__run_tests__", scripts, get_test_instance, on_test_over, begin_test, inc_test_count, inc_orphans, end_test, should_abort, yield_frames, mark_skipped, set_duration, paint_after);
 	if (!yield_frames) {
 		runner_script.unref();
 	}
@@ -513,7 +495,51 @@ AutoworkTest *Autowork::_get_test_instance(Dictionary script_info) {
 	return test_instance;
 }
 
+String Autowork::_value_after_equals(const String &p_arg) {
+	int eq = p_arg.find("=");
+	if (eq < 0) {
+		return String();
+	}
+	return p_arg.substr(eq + 1);
+}
+
+void Autowork::_on_script_error(void *p_userdata, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_explanation, bool p_editor_notify, ErrorHandlerType p_type) {
+	if (p_type != ERR_HANDLER_ERROR && p_type != ERR_HANDLER_SCRIPT) {
+		return;
+	}
+	Autowork *self = static_cast<Autowork *>(p_userdata);
+	if (!self || self->errors_do_not_cause_failure || self->logger.is_null()) {
+		return;
+	}
+	String message = vformat("%s:%d %s", p_file ? p_file : "", p_line, p_error ? p_error : "");
+	if (p_explanation && p_explanation[0] != '\0') {
+		message += String(" ") + p_explanation;
+	}
+	self->logger->add_fail(message);
+	(void)p_function;
+	(void)p_editor_notify;
+}
+
+void Autowork::_install_error_handler() {
+	if (error_handler_installed) {
+		return;
+	}
+	error_handler.errfunc = _on_script_error;
+	error_handler.userdata = this;
+	add_error_handler(&error_handler);
+	error_handler_installed = true;
+}
+
+void Autowork::_remove_error_handler() {
+	if (!error_handler_installed) {
+		return;
+	}
+	remove_error_handler(&error_handler);
+	error_handler_installed = false;
+}
+
 void Autowork::_on_test_over() {
+	_remove_error_handler();
 	if (aborted) {
 		_restore_editor_scripting_if_needed();
 		finished = true;
@@ -523,44 +549,32 @@ void Autowork::_on_test_over() {
 	_restore_editor_scripting_if_needed();
 	logger->print_summary();
 
-	OS *os = OS::get_singleton();
-	ERR_FAIL_NULL_MSG(os, "OS singleton is null");
-
-	String junit_p;
-	String json_p;
-	String post_p;
-	for (const String &arg : os->get_cmdline_args()) {
-		if (arg.begins_with("--aw-junit=")) {
-			junit_p = arg.get_slicec('=', 1);
-		}
-		if (arg.begins_with("--aw-json=")) {
-			json_p = arg.get_slicec('=', 1);
-		}
-		if (arg.begins_with("--aw-post-run=")) {
-			post_p = arg.get_slicec('=', 1);
-		}
-	}
-	if (post_p.is_empty()) {
-		post_p = post_run_script_path;
-	}
-	if (!post_p.is_empty()) {
-		Ref<Script> post_s = ResourceLoader::load(post_p);
+	int hook_exit = -1;
+	if (!resolved_post_run_path.is_empty()) {
+		Ref<Script> post_s = ResourceLoader::load(resolved_post_run_path);
 		if (post_s.is_valid()) {
 			Ref<AutoworkHookScript> hook;
 			hook.instantiate();
 			hook->set_script(post_s);
 			hook->call("_run");
+			if (hook->has_exit_code()) {
+				hook_exit = hook->get_exit_code();
+			}
 		}
 	}
-	if (junit_p.is_empty()) {
-		junit_p = xml_output_path;
+	String junit_p = resolved_junit_path.is_empty() ? xml_output_path : resolved_junit_path;
+	if (junit_xml_timestamp && !junit_p.is_empty()) {
+		String stamp = Time::get_singleton() ? Time::get_singleton()->get_datetime_string_from_system().replace(":", "-").replace("T", "_") : String();
+		if (!stamp.is_empty()) {
+			String ext = junit_p.get_extension();
+			String base = junit_p.get_basename();
+			junit_p = ext.is_empty() ? base + "_" + stamp : base + "_" + stamp + "." + ext;
+		}
 	}
 	if (!junit_p.is_empty()) {
 		logger->export_xml(junit_p);
 	}
-	if (json_p.is_empty()) {
-		json_p = json_output_path;
-	}
+	String json_p = resolved_json_path.is_empty() ? json_output_path : resolved_json_path;
 	if (json_p.is_empty()) {
 		json_p = "user://autowork_results.json";
 	}
@@ -573,7 +587,8 @@ void Autowork::_on_test_over() {
 	if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless") {
 		SceneTree *tree = SceneTree::get_singleton();
 		ERR_FAIL_NULL_MSG(tree, "SceneTree is available.");
+		int code = hook_exit >= 0 ? hook_exit : (logger->get_fails() > 0 ? 1 : 0);
 		tree->queue_delete(this);
-		tree->quit(logger->get_fails());
+		tree->quit(code);
 	}
 }

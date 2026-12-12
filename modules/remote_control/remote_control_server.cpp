@@ -994,17 +994,13 @@ void RemoteControlServer::_deferred_run_autowork(Dictionary p_args) {
 	Autowork *aw = memnew(Autowork);
 	String dir = p_args.get("dir", "");
 	String file = p_args.get("file", "");
-	String test_name = p_args.get("test_name", p_args.get("select", ""));
+	String test_name = p_args.get("test_name", "");
+	String select = p_args.get("select", "");
 	String prefix = p_args.get("prefix", "");
 	String suffix = p_args.get("suffix", "");
 	const bool include_subdirs = bool(p_args.get("include_subdirs", false));
 	if (aw->get_test_collector().is_valid()) {
 		aw->get_test_collector()->set_include_subdirectories(include_subdirs);
-	}
-	String results_path;
-	{
-		MutexLock lock(autowork_mutex);
-		results_path = autowork_results_path;
 	}
 
 	if (!file.is_empty()) {
@@ -1016,6 +1012,9 @@ void RemoteControlServer::_deferred_run_autowork(Dictionary p_args) {
 	} else {
 		aw->add_directory("res://", prefix, suffix);
 	}
+	if (aw->get_test_collector().is_valid() && !select.is_empty()) {
+		aw->get_test_collector()->script_pattern = select;
+	}
 	if (!test_name.is_empty()) {
 		aw->set_test(test_name);
 	}
@@ -1025,14 +1024,36 @@ void RemoteControlServer::_deferred_run_autowork(Dictionary p_args) {
 		tree->get_root()->add_child(aw);
 	}
 
+	aw->set_yield_frames(true);
+	aw->connect("tests_finished", callable_mp(this, &RemoteControlServer::_finish_remote_autowork).bind(aw));
 	aw->run_tests();
+#endif
+}
 
+void RemoteControlServer::_finish_remote_autowork(Object *p_runner) {
+#if !defined(MODULE_AUTOWORK_ENABLED)
+	(void)p_runner;
+#else
+	Autowork *aw = Object::cast_to<Autowork>(p_runner);
+	if (!aw) {
+		MutexLock lock(autowork_mutex);
+		autowork_job_running = false;
+		autowork_job_state = "failed";
+		return;
+	}
+	String results_path;
+	{
+		MutexLock lock(autowork_mutex);
+		results_path = autowork_results_path;
+	}
 	Dictionary payload;
 	payload["pass_count"] = aw->get_pass_count();
 	payload["fail_count"] = aw->get_fail_count();
 	payload["assert_count"] = aw->get_assert_count();
 	payload["test_count"] = aw->get_test_count();
 	payload["pending_count"] = aw->get_pending_count();
+	payload["orphan_count"] = aw->get_orphan_count();
+	payload["skipped_count"] = aw->get_skipped_count();
 
 	Array failures;
 	if (aw->get_logger().is_valid()) {
@@ -1063,8 +1084,8 @@ void RemoteControlServer::_deferred_run_autowork(Dictionary p_args) {
 		autowork_job_running = false;
 	}
 
-	if (tree && tree->get_root() && aw->get_parent()) {
-		tree->get_root()->remove_child(aw);
+	if (aw->get_parent()) {
+		aw->get_parent()->remove_child(aw);
 	}
 	aw->queue_free();
 #endif

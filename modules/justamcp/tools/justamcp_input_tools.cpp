@@ -29,11 +29,18 @@
 
 #include "justamcp_input_tools.h"
 
-#include "core/io/file_access.h"
-#include "core/io/json.h"
-
 #include "../justamcp_mcp_tool_macros.h"
 #include "../justamcp_runtime.h"
+
+#include "core/input/input_enums.h"
+#include "core/input/input_event.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -58,6 +65,103 @@ static bool _justamcp_game_input_bridge_active() {
 
 static Dictionary _justamcp_input_bridge_inactive_error() {
 	return MCP_ERROR(-32000, "Game input bridge inactive. Start play mode with MCP enabled before simulating input.");
+}
+
+static bool _push_live_event(const Dictionary &p_event) {
+	const String type = p_event.get("type", "");
+	Ref<InputEvent> ev;
+	if (type == "key") {
+		Ref<InputEventKey> key;
+		key.instantiate();
+		key->set_keycode(find_keycode(String(p_event.get("keycode", ""))));
+		key->set_pressed(bool(p_event.get("pressed", true)));
+		key->set_shift_pressed(bool(p_event.get("shift", false)));
+		key->set_ctrl_pressed(bool(p_event.get("ctrl", false)));
+		key->set_alt_pressed(bool(p_event.get("alt", false)));
+		ev = key;
+	} else if (type == "mouse_button") {
+		Ref<InputEventMouseButton> button;
+		button.instantiate();
+		Dictionary pos = p_event.get("position", Dictionary());
+		Vector2 at(float(pos.get("x", 0.0)), float(pos.get("y", 0.0)));
+		button->set_position(at);
+		button->set_global_position(at);
+		button->set_button_index((MouseButton) int(p_event.get("button", 1)));
+		button->set_pressed(bool(p_event.get("pressed", true)));
+		button->set_double_click(bool(p_event.get("double_click", false)));
+		ev = button;
+	} else if (type == "mouse_motion") {
+		Ref<InputEventMouseMotion> motion;
+		motion.instantiate();
+		Dictionary pos = p_event.get("position", Dictionary());
+		Dictionary rel = p_event.get("relative", Dictionary());
+		motion->set_position(Vector2(float(pos.get("x", 0.0)), float(pos.get("y", 0.0))));
+		motion->set_global_position(motion->get_position());
+		motion->set_relative(Vector2(float(rel.get("x", 0.0)), float(rel.get("y", 0.0))));
+		motion->set_button_mask((BitField<MouseButtonMask>)int(p_event.get("button_mask", 0)));
+		ev = motion;
+	} else if (type == "action") {
+		Ref<InputEventAction> action;
+		action.instantiate();
+		action->set_action(String(p_event.get("action", "")));
+		action->set_pressed(bool(p_event.get("pressed", true)));
+		action->set_strength(float(p_event.get("strength", 1.0)));
+		ev = action;
+	} else if (type == "screen_touch" || type == "screen_drag") {
+		if (type == "screen_drag") {
+			Ref<InputEventScreenDrag> drag;
+			drag.instantiate();
+			Dictionary pos = p_event.get("position", Dictionary());
+			drag->set_index(int(p_event.get("index", 0)));
+			drag->set_position(Vector2(float(pos.get("x", 0.0)), float(pos.get("y", 0.0))));
+			ev = drag;
+		} else {
+			Ref<InputEventScreenTouch> touch;
+			touch.instantiate();
+			Dictionary pos = p_event.get("position", Dictionary());
+			touch->set_index(int(p_event.get("index", 0)));
+			touch->set_position(Vector2(float(pos.get("x", 0.0)), float(pos.get("y", 0.0))));
+			touch->set_pressed(bool(p_event.get("pressed", true)));
+			touch->set_double_tap(bool(p_event.get("double_tap", false)));
+			ev = touch;
+		}
+	} else if (type == "joypad_button") {
+		Ref<InputEventJoypadButton> button;
+		button.instantiate();
+		button->set_device(int(p_event.get("device", 0)));
+		button->set_button_index((JoyButton) int(p_event.get("button_index", 0)));
+		button->set_pressed(bool(p_event.get("pressed", true)));
+		button->set_pressure(float(p_event.get("pressure", 1.0)));
+		ev = button;
+	} else if (type == "joypad_motion") {
+		Ref<InputEventJoypadMotion> motion;
+		motion.instantiate();
+		motion->set_device(int(p_event.get("device", 0)));
+		motion->set_axis((JoyAxis) int(p_event.get("axis", 0)));
+		motion->set_axis_value(float(p_event.get("axis_value", 0.0)));
+		ev = motion;
+	}
+	if (ev.is_null()) {
+		return false;
+	}
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	if (!tree || !tree->get_root()) {
+		return false;
+	}
+	tree->get_root()->push_input(ev);
+	return true;
+}
+
+static Dictionary _sent_result(const Dictionary &p_event) {
+	Dictionary res;
+	const bool injected = _push_live_event(p_event);
+	res["sent"] = injected;
+	res["injected"] = injected;
+	res["event"] = p_event;
+	if (!injected) {
+		return MCP_ERROR(-32000, "Input was not injected into the running game.");
+	}
+	return MCP_SUCCESS(res);
 }
 
 void JustAMCPInputTools::_write_commands(const Array &p_events) {
@@ -99,8 +203,53 @@ Dictionary JustAMCPInputTools::execute_tool(const String &p_tool_name, const Dic
 	if (p_tool_name == "input_replay") {
 		return _input_replay(p_args);
 	}
+	if (p_tool_name == "wait_for_signal") {
+		return _wait_for_signal(p_args);
+	}
 
 	return MCP_ERROR(-32601, "Method not found: " + p_tool_name);
+}
+
+void JustAMCPInputTools::_mark_signal() {
+	signal_seen = true;
+}
+
+Dictionary JustAMCPInputTools::_wait_for_signal(const Dictionary &p_args) {
+	if (!_justamcp_game_input_bridge_active()) {
+		return _justamcp_input_bridge_inactive_error();
+	}
+	String node_path = String(p_args.get("node_path", "")).strip_edges();
+	String signal_name = String(p_args.get("signal", "")).strip_edges();
+	int frames = int(p_args.get("frames", 30));
+	if (node_path.is_empty() || signal_name.is_empty()) {
+		return MCP_INVALID_PARAMS("wait_for_signal requires node_path and signal.");
+	}
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	if (!tree || !tree->get_root()) {
+		return MCP_ERROR(-32000, "No scene tree is running.");
+	}
+	Node *node = tree->get_root()->get_node_or_null(node_path);
+	if (!node || !node->has_signal(signal_name)) {
+		return MCP_INVALID_PARAMS("Signal was not found: " + signal_name);
+	}
+	signal_seen = false;
+	Callable watch = callable_mp(this, &JustAMCPInputTools::_mark_signal);
+	node->connect(signal_name, watch, CONNECT_ONE_SHOT);
+	frames = CLAMP(frames, 1, 600);
+	for (int i = 0; i < frames && !signal_seen; i++) {
+		if (MessageQueue::get_singleton()) {
+			MessageQueue::get_singleton()->flush();
+		}
+		OS::get_singleton()->delay_usec(1000);
+	}
+	if (node->is_connected(signal_name, watch)) {
+		node->disconnect(signal_name, watch);
+	}
+	Dictionary res;
+	res["seen"] = signal_seen;
+	res["timed_out"] = !signal_seen;
+	res["signal"] = signal_name;
+	return MCP_SUCCESS(res);
 }
 
 Dictionary JustAMCPInputTools::_simulate_key(const Dictionary &p_params) {
@@ -128,11 +277,7 @@ Dictionary JustAMCPInputTools::_simulate_key(const Dictionary &p_params) {
 	Array events;
 	events.push_back(event);
 	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return _sent_result(event);
 }
 
 Dictionary JustAMCPInputTools::_simulate_mouse_click(const Dictionary &p_params) {
@@ -175,8 +320,12 @@ Dictionary JustAMCPInputTools::_simulate_mouse_click(const Dictionary &p_params)
 		file->store_string(json);
 		file->close();
 
+		if (!_push_live_event(press_event) || !_push_live_event(release_event)) {
+			return MCP_ERROR(-32000, "Input was not injected into the running game.");
+		}
 		Dictionary res;
 		res["sent"] = true;
+		res["injected"] = true;
 		res["event"] = press_event;
 		res["auto_release"] = true;
 		return MCP_SUCCESS(res);
@@ -185,11 +334,7 @@ Dictionary JustAMCPInputTools::_simulate_mouse_click(const Dictionary &p_params)
 	Array events;
 	events.push_back(press_event);
 	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = press_event;
-	return MCP_SUCCESS(res);
+	return _sent_result(press_event);
 }
 
 Dictionary JustAMCPInputTools::_simulate_mouse_move(const Dictionary &p_params) {
@@ -222,11 +367,7 @@ Dictionary JustAMCPInputTools::_simulate_mouse_move(const Dictionary &p_params) 
 	Array events;
 	events.push_back(event);
 	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return _sent_result(event);
 }
 
 Dictionary JustAMCPInputTools::_simulate_action(const Dictionary &p_params) {
@@ -250,11 +391,7 @@ Dictionary JustAMCPInputTools::_simulate_action(const Dictionary &p_params) {
 	Array events;
 	events.push_back(event);
 	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return _sent_result(event);
 }
 
 Dictionary JustAMCPInputTools::_simulate_touch(const Dictionary &p_params) {
@@ -282,11 +419,7 @@ Dictionary JustAMCPInputTools::_simulate_touch(const Dictionary &p_params) {
 	Array events;
 	events.push_back(event);
 	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return _sent_result(event);
 }
 
 Dictionary JustAMCPInputTools::_simulate_gamepad(const Dictionary &p_params) {
@@ -314,11 +447,7 @@ Dictionary JustAMCPInputTools::_simulate_gamepad(const Dictionary &p_params) {
 	Array events;
 	events.push_back(event);
 	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return _sent_result(event);
 }
 
 Dictionary JustAMCPInputTools::_simulate_sequence(const Dictionary &p_params) {
@@ -361,8 +490,19 @@ Dictionary JustAMCPInputTools::_simulate_sequence(const Dictionary &p_params) {
 		file->close();
 	}
 
+	bool injected = true;
+	for (int i = 0; i < events.size(); i++) {
+		if (!_push_live_event(events[i])) {
+			injected = false;
+			break;
+		}
+	}
+	if (!injected) {
+		return MCP_ERROR(-32000, "Input sequence was not injected into the running game.");
+	}
 	Dictionary res;
 	res["sent"] = true;
+	res["injected"] = true;
 	res["event_count"] = events.size();
 	res["frame_delay"] = frame_delay;
 	return MCP_SUCCESS(res);
@@ -399,7 +539,32 @@ Dictionary JustAMCPInputTools::_input_replay(const Dictionary &p_args) {
 	events.push_back(event);
 	_write_commands(events);
 
+	String path = sequence_buffer.is_empty() ? COMMANDS_PATH : sequence_buffer;
+	bool injected = false;
+	if (FileAccess::exists(path)) {
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+		if (file.is_valid()) {
+			String text = file->get_as_text();
+			file->close();
+			Ref<JSON> json;
+			json.instantiate();
+			if (json->parse(text) == OK && json->get_data().get_type() == Variant::ARRAY) {
+				Array recorded = json->get_data();
+				injected = !recorded.is_empty();
+				for (int i = 0; i < recorded.size(); i++) {
+					if (recorded[i].get_type() != Variant::DICTIONARY || !_push_live_event(recorded[i])) {
+						injected = false;
+						break;
+					}
+				}
+			}
+		}
+	}
+	if (!injected) {
+		return MCP_ERROR(-32000, "Input replay was not injected into the running game.");
+	}
 	result["sent"] = true;
+	result["injected"] = true;
 	result["replaying"] = true;
 	result["sequence_buffer_id"] = sequence_buffer;
 	return MCP_SUCCESS(result);

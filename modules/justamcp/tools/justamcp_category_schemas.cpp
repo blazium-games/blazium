@@ -169,7 +169,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "message", "string" }, Vector<String>{ "message" });
 	add_schema("multiuser_kick_peer", "Removes a target user peer explicitly from the host environment by ID (Action is silently ignored if the AI host agent lacks active networking privileges).",
 			Vector<String>{ "peer_id", "string" }, Vector<String>{ "peer_id" });
-	add_schema("multiuser_trigger_autowork", "Issues a distributed RPC signaling all securely connected peers to automatically boot Godot's Autowork pipeline evaluating unit tests concurrently traversing the network.",
+	add_schema("multiuser_trigger_autowork", "Asks connected peers to run Autowork. This is a request, not a separate test runner.",
 			Vector<String>{}, Vector<String>{});
 #endif
 
@@ -621,7 +621,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 
 	current_category = "input_tools";
 	is_core = false;
-	add_schema("simulate_key", "Mocks native godot InputEventKey structs sent across IPC towards godot debug runtimes.",
+	add_schema("simulate_key", "Injects an InputEventKey into the running game.",
 			Vector<String>{ "keycode", "string", "pressed", "boolean", "shift", "boolean", "ctrl", "boolean", "alt", "boolean" }, Vector<String>{ "keycode" });
 	add_schema("simulate_mouse_click", "Mocks native godot InputEventMouseButton bounding structurally across OS IPC streams.",
 			Vector<String>{ "button", "number", "pressed", "boolean", "double_click", "boolean", "auto_release", "boolean", "x", "number", "y", "number" }, Vector<String>{});
@@ -633,7 +633,9 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "action", "string", "position", "object", "x", "number", "y", "number", "pressed", "boolean", "double_tap", "boolean", "index", "number" }, Vector<String>{});
 	add_schema("simulate_gamepad", "Fakes joypad signals pushing button index/pressure or axis overrides for active game controller states.",
 			Vector<String>{ "device", "number", "button_index", "number", "button", "number", "axis", "number", "axis_value", "number", "pressed", "boolean", "pressure", "number" }, Vector<String>{});
-	add_schema("simulate_sequence", "Chains an array of defined inputs mapping deterministic simulation timings dynamically.",
+	add_schema("wait_for_signal", "Arms a signal watch and flushes the message queue until the signal arrives or the frame budget ends. This does not start a nested frame.",
+			Vector<String>{ "node_path", "string", "signal", "string", "frames", "number" }, Vector<String>{ "node_path", "signal" });
+	add_schema("simulate_sequence", "Injects an array of input events into the running game.",
 			Vector<String>{ "events", "array", "frame_delay", "number" }, Vector<String>{ "events" });
 	add_schema("input_record", "Start listening over input sequence frame loops saving complex vectors natively capturing user simulations optimally.",
 			Vector<String>{ "state", "boolean" }, Vector<String>{ "state" });
