@@ -31,6 +31,7 @@
 
 #ifdef WEB_ENABLED
 #include "core/object/callable_method_pointer.h"
+
 #include "platform/web/api/javascript_bridge_singleton.h"
 
 namespace {

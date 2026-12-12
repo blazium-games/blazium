@@ -38,8 +38,9 @@
 #include "core/object/callable_method_pointer.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
-#include "modules/modules_enabled.gen.h"
 #include "tests/test_macros.h"
+
+#include "modules/modules_enabled.gen.h"
 
 #ifdef MODULE_DISCORD_MODULE_ENABLED
 #include "modules/discord_module/discord.h"

@@ -29,8 +29,6 @@
 
 #include "discord.h"
 
-#include "modules/portals/portal_runtime.h"
-
 #include "discord_auth_client.h"
 #include "discord_frame_hook.h"
 
@@ -40,6 +38,8 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/variant/array.h"
+
+#include "modules/portals/portal_runtime.h"
 
 struct DiscordAuthFlow {
 	Discord *owner = nullptr;

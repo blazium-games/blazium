@@ -192,7 +192,7 @@ def create_template_zip(env, js, wasm, side):
         env["ZIPSUFFIX"] = ".zip"
     if env["blazium_host"]:
         kind = "debug" if str(env["target"]).endswith("debug") else "release"
-        zip_target = "#bin/blazium_host_{}.zip".format(kind)
+        zip_target = f"#bin/blazium_host_{kind}.zip"
     else:
         zip_target = "#bin/blazium${PROGSUFFIX}${ZIPSUFFIX}"
     env.NoCache(env.Command(zip_target, zip_files, env.Action(zip_with_7z, "Compressing $TARGET with 7z...")))

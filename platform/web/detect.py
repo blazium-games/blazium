@@ -324,8 +324,8 @@ def configure(env: "SConsEnvironment"):
 
     # Mini-game hosts reject wasm exceptions. Browser exports keep the wasm mode.
     longjmp_mode = "emscripten" if env["blazium_host"] else "wasm"
-    env.Append(CCFLAGS=["-sSUPPORT_LONGJMP='{}'".format(longjmp_mode)])
-    env.Append(LINKFLAGS=["-sSUPPORT_LONGJMP='{}'".format(longjmp_mode)])
+    env.Append(CCFLAGS=[f"-sSUPPORT_LONGJMP='{longjmp_mode}'"])
+    env.Append(LINKFLAGS=[f"-sSUPPORT_LONGJMP='{longjmp_mode}'"])
 
     # Allow increasing memory buffer size during runtime. This is efficient
     # when using WebAssembly (in comparison to asm.js) and works well for
