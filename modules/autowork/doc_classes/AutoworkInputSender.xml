@@ -36,6 +36,14 @@
 				If [param target] is provided, the event is sent directly to that node.
 			</description>
 		</method>
+		<method name="hold_for">
+			<return type="Signal" />
+			<param index="0" name="action" type="StringName" />
+			<param index="1" name="seconds" type="float" />
+			<param index="2" name="strength" type="float" default="1.0" />
+			<description>
+			</description>
+		</method>
 		<method name="key_down">
 			<return type="void" />
 			<param index="0" name="keycode" type="int" />
@@ -118,5 +126,23 @@
 				This clears any active or "pressed" inputs previously triggered by the sender, ensuring a clean state for subsequent tests.
 			</description>
 		</method>
+		<method name="wait">
+			<return type="Signal" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+			</description>
+		</method>
+		<method name="wait_frames">
+			<return type="Signal" />
+			<param index="0" name="frames" type="int" />
+			<description>
+			</description>
+		</method>
 	</methods>
+	<signals>
+		<signal name="wait_done">
+			<description>
+			</description>
+		</signal>
+	</signals>
 </class>
