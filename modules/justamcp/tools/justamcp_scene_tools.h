@@ -58,7 +58,6 @@ public:
 	Dictionary get_current_scene(const Dictionary &p_args);
 	Dictionary list_open_scenes(const Dictionary &p_args);
 	Dictionary set_current_scene(const Dictionary &p_args);
-	Dictionary reload_scene(const Dictionary &p_args);
 	Dictionary duplicate_scene_file(const Dictionary &p_args);
 	Dictionary close_scene(const Dictionary &p_args);
 	Dictionary add_node(const Dictionary &p_args);

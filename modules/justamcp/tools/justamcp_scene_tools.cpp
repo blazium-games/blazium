@@ -507,9 +507,6 @@ Dictionary JustAMCPSceneTools::execute_tool(const String &p_tool_name, const Dic
 	if (p_tool_name == "scene_set_current") {
 		return set_current_scene(p_args);
 	}
-	if (p_tool_name == "scene_reload") {
-		return reload_scene(p_args);
-	}
 	if (p_tool_name == "scene_duplicate_file") {
 		return duplicate_scene_file(p_args);
 	}

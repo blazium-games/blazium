@@ -211,33 +211,6 @@ Dictionary JustAMCPSceneTools::set_current_scene(const Dictionary &p_args) {
 	return ret;
 }
 
-Dictionary JustAMCPSceneTools::reload_scene(const Dictionary &p_args) {
-	String path = _to_scene_res_path(p_args.get("projectPath", ""), p_args.get("path", p_args.get("scenePath", "")));
-	if (path == "res://") {
-		Node *root = JustAMCPEditorSceneAccess::get_edited_root();
-		if (root) {
-			path = root->get_scene_file_path();
-		}
-	}
-	if (path.is_empty() || path == "res://") {
-		Dictionary ret;
-		ret["ok"] = false;
-		ret["error"] = "No scene to reload.";
-		return ret;
-	}
-	if (!EditorNode::get_singleton() || !EditorInterface::get_singleton()) {
-		Dictionary ret;
-		ret["ok"] = false;
-		ret["error"] = "Editor interface unavailable.";
-		return ret;
-	}
-	EditorInterface::get_singleton()->reload_scene_from_path(path);
-	Dictionary ret;
-	ret["ok"] = true;
-	ret["path"] = path;
-	return ret;
-}
-
 Dictionary JustAMCPSceneTools::duplicate_scene_file(const Dictionary &p_args) {
 	String project_path = p_args.get("projectPath", "");
 	String source_path = _to_scene_res_path(project_path, p_args.get("source_path", p_args.get("sourcePath", "")));
