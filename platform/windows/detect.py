@@ -973,6 +973,11 @@ def configure_mingw(env: "SConsEnvironment"):
             env.Append(LIBPATH=[env["mesa_libs"] + "/bin"])
         env.Append(LIBS=["libNIR.windows." + env["arch"]])
         env.Append(LIBS=["version"])  # Mesa dependency.
+        if env["use_llvm"] and env["arch"] == "arm64":
+            # The prebuilt arm64 NIR archive (LLVM 21.1.6) bundles its own libc++ objects, which clash
+            # with the libc++ of newer llvm-mingw toolchains (duplicate std::__1::bad_function_call).
+            # Let the first definition win instead of failing the link.
+            env.Append(LINKFLAGS=["-Wl,--allow-multiple-definition"])
 
     if env["opengl3"]:
         env.Append(CPPDEFINES=["GLES3_ENABLED"])
