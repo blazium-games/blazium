@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAACPEditorPlugin" inherits="EditorPlugin" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor plugin that registers and manages the JustAACP agent dock.
+	</brief_description>
+	<description>
+		Instantiates [JustAACPAgentDock], adds it to the Blazium Editor dock layout on startup, and cleanly disconnects any running ACP session when the editor exits.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

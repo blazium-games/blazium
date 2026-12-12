@@ -29,7 +29,9 @@
 
 #include "justamcp_json_rpc_helpers.h"
 
+#include "../justamcp_image_registry.h"
 #include "../justamcp_mcp_spec.h"
+
 #include "core/io/json.h"
 
 #ifdef TOOLS_ENABLED
@@ -125,14 +127,20 @@ Dictionary JustAMCPJsonRpcHelpers::format_tool_result(bool p_success, const Vari
 				}
 				result["isError"] = payload.get("isError", false);
 			} else if (!payload.has("structuredContent")) {
+				Array image_blocks;
+				Variant redacted_var = JustAMCPImageRegistry::redact_result(payload, image_blocks);
+				Dictionary redacted_payload = redacted_var.get_type() == Variant::DICTIONARY ? Dictionary(redacted_var) : payload;
 				Array content;
 				Dictionary content_item;
 				content_item["type"] = "text";
-				content_item["text"] = JSON::stringify(payload);
+				content_item["text"] = JSON::stringify(redacted_payload);
 				content.push_back(content_item);
+				for (int i = 0; i < image_blocks.size(); i++) {
+					content.push_back(image_blocks[i]);
+				}
 				result["content"] = content;
 				result["isError"] = false;
-				result["structuredContent"] = payload;
+				result["structuredContent"] = redacted_payload;
 			}
 		} else {
 			Array content;

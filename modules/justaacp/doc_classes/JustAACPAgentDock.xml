@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAACPAgentDock" inherits="VBoxContainer" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor dock UI for interacting with an ACP coding agent inside the Blazium Editor.
+	</brief_description>
+	<description>
+		Hosts the in-editor AI Agent dock backed by [JustAACPClient], displaying streaming assistant output, inline diffs, task plans, tool call cards, token usage, mode and model selectors, slash commands, and interactive permission and elicitation cards.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="custom_minimum_size" type="Vector2" setter="set_custom_minimum_size" getter="get_custom_minimum_size" overrides="Control" default="Vector2(340, 360)" />
+	</members>
+</class>

@@ -31,9 +31,10 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "justamcp_tilemap_access.h"
+
 #include "core/object/class_db.h"
 #include "core/object/object.h"
-#include "justamcp_tilemap_access.h"
 #include "scene/main/node.h"
 
 class JustAMCPEditorPlugin;
@@ -73,6 +74,25 @@ public:
 	Dictionary tilemap_erase_rect(const Dictionary &p_params);
 	Dictionary tilemap_configure_atlas(const Dictionary &p_params);
 	Dictionary validate_tilemap_structure(const Dictionary &p_params);
+
+	Dictionary tileset_info(const Dictionary &p_params);
+	Dictionary tileset_create(const Dictionary &p_params);
+	Dictionary tileset_add_atlas_source(const Dictionary &p_params);
+	Dictionary tileset_add_scene_source(const Dictionary &p_params);
+	Dictionary tileset_remove_source(const Dictionary &p_params);
+	Dictionary tileset_create_tile(const Dictionary &p_params);
+	Dictionary tileset_remove_tile(const Dictionary &p_params);
+	Dictionary tileset_set_tile_data(const Dictionary &p_params);
+	Dictionary tileset_add_terrain_set(const Dictionary &p_params);
+	Dictionary tileset_add_terrain(const Dictionary &p_params);
+	Dictionary tileset_add_pattern(const Dictionary &p_params);
+	Dictionary tileset_list_patterns(const Dictionary &p_params);
+	Dictionary tilemap_set_cells_terrain(const Dictionary &p_params);
+	Dictionary tilemap_set_pattern(const Dictionary &p_params);
+	Dictionary tilemap_draw_line(const Dictionary &p_params);
+	Dictionary tilemap_draw_rect_outline(const Dictionary &p_params);
+	Dictionary tilemap_flood_fill(const Dictionary &p_params);
+	Dictionary tilemap_convert_legacy(const Dictionary &p_params);
 
 	JustAMCPTileMapTools();
 	~JustAMCPTileMapTools();

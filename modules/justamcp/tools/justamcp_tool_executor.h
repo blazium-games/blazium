@@ -72,6 +72,9 @@ class JustAMCPScene3DTools;
 class JustAMCPShaderTools;
 class JustAMCPThemeTools;
 class JustAMCPTileMapTools;
+class JustAMCPSpriteFramesTools;
+class JustAMCPErgonomicsTools;
+class JustAMCPDebuggerTools;
 class JustAMCPAutoworkTools;
 class JustAMCPMultiuserTools;
 #include "modules/modules_enabled.gen.h"
@@ -116,6 +119,9 @@ private:
 	JustAMCPSpatialTools *spatial_tools = nullptr;
 	JustAMCPThemeTools *theme_tools = nullptr;
 	JustAMCPTileMapTools *tilemap_tools = nullptr;
+	JustAMCPSpriteFramesTools *spriteframes_tools = nullptr;
+	JustAMCPErgonomicsTools *ergonomics_tools = nullptr;
+	JustAMCPDebuggerTools *debugger_tools = nullptr;
 	JustAMCPAutoworkTools *autowork_tools = nullptr;
 #ifdef MODULE_MULTIUSER_EDITOR_ENABLED
 	Ref<JustAMCPMultiuserTools> multiuser_tools;

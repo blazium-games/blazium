@@ -45,11 +45,14 @@
 #ifdef TOOLS_ENABLED
 #include "justamcp_editor_plugin.h"
 #include "justamcp_server.h"
+#include "justamcp_skill_dialog.h"
 #include "tools/justamcp_analysis_tools.h"
 #include "tools/justamcp_animation_tools.h"
 #include "tools/justamcp_audio_tools.h"
 #include "tools/justamcp_batch_tools.h"
+#include "tools/justamcp_debugger_tools.h"
 #include "tools/justamcp_documentation_tools.h"
+#include "tools/justamcp_ergonomics_tools.h"
 #include "tools/justamcp_export_tools.h"
 #include "tools/justamcp_input_tools.h"
 
@@ -81,6 +84,7 @@
 #include "tools/justamcp_script_tools.h"
 #include "tools/justamcp_semantic_search_tools.h"
 #include "tools/justamcp_shader_tools.h"
+#include "tools/justamcp_spriteframes_tools.h"
 #include "tools/justamcp_task_manager.h"
 #include "tools/justamcp_theme_tools.h"
 #include "tools/justamcp_tilemap_tools.h"
@@ -229,7 +233,9 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPAnalysisTools);
 		GDREGISTER_CLASS(JustAMCPAudioTools);
 		GDREGISTER_CLASS(JustAMCPBatchTools);
+		GDREGISTER_CLASS(JustAMCPDebuggerTools);
 		GDREGISTER_CLASS(JustAMCPDocumentationTools);
+		GDREGISTER_CLASS(JustAMCPErgonomicsTools);
 		GDREGISTER_CLASS(JustAMCPExportTools);
 		GDREGISTER_CLASS(JustAMCPInputTools);
 #ifdef MODULE_MULTIUSER_EDITOR_ENABLED
@@ -243,6 +249,7 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPScene3DTools);
 		GDREGISTER_CLASS(JustAMCPScriptTools);
 		GDREGISTER_CLASS(JustAMCPShaderTools);
+		GDREGISTER_CLASS(JustAMCPSpriteFramesTools);
 		GDREGISTER_CLASS(JustAMCPThemeTools);
 		GDREGISTER_CLASS(JustAMCPTileMapTools);
 		GDREGISTER_CLASS(JustAMCPPrompt);
@@ -266,6 +273,9 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPSemanticSearchTools);
 	}
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(JustAMCPDebuggerBridge);
+		GDREGISTER_CLASS(JustAMCPSkillDialog);
+		GDREGISTER_CLASS(JustAMCPMcpSetupDialog);
 		JustAMCPProjectSettings::register_project_settings();
 
 		if (EditorSettings::get_singleton()) {

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAACPClient" inherits="Object" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor Agent Client Protocol (ACP) JSON-RPC client transport and session controller.
+	</brief_description>
+	<description>
+		Manages a child ACP agent process over non-blocking NDJSON stdin/stdout pipes, negotiates protocol capabilities, injects the running JustAMCP server and CLI MCP configuration into new sessions, handles project-confined [code]fs/*[/code] and [code]terminal/*[/code] callbacks with [EditorUndoRedoManager] integration, and emits signals for streaming updates and permission prompts.
+	</description>
+	<tutorials>
+	</tutorials>
+	<signals>
+		<signal name="agent_message_chunk">
+			<param index="0" name="text" type="String" />
+			<description>
+				Emitted when the connected ACP agent streams an assistant message text chunk.
+			</description>
+		</signal>
+		<signal name="agent_thought_chunk">
+			<param index="0" name="text" type="String" />
+			<description>
+				Emitted when the connected ACP agent streams a reasoning or thought text chunk.
+			</description>
+		</signal>
+		<signal name="commands_updated">
+			<param index="0" name="commands" type="Array" />
+			<description>
+				Emitted when the agent publishes or updates its list of available slash commands.
+			</description>
+		</signal>
+		<signal name="config_options_updated">
+			<param index="0" name="options" type="Array" />
+			<description>
+				Emitted when the agent advertises updated session configuration options such as model or mode choices.
+			</description>
+		</signal>
+		<signal name="connected">
+			<description>
+				Emitted when the ACP child process has started and pipes are attached.
+			</description>
+		</signal>
+		<signal name="disconnected">
+			<param index="0" name="reason" type="String" />
+			<description>
+				Emitted when the ACP child process exits or is disconnected, carrying a diagnostic reason string.
+			</description>
+		</signal>
+		<signal name="elicitation_requested">
+			<param index="0" name="request_id" type="Variant" />
+			<param index="1" name="params" type="Dictionary" />
+			<description>
+				Emitted when the ACP agent requests structured user input via elicitation.
+			</description>
+		</signal>
+		<signal name="initialized">
+			<param index="0" name="info" type="Dictionary" />
+			<description>
+				Emitted after the ACP [code]initialize[/code] handshake succeeds with negotiated protocol and agent capability metadata.
+			</description>
+		</signal>
+		<signal name="mode_updated">
+			<param index="0" name="mode_id" type="String" />
+			<description>
+				Emitted when the active ACP session mode changes.
+			</description>
+		</signal>
+		<signal name="permission_requested">
+			<param index="0" name="request_id" type="Variant" />
+			<param index="1" name="params" type="Dictionary" />
+			<description>
+				Emitted when the ACP agent asks the user to approve or deny a sensitive tool action.
+			</description>
+		</signal>
+		<signal name="plan_updated">
+			<param index="0" name="entries" type="Array" />
+			<description>
+				Emitted when the ACP agent updates its structured task plan entries.
+			</description>
+		</signal>
+		<signal name="prompt_completed">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted when a submitted prompt turn finishes with its stop reason and metadata.
+			</description>
+		</signal>
+		<signal name="protocol_error">
+			<param index="0" name="message" type="String" />
+			<description>
+				Emitted when a JSON-RPC transport or protocol error occurs while communicating with the ACP agent.
+			</description>
+		</signal>
+		<signal name="session_ready">
+			<param index="0" name="session_id" type="String" />
+			<param index="1" name="details" type="Dictionary" />
+			<description>
+				Emitted once an ACP session has been created and is ready to accept prompts.
+			</description>
+		</signal>
+		<signal name="stderr_received">
+			<param index="0" name="line" type="String" />
+			<description>
+				Emitted when a diagnostic line is read from the ACP agent process standard error stream.
+			</description>
+		</signal>
+		<signal name="tool_call_updated">
+			<param index="0" name="tool_call" type="Dictionary" />
+			<description>
+				Emitted when a tool call starts, streams progress or diffs, or finishes.
+			</description>
+		</signal>
+		<signal name="usage_updated">
+			<param index="0" name="usage" type="Dictionary" />
+			<description>
+				Emitted when the ACP agent reports token usage or cost metrics for the session.
+			</description>
+		</signal>
+	</signals>
+</class>

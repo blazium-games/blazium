@@ -76,12 +76,37 @@ void JustAMCPRuntime::_find_ui_elements_recursive(Node *p_node, const String &p_
 			hit = hit && text.containsn(p_text);
 		}
 		if (hit) {
+			const Rect2 rect = control->get_global_rect();
+			bool disabled = false;
+			if (BaseButton *btn = Object::cast_to<BaseButton>(control)) {
+				disabled = btn->is_disabled();
+			} else {
+				bool has_disabled = false;
+				Variant dis_v = control->get("disabled", &has_disabled);
+				if (has_disabled) {
+					disabled = bool(dis_v);
+				}
+			}
+			const bool is_enabled = !disabled;
+			const bool has_focus = control->has_focus();
+			const bool clickable = visible && is_enabled && control->get_mouse_filter() != Control::MOUSE_FILTER_IGNORE && (Object::cast_to<BaseButton>(control) != nullptr || control->get_focus_mode() != Control::FOCUS_NONE);
+			Dictionary screen_rect;
+			screen_rect["x"] = rect.position.x;
+			screen_rect["y"] = rect.position.y;
+			screen_rect["width"] = rect.size.x;
+			screen_rect["height"] = rect.size.y;
+
 			Dictionary entry;
 			entry["name"] = String(control->get_name());
 			entry["type"] = control->get_class();
 			entry["path"] = String(control->get_path());
 			entry["text"] = text;
 			entry["visible"] = visible;
+			entry["enabled"] = is_enabled;
+			entry["disabled"] = disabled;
+			entry["has_focus"] = has_focus;
+			entry["clickable"] = clickable;
+			entry["screen_rect"] = screen_rect;
 			entry["position"] = control->get_global_position();
 			entry["size"] = control->get_size();
 			r_results.push_back(entry);

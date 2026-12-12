@@ -91,6 +91,7 @@ private:
 
 	void _setup_status_indicator();
 	void _show_configuration_dialog();
+	void _show_skill_dialog();
 	void _on_server_status_changed(bool p_started);
 
 	void _on_tool_requested(const Variant &p_request_id, const String &p_tool_name, const Dictionary &p_args);
