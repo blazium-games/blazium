@@ -273,9 +273,14 @@ def spaces_put(in_spaces: dict[str, str], in_file: pathlib.Path, in_key: str) ->
     content_type = "application/gzip"
     date = email.utils.formatdate(usegmt=True)
     amz = {"x-amz-acl": "public-read", "x-amz-storage-class": "STANDARD"}
-    to_sign = "\n".join(
-        ["PUT", "", content_type, date, *(f"{k}:{v}" for k, v in sorted(amz.items())), f"/{space}/{in_key}"]
-    )
+    to_sign = "\n".join([
+        "PUT",
+        "",
+        content_type,
+        date,
+        *(f"{k}:{v}" for k, v in sorted(amz.items())),
+        f"/{space}/{in_key}",
+    ])
     signature = v2_signature(in_spaces["DO_SECRET_KEY"], to_sign)
     url = f"https://{space}.{region}.digitaloceanspaces.com/{in_key}"
     size = in_file.stat().st_size

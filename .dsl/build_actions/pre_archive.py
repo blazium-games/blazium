@@ -55,34 +55,32 @@ def sign(in_app: pathlib.Path, in_signing: dict[str, str], in_work: pathlib.Path
     certificate.write_bytes(base64.b64decode(in_signing["BUILD_CERTIFICATE_BASE64"]))
     certificate.chmod(0o600)
     try:
-        security_batch(
+        security_batch([
+            ["create-keychain", "-p", keychain_password, str(keychain)],
+            ["set-keychain-settings", "-lut", "21600", str(keychain)],
+            ["unlock-keychain", "-p", keychain_password, str(keychain)],
             [
-                ["create-keychain", "-p", keychain_password, str(keychain)],
-                ["set-keychain-settings", "-lut", "21600", str(keychain)],
-                ["unlock-keychain", "-p", keychain_password, str(keychain)],
-                [
-                    "import",
-                    str(certificate),
-                    "-k",
-                    str(keychain),
-                    "-P",
-                    in_signing["P12_PASSWORD"],
-                    "-f",
-                    "pkcs12",
-                    "-T",
-                    "/usr/bin/codesign",
-                ],
-                [
-                    "set-key-partition-list",
-                    "-S",
-                    "apple-tool:,apple:,codesign:",
-                    "-s",
-                    "-k",
-                    keychain_password,
-                    str(keychain),
-                ],
-            ]
-        )
+                "import",
+                str(certificate),
+                "-k",
+                str(keychain),
+                "-P",
+                in_signing["P12_PASSWORD"],
+                "-f",
+                "pkcs12",
+                "-T",
+                "/usr/bin/codesign",
+            ],
+            [
+                "set-key-partition-list",
+                "-S",
+                "apple-tool:,apple:,codesign:",
+                "-s",
+                "-k",
+                keychain_password,
+                str(keychain),
+            ],
+        ])
         identities = subprocess.run(
             ["security", "find-identity", "-v", "-p", "codesigning", str(keychain)],
             capture_output=True,

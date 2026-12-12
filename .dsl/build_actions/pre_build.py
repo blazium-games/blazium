@@ -332,7 +332,7 @@ def install_7za(in_deps: pathlib.Path) -> pathlib.Path:
 
 
 @contextlib.contextmanager
-def install_lock(in_path: pathlib.Path) -> typing.Iterator[None]:
+def install_lock(in_path: pathlib.Path) -> typing.Generator[None, None, None]:
     """Hold an exclusive lock on the file while this build installs; builds of this organization may run at once on
     one builder, and another one waits here until the install is done. The lock goes with the process, so a killed
     build never leaves it held."""
