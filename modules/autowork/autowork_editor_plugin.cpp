@@ -122,11 +122,11 @@ String AutoworkEditorPlugin::_current_script_path() const {
 		return String();
 	}
 	Variant current = script_editor->call(SNAME("get_current_script"));
-	Ref<Script> script = current;
-	if (script.is_null()) {
+	Ref<Script> current_script = current;
+	if (current_script.is_null()) {
 		return String();
 	}
-	return script->get_path();
+	return current_script->get_path();
 }
 
 String AutoworkEditorPlugin::_test_at_caret(const String &p_path) const {
@@ -147,12 +147,12 @@ String AutoworkEditorPlugin::_test_at_caret(const String &p_path) const {
 			caret_line = code_edit->call("get_caret_line");
 		}
 	}
-	Ref<Script> script = ResourceLoader::load(p_path);
-	if (script.is_null()) {
+	Ref<Script> loaded_script = ResourceLoader::load(p_path);
+	if (loaded_script.is_null()) {
 		return String();
 	}
 	List<MethodInfo> methods;
-	script->get_script_method_list(&methods);
+	loaded_script->get_script_method_list(&methods);
 	int best_line = -1;
 	String best_name;
 	const int caret_one_based = caret_line + 1;
@@ -160,7 +160,7 @@ String AutoworkEditorPlugin::_test_at_caret(const String &p_path) const {
 		if (!String(method.name).begins_with("test_")) {
 			continue;
 		}
-		int line = script->get_member_line(method.name);
+		int line = loaded_script->get_member_line(method.name);
 		if (line > 0 && line <= caret_one_based && line >= best_line) {
 			best_line = line;
 			best_name = method.name;

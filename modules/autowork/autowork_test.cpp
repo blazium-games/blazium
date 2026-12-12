@@ -767,13 +767,13 @@ bool AutoworkTest::assert_is(Object *p_object, const String &p_class, const Stri
 	ERR_FAIL_TEST(p_object == nullptr, false, "object is null", "assert_is");
 	bool passed = p_object->is_class(p_class);
 	if (!passed) {
-		Ref<Script> script = p_object->get_script();
-		while (script.is_valid()) {
-			if (script->get_global_name() == StringName(p_class)) {
+		Ref<Script> obj_script = p_object->get_script();
+		while (obj_script.is_valid()) {
+			if (obj_script->get_global_name() == StringName(p_class)) {
 				passed = true;
 				break;
 			}
-			script = script->get_base_script();
+			obj_script = obj_script->get_base_script();
 		}
 	}
 	if (passed) {

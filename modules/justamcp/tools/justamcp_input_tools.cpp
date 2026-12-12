@@ -33,6 +33,7 @@
 #include "core/input/input_event.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"

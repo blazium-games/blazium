@@ -186,8 +186,8 @@ Variant AutoworkDoubler::double_scene(const String &p_path) {
 	if (!root) {
 		ERR_FAIL_V_MSG(Variant(), "Could not instantiate scene for doubling: " + p_path);
 	}
-	Ref<Script> script = root->get_script();
-	String script_path = script.is_valid() ? script->get_path() : String();
+	Ref<Script> root_script = root->get_script();
+	String script_path = root_script.is_valid() ? root_script->get_path() : String();
 	memdelete(root);
 	if (script_path.is_empty()) {
 		ERR_FAIL_V_MSG(Variant(), "Scene root has no script path to double: " + p_path);

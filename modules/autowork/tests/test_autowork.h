@@ -179,7 +179,7 @@ inline void test_assert_results_and_stubs() {
 	logger->mark_current_skipped();
 	logger->set_current_duration_usec(1500000);
 	logger->end_test();
-	const String xml_path = "user://autowork_test_junit.xml";
+	const String xml_path = OS::get_singleton()->get_cache_path().path_join("autowork_test_junit.xml");
 	CHECK(logger->export_xml(xml_path));
 	Ref<FileAccess> xml = FileAccess::open(xml_path, FileAccess::READ);
 	CHECK(xml.is_valid());
