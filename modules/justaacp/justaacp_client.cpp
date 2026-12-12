@@ -56,6 +56,31 @@ void JustAACPClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_stderr_line", "line"), &JustAACPClient::_on_stderr_line);
 	ClassDB::bind_method(D_METHOD("_on_process_disconnected", "reason"), &JustAACPClient::_on_process_disconnected);
 
+	ClassDB::bind_method(D_METHOD("start_agent", "command", "args", "workspace_root"), &JustAACPClient::start_agent);
+	ClassDB::bind_method(D_METHOD("stop_agent"), &JustAACPClient::stop_agent);
+	ClassDB::bind_method(D_METHOD("is_connected_to_agent"), &JustAACPClient::is_connected_to_agent);
+	ClassDB::bind_method(D_METHOD("is_initialized"), &JustAACPClient::is_initialized);
+	ClassDB::bind_method(D_METHOD("get_session_id"), &JustAACPClient::get_session_id);
+	ClassDB::bind_method(D_METHOD("get_current_mode"), &JustAACPClient::get_current_mode);
+	ClassDB::bind_method(D_METHOD("get_available_commands"), &JustAACPClient::get_available_commands);
+	ClassDB::bind_method(D_METHOD("get_config_options"), &JustAACPClient::get_config_options);
+	ClassDB::bind_method(D_METHOD("set_workspace_root", "root"), &JustAACPClient::set_workspace_root);
+	ClassDB::bind_method(D_METHOD("get_workspace_root"), &JustAACPClient::get_workspace_root);
+	ClassDB::bind_method(D_METHOD("send_initialize"), &JustAACPClient::send_initialize);
+	ClassDB::bind_method(D_METHOD("send_session_new", "cwd"), &JustAACPClient::send_session_new, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("send_session_load", "session_id", "cwd"), &JustAACPClient::send_session_load, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("send_session_list"), &JustAACPClient::send_session_list);
+	ClassDB::bind_method(D_METHOD("send_session_prompt", "text"), &JustAACPClient::send_session_prompt);
+	ClassDB::bind_method(D_METHOD("send_session_cancel"), &JustAACPClient::send_session_cancel);
+	ClassDB::bind_method(D_METHOD("send_session_set_mode", "mode_id"), &JustAACPClient::send_session_set_mode);
+	ClassDB::bind_method(D_METHOD("send_session_set_config_option", "config_id", "value"), &JustAACPClient::send_session_set_config_option);
+	ClassDB::bind_method(D_METHOD("respond_permission", "request_id", "outcome", "option_id"), &JustAACPClient::respond_permission, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("respond_elicitation", "request_id", "action", "content"), &JustAACPClient::respond_elicitation, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("build_session_new_params", "cwd"), &JustAACPClient::build_session_new_params);
+	ClassDB::bind_method(D_METHOD("handle_incoming_message", "msg"), &JustAACPClient::handle_incoming_message);
+	ClassDB::bind_method(D_METHOD("set_capture_outbound_for_tests", "enable"), &JustAACPClient::set_capture_outbound_for_tests);
+	ClassDB::bind_method(D_METHOD("take_test_outbound_messages"), &JustAACPClient::take_test_outbound_messages);
+
 	ADD_SIGNAL(MethodInfo("connected"));
 	ADD_SIGNAL(MethodInfo("initialized", PropertyInfo(Variant::DICTIONARY, "info")));
 	ADD_SIGNAL(MethodInfo("disconnected", PropertyInfo(Variant::STRING, "reason")));

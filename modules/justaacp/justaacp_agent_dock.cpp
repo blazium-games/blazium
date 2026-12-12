@@ -37,7 +37,9 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/separator.h"
 
-void JustAACPAgentDock::_bind_methods() {}
+void JustAACPAgentDock::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_client"), &JustAACPAgentDock::get_client);
+}
 
 JustAACPAgentDock::JustAACPAgentDock() {
 	set_name("Agent");
