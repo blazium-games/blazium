@@ -29,7 +29,7 @@
 
 #include "autowork_input_sender.h"
 #include "core/input/input.h"
-#include "core/object/callable_mp.h"
+#include "core/object/callable_method_pointer.h"
 #include "core/os/keyboard.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
