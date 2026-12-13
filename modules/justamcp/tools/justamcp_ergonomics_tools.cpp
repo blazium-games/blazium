@@ -655,6 +655,26 @@ Dictionary JustAMCPErgonomicsTools::script_outline(const Dictionary &p_args) {
 Dictionary JustAMCPErgonomicsTools::scene_reload(const Dictionary &p_args) {
 	const String script_path = String(p_args.get("script", ""));
 	const bool force = bool(p_args.get("force", false));
+	const String scene_arg = String(p_args.get("path", p_args.get("scenePath", "")));
+
+	if (!scene_arg.is_empty()) {
+		if (!scene_arg.begins_with("res://")) {
+			return justamcp_make_error(JUSTAMCP_ERR_VALIDATION, "Scene path must be a res:// path: " + scene_arg);
+		}
+		if (!ResourceLoader::exists(scene_arg)) {
+			return justamcp_make_error(JUSTAMCP_ERR_VALIDATION, "Scene not found: " + scene_arg);
+		}
+		if (!EditorNode::get_singleton() || !EditorInterface::get_singleton()) {
+			return justamcp_make_error(JUSTAMCP_ERR_NOT_READY, "EditorNode is unavailable.");
+		}
+		EditorInterface::get_singleton()->reload_scene_from_path(scene_arg);
+		Dictionary ret;
+		ret["ok"] = true;
+		ret["reloaded"] = true;
+		ret["skipped_unsaved"] = false;
+		ret["scene_path"] = scene_arg;
+		return ret;
+	}
 
 	if (!script_path.is_empty()) {
 		if (!ResourceLoader::exists(script_path)) {

@@ -90,7 +90,7 @@ void JustAACPClient::_stdout_reader_func(void *p_userdata) {
 	Ref<FileAccess> pipe = self->agent_stdio;
 	while (!self->stop_requested.load() && pipe.is_valid() && pipe->is_open()) {
 		const String line = pipe->get_line();
-		if (line.is_empty() && pipe->eof_reached()) {
+		if (line.is_empty() && (pipe->eof_reached() || (self->agent_pid > 0 && !OS::get_singleton()->is_process_running(self->agent_pid)))) {
 			break;
 		}
 		const String trimmed = line.strip_edges();
@@ -118,7 +118,7 @@ void JustAACPClient::_stderr_reader_func(void *p_userdata) {
 	Ref<FileAccess> pipe = self->agent_stderr;
 	while (!self->stop_requested.load() && pipe.is_valid() && pipe->is_open()) {
 		const String line = pipe->get_line();
-		if (line.is_empty() && pipe->eof_reached()) {
+		if (line.is_empty() && (pipe->eof_reached() || (self->agent_pid > 0 && !OS::get_singleton()->is_process_running(self->agent_pid)))) {
 			break;
 		}
 		if (!line.strip_edges().is_empty()) {

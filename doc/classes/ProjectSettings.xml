@@ -2613,9 +2613,6 @@
 		<member name="blazium/justamcp/tools/scene_tools/blazium_scene_list_open" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_scene_list_open[/code] tool from the Scene Tools family to MCP clients. Lists open editor scene tabs and the active scene.
 		</member>
-		<member name="blazium/justamcp/tools/scene_tools/blazium_scene_reload" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], exposes the [code]blazium_scene_reload[/code] tool from the Scene Tools family to MCP clients. Reloads a scene path or the current edited scene.
-		</member>
 		<member name="blazium/justamcp/tools/scene_tools/blazium_scene_set_current" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_scene_set_current[/code] tool from the Scene Tools family to MCP clients. Switches the active editor scene tab by opening a scene path.
 		</member>

@@ -639,6 +639,9 @@ static Dictionary _image_info(const Dictionary &p_args) {
 		}
 		path = written["path"];
 	}
+	if (!FileAccess::exists(path)) {
+		return _err("Image not found: " + path);
+	}
 	Ref<Image> image;
 	image.instantiate();
 	const Error err = image->load(path);
