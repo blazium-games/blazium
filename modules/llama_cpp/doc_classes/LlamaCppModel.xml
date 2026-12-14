@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LlamaCppModel" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A GGUF model loaded through llama.cpp. Shared by any number of sessions and embedding contexts.
+	</brief_description>
+	<description>
+		[LlamaCppModel] loads one GGUF file (or the first shard of a split model) with [method load_from_file]. The model weights are shared: create one [LlamaCppSession] for chat or text generation and one [LlamaCppEmbeddings] for vectors, both pointing at the same model.
+
+		The file is validated before loading. [method LlamaCpp.validate_model_file] runs the same checks without loading the weights.
+
+		Use [method tokenize], [method detokenize] and [method apply_chat_template] to inspect how text is split and formatted for the model. [method get_model_info] returns the architecture and metadata.
+
+		[b]Note:[/b] The model must stay loaded while sessions or embedding contexts use it. [method unload] fails while any context is attached.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_chat_template" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="messages" type="Array" />
+			<param index="1" name="add_generation_prompt" type="bool" default="true" />
+			<param index="2" name="custom_template" type="String" default="&quot;&quot;" />
+			<description>
+				Formats [param messages] with the model chat template. Each message is a [Dictionary] with [code]role[/code] and [code]content[/code] keys. When [param add_generation_prompt] is [code]true[/code], the prompt that starts the assistant turn is appended. When [param custom_template] is empty, the template stored in the model is used. Returns an empty string on failure; see [method get_last_error].
+			</description>
+		</method>
+		<method name="detokenize" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="tokens" type="PackedInt32Array" />
+			<param index="1" name="remove_special" type="bool" default="false" />
+			<param index="2" name="unparse_special" type="bool" default="true" />
+			<description>
+				Converts token ids back to text. [param remove_special] drops BOS and EOS tokens. [param unparse_special] writes special tokens as their text form.
+			</description>
+		</method>
+		<method name="get_chat_template" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the chat template stored in the model. When [param name] is set, the named template is returned (for example [code]tool_use[/code] for models that ship several templates).
+			</description>
+		</method>
+		<method name="get_description" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the model description reported by llama (architecture, size and type).
+			</description>
+		</method>
+		<method name="get_embedding_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the embedding dimension of the model. Returns [code]0[/code] when the model is not loaded.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the last failed operation on this model.
+			</description>
+		</method>
+		<method name="get_layer_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of transformer layers.
+			</description>
+		</method>
+		<method name="get_model_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the model details: [code]path[/code], [code]description[/code], [code]size_bytes[/code], [code]n_params[/code], [code]n_embd[/code], [code]n_ctx_train[/code], [code]n_layer[/code], [code]n_head[/code], [code]n_head_kv[/code], [code]vocab_size[/code], [code]has_encoder[/code], [code]has_decoder[/code], [code]chat_template[/code] and [code]metadata[/code] (a [Dictionary] of every GGUF key and its string value).
+			</description>
+		</method>
+		<method name="get_model_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the loaded GGUF file.
+			</description>
+		</method>
+		<method name="get_train_context_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the context length the model was trained with.
+			</description>
+		</method>
+		<method name="get_vocab_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of tokens in the vocabulary.
+			</description>
+		</method>
+		<method name="is_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when a model is loaded.
+			</description>
+		</method>
+		<method name="load_from_file">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="n_gpu_layers" type="int" default="-1" />
+			<param index="2" name="use_mmap" type="bool" default="true" />
+			<param index="3" name="use_mlock" type="bool" default="false" />
+			<param index="4" name="split_mode" type="int" enum="LlamaCpp.SplitMode" default="1" />
+			<description>
+				Loads the GGUF file at [param path]. Requires a loaded runtime ([method LlamaCpp.load_library]). [param n_gpu_layers] is the number of layers to offload to a GPU backend; [code]-1[/code] offloads all layers when a GPU backend exists. [param use_mmap] maps the file instead of reading it into memory. [param use_mlock] keeps the weights in RAM. Split models are loaded from their first shard. Returns [constant OK] on success; otherwise see [method get_last_error].
+			</description>
+		</method>
+		<method name="tokenize" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="add_special" type="bool" default="true" />
+			<param index="2" name="parse_special" type="bool" default="true" />
+			<description>
+				Converts [param text] into token ids. [param add_special] adds BOS and EOS tokens when the model expects them. [param parse_special] interprets special token text such as [code]&lt;|im_start|&gt;[/code] as the special token.
+			</description>
+		</method>
+		<method name="unload">
+			<return type="int" enum="Error" />
+			<description>
+				Frees the model. Returns [constant ERR_BUSY] while any [LlamaCppSession] or [LlamaCppEmbeddings] is attached.
+			</description>
+		</method>
+	</methods>
+</class>

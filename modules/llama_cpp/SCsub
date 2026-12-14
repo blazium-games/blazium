@@ -1,0 +1,25 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_llama = env_modules.Clone()
+
+# Global on purpose: module test headers (tests/*.h) are compiled into test_main.cpp, which uses the base env
+# and needs the upstream llama.h / ggml.h declarations for the function-pointer table types.
+env.Prepend(CPPPATH=["#thirdparty/llama-cpp/include"])
+env_llama.Prepend(CPPPATH=["#thirdparty/llama-cpp/include"])
+
+# Optional build-time linking when llama_cpp_lib_dir is supplied on the SCons command line.
+# Otherwise, llama + ggml companions are loaded dynamically at runtime (see LlamaCpp.load_library()).
+llama_lib_dir = ARGUMENTS.get("llama_cpp_lib_dir", "")
+if llama_lib_dir:
+    env_llama.Append(CPPDEFINES=["LLAMA_CPP_STATIC_LINK"])
+    env.Append(LIBPATH=[llama_lib_dir])
+    env.Append(LIBS=["llama", "ggml", "ggml-base"])
+
+env_llama.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_llama.add_source_files(env.modules_sources, "editor/*.cpp")

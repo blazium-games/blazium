@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LlamaCppSession" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Text and chat generation on top of a [LlamaCppModel], with a KV cache, sampling settings and optional grammar.
+	</brief_description>
+	<description>
+		[LlamaCppSession] owns one llama context. Attach a loaded [LlamaCppModel] with [method attach_model], then generate text with [method generate] / [method chat] (blocking), or with [method generate_async] / [method chat_async] (runs on a worker thread).
+
+		Asynchronous results are delivered as signals on the main thread: [signal generation_started], [signal token_generated], [signal generation_completed], [signal generation_failed] and [signal generation_cancelled]. Each signal carries the request id returned by the call. The node must be inside the scene tree to receive them.
+
+		The KV cache is reused between calls. When a new prompt shares a prefix with the previous one (the system prompt and earlier turns), only the new part is evaluated. [method clear_context] resets it. [method save_state_file] and [method load_state_file] store and restore the cache so long conversations can resume without re-reading the history.
+
+		Sampling uses a chain: optional [member grammar] (GBNF) first, then repetition penalties, [member top_k], [member top_p], [member min_p], [member temperature] and a seeded distribution. A [member temperature] of [code]0[/code] selects the most likely token.
+
+		Stop sequences are matched across token boundaries. Streamed text never contains a stop sequence, and incomplete UTF-8 characters are held back until they are complete.
+
+		Cancellation with [method cancel_generation] stops the running decode through llama's abort callback. Tokens emitted before the cancel are not delivered after it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_message">
+			<return type="void" />
+			<param index="0" name="role" type="String" />
+			<param index="1" name="content" type="String" />
+			<description>
+				Appends a message to the session history. Used by [method chat] when called without messages. Roles are typically [code]system[/code], [code]user[/code] and [code]assistant[/code].
+			</description>
+		</method>
+		<method name="attach_model">
+			<return type="int" enum="Error" />
+			<param index="0" name="model" type="LlamaCppModel" />
+			<param index="1" name="context_size" type="int" default="4096" />
+			<param index="2" name="batch_size" type="int" default="512" />
+			<param index="3" name="threads" type="int" default="0" />
+			<param index="4" name="threads_batch" type="int" default="0" />
+			<description>
+				Creates the llama context for [param model]. [param context_size] is the token capacity of the KV cache (at least 8). [param batch_size] is the number of prompt tokens evaluated per call. [param threads] and [param threads_batch] set the CPU threads; [code]0[/code] uses [method get_optimal_thread_count]. Attaching a new model detaches the previous one. Fails with [constant ERR_BUSY] while a generation runs.
+			</description>
+		</method>
+		<method name="cancel_generation">
+			<return type="void" />
+			<description>
+				Requests cancellation of the running asynchronous generation, or of a synchronous one from another thread. Cancelled requests emit [signal generation_cancelled].
+			</description>
+		</method>
+		<method name="chat">
+			<return type="String" />
+			<param index="0" name="messages" type="Array" />
+			<description>
+				Formats [param messages] with the model chat template, generates a reply, and returns it. Each message is a [Dictionary] with [code]role[/code] and [code]content[/code]. When [param messages] is empty, the session history from [method add_message] is used. Blocks the caller. Returns an empty string on failure; see [method get_last_error].
+			</description>
+		</method>
+		<method name="chat_async">
+			<return type="int" />
+			<param index="0" name="messages" type="Array" />
+			<description>
+				Starts [method chat] on the worker thread and returns a request id. Results arrive through the generation signals. Returns [code]-1[/code] when the request could not be queued.
+			</description>
+		</method>
+		<method name="clear_context">
+			<return type="void" />
+			<description>
+				Clears the KV cache. The next prompt is evaluated from scratch. Does not clear the message history.
+			</description>
+		</method>
+		<method name="clear_loras">
+			<return type="void" />
+			<description>
+				Removes all LoRA adapters from the context and frees them.
+			</description>
+		</method>
+		<method name="clear_messages">
+			<return type="void" />
+			<description>
+				Clears the session message history.
+			</description>
+		</method>
+		<method name="detach_model">
+			<return type="void" />
+			<description>
+				Cancels any running generation, waits for it to stop, and frees the context and LoRA adapters.
+			</description>
+		</method>
+		<method name="generate">
+			<return type="String" />
+			<param index="0" name="prompt" type="String" />
+			<description>
+				Generates a continuation of [param prompt] and returns it. Blocks the caller. Returns an empty string on failure or cancellation; see [method get_last_error].
+			</description>
+		</method>
+		<method name="generate_async">
+			<return type="int" />
+			<param index="0" name="prompt" type="String" />
+			<description>
+				Starts [method generate] on the worker thread and returns a request id. Returns [code]-1[/code] when the request could not be queued.
+			</description>
+		</method>
+		<method name="get_context_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the KV cache capacity in tokens.
+			</description>
+		</method>
+		<method name="get_context_used" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of tokens currently stored in the KV cache.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the last failed operation.
+			</description>
+		</method>
+		<method name="get_last_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns statistics of the last completed generation: [code]prompt_tokens[/code], [code]generated_tokens[/code], [code]reused_tokens[/code] (prompt tokens found in the KV cache), [code]time_ms[/code], [code]tokens_per_second[/code], [code]finish_reason[/code] ([code]eos[/code], [code]stop[/code], [code]length[/code], [code]context_full[/code], [code]cancelled[/code] or [code]error[/code]) and [code]context_used[/code].
+			</description>
+		</method>
+		<method name="get_messages" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns a copy of the session message history.
+			</description>
+		</method>
+		<method name="get_model" qualifiers="const">
+			<return type="LlamaCppModel" />
+			<description>
+				Returns the attached model, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_optimal_thread_count" qualifiers="static">
+			<return type="int" />
+			<description>
+				Returns the number of hardware threads, used when [method attach_model] is called with [code]threads[/code] set to [code]0[/code].
+			</description>
+		</method>
+		<method name="is_generating" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a synchronous or queued asynchronous generation is running.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when a model is attached and its context is ready.
+			</description>
+		</method>
+		<method name="load_lora">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="scale" type="float" default="1.0" />
+			<description>
+				Loads a LoRA adapter (GGUF) that matches the attached model and applies it with [param scale]. Several adapters can be stacked. Returns an error when the adapter does not match the base model architecture.
+			</description>
+		</method>
+		<method name="load_state_file">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Restores the KV cache saved by [method save_state_file]. The file must come from the same model and context size.
+			</description>
+		</method>
+		<method name="save_state_file">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Writes the KV cache and its tokens to [param path]. Accepts [code]res://[/code] and [code]user://[/code] paths.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="context_shift" type="bool" setter="set_context_shift" getter="get_context_shift" default="false">
+			When the context is full, discard the older half of the KV cache and continue instead of stopping with [code]context_full[/code]. The model's positional encoding must support shifting.
+		</member>
+		<member name="grammar" type="String" setter="set_grammar" getter="get_grammar" default="&quot;&quot;">
+			A GBNF grammar that constrains the output (for example JSON). Empty disables the constraint.
+		</member>
+		<member name="grammar_root" type="String" setter="set_grammar_root" getter="get_grammar_root" default="&quot;root&quot;">
+			The rule name in [member grammar] where generation starts.
+		</member>
+		<member name="max_tokens" type="int" setter="set_max_tokens" getter="get_max_tokens" default="512">
+			The maximum number of tokens to generate per request.
+		</member>
+		<member name="min_p" type="float" setter="set_min_p" getter="get_min_p" default="0.05">
+			Discards tokens whose probability is below [code]min_p[/code] times the probability of the most likely token. [code]0[/code] disables it.
+		</member>
+		<member name="repeat_last_n" type="int" setter="set_repeat_last_n" getter="get_repeat_last_n" default="64">
+			How many of the most recent tokens the repetition penalty looks at. [code]0[/code] disables the penalty.
+		</member>
+		<member name="repeat_penalty" type="float" setter="set_repeat_penalty" getter="get_repeat_penalty" default="1.1">
+			Penalty for tokens that already appeared in the last [member repeat_last_n] tokens. [code]1.0[/code] disables it.
+		</member>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="-1">
+			The random seed. [code]-1[/code] picks a new seed for every request.
+		</member>
+		<member name="stop_sequences" type="PackedStringArray" setter="set_stop_sequences" getter="get_stop_sequences" default="PackedStringArray()">
+			Strings that end the generation. The matched text is removed from the result.
+		</member>
+		<member name="system_prompt" type="String" setter="set_system_prompt" getter="get_system_prompt" default="&quot;&quot;">
+			A system message added to the start of [method chat] when the messages do not already begin with one.
+		</member>
+		<member name="temperature" type="float" setter="set_temperature" getter="get_temperature" default="0.7">
+			Sampling temperature. Higher values are more random; [code]0[/code] always picks the most likely token.
+		</member>
+		<member name="top_k" type="int" setter="set_top_k" getter="get_top_k" default="40">
+			Keeps only the [code]top_k[/code] most likely tokens. [code]0[/code] disables it.
+		</member>
+		<member name="top_p" type="float" setter="set_top_p" getter="get_top_p" default="0.9">
+			Nucleus sampling: keeps the smallest set of tokens whose probabilities add up to [code]top_p[/code]. [code]1.0[/code] disables it.
+		</member>
+	</members>
+	<signals>
+		<signal name="generation_cancelled">
+			<param index="0" name="request_id" type="int" />
+			<description>
+				Emitted when a queued or running request was cancelled.
+			</description>
+		</signal>
+		<signal name="generation_completed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="full_text" type="String" />
+			<param index="2" name="stats" type="Dictionary" />
+			<description>
+				Emitted when a request finished. [param full_text] is the generated text without stop sequences. [param stats] matches [method get_last_stats].
+			</description>
+		</signal>
+		<signal name="generation_failed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="error" type="String" />
+			<description>
+				Emitted when a request failed. [param error] describes the cause.
+			</description>
+		</signal>
+		<signal name="generation_started">
+			<param index="0" name="request_id" type="int" />
+			<description>
+				Emitted when a queued request starts running on the worker thread.
+			</description>
+		</signal>
+		<signal name="token_generated">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="token_text" type="String" />
+			<description>
+				Emitted for each piece of streamed text. Pieces are complete UTF-8 characters and never contain a stop sequence.
+			</description>
+		</signal>
+	</signals>
+</class>
