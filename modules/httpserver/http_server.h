@@ -63,7 +63,9 @@ class HTTPServer : public Object {
 		bool is_sse = false;
 		bool is_held = false;
 		int sse_connection_id = 0;
+		uint64_t last_sse_keepalive_usec = 0;
 		bool headers_parsed = false;
+		int header_scan = 3;
 		int header_length = 0;
 		int body_length = 0;
 	};
@@ -84,6 +86,9 @@ private:
 	Mutex server_lock;
 	Mutex sse_lock;
 	Thread server_thread;
+#ifdef TESTS_ENABLED
+	int test_sse_keepalive_sends = 0;
+#endif
 
 	// Configuration
 	String cors_origin = "*";
@@ -99,6 +104,7 @@ private:
 	void _clear_client(int p_client_id);
 	void _poll();
 	void _poll_client(int p_client_id, ClientConnection &p_client);
+	void _pump_sse_keepalives(uint64_t p_now_usec);
 	void _parse_and_dispatch_request(int p_client_id, ClientConnection &p_client);
 	void _dispatch_request(int p_client_id, ClientConnection &p_client, Ref<HTTPRequestContext> p_context);
 	bool _match_route(const String &p_pattern, const String &p_path, Dictionary &r_params) const;
@@ -150,8 +156,25 @@ public:
 	void set_max_request_size(int p_size);
 	int get_max_request_size() const;
 
+	static constexpr int MAX_CONCURRENT_CLIENTS = 32;
+	static constexpr int MAX_HEADER_BYTES = 8192;
+	static constexpr uint64_t HELD_CLIENT_TIMEOUT_USEC = 120000000;
+
+	static bool accept_another_client(int p_current_clients);
+	// Returns the header length, -1 when more bytes are required, or -2 when the cap is exceeded.
+	static int find_header_terminator(const uint8_t *p_data, int p_len, int p_scan_from, int p_max_header_bytes);
+	// 0 when p_value is a non-negative Content-Length that fits, otherwise 400 or 413.
+	// A negative or partial parse must not be treated as a finished body.
+	static int accept_content_length(const String &p_value, int p_header_length, int p_max_request_size, int &r_length);
+	static bool request_body_ready(int p_received, int p_header_length, int p_body_length);
+
 	// Async hold-client completion (handler called hold(); later complete from main/worker).
 	Error complete_response(int p_client_id, const Ref<HTTPResponse> &p_response);
+
+#ifdef TESTS_ENABLED
+	int test_pump_sse_keepalive_once(int p_connection_id, uint64_t p_last_keepalive_usec, uint64_t p_now_usec);
+	int test_get_client_count() const;
+#endif
 
 	HTTPServer();
 	~HTTPServer();

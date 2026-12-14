@@ -48,6 +48,7 @@
 
 #ifdef MODULE_JUSTAMCP_ENABLED
 #include "modules/justamcp/justamcp_server.h"
+#include "modules/justamcp/tools/justamcp_settings_resolver.h"
 #include "modules/justamcp/tools/justamcp_tool_executor.h"
 #endif
 #ifdef MODULE_AI_CONTEXT_ENABLED
@@ -333,24 +334,52 @@ Dictionary JustAACPClient::build_session_new_params(const String &p_cwd) const {
 
 	Array mcp_servers;
 
-	// Inject live Blazium Editor JustAMCP Streamable HTTP server when active.
+	// Inject live Blazium Editor JustAMCP Streamable HTTP server only when actively running.
+	Array cli_env;
 #ifdef MODULE_JUSTAMCP_ENABLED
-	if (JustAMCPServer *srv = JustAMCPServer::get_singleton()) {
-		const int port = srv->get_listening_port() > 0 ? srv->get_listening_port() : 6506;
+	if (JustAMCPServer *srv = JustAMCPServer::get_singleton(); srv && srv->is_server_started() && srv->get_listening_port() > 0) {
+		const int port = srv->get_listening_port();
+		const String mcp_url = vformat("http://127.0.0.1:%d/mcp", port);
 		Dictionary http_srv;
 		http_srv["type"] = "http";
 		http_srv["name"] = "blazium-editor-mcp";
-		http_srv["url"] = vformat("http://127.0.0.1:%d/mcp", port);
+		http_srv["url"] = mcp_url;
+
+		Array headers;
+		const bool oauth_enabled = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/oauth_enabled", false);
+		const String client_id = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_id");
+		const String client_secret = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_secret");
 		const String bearer = JustAMCPToolExecutor::instance_bearer();
-		if (!bearer.is_empty()) {
-			Array headers;
+		if (oauth_enabled && !client_id.is_empty() && !client_secret.is_empty()) {
+			Dictionary cid_hdr;
+			cid_hdr["name"] = "X-Client-Id";
+			cid_hdr["value"] = client_id;
+			headers.push_back(cid_hdr);
+			Dictionary sec_hdr;
+			sec_hdr["name"] = "X-Client-Secret";
+			sec_hdr["value"] = client_secret;
+			headers.push_back(sec_hdr);
+		} else if (!bearer.is_empty()) {
 			Dictionary auth;
 			auth["name"] = "Authorization";
 			auth["value"] = "Bearer " + bearer;
 			headers.push_back(auth);
+		}
+		if (!headers.is_empty()) {
 			http_srv["headers"] = headers;
 		}
 		mcp_servers.push_back(http_srv);
+
+		Dictionary url_env;
+		url_env["name"] = "BLAZIUM_MCP_URL";
+		url_env["value"] = mcp_url;
+		cli_env.push_back(url_env);
+		if (!bearer.is_empty()) {
+			Dictionary tok_env;
+			tok_env["name"] = "BLAZIUM_MCP_TOKEN";
+			tok_env["value"] = bearer;
+			cli_env.push_back(tok_env);
+		}
 	}
 #endif
 
@@ -365,7 +394,7 @@ Dictionary JustAACPClient::build_session_new_params(const String &p_cwd) const {
 	Array cli_args;
 	cli_args.push_back("mcp");
 	cli_srv["args"] = cli_args;
-	cli_srv["env"] = Array();
+	cli_srv["env"] = cli_env;
 	mcp_servers.push_back(cli_srv);
 
 	params["mcpServers"] = mcp_servers;

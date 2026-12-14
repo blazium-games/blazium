@@ -490,18 +490,8 @@ void JustAMCPServer::_start_server_internal(bool p_ignore_cmdline_block) {
 	}
 
 	if (!cmd_client_id.is_empty() && !cmd_client_secret.is_empty()) {
-		if (ProjectSettings::get_singleton()) {
-			ProjectSettings::get_singleton()->set_setting("blazium/justamcp/oauth_enabled", true);
-			ProjectSettings::get_singleton()->set_setting("blazium/justamcp/client_id", cmd_client_id);
-			ProjectSettings::get_singleton()->set_setting("blazium/justamcp/client_secret", cmd_client_secret);
-		}
-#ifdef TOOLS_ENABLED
-		if (EditorSettings::get_singleton()) {
-			EditorSettings::get_singleton()->set_setting("blazium/justamcp/oauth_enabled", true);
-			EditorSettings::get_singleton()->set_setting("blazium/justamcp/client_id", cmd_client_id);
-			EditorSettings::get_singleton()->set_setting("blazium/justamcp/client_secret", cmd_client_secret);
-		}
-#endif
+		// CLI OAuth credentials are kept transient in JustAMCPCliArgs / JustAMCPSettingsResolver
+		// so they are never persisted into project.godot or editor settings.
 	}
 
 	if (!enabled) {
@@ -626,8 +616,21 @@ void JustAMCPServer::_start_server_internal(bool p_ignore_cmdline_block) {
 }
 
 #ifdef TOOLS_ENABLED
+void JustAMCPServer::disconnect_headless_tool_executor() {
+	if (is_connected(SNAME("tool_requested"), callable_mp(this, &JustAMCPServer::_on_headless_tool_requested))) {
+		disconnect(SNAME("tool_requested"), callable_mp(this, &JustAMCPServer::_on_headless_tool_requested));
+	}
+}
+
 void JustAMCPServer::_ensure_headless_tool_executor() {
 	if (!JustAMCPCliArgs::is_headless()) {
+		return;
+	}
+	// If JustAMCPEditorPlugin (or another listener) is already wired to tool_requested,
+	// do not attach a second executor or every tool call will execute twice.
+	List<Object::Connection> conns;
+	get_signal_connection_list(SNAME("tool_requested"), &conns);
+	if (!conns.is_empty()) {
 		return;
 	}
 	if (!headless_tool_executor) {
@@ -689,6 +692,9 @@ void JustAMCPServer::_stop_server() {
 #endif
 	server_started = false;
 	active_listening_port = -1;
+#ifdef TOOLS_ENABLED
+	disconnect_headless_tool_executor();
+#endif
 #if defined(MODULE_HTTPSERVER_ENABLED)
 	_clear_tool_queue();
 #endif

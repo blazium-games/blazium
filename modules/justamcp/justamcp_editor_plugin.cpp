@@ -284,6 +284,7 @@ void JustAMCPEditorPlugin::_notification(int p_what) {
 			tool_executor->set_editor_plugin(this);
 
 			if (mcp_server) {
+				mcp_server->disconnect_headless_tool_executor();
 				if (!mcp_server->is_connected("tool_requested", callable_mp(this, &JustAMCPEditorPlugin::_on_tool_requested))) {
 					mcp_server->connect("tool_requested", callable_mp(this, &JustAMCPEditorPlugin::_on_tool_requested));
 				}
