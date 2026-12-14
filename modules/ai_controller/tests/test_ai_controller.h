@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include "tests/test_macros.h"
-
 #include "../ai_action.h"
 #include "../ai_action_window.h"
 #include "../ai_controller_backend.h"
@@ -25,6 +23,7 @@
 
 #include "core/io/json.h"
 #include "core/object/callable_mp.h"
+#include "tests/test_macros.h"
 
 namespace TestAIController {
 
