@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SherpaOnnxASR" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Offline and online/streaming speech-to-text node powered by SherpaOnnx.
+	</brief_description>
+	<description>
+		Provides local automatic speech recognition using Whisper, Transducer, and SenseVoice ONNX models.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="accept_waveform">
+			<return type="void" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="sample_rate" type="int" default="16000" />
+			<description>
+				Feeds mono float32 PCM samples into the active online recognition stream.
+			</description>
+		</method>
+		<method name="cancel_transcription">
+			<return type="void" />
+			<description>
+				Cancels queued asynchronous offline transcription requests.
+			</description>
+		</method>
+		<method name="create_stream">
+			<return type="int" enum="Error" />
+			<description>
+				Creates or recreates the active online recognition stream.
+			</description>
+		</method>
+		<method name="decode">
+			<return type="void" />
+			<description>
+				Runs one decode step on the active online recognition stream when [method is_ready] is [code]true[/code].
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the last error message from model loading.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the current online recognition result dictionary containing [code]text[/code].
+			</description>
+		</method>
+		<method name="input_finished">
+			<return type="void" />
+			<description>
+				Signals end-of-audio on the active online recognition stream.
+			</description>
+		</method>
+		<method name="is_endpoint" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the online recognizer detected an utterance endpoint.
+			</description>
+		</method>
+		<method name="is_offline_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if an offline ASR model is loaded.
+			</description>
+		</method>
+		<method name="is_online_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if an online/streaming ASR model is loaded.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the online recognition stream has enough frames to decode.
+			</description>
+		</method>
+		<method name="is_transcribing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while asynchronous offline transcription is active.
+			</description>
+		</method>
+		<method name="load_offline_sense_voice">
+			<return type="int" enum="Error" />
+			<param index="0" name="model" type="String" />
+			<param index="1" name="tokens" type="String" />
+			<param index="2" name="language" type="String" default="&quot;&quot;" />
+			<param index="3" name="use_itn" type="bool" default="true" />
+			<description>
+				Validates and loads an offline SenseVoice ASR model.
+			</description>
+		</method>
+		<method name="load_offline_transducer">
+			<return type="int" enum="Error" />
+			<param index="0" name="encoder" type="String" />
+			<param index="1" name="decoder" type="String" />
+			<param index="2" name="joiner" type="String" />
+			<param index="3" name="tokens" type="String" />
+			<description>
+				Validates and loads an offline Transducer ASR model.
+			</description>
+		</method>
+		<method name="load_offline_whisper">
+			<return type="int" enum="Error" />
+			<param index="0" name="encoder" type="String" />
+			<param index="1" name="decoder" type="String" />
+			<param index="2" name="tokens" type="String" />
+			<param index="3" name="language" type="String" default="&quot;&quot;" />
+			<param index="4" name="task" type="String" default="&quot;transcribe&quot;" />
+			<description>
+				Validates and loads an offline Whisper ASR model.
+			</description>
+		</method>
+		<method name="load_online_transducer">
+			<return type="int" enum="Error" />
+			<param index="0" name="encoder" type="String" />
+			<param index="1" name="decoder" type="String" />
+			<param index="2" name="joiner" type="String" />
+			<param index="3" name="tokens" type="String" />
+			<param index="4" name="enable_endpoint" type="bool" default="true" />
+			<description>
+				Validates and loads an online/streaming Transducer ASR model and creates an initial stream.
+			</description>
+		</method>
+		<method name="reset_stream">
+			<return type="void" />
+			<description>
+				Resets the active online recognition stream after an endpoint.
+			</description>
+		</method>
+		<method name="transcribe">
+			<return type="Dictionary" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="sample_rate" type="int" default="16000" />
+			<description>
+				Synchronously transcribes mono float32 PCM samples using the loaded offline recognizer.
+			</description>
+		</method>
+		<method name="transcribe_async">
+			<return type="int" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="sample_rate" type="int" default="16000" />
+			<description>
+				Queues asynchronous offline transcription and returns a request ID (or -1 on failure).
+			</description>
+		</method>
+		<method name="transcribe_wav">
+			<return type="Dictionary" />
+			<param index="0" name="stream" type="AudioStreamWAV" />
+			<description>
+				Decodes an [AudioStreamWAV] and synchronously transcribes it using the loaded offline recognizer.
+			</description>
+		</method>
+		<method name="unload_model">
+			<return type="void" />
+			<description>
+				Stops the worker thread and releases loaded native ASR recognizers and streams.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="debug_mode" type="bool" setter="set_debug_mode" getter="get_debug_mode" default="false">
+			Enables verbose native SherpaOnnx debug logging.
+		</member>
+		<member name="decoding_method" type="String" setter="set_decoding_method" getter="get_decoding_method" default="&quot;greedy_search&quot;">
+			Decoding strategy (e.g. [code]greedy_search[/code] or [code]modified_beam_search[/code]).
+		</member>
+		<member name="num_threads" type="int" setter="set_num_threads" getter="get_num_threads" default="0">
+			Number of inference threads (0 selects an automatic default).
+		</member>
+		<member name="provider" type="int" setter="set_provider" getter="get_provider" enum="SherpaOnnx.Provider" default="0">
+			Execution provider used for ONNX Runtime inference.
+		</member>
+		<member name="sample_rate" type="int" setter="set_sample_rate" getter="get_sample_rate" default="16000">
+			Expected input sample rate in Hz.
+		</member>
+	</members>
+	<signals>
+		<signal name="transcription_completed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="result" type="Dictionary" />
+			<description>
+				Emitted when [method transcribe_async] completes.
+			</description>
+		</signal>
+		<signal name="transcription_failed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="error" type="String" />
+			<description>
+				Emitted when [method transcribe_async] fails.
+			</description>
+		</signal>
+	</signals>
+</class>

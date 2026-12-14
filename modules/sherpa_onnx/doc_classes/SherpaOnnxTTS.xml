@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SherpaOnnxTTS" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Neural text-to-speech node powered by SherpaOnnx.
+	</brief_description>
+	<description>
+		Generates speech audio from text using local ONNX TTS models (Kokoro, VITS, Matcha) in synchronous, asynchronous, or chunked streaming modes.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel_generation">
+			<return type="void" />
+			<description>
+				Cancels pending and in-flight asynchronous or streaming TTS requests.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the last error message from model loading or generation.
+			</description>
+		</method>
+		<method name="get_optimal_thread_count" qualifiers="static">
+			<return type="int" />
+			<description>
+				Returns a recommended CPU thread count for TTS inference on the current machine.
+			</description>
+		</method>
+		<method name="get_sample_rate" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the output sample rate of the loaded TTS model in Hz, or 0 if no model is loaded.
+			</description>
+		</method>
+		<method name="get_speaker_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of speakers supported by the loaded TTS model, or 0 if no model is loaded.
+			</description>
+		</method>
+		<method name="is_generating" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while asynchronous or streaming speech generation is active.
+			</description>
+		</method>
+		<method name="is_model_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a TTS model is currently loaded.
+			</description>
+		</method>
+		<method name="load_kokoro_model">
+			<return type="int" enum="Error" />
+			<param index="0" name="model" type="String" />
+			<param index="1" name="voices" type="String" />
+			<param index="2" name="tokens" type="String" />
+			<param index="3" name="data_dir" type="String" default="&quot;&quot;" />
+			<param index="4" name="lexicon" type="String" default="&quot;&quot;" />
+			<param index="5" name="dict_dir" type="String" default="&quot;&quot;" />
+			<param index="6" name="lang" type="String" default="&quot;&quot;" />
+			<description>
+				Validates and loads a Kokoro TTS model from the OS filesystem.
+			</description>
+		</method>
+		<method name="load_matcha_model">
+			<return type="int" enum="Error" />
+			<param index="0" name="acoustic_model" type="String" />
+			<param index="1" name="vocoder" type="String" />
+			<param index="2" name="tokens" type="String" />
+			<param index="3" name="data_dir" type="String" default="&quot;&quot;" />
+			<param index="4" name="lexicon" type="String" default="&quot;&quot;" />
+			<param index="5" name="dict_dir" type="String" default="&quot;&quot;" />
+			<description>
+				Validates and loads a Matcha TTS model from the OS filesystem.
+			</description>
+		</method>
+		<method name="load_vits_model">
+			<return type="int" enum="Error" />
+			<param index="0" name="model" type="String" />
+			<param index="1" name="tokens" type="String" />
+			<param index="2" name="data_dir" type="String" default="&quot;&quot;" />
+			<param index="3" name="lexicon" type="String" default="&quot;&quot;" />
+			<param index="4" name="dict_dir" type="String" default="&quot;&quot;" />
+			<description>
+				Validates and loads a VITS TTS model from the OS filesystem.
+			</description>
+		</method>
+		<method name="speak">
+			<return type="AudioStreamWAV" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Synchronously generates speech for [param text] and returns a 16-bit mono [AudioStreamWAV].
+			</description>
+		</method>
+		<method name="speak_async">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Queues asynchronous speech generation on a worker thread and returns a request ID (or -1 on failure). Emits [signal generation_completed] or [signal generation_failed].
+			</description>
+		</method>
+		<method name="speak_pcm">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Synchronously generates mono float32 PCM samples for [param text].
+			</description>
+		</method>
+		<method name="speak_streaming">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Splits [param text] into sentence chunks and generates them asynchronously, emitting [signal chunk_ready] for each chunk and [signal stream_completed] at the end.
+			</description>
+		</method>
+		<method name="split_into_chunks" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Splits [param text] into sentence chunks for low-latency streaming synthesis.
+			</description>
+		</method>
+		<method name="unload_model">
+			<return type="void" />
+			<description>
+				Stops the worker thread and releases the loaded native TTS model.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="debug_mode" type="bool" setter="set_debug_mode" getter="get_debug_mode" default="false">
+			Enables verbose native SherpaOnnx debug logging.
+		</member>
+		<member name="max_sentences" type="int" setter="set_max_sentences" getter="get_max_sentences" default="2">
+			Maximum sentences batched per native generation call.
+		</member>
+		<member name="num_threads" type="int" setter="set_num_threads" getter="get_num_threads" default="0">
+			Number of inference threads (0 selects [method get_optimal_thread_count]).
+		</member>
+		<member name="provider" type="int" setter="set_provider" getter="get_provider" enum="SherpaOnnx.Provider" default="0">
+			Execution provider used for ONNX Runtime inference.
+		</member>
+		<member name="speaker_id" type="int" setter="set_speaker_id" getter="get_speaker_id" default="0">
+			Selected speaker/voice index.
+		</member>
+		<member name="speed" type="float" setter="set_speed" getter="get_speed" default="1.0">
+			Speech synthesis speed multiplier.
+		</member>
+	</members>
+	<signals>
+		<signal name="chunk_ready">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="chunk_index" type="int" />
+			<param index="2" name="total_chunks" type="int" />
+			<param index="3" name="audio" type="AudioStreamWAV" />
+			<description>
+				Emitted when a streaming sentence chunk finishes generating.
+			</description>
+		</signal>
+		<signal name="generation_cancelled">
+			<param index="0" name="request_id" type="int" />
+			<description>
+				Emitted when [method cancel_generation] cancels active work.
+			</description>
+		</signal>
+		<signal name="generation_completed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="audio" type="AudioStreamWAV" />
+			<description>
+				Emitted when [method speak_async] finishes generating audio.
+			</description>
+		</signal>
+		<signal name="generation_failed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="error" type="String" />
+			<description>
+				Emitted when asynchronous or streaming generation fails.
+			</description>
+		</signal>
+		<signal name="generation_started">
+			<param index="0" name="request_id" type="int" />
+			<description>
+				Emitted when an async or streaming TTS request is queued.
+			</description>
+		</signal>
+		<signal name="model_loaded">
+			<description>
+				Emitted when a TTS model finishes loading.
+			</description>
+		</signal>
+		<signal name="speech_generated">
+			<param index="0" name="audio" type="AudioStreamWAV" />
+			<description>
+				Emitted after synchronous [method speak] produces audio.
+			</description>
+		</signal>
+		<signal name="stream_completed">
+			<param index="0" name="request_id" type="int" />
+			<description>
+				Emitted after the final chunk of a [method speak_streaming] request completes.
+			</description>
+		</signal>
+	</signals>
+</class>
