@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include <thirdparty/sherpa-onnx/include/sherpa-onnx/c-api/c-api.h>
-
 #include "core/error/error_list.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
 #include "core/variant/dictionary.h"
+
+#include <thirdparty/sherpa-onnx/include/sherpa-onnx/c-api/c-api.h>
 
 #include <atomic>
 
