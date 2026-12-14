@@ -45,7 +45,7 @@ public:
 	static Dictionary build_shutdown_ready(const String &p_game);
 
 	// Server -> Client (Neuro Game API v1)
-	static Dictionary build_action_invoke(const String &p_id, const String &p_name, const Variant &p_data = Dictionary(), bool p_encode_data_as_json_string = true);
+	static Dictionary build_action_invoke(const String &p_id, const String &p_name, const Variant &p_data = Variant(), bool p_encode_data_as_json_string = true);
 	static Dictionary build_reregister_all();
 	static Dictionary build_shutdown_graceful(bool p_wants_shutdown);
 	static Dictionary build_character_metadata(const String &p_character_id, const String &p_display_name);

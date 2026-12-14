@@ -187,7 +187,7 @@ void AIControllerProtocol::_bind_methods() {
 	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_speech_ended", "game"), &AIControllerProtocol::build_speech_ended);
 	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_shutdown_ready", "game"), &AIControllerProtocol::build_shutdown_ready);
 
-	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_action_invoke", "id", "name", "data", "encode_data_as_json_string"), &AIControllerProtocol::build_action_invoke, DEFVAL(Dictionary()), DEFVAL(true));
+	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_action_invoke", "id", "name", "data", "encode_data_as_json_string"), &AIControllerProtocol::build_action_invoke, DEFVAL(Variant()), DEFVAL(true));
 	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_reregister_all"), &AIControllerProtocol::build_reregister_all);
 	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_shutdown_graceful", "wants_shutdown"), &AIControllerProtocol::build_shutdown_graceful);
 	ClassDB::bind_static_method("AIControllerProtocol", D_METHOD("build_character_metadata", "character_id", "display_name"), &AIControllerProtocol::build_character_metadata);
