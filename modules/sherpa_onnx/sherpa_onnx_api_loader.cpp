@@ -106,6 +106,19 @@ bool check_elf_header(const PackedByteArray &p_buf, bool p_check_host_arch, Stri
 			r_error = vformat("ELF architecture mismatch: expected 64-bit aarch64, found class=%d machine=%d.", elf_class, machine);
 			return false;
 		}
+#elif defined(__arm__)
+		if (elf_class != 1 || machine != 40) {
+			r_error = vformat("ELF architecture mismatch: expected 32-bit arm, found class=%d machine=%d.", elf_class, machine);
+			return false;
+		}
+#elif defined(__i386__)
+		if (elf_class != 1 || machine != 3) {
+			r_error = vformat("ELF architecture mismatch: expected 32-bit x86, found class=%d machine=%d.", elf_class, machine);
+			return false;
+		}
+#else
+		(void)elf_class;
+		(void)machine;
 #endif
 	}
 	return true;
