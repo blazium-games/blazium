@@ -901,7 +901,14 @@ bool JustAMCPAgentPolicy::before_execute(const String &p_tool_name, const Dictio
 		}
 
 		if (!replay_now) {
-			if (g_applying_queue || _control_tool(name)) {
+			String effective_name = name;
+			if (name == "call_toolset" || name == "execute_tool") {
+				const String inner = _internal_name(String(p_args.get("tool_name", "")));
+				if (!inner.is_empty()) {
+					effective_name = inner;
+				}
+			}
+			if (g_applying_queue || _control_tool(effective_name)) {
 				return false;
 			}
 			if (_session_closed(session_id)) {
@@ -909,14 +916,14 @@ bool JustAMCPAgentPolicy::before_execute(const String &p_tool_name, const Dictio
 				return true;
 			}
 
-			const bool read = _read_tool(name);
-			const bool is_eval_tool = (name == "eval_expression" || name == "execute_gdscript_snippet" || name == "runtime_execute_gdscript" || name == "runtime_eval" || name == "debug_eval" || name == "remote_control_eval");
+			const bool read = _read_tool(effective_name);
+			const bool is_eval_tool = (effective_name == "eval_expression" || effective_name == "execute_gdscript_snippet" || effective_name == "runtime_execute_gdscript" || effective_name == "runtime_eval" || effective_name == "debug_eval" || effective_name == "remote_control_eval");
 			if (is_eval_tool && !allow_eval()) {
 				r_early = _err("denied: eval tools are disabled by policy (blazium/justamcp/allow_eval=false)");
 				r_early["error_category"] = "denied";
 				return true;
 			}
-			const bool is_quit_tool = (name == "runtime_quit" || name == "editor_quit");
+			const bool is_quit_tool = (effective_name == "runtime_quit" || effective_name == "editor_quit");
 			if (is_quit_tool && !allow_quit()) {
 				r_early = _err("denied: quit tools are disabled by policy (blazium/justamcp/allow_quit=false)");
 				r_early["error_category"] = "denied";
@@ -1144,10 +1151,17 @@ Dictionary JustAMCPAgentPolicy::after_execute(const String &p_tool_name, const D
 				count_bytes = true;
 			} else {
 				const bool failed = _failed(p_result);
-				if (!failed && _read_tool(name)) {
+				String effective_name = name;
+				if (name == "call_toolset" || name == "execute_tool") {
+					const String inner = _internal_name(String(p_args.get("tool_name", "")));
+					if (!inner.is_empty()) {
+						effective_name = inner;
+					}
+				}
+				if (!failed && _read_tool(effective_name)) {
 					session.has_read = true;
 				}
-				if (!failed && !_read_tool(name) && !_control_tool(name)) {
+				if (!failed && !_read_tool(effective_name) && !_control_tool(effective_name)) {
 					if (name != "checkpoint") {
 						g_git_head_valid = false;
 					}

@@ -45,6 +45,7 @@
 
 #ifdef MODULE_JUSTAMCP_ENABLED
 #include "modules/justamcp/justamcp_server.h"
+#include "modules/justamcp/tools/justamcp_settings_resolver.h"
 #include "modules/justamcp/tools/justamcp_tool_executor.h"
 #endif
 
@@ -52,6 +53,31 @@ void JustAACPClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_json_rpc_message", "msg"), &JustAACPClient::_on_json_rpc_message);
 	ClassDB::bind_method(D_METHOD("_on_stderr_line", "line"), &JustAACPClient::_on_stderr_line);
 	ClassDB::bind_method(D_METHOD("_on_process_disconnected", "reason"), &JustAACPClient::_on_process_disconnected);
+
+	ClassDB::bind_method(D_METHOD("start_agent", "command", "args", "workspace_root"), &JustAACPClient::start_agent);
+	ClassDB::bind_method(D_METHOD("stop_agent"), &JustAACPClient::stop_agent);
+	ClassDB::bind_method(D_METHOD("is_connected_to_agent"), &JustAACPClient::is_connected_to_agent);
+	ClassDB::bind_method(D_METHOD("is_initialized"), &JustAACPClient::is_initialized);
+	ClassDB::bind_method(D_METHOD("get_session_id"), &JustAACPClient::get_session_id);
+	ClassDB::bind_method(D_METHOD("get_current_mode"), &JustAACPClient::get_current_mode);
+	ClassDB::bind_method(D_METHOD("get_available_commands"), &JustAACPClient::get_available_commands);
+	ClassDB::bind_method(D_METHOD("get_config_options"), &JustAACPClient::get_config_options);
+	ClassDB::bind_method(D_METHOD("set_workspace_root", "root"), &JustAACPClient::set_workspace_root);
+	ClassDB::bind_method(D_METHOD("get_workspace_root"), &JustAACPClient::get_workspace_root);
+	ClassDB::bind_method(D_METHOD("send_initialize"), &JustAACPClient::send_initialize);
+	ClassDB::bind_method(D_METHOD("send_session_new", "cwd"), &JustAACPClient::send_session_new, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("send_session_load", "session_id", "cwd"), &JustAACPClient::send_session_load, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("send_session_list"), &JustAACPClient::send_session_list);
+	ClassDB::bind_method(D_METHOD("send_session_prompt", "text"), &JustAACPClient::send_session_prompt);
+	ClassDB::bind_method(D_METHOD("send_session_cancel"), &JustAACPClient::send_session_cancel);
+	ClassDB::bind_method(D_METHOD("send_session_set_mode", "mode_id"), &JustAACPClient::send_session_set_mode);
+	ClassDB::bind_method(D_METHOD("send_session_set_config_option", "config_id", "value"), &JustAACPClient::send_session_set_config_option);
+	ClassDB::bind_method(D_METHOD("respond_permission", "request_id", "outcome", "option_id"), &JustAACPClient::respond_permission, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("respond_elicitation", "request_id", "action", "content"), &JustAACPClient::respond_elicitation, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("build_session_new_params", "cwd"), &JustAACPClient::build_session_new_params);
+	ClassDB::bind_method(D_METHOD("handle_incoming_message", "msg"), &JustAACPClient::handle_incoming_message);
+	ClassDB::bind_method(D_METHOD("set_capture_outbound_for_tests", "enable"), &JustAACPClient::set_capture_outbound_for_tests);
+	ClassDB::bind_method(D_METHOD("take_test_outbound_messages"), &JustAACPClient::take_test_outbound_messages);
 
 	ADD_SIGNAL(MethodInfo("connected"));
 	ADD_SIGNAL(MethodInfo("initialized", PropertyInfo(Variant::DICTIONARY, "info")));
@@ -295,24 +321,52 @@ Dictionary JustAACPClient::build_session_new_params(const String &p_cwd) const {
 
 	Array mcp_servers;
 
-	// Inject live Blazium Editor JustAMCP Streamable HTTP server when active.
+	// Inject live Blazium Editor JustAMCP Streamable HTTP server only when actively running.
+	Array cli_env;
 #ifdef MODULE_JUSTAMCP_ENABLED
-	if (JustAMCPServer *srv = JustAMCPServer::get_singleton()) {
-		const int port = srv->get_listening_port() > 0 ? srv->get_listening_port() : 6506;
+	if (JustAMCPServer *srv = JustAMCPServer::get_singleton(); srv && srv->is_server_started() && srv->get_listening_port() > 0) {
+		const int port = srv->get_listening_port();
+		const String mcp_url = vformat("http://127.0.0.1:%d/mcp", port);
 		Dictionary http_srv;
 		http_srv["type"] = "http";
 		http_srv["name"] = "blazium-editor-mcp";
-		http_srv["url"] = vformat("http://127.0.0.1:%d/mcp", port);
+		http_srv["url"] = mcp_url;
+
+		Array headers;
+		const bool oauth_enabled = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/oauth_enabled", false);
+		const String client_id = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_id");
+		const String client_secret = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_secret");
 		const String bearer = JustAMCPToolExecutor::instance_bearer();
-		if (!bearer.is_empty()) {
-			Array headers;
+		if (oauth_enabled && !client_id.is_empty() && !client_secret.is_empty()) {
+			Dictionary cid_hdr;
+			cid_hdr["name"] = "X-Client-Id";
+			cid_hdr["value"] = client_id;
+			headers.push_back(cid_hdr);
+			Dictionary sec_hdr;
+			sec_hdr["name"] = "X-Client-Secret";
+			sec_hdr["value"] = client_secret;
+			headers.push_back(sec_hdr);
+		} else if (!bearer.is_empty()) {
 			Dictionary auth;
 			auth["name"] = "Authorization";
 			auth["value"] = "Bearer " + bearer;
 			headers.push_back(auth);
+		}
+		if (!headers.is_empty()) {
 			http_srv["headers"] = headers;
 		}
 		mcp_servers.push_back(http_srv);
+
+		Dictionary url_env;
+		url_env["name"] = "BLAZIUM_MCP_URL";
+		url_env["value"] = mcp_url;
+		cli_env.push_back(url_env);
+		if (!bearer.is_empty()) {
+			Dictionary tok_env;
+			tok_env["name"] = "BLAZIUM_MCP_TOKEN";
+			tok_env["value"] = bearer;
+			cli_env.push_back(tok_env);
+		}
 	}
 #endif
 
@@ -327,7 +381,7 @@ Dictionary JustAACPClient::build_session_new_params(const String &p_cwd) const {
 	Array cli_args;
 	cli_args.push_back("mcp");
 	cli_srv["args"] = cli_args;
-	cli_srv["env"] = Array();
+	cli_srv["env"] = cli_env;
 	mcp_servers.push_back(cli_srv);
 
 	params["mcpServers"] = mcp_servers;

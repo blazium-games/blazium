@@ -123,6 +123,7 @@ private:
 		Dictionary schema;
 		String mode;
 		uint64_t created_usec = 0;
+		MCPToolQueueEntry *held_entry = nullptr;
 	};
 	HashMap<String, PendingElicitation> pending_elicitations;
 	mutable Mutex pending_elicitation_mutex;
@@ -178,13 +179,15 @@ private:
 	void _process_pending_tools();
 	void _schedule_process_pending_tools();
 	void _on_pending_tools_process_frame();
-	bool pending_tools_drain_scheduled = false;
+	std::atomic<bool> pending_tools_drain_scheduled{ false };
 	void _fail_and_remove_task_dispatch_entry(MCPToolQueueEntry *p_entry);
 	void _publish_unrouted_stateless_result(MCPToolQueueEntry *p_entry);
 	void _complete_tool_entry(MCPToolQueueEntry *p_entry, const Dictionary &p_rpc_result);
 	void _complete_current_tool_request(const Dictionary &p_rpc_result);
 	void _complete_task_tool_entry(MCPToolQueueEntry *p_entry, bool p_success, const Variant &p_result, const String &p_error);
+	static String _make_tombstone_key(const String &p_session_id, const Variant &p_request_id);
 	void _insert_tool_result_tombstone(const String &p_tombstone_key);
+	void _erase_tool_result_tombstone(const String &p_tombstone_key);
 	bool _has_tool_result_tombstone(const String &p_tombstone_key) const;
 	void _enforce_in_flight_cancel_deadline(const Variant &p_request_id);
 	void _deferred_complete_tool_dict(const Variant &p_request_id, const Dictionary &p_result);
@@ -210,6 +213,9 @@ protected:
 	void _notification(int p_what);
 
 public:
+#ifdef TOOLS_ENABLED
+	void disconnect_headless_tool_executor();
+#endif
 	void send_tool_result(const Variant &p_request_id, bool p_success, const Variant &p_result = Variant(), const String &p_error = "");
 	void send_elicitation_request(const String &p_request_id, const String &p_mode, const String &p_message, const Variant &p_url_or_schema);
 	void send_url_elicitation_error(const String &p_request_id, const String &p_elicitation_id, const String &p_url, const String &p_message);

@@ -129,13 +129,34 @@ void HTTPServer::_clear_client(int p_client_id) {
 	}
 
 	ClientConnection &client = clients[p_client_id];
+	int sse_id = (client.is_sse && client.sse_connection_id > 0) ? client.sse_connection_id : 0;
+	client.is_sse = false;
+	client.sse_connection_id = 0;
 
-	// If this was an SSE connection, close it
-	if (client.is_sse && client.sse_connection_id > 0) {
-		close_sse_connection(client.sse_connection_id);
+	if (client.tcp.is_valid()) {
+		client.tcp->disconnect_from_host();
 	}
 
 	clients.erase(p_client_id);
+
+	// If this was an SSE connection, clean up the SSE map entry.
+	if (sse_id > 0) {
+		bool existed = false;
+		{
+			MutexLock sse_lk(sse_lock);
+			if (sse_connections.has(sse_id)) {
+				Ref<SSEConnection> conn = sse_connections[sse_id];
+				if (conn.is_valid()) {
+					conn->close_connection();
+				}
+				sse_connections.erase(sse_id);
+				existed = true;
+			}
+		}
+		if (existed) {
+			emit_signal("sse_connection_closed", sse_id);
+		}
+	}
 }
 
 void HTTPServer::_poll() {
@@ -170,14 +191,37 @@ void HTTPServer::_poll() {
 		}
 	}
 
+	// Snapshot client IDs before polling so _clear_client() cannot invalidate iteration.
+	Vector<int> client_ids;
+	client_ids.resize(clients.size());
+	int idx = 0;
+	for (const KeyValue<int, ClientConnection> &E : clients) {
+		client_ids.write[idx++] = E.key;
+	}
+
 	// Poll existing clients
 	List<int> clients_to_remove;
-	for (KeyValue<int, ClientConnection> &E : clients) {
-		_poll_client(E.key, E.value);
-
-		// Check timeout (10 seconds for regular requests). Held async clients and SSE wait longer.
-		if (!E.value.is_sse && !E.value.is_held && OS::get_singleton()->get_ticks_usec() - E.value.time > 10000000) {
-			clients_to_remove.push_back(E.key);
+	const uint64_t now_usec = OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0;
+	for (int i = 0; i < client_ids.size(); i++) {
+		const int cid = client_ids[i];
+		if (!clients.has(cid)) {
+			continue;
+		}
+		ClientConnection &client = clients[cid];
+		_poll_client(cid, client);
+		if (!clients.has(cid)) {
+			continue;
+		}
+		ClientConnection &after = clients[cid];
+		// Check timeout (10s for regular requests, 120s for held async requests).
+		if (!after.is_sse) {
+			const uint64_t elapsed = now_usec - after.time;
+			if (!after.is_held && elapsed > 10000000) {
+				clients_to_remove.push_back(cid);
+			} else if (after.is_held && elapsed > HELD_CLIENT_TIMEOUT_USEC) {
+				_send_error(cid, after, 504, "Gateway Timeout");
+				clients_to_remove.push_back(cid);
+			}
 		}
 	}
 
@@ -194,16 +238,27 @@ void HTTPServer::_poll() {
 void HTTPServer::_pump_sse_keepalives(uint64_t p_now_usec) {
 	// Stay under the ~30s idle reset clients see on subscriptions/listen.
 	const uint64_t interval_usec = 15000000;
-	for (KeyValue<int, ClientConnection> &E : clients) {
-		ClientConnection &client = E.value;
+	Vector<int> client_ids;
+	client_ids.resize(clients.size());
+	int idx = 0;
+	for (const KeyValue<int, ClientConnection> &E : clients) {
+		client_ids.write[idx++] = E.key;
+	}
+	for (int i = 0; i < client_ids.size(); i++) {
+		const int cid = client_ids[i];
+		if (!clients.has(cid)) {
+			continue;
+		}
+		ClientConnection &client = clients[cid];
 		if (!client.is_sse || client.sse_connection_id <= 0) {
 			continue;
 		}
 		if (client.last_sse_keepalive_usec != 0 && p_now_usec - client.last_sse_keepalive_usec < interval_usec) {
 			continue;
 		}
-		send_sse_comment(client.sse_connection_id, "keepalive");
+		const int sse_id = client.sse_connection_id;
 		client.last_sse_keepalive_usec = p_now_usec;
+		send_sse_comment(sse_id, "keepalive");
 #ifdef TESTS_ENABLED
 		test_sse_keepalive_sends++;
 #endif
@@ -296,7 +351,13 @@ void HTTPServer::_poll_client(int p_client_id, ClientConnection &p_client) {
 				Vector<String> lines = header_str.split("\r\n");
 				bool saw_content_length = false;
 				for (int j = 1; j < lines.size(); j++) {
-					if (lines[j].to_lower().begins_with("content-length:")) {
+					String lower_line = lines[j].to_lower();
+					if (lower_line.begins_with("transfer-encoding:") && lower_line.contains("chunked")) {
+						_send_error(p_client_id, p_client, 501, "Not Implemented");
+						_clear_client(p_client_id);
+						return;
+					}
+					if (lower_line.begins_with("content-length:")) {
 						if (saw_content_length) {
 							_send_error(p_client_id, p_client, 400, "Bad Request");
 							_clear_client(p_client_id);
@@ -420,8 +481,8 @@ bool HTTPServer::_match_route(const String &p_pattern, const String &p_path, Dic
 }
 
 void HTTPServer::_dispatch_request(int p_client_id, ClientConnection &p_client, Ref<HTTPRequestContext> p_context) {
-	// Debug print for all incoming raw requests
-	print_line("HTTPServer Trace: " + p_context->get_method() + " " + p_context->get_raw_path());
+	// Debug print for all incoming raw requests (verbose-only so it never floods engine logs / MCP SSE streams).
+	print_verbose("HTTPServer Trace: " + p_context->get_method() + " " + p_context->get_raw_path());
 
 	// Find matching route
 	Route *matched_route = nullptr;
@@ -524,7 +585,7 @@ void HTTPServer::_send_response(int p_client_id, ClientConnection &p_client, Ref
 	if (cors_enabled) {
 		response_str += "Access-Control-Allow-Origin: " + cors_origin + "\r\n";
 		response_str += "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD\r\n";
-		response_str += "Access-Control-Allow-Headers: Content-Type, Authorization, MCP-Session-Id, MCP-Protocol-Version, Last-Event-ID, Accept\r\n";
+		response_str += "Access-Control-Allow-Headers: Content-Type, Authorization, X-Client-Id, X-Client-Secret, MCP-Session-Id, MCP-Protocol-Version, Last-Event-ID, Accept\r\n";
 	}
 
 	// Add custom headers
@@ -638,6 +699,10 @@ String HTTPServer::_get_status_text(int p_code) const {
 			return "Not Found";
 		case 405:
 			return "Method Not Allowed";
+		case 409:
+			return "Conflict";
+		case 411:
+			return "Length Required";
 		case 413:
 			return "Request Entity Too Large";
 		case 431:
@@ -648,6 +713,8 @@ String HTTPServer::_get_status_text(int p_code) const {
 			return "Not Implemented";
 		case 503:
 			return "Service Unavailable";
+		case 504:
+			return "Gateway Timeout";
 		default:
 			return "Unknown";
 	}
@@ -801,14 +868,15 @@ bool HTTPServer::is_directory_listing_enabled() const {
 }
 
 Error HTTPServer::send_sse_event(int p_connection_id, const String &p_event, const String &p_data, const String &p_event_id) {
-	MutexLock lock(sse_lock);
-
-	if (!sse_connections.has(p_connection_id)) {
-		return ERR_DOES_NOT_EXIST;
+	Error err = OK;
+	{
+		MutexLock lock(sse_lock);
+		if (!sse_connections.has(p_connection_id)) {
+			return ERR_DOES_NOT_EXIST;
+		}
+		Ref<SSEConnection> conn = sse_connections[p_connection_id];
+		err = conn->send_event(p_event, p_data, p_event_id);
 	}
-
-	Ref<SSEConnection> conn = sse_connections[p_connection_id];
-	Error err = conn->send_event(p_event, p_data, p_event_id);
 
 	if (err != OK) {
 		close_sse_connection(p_connection_id);
@@ -822,16 +890,18 @@ Error HTTPServer::send_sse_data(int p_connection_id, const String &p_data) {
 }
 
 Error HTTPServer::send_sse_retry(int p_connection_id, int p_retry_ms) {
-	MutexLock lock(sse_lock);
-
-	if (!sse_connections.has(p_connection_id)) {
-		return ERR_DOES_NOT_EXIST;
+	Error err = OK;
+	{
+		MutexLock lock(sse_lock);
+		if (!sse_connections.has(p_connection_id)) {
+			return ERR_DOES_NOT_EXIST;
+		}
+		Ref<SSEConnection> conn = sse_connections[p_connection_id];
+		String message = "retry: " + itos(MAX(0, p_retry_ms)) + "\r\n\r\n";
+		CharString cs = message.utf8();
+		err = conn->get_peer()->put_data((const uint8_t *)cs.get_data(), cs.size() - 1);
 	}
 
-	Ref<SSEConnection> conn = sse_connections[p_connection_id];
-	String message = "retry: " + itos(MAX(0, p_retry_ms)) + "\r\n\r\n";
-	CharString cs = message.utf8();
-	Error err = conn->get_peer()->put_data((const uint8_t *)cs.get_data(), cs.size() - 1);
 	if (err != OK) {
 		close_sse_connection(p_connection_id);
 	}
@@ -839,20 +909,22 @@ Error HTTPServer::send_sse_retry(int p_connection_id, int p_retry_ms) {
 }
 
 Error HTTPServer::send_sse_comment(int p_connection_id, const String &p_comment) {
-	MutexLock lock(sse_lock);
-
-	if (!sse_connections.has(p_connection_id)) {
-		return ERR_DOES_NOT_EXIST;
+	Error err = OK;
+	{
+		MutexLock lock(sse_lock);
+		if (!sse_connections.has(p_connection_id)) {
+			return ERR_DOES_NOT_EXIST;
+		}
+		Ref<SSEConnection> conn = sse_connections[p_connection_id];
+		String message = ":";
+		if (!p_comment.is_empty()) {
+			message += " " + p_comment;
+		}
+		message += "\r\n\r\n";
+		CharString cs = message.utf8();
+		err = conn->get_peer()->put_data((const uint8_t *)cs.get_data(), cs.size() - 1);
 	}
 
-	Ref<SSEConnection> conn = sse_connections[p_connection_id];
-	String message = ":";
-	if (!p_comment.is_empty()) {
-		message += " " + p_comment;
-	}
-	message += "\r\n\r\n";
-	CharString cs = message.utf8();
-	Error err = conn->get_peer()->put_data((const uint8_t *)cs.get_data(), cs.size() - 1);
 	if (err != OK) {
 		close_sse_connection(p_connection_id);
 	}
@@ -860,17 +932,44 @@ Error HTTPServer::send_sse_comment(int p_connection_id, const String &p_comment)
 }
 
 void HTTPServer::close_sse_connection(int p_connection_id) {
-	MutexLock lock(sse_lock);
+	bool existed = false;
+	{
+		// Strict lock order: server_lock -> sse_lock (matches _poll -> _clear_client).
+		MutexLock srv_lk(server_lock);
+		{
+			MutexLock sse_lk(sse_lock);
+			if (sse_connections.has(p_connection_id)) {
+				Ref<SSEConnection> conn = sse_connections[p_connection_id];
+				if (conn.is_valid()) {
+					conn->close_connection();
+				}
+				sse_connections.erase(p_connection_id);
+				existed = true;
+			}
+		}
 
-	if (!sse_connections.has(p_connection_id)) {
-		return;
+		// Disconnect and remove the owning TCP ClientConnection so HTTP clients observe clean EOF.
+		int matched_client_id = -1;
+		for (KeyValue<int, ClientConnection> &E : clients) {
+			if (E.value.is_sse && E.value.sse_connection_id == p_connection_id) {
+				matched_client_id = E.key;
+				break;
+			}
+		}
+		if (matched_client_id != -1) {
+			ClientConnection &client = clients[matched_client_id];
+			client.is_sse = false;
+			client.sse_connection_id = 0;
+			if (client.tcp.is_valid()) {
+				client.tcp->disconnect_from_host();
+			}
+			clients.erase(matched_client_id);
+		}
 	}
 
-	Ref<SSEConnection> conn = sse_connections[p_connection_id];
-	conn->close_connection();
-	sse_connections.erase(p_connection_id);
-
-	emit_signal("sse_connection_closed", p_connection_id);
+	if (existed) {
+		emit_signal("sse_connection_closed", p_connection_id);
+	}
 }
 
 Array HTTPServer::get_active_sse_connections() const {
@@ -1002,6 +1101,11 @@ int HTTPServer::test_pump_sse_keepalive_once(int p_connection_id, uint64_t p_las
 	const int sent = test_sse_keepalive_sends - before;
 	clients.erase(client_id);
 	return sent;
+}
+
+int HTTPServer::test_get_client_count() const {
+	MutexLock lock(server_lock);
+	return clients.size();
 }
 #endif
 

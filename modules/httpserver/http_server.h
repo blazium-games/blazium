@@ -158,6 +158,7 @@ public:
 
 	static constexpr int MAX_CONCURRENT_CLIENTS = 32;
 	static constexpr int MAX_HEADER_BYTES = 8192;
+	static constexpr uint64_t HELD_CLIENT_TIMEOUT_USEC = 120000000;
 
 	static bool accept_another_client(int p_current_clients);
 	// Returns the header length, -1 when more bytes are required, or -2 when the cap is exceeded.
@@ -172,6 +173,7 @@ public:
 
 #ifdef TESTS_ENABLED
 	int test_pump_sse_keepalive_once(int p_connection_id, uint64_t p_last_keepalive_usec, uint64_t p_now_usec);
+	int test_get_client_count() const;
 #endif
 
 	HTTPServer();

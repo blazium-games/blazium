@@ -67,6 +67,8 @@ struct MCPToolQueueEntry {
 	Dictionary args;
 #if defined(MODULE_HTTPSERVER_ENABLED)
 	Ref<HTTPResponse> stateless_response;
+	Ref<HTTPResponse> held_http_response;
+	int held_client_id = -1;
 	Semaphore done_semaphore;
 #endif
 	Dictionary rpc_result;

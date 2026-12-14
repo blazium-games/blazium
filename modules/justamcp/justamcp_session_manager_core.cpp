@@ -158,7 +158,11 @@ bool MCPSessionManager::_register_stream(MCPSession &p_session, int p_connection
 	p_session.streams.insert(stream.stream_id, stream);
 	p_session.connection_to_stream.insert(p_connection_id, stream.stream_id);
 	connection_to_session.insert(p_connection_id, p_session.session_id);
-	all_sse_connection_ids.insert(p_connection_id);
+	// Single-request POST SSE streams carry only that request's own events/result,
+	// never unsolicited global broadcasts (e.g. engine log forwarding).
+	if (!p_is_post_stream) {
+		all_sse_connection_ids.insert(p_connection_id);
+	}
 	p_session.last_registered_connection_id = p_connection_id;
 	r_stream = p_session.streams.getptr(stream.stream_id);
 	return r_stream != nullptr;

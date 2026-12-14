@@ -717,9 +717,13 @@ void Main::print_help(const char *p_binary) {
 #ifdef MODULE_JUSTAMCP_ENABLED
 	print_help_title("JustAMCP Options");
 	print_help_option("--enable-mcp", "Force start the embedded JustAMCP server alongside the process.\n");
-	print_help_option("--mcp-port <port>", "Bind the JustAMCP server to a specific local port.\n");
-	print_help_option("--mcp-client-id <id>", "Force override the MCP OAuth Client ID dynamically.\n");
-	print_help_option("--mcp-client-secret <secret>", "Force override the MCP OAuth Client Secret dynamically.\n");
+	print_help_option("--enable-mcp-game-control", "Enable the JustAMCP game runtime control host.\n");
+	print_help_option("--disable-game-mcp", "Disable the JustAMCP game runtime control host.\n");
+	print_help_option("--mcp-port <port>", "Bind the JustAMCP editor server to a specific local port.\n");
+	print_help_option("--mcp-game-port <port>", "Bind the JustAMCP game runtime HTTP MCP host to a specific local port.\n");
+	print_help_option("--mcp-protocol-version <ver>", "Override the negotiated MCP protocol version.\n");
+	print_help_option("--mcp-client-id <id>", "Force override the MCP OAuth Client ID for this process (not saved to project.godot).\n");
+	print_help_option("--mcp-client-secret <secret>", "Force override the MCP OAuth Client Secret for this process (not saved to project.godot).\n");
 #endif
 
 #ifdef MODULE_ANALYTICS_ENABLED
