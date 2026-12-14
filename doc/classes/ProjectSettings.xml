@@ -6601,6 +6601,21 @@
 			- 8×8 = rgb(255, 255, 0) - #ffff00 - Not supported on most hardware
 			[/codeblock]
 		</member>
+		<member name="sherpa_onnx/export/bin_dir" type="String" setter="" getter="" default="&quot;res://sherpa_onnx/bin&quot;">
+			Source directory of SherpaOnnx runtime binaries to bundle next to exported projects.
+		</member>
+		<member name="sherpa_onnx/export/require_runtime" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], missing or invalid SherpaOnnx runtime libraries fail project export instead of emitting warnings.
+		</member>
+		<member name="sherpa_onnx/runtime/auto_load" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], automatically loads the SherpaOnnx runtime on engine startup when present.
+		</member>
+		<member name="sherpa_onnx/runtime/bin_dir" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional directory path searched for the SherpaOnnx runtime libraries.
+		</member>
+		<member name="sherpa_onnx/runtime/verify_sha256" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], verifies SherpaOnnx runtime libraries against [code]sherpa-onnx.sha256[/code] before loading.
+		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.
 		</member>

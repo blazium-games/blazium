@@ -1710,6 +1710,9 @@
 		<member name="ResourceUID" type="ResourceUID" setter="" getter="">
 			The [ResourceUID] singleton.
 		</member>
+		<member name="SherpaOnnx" type="SherpaOnnx" setter="" getter="">
+			The [SherpaOnnx] singleton.
+		</member>
 		<member name="SocketIOClient" type="SocketIOClient" setter="" getter="">
 		</member>
 		<member name="Steam" type="Steam" setter="" getter="">
