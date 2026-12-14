@@ -145,8 +145,8 @@ static Dictionary _rc_cmd_llama_cpp_validate_model(const Dictionary &p_args) {
 	(void)p_args;
 	res["ok"] = false;
 	res["error"] = "llama_cpp module is not enabled.";
-#endif
 	return res;
+#endif
 }
 
 static Dictionary _rc_cmd_sherpa_onnx_status(const Dictionary &p_args) {
@@ -180,8 +180,8 @@ static Dictionary _rc_cmd_sherpa_onnx_validate_runtime(const Dictionary &p_args)
 	(void)p_args;
 	res["ok"] = false;
 	res["error"] = "sherpa_onnx module is not enabled.";
-#endif
 	return res;
+#endif
 }
 
 void RemoteControlAIBuiltins::register_commands(RemoteControlRegistry *p_registry) {
