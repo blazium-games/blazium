@@ -5354,6 +5354,24 @@
 		<member name="layer_names/avoidance/layer_32" type="String" setter="" getter="" default="&quot;&quot;">
 			Optional name for the navigation avoidance layer 32. If left empty, the layer will display as "Layer 32".
 		</member>
+		<member name="llama_cpp/export/bin_dir" type="String" setter="" getter="" default="&quot;res://llama_cpp/bin&quot;">
+			Source directory of llama.cpp runtime binaries to bundle next to exported projects.
+		</member>
+		<member name="llama_cpp/export/require_runtime" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], missing or invalid llama.cpp runtime libraries fail project export instead of emitting warnings.
+		</member>
+		<member name="llama_cpp/runtime/auto_load" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], automatically loads the llama.cpp runtime on engine startup when present.
+		</member>
+		<member name="llama_cpp/runtime/bin_dir" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional directory path searched for the llama.cpp runtime libraries.
+		</member>
+		<member name="llama_cpp/runtime/verbose_logging" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables informational llama.cpp log messages.
+		</member>
+		<member name="llama_cpp/runtime/verify_sha256" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], verifies llama.cpp runtime libraries against [code]llama-cpp.sha256[/code] before loading.
+		</member>
 		<member name="luau_module/package/path" type="String" setter="" getter="" default="&quot;res://?.luau;res://?.lua;res://?.mod.luau;res://?/init.luau&quot;">
 		</member>
 		<member name="memory/limits/message_queue/max_size_mb" type="int" setter="" getter="" default="32">

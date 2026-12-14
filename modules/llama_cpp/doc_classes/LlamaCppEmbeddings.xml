@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LlamaCppEmbeddings" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Computes text embeddings with a [LlamaCppModel] for search, clustering and similarity.
+	</brief_description>
+	<description>
+		[LlamaCppEmbeddings] creates an embedding context for a [LlamaCppModel]. Attach a loaded model with [method attach_model], then call [method embed] or [method embed_batch].
+
+		Vectors are returned normalized by default, so [method cosine_similarity] and dot products agree. Use a model trained for embeddings (for example a sentence-transformer converted to GGUF). Chat models produce vectors too, but they rank text poorly.
+
+		Embedding contexts are separate from [LlamaCppSession] contexts, so both can use the same model at the same time.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="attach_model">
+			<return type="int" enum="Error" />
+			<param index="0" name="model" type="LlamaCppModel" />
+			<param index="1" name="context_size" type="int" default="2048" />
+			<param index="2" name="threads" type="int" default="0" />
+			<param index="3" name="pooling_type" type="int" enum="LlamaCpp.PoolingType" default="1" />
+			<description>
+				Creates an embedding context for [param model]. [param pooling_type] selects how token vectors are combined: [constant LlamaCpp.POOLING_MEAN] is the usual choice. [constant LlamaCpp.POOLING_UNSPECIFIED] uses the model's own setting. [param threads] of [code]0[/code] uses all hardware threads.
+			</description>
+		</method>
+		<method name="cosine_similarity" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns the cosine similarity of two vectors, from [code]-1.0[/code] to [code]1.0[/code]. Returns [code]0.0[/code] when the sizes differ or a vector has zero length.
+			</description>
+		</method>
+		<method name="detach_model">
+			<return type="void" />
+			<description>
+				Frees the embedding context and releases its hold on the model.
+			</description>
+		</method>
+		<method name="embed">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="normalize" type="bool" default="true" />
+			<description>
+				Returns the embedding vector of [param text]. Returns an empty array on failure; see [method get_last_error].
+			</description>
+		</method>
+		<method name="embed_batch">
+			<return type="Array" />
+			<param index="0" name="texts" type="PackedStringArray" />
+			<param index="1" name="normalize" type="bool" default="true" />
+			<description>
+				Returns one [PackedFloat32Array] per text, in the same order. Entries for texts that failed are empty arrays.
+			</description>
+		</method>
+		<method name="get_embedding_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the length of each embedding vector, or [code]0[/code] when no context is attached.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the last failed operation.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when an embedding context is attached.
+			</description>
+		</method>
+	</methods>
+</class>

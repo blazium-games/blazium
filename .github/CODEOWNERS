@@ -428,6 +428,12 @@
 /modules/jwttool/                             @blazium-games
 /modules/kickapi/                             @blazium-games
 /modules/livewallpaper/                       @blazium-games
+/modules/llama_cpp/                           @blazium-games
+/modules/llama_cpp/**/*.py                    @blazium-games @godotengine/buildsystem
+/modules/llama_cpp/**/SCsub                   @blazium-games @godotengine/buildsystem
+/modules/llama_cpp/doc_classes/               @blazium-games @godotengine/documentation
+/modules/llama_cpp/editor/                    @blazium-games @godotengine/editor
+/modules/llama_cpp/tests/                     @blazium-games @godotengine/tests
 /modules/luau_module/                         @blazium-games
 /modules/multiuser_editor/                    @blazium-games
 /modules/navimesh_export/                     @blazium-games

@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LlamaCpp" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Singleton that loads the llama.cpp runtime and validates runtime directories and GGUF files.
+	</brief_description>
+	<description>
+		[LlamaCpp] is the entry point of the llama.cpp module. It loads the native [code]llama[/code] library and its ggml companions ([code]ggml[/code], [code]ggml-base[/code] and any compute backends such as [code]ggml-cpu[/code]) at runtime, so the engine works without the runtime and the runtime can be shipped next to the game.
+
+		The runtime is searched in this order: the directory containing the executable, the [code]llama_cpp/runtime/bin_dir[/code] project setting, [code]res://llama_cpp/bin[/code], then [code]user://llama_cpp/bin[/code]. Use [method validate_runtime] to see exactly which files are present, which architecture each binary targets, which symbols are missing, and whether the optional SHA-256 manifest ([code]llama-cpp.sha256[/code]) matches.
+
+		Use [method validate_model_file] to check a GGUF file before loading it with [LlamaCppModel]. The check reads the GGUF header, version, tensor and key counts, and the architecture key, and reports split shards.
+
+		The runtime is unloaded with [method unload_library]. Unloading fails while any model, session or embedding context is alive.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_available_devices" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the compute devices reported by the loaded ggml backends. Each entry is a [Dictionary] with [code]name[/code], [code]description[/code], [code]type[/code] (as a string), [code]free_memory[/code] and [code]total_memory[/code] in bytes.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the last failed runtime operation.
+			</description>
+		</method>
+		<method name="get_last_warnings" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns non-fatal warnings from the last [method load_library] call, such as a missing optional backend.
+			</description>
+		</method>
+		<method name="get_loaded_library_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the loaded [code]llama[/code] library, or an empty string when no runtime is loaded.
+			</description>
+		</method>
+		<method name="get_max_devices" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the maximum number of devices llama can address, as reported by the runtime.
+			</description>
+		</method>
+		<method name="get_system_info" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the system information string reported by llama (CPU features, backends and build flags).
+			</description>
+		</method>
+		<method name="is_library_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the runtime is loaded and all required symbols were resolved.
+			</description>
+		</method>
+		<method name="load_library">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" default="&quot;&quot;" />
+			<description>
+				Loads the llama runtime from [param path], which may be a runtime directory or the path of the [code]llama[/code] library itself. When [param path] is empty, the default search order is used. Returns [constant OK] on success; otherwise see [method get_last_error].
+			</description>
+		</method>
+		<method name="supports_gpu_offload" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the loaded runtime reports a GPU backend that can offload layers.
+			</description>
+		</method>
+		<method name="supports_mlock" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the runtime can lock model memory in RAM with mlock.
+			</description>
+		</method>
+		<method name="supports_mmap" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the runtime can memory-map GGUF files.
+			</description>
+		</method>
+		<method name="unload_library">
+			<return type="int" enum="Error" />
+			<description>
+				Unloads the runtime. Returns [constant ERR_BUSY] while any [LlamaCppModel], [LlamaCppSession] or [LlamaCppEmbeddings] still holds native handles.
+			</description>
+		</method>
+		<method name="validate_model_file" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Validates a GGUF file without loading the weights. The result contains [code]ok[/code] ([bool]), [code]errors[/code], [code]warnings[/code], [code]resolved_path[/code], [code]size_bytes[/code], [code]gguf_version[/code], [code]tensor_count[/code], [code]metadata_kv_count[/code], [code]split_count[/code] and [code]split_shards_ok[/code]. Split models ([code]-00001-of-00003.gguf[/code] style) are checked as a complete set.
+			</description>
+		</method>
+		<method name="validate_runtime" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="dir" type="String" default="&quot;&quot;" />
+			<description>
+				Validates a runtime directory. Checks file presence, the binary format and architecture of every library, the SHA-256 manifest when [code]llama_cpp/runtime/verify_sha256[/code] is enabled, and the exported symbols. The result contains [code]ok[/code], [code]loaded[/code], [code]resolved_dir[/code], [code]primary_lib[/code], [code]errors[/code], [code]warnings[/code], [code]missing_files[/code], [code]arch_errors[/code], [code]missing_symbols[/code], [code]companion_libs[/code], [code]backend_libs[/code], [code]sha256_checked[/code], [code]sha256_ok[/code], [code]symbols_probed[/code] and [code]capabilities[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="verbose_logging" type="bool" setter="set_verbose_logging" getter="is_verbose_logging" default="false">
+			When [code]true[/code], llama informational log messages are printed to the output.
+		</member>
+	</members>
+	<constants>
+		<constant name="POOLING_UNSPECIFIED" value="-1" enum="PoolingType">
+			Use the pooling type stored in the model.
+		</constant>
+		<constant name="POOLING_NONE" value="0" enum="PoolingType">
+			Return one embedding per token.
+		</constant>
+		<constant name="POOLING_MEAN" value="1" enum="PoolingType">
+			Average the token embeddings into one vector per text.
+		</constant>
+		<constant name="POOLING_CLS" value="2" enum="PoolingType">
+			Use the first ([code][CLS][/code]) token embedding.
+		</constant>
+		<constant name="POOLING_LAST" value="3" enum="PoolingType">
+			Use the last token embedding.
+		</constant>
+		<constant name="POOLING_RANK" value="4" enum="PoolingType">
+			Rank pooling for reranker models.
+		</constant>
+		<constant name="SPLIT_NONE" value="0" enum="SplitMode">
+			Keep the whole model on one device.
+		</constant>
+		<constant name="SPLIT_LAYER" value="1" enum="SplitMode">
+			Split layers across devices.
+		</constant>
+		<constant name="SPLIT_ROW" value="2" enum="SplitMode">
+			Split tensor rows across devices.
+		</constant>
+	</constants>
+</class>
