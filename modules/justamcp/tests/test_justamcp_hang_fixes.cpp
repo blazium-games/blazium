@@ -98,6 +98,9 @@ void test_justamcp_policy_unwraps_call_toolset_and_execute_tool() {
 	early.clear();
 	CHECK(JustAMCPAgentPolicy::before_execute("blazium_call_toolset", write_args, early));
 	CHECK(bool(early.get("read_only", false)));
+	// The executor always pairs before_execute with after_execute (even on early
+	// rejection) so the session stack is popped. Mirror that here.
+	JustAMCPAgentPolicy::after_execute("blazium_call_toolset", write_args, early);
 
 	JustAMCPAgentPolicy::close_session(sid);
 #endif
