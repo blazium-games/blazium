@@ -8,17 +8,16 @@
 
 #pragma once
 
-#include "tests/test_macros.h"
-
-#include "core/io/dir_access.h"
-#include "core/io/file_access.h"
-#include "core/os/os.h"
-
 #include "../sherpa_onnx.h"
 #include "../sherpa_onnx_api_loader.h"
 #include "../sherpa_onnx_asr.h"
 #include "../sherpa_onnx_tts.h"
 #include "../sherpa_onnx_vad.h"
+
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/os/os.h"
+#include "tests/test_macros.h"
 
 namespace TestSherpaOnnx {
 

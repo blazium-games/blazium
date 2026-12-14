@@ -516,50 +516,126 @@ void SherpaOnnxAPILoader::_resolve_all_symbols() {
 	}
 
 	// TTS
-	if (_load_symbol("SherpaOnnxCreateOfflineTts", sym)) fn_create_offline_tts = (CreateOfflineTtsFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOfflineTts", sym)) fn_destroy_offline_tts = (DestroyOfflineTtsFn)sym;
-	if (_load_symbol("SherpaOnnxOfflineTtsSampleRate", sym)) fn_offline_tts_sample_rate = (OfflineTtsSampleRateFn)sym;
-	if (_load_symbol("SherpaOnnxOfflineTtsNumSpeakers", sym)) fn_offline_tts_num_speakers = (OfflineTtsNumSpeakersFn)sym;
-	if (_load_symbol("SherpaOnnxOfflineTtsGenerate", sym)) fn_offline_tts_generate = (OfflineTtsGenerateFn)sym;
-	if (_load_symbol("SherpaOnnxOfflineTtsGenerateWithCallbackWithArg", sym)) fn_offline_tts_generate_with_callback_with_arg = (OfflineTtsGenerateWithCallbackWithArgFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOfflineTtsGeneratedAudio", sym)) fn_destroy_offline_tts_generated_audio = (DestroyOfflineTtsGeneratedAudioFn)sym;
+	if (_load_symbol("SherpaOnnxCreateOfflineTts", sym)) {
+		fn_create_offline_tts = (CreateOfflineTtsFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOfflineTts", sym)) {
+		fn_destroy_offline_tts = (DestroyOfflineTtsFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOfflineTtsSampleRate", sym)) {
+		fn_offline_tts_sample_rate = (OfflineTtsSampleRateFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOfflineTtsNumSpeakers", sym)) {
+		fn_offline_tts_num_speakers = (OfflineTtsNumSpeakersFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOfflineTtsGenerate", sym)) {
+		fn_offline_tts_generate = (OfflineTtsGenerateFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOfflineTtsGenerateWithCallbackWithArg", sym)) {
+		fn_offline_tts_generate_with_callback_with_arg = (OfflineTtsGenerateWithCallbackWithArgFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOfflineTtsGeneratedAudio", sym)) {
+		fn_destroy_offline_tts_generated_audio = (DestroyOfflineTtsGeneratedAudioFn)sym;
+	}
 
 	// Offline ASR
-	if (_load_symbol("SherpaOnnxCreateOfflineRecognizer", sym)) fn_create_offline_recognizer = (CreateOfflineRecognizerFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOfflineRecognizer", sym)) fn_destroy_offline_recognizer = (DestroyOfflineRecognizerFn)sym;
-	if (_load_symbol("SherpaOnnxCreateOfflineStream", sym)) fn_create_offline_stream = (CreateOfflineStreamFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOfflineStream", sym)) fn_destroy_offline_stream = (DestroyOfflineStreamFn)sym;
-	if (_load_symbol("SherpaOnnxAcceptWaveformOffline", sym)) fn_accept_waveform_offline = (AcceptWaveformOfflineFn)sym;
-	if (_load_symbol("SherpaOnnxDecodeOfflineStream", sym)) fn_decode_offline_stream = (DecodeOfflineStreamFn)sym;
-	if (_load_symbol("SherpaOnnxGetOfflineStreamResult", sym)) fn_get_offline_stream_result = (GetOfflineStreamResultFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOfflineRecognizerResult", sym)) fn_destroy_offline_recognizer_result = (DestroyOfflineRecognizerResultFn)sym;
+	if (_load_symbol("SherpaOnnxCreateOfflineRecognizer", sym)) {
+		fn_create_offline_recognizer = (CreateOfflineRecognizerFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOfflineRecognizer", sym)) {
+		fn_destroy_offline_recognizer = (DestroyOfflineRecognizerFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxCreateOfflineStream", sym)) {
+		fn_create_offline_stream = (CreateOfflineStreamFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOfflineStream", sym)) {
+		fn_destroy_offline_stream = (DestroyOfflineStreamFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxAcceptWaveformOffline", sym)) {
+		fn_accept_waveform_offline = (AcceptWaveformOfflineFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDecodeOfflineStream", sym)) {
+		fn_decode_offline_stream = (DecodeOfflineStreamFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxGetOfflineStreamResult", sym)) {
+		fn_get_offline_stream_result = (GetOfflineStreamResultFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOfflineRecognizerResult", sym)) {
+		fn_destroy_offline_recognizer_result = (DestroyOfflineRecognizerResultFn)sym;
+	}
 
 	// Online ASR
-	if (_load_symbol("SherpaOnnxCreateOnlineRecognizer", sym)) fn_create_online_recognizer = (CreateOnlineRecognizerFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOnlineRecognizer", sym)) fn_destroy_online_recognizer = (DestroyOnlineRecognizerFn)sym;
-	if (_load_symbol("SherpaOnnxCreateOnlineStream", sym)) fn_create_online_stream = (CreateOnlineStreamFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOnlineStream", sym)) fn_destroy_online_stream = (DestroyOnlineStreamFn)sym;
-	if (_load_symbol("SherpaOnnxOnlineStreamAcceptWaveform", sym)) fn_online_stream_accept_waveform = (OnlineStreamAcceptWaveformFn)sym;
-	if (_load_symbol("SherpaOnnxIsOnlineStreamReady", sym)) fn_is_online_stream_ready = (IsOnlineStreamReadyFn)sym;
-	if (_load_symbol("SherpaOnnxDecodeOnlineStream", sym)) fn_decode_online_stream = (DecodeOnlineStreamFn)sym;
-	if (_load_symbol("SherpaOnnxGetOnlineStreamResult", sym)) fn_get_online_stream_result = (GetOnlineStreamResultFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyOnlineRecognizerResult", sym)) fn_destroy_online_recognizer_result = (DestroyOnlineRecognizerResultFn)sym;
-	if (_load_symbol("SherpaOnnxOnlineStreamReset", sym)) fn_online_stream_reset = (OnlineStreamResetFn)sym;
-	if (_load_symbol("SherpaOnnxOnlineStreamInputFinished", sym)) fn_online_stream_input_finished = (OnlineStreamInputFinishedFn)sym;
-	if (_load_symbol("SherpaOnnxOnlineStreamIsEndpoint", sym)) fn_online_stream_is_endpoint = (OnlineStreamIsEndpointFn)sym;
+	if (_load_symbol("SherpaOnnxCreateOnlineRecognizer", sym)) {
+		fn_create_online_recognizer = (CreateOnlineRecognizerFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOnlineRecognizer", sym)) {
+		fn_destroy_online_recognizer = (DestroyOnlineRecognizerFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxCreateOnlineStream", sym)) {
+		fn_create_online_stream = (CreateOnlineStreamFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOnlineStream", sym)) {
+		fn_destroy_online_stream = (DestroyOnlineStreamFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOnlineStreamAcceptWaveform", sym)) {
+		fn_online_stream_accept_waveform = (OnlineStreamAcceptWaveformFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxIsOnlineStreamReady", sym)) {
+		fn_is_online_stream_ready = (IsOnlineStreamReadyFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDecodeOnlineStream", sym)) {
+		fn_decode_online_stream = (DecodeOnlineStreamFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxGetOnlineStreamResult", sym)) {
+		fn_get_online_stream_result = (GetOnlineStreamResultFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyOnlineRecognizerResult", sym)) {
+		fn_destroy_online_recognizer_result = (DestroyOnlineRecognizerResultFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOnlineStreamReset", sym)) {
+		fn_online_stream_reset = (OnlineStreamResetFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOnlineStreamInputFinished", sym)) {
+		fn_online_stream_input_finished = (OnlineStreamInputFinishedFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxOnlineStreamIsEndpoint", sym)) {
+		fn_online_stream_is_endpoint = (OnlineStreamIsEndpointFn)sym;
+	}
 
 	// VAD
-	if (_load_symbol("SherpaOnnxCreateVoiceActivityDetector", sym)) fn_create_vad = (CreateVoiceActivityDetectorFn)sym;
-	if (_load_symbol("SherpaOnnxDestroyVoiceActivityDetector", sym)) fn_destroy_vad = (DestroyVoiceActivityDetectorFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorAcceptWaveform", sym)) fn_vad_accept_waveform = (VoiceActivityDetectorAcceptWaveformFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorEmpty", sym)) fn_vad_empty = (VoiceActivityDetectorEmptyFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorDetected", sym)) fn_vad_detected = (VoiceActivityDetectorDetectedFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorPop", sym)) fn_vad_pop = (VoiceActivityDetectorPopFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorClear", sym)) fn_vad_clear = (VoiceActivityDetectorClearFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorFront", sym)) fn_vad_front = (VoiceActivityDetectorFrontFn)sym;
-	if (_load_symbol("SherpaOnnxDestroySpeechSegment", sym)) fn_destroy_speech_segment = (DestroySpeechSegmentFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorReset", sym)) fn_vad_reset = (VoiceActivityDetectorResetFn)sym;
-	if (_load_symbol("SherpaOnnxVoiceActivityDetectorFlush", sym)) fn_vad_flush = (VoiceActivityDetectorFlushFn)sym;
+	if (_load_symbol("SherpaOnnxCreateVoiceActivityDetector", sym)) {
+		fn_create_vad = (CreateVoiceActivityDetectorFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroyVoiceActivityDetector", sym)) {
+		fn_destroy_vad = (DestroyVoiceActivityDetectorFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorAcceptWaveform", sym)) {
+		fn_vad_accept_waveform = (VoiceActivityDetectorAcceptWaveformFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorEmpty", sym)) {
+		fn_vad_empty = (VoiceActivityDetectorEmptyFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorDetected", sym)) {
+		fn_vad_detected = (VoiceActivityDetectorDetectedFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorPop", sym)) {
+		fn_vad_pop = (VoiceActivityDetectorPopFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorClear", sym)) {
+		fn_vad_clear = (VoiceActivityDetectorClearFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorFront", sym)) {
+		fn_vad_front = (VoiceActivityDetectorFrontFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxDestroySpeechSegment", sym)) {
+		fn_destroy_speech_segment = (DestroySpeechSegmentFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorReset", sym)) {
+		fn_vad_reset = (VoiceActivityDetectorResetFn)sym;
+	}
+	if (_load_symbol("SherpaOnnxVoiceActivityDetectorFlush", sym)) {
+		fn_vad_flush = (VoiceActivityDetectorFlushFn)sym;
+	}
 #endif
 
 	capabilities.tts = fn_create_offline_tts && fn_destroy_offline_tts && fn_offline_tts_sample_rate && fn_offline_tts_num_speakers && fn_offline_tts_generate && fn_destroy_offline_tts_generated_audio;

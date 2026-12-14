@@ -150,9 +150,15 @@ Error SherpaOnnxTTS::load_kokoro_model(const String &p_model, const String &p_vo
 	paths["model"] = p_model;
 	paths["voices"] = p_voices;
 	paths["tokens"] = p_tokens;
-	if (!p_data_dir.is_empty()) paths["data_dir"] = p_data_dir;
-	if (!p_lexicon.is_empty()) paths["lexicon"] = p_lexicon;
-	if (!p_dict_dir.is_empty()) paths["dict_dir"] = p_dict_dir;
+	if (!p_data_dir.is_empty()) {
+		paths["data_dir"] = p_data_dir;
+	}
+	if (!p_lexicon.is_empty()) {
+		paths["lexicon"] = p_lexicon;
+	}
+	if (!p_dict_dir.is_empty()) {
+		paths["dict_dir"] = p_dict_dir;
+	}
 
 	Dictionary check = SherpaOnnx::get_singleton()->validate_model_files(SherpaOnnx::MODEL_TTS_KOKORO, paths);
 	if (!bool(check["ok"])) {
@@ -210,9 +216,15 @@ Error SherpaOnnxTTS::load_vits_model(const String &p_model, const String &p_toke
 	Dictionary paths;
 	paths["model"] = p_model;
 	paths["tokens"] = p_tokens;
-	if (!p_data_dir.is_empty()) paths["data_dir"] = p_data_dir;
-	if (!p_lexicon.is_empty()) paths["lexicon"] = p_lexicon;
-	if (!p_dict_dir.is_empty()) paths["dict_dir"] = p_dict_dir;
+	if (!p_data_dir.is_empty()) {
+		paths["data_dir"] = p_data_dir;
+	}
+	if (!p_lexicon.is_empty()) {
+		paths["lexicon"] = p_lexicon;
+	}
+	if (!p_dict_dir.is_empty()) {
+		paths["dict_dir"] = p_dict_dir;
+	}
 
 	Dictionary check = SherpaOnnx::get_singleton()->validate_model_files(SherpaOnnx::MODEL_TTS_VITS, paths);
 	if (!bool(check["ok"])) {
@@ -269,9 +281,15 @@ Error SherpaOnnxTTS::load_matcha_model(const String &p_acoustic_model, const Str
 	paths["acoustic_model"] = p_acoustic_model;
 	paths["vocoder"] = p_vocoder;
 	paths["tokens"] = p_tokens;
-	if (!p_data_dir.is_empty()) paths["data_dir"] = p_data_dir;
-	if (!p_lexicon.is_empty()) paths["lexicon"] = p_lexicon;
-	if (!p_dict_dir.is_empty()) paths["dict_dir"] = p_dict_dir;
+	if (!p_data_dir.is_empty()) {
+		paths["data_dir"] = p_data_dir;
+	}
+	if (!p_lexicon.is_empty()) {
+		paths["lexicon"] = p_lexicon;
+	}
+	if (!p_dict_dir.is_empty()) {
+		paths["dict_dir"] = p_dict_dir;
+	}
 
 	Dictionary check = SherpaOnnx::get_singleton()->validate_model_files(SherpaOnnx::MODEL_TTS_MATCHA, paths);
 	if (!bool(check["ok"])) {
