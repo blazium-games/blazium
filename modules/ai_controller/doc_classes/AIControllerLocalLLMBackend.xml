@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerLocalLLMBackend" inherits="AIControllerBackend" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Local LLM decision backend powered by [LlamaCppSession] and [AIContext].
+	</brief_description>
+	<description>
+		Packs game context, observations, vision summaries, and memories via [AIContext], constrains [LlamaCppSession] output using a GBNF grammar generated from active action schemas, and dispatches chosen actions back to [AIControllerServer].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="attach_ai_context">
+			<return type="void" />
+			<param index="0" name="context" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="attach_llm_session">
+			<return type="void" />
+			<param index="0" name="session" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="detach_ai_context">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="detach_llm_session">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="memory_namespace" type="String" setter="set_memory_namespace" getter="get_memory_namespace" default="&quot;ai_controller&quot;">
+		</member>
+		<member name="use_gbnf_grammar" type="bool" setter="set_use_gbnf_grammar" getter="get_use_gbnf_grammar" default="true">
+		</member>
+	</members>
+</class>

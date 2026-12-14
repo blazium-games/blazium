@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NeuroController" inherits="AIControllerClient" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		VedalAI Neuro SDK preset subclass of [AIControllerClient].
+	</brief_description>
+	<description>
+		Pre-configures [AIControllerClient] with strict Neuro wire mode, automatic [code]NEURO_SDK_WS_URL[/code] discovery, auto-reconnect, and convenience methods matching the Neuro Godot SDK.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="force_neuro_actions">
+			<return type="void" />
+			<param index="0" name="state" type="String" />
+			<param index="1" name="query" type="String" />
+			<param index="2" name="action_names" type="PackedStringArray" />
+			<param index="3" name="ephemeral_context" type="bool" default="false" />
+			<param index="4" name="priority" type="int" enum="AIControllerProtocol.ForcePriority" default="0" />
+			<description>
+			</description>
+		</method>
+		<method name="register_neuro_actions">
+			<return type="int" enum="Error" />
+			<param index="0" name="actions" type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="send_neuro_context">
+			<return type="void" />
+			<param index="0" name="message" type="String" />
+			<param index="1" name="silent" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="unregister_neuro_actions">
+			<return type="void" />
+			<param index="0" name="names" type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_connect" type="bool" setter="set_auto_connect" getter="get_auto_connect" overrides="AIControllerClient" default="true" />
+		<member name="strict_neuro_mode" type="bool" setter="set_strict_neuro_mode" getter="is_strict_neuro_mode" overrides="AIControllerClient" default="true" />
+	</members>
+</class>

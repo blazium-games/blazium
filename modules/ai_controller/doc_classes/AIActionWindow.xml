@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIActionWindow" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Ephemeral, mutually exclusive set of [AIAction]s tied to a specific decision moment.
+	</brief_description>
+	<description>
+		Manages temporary actions through the [constant STATE_BUILDING], [constant STATE_REGISTERED], [constant STATE_FORCED], and [constant STATE_ENDED] lifecycle, automatically unregistering sibling actions on completion or when its parent node leaves the scene tree.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_action">
+			<return type="int" enum="Error" />
+			<param index="0" name="action" type="AIAction" />
+			<description>
+			</description>
+		</method>
+		<method name="add_actions">
+			<return type="int" enum="Error" />
+			<param index="0" name="actions" type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="end_window">
+			<return type="void" />
+			<param index="0" name="reason" type="String" default="&quot;ended&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="get_action_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="get_actions" qualifiers="const">
+			<return type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_window_state" qualifiers="const">
+			<return type="int" enum="AIActionWindow.WindowState" />
+			<description>
+			</description>
+		</method>
+		<method name="is_ended" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="is_forced" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="register_window">
+			<return type="int" enum="Error" />
+			<description>
+			</description>
+		</method>
+		<method name="set_context">
+			<return type="void" />
+			<param index="0" name="message" type="String" />
+			<param index="1" name="silent" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="set_force">
+			<return type="void" />
+			<param index="0" name="timeout_sec" type="float" />
+			<param index="1" name="query" type="String" />
+			<param index="2" name="state" type="String" default="&quot;&quot;" />
+			<param index="3" name="ephemeral_context" type="bool" default="false" />
+			<param index="4" name="priority" type="int" enum="AIControllerProtocol.ForcePriority" default="0" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+	</members>
+	<signals>
+		<signal name="action_executed">
+			<param index="0" name="action_name" type="String" />
+			<param index="1" name="result_message" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="window_ended">
+			<param index="0" name="reason" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="window_forced">
+			<description>
+			</description>
+		</signal>
+		<signal name="window_registered">
+			<description>
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STATE_BUILDING" value="0" enum="WindowState">
+		</constant>
+		<constant name="STATE_REGISTERED" value="1" enum="WindowState">
+		</constant>
+		<constant name="STATE_FORCED" value="2" enum="WindowState">
+		</constant>
+		<constant name="STATE_ENDED" value="3" enum="WindowState">
+		</constant>
+	</constants>
+</class>

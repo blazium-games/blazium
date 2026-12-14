@@ -41,6 +41,10 @@
 #ifdef MODULE_SHERPA_ONNX_ENABLED
 #include "modules/sherpa_onnx/sherpa_onnx.h"
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+#include "modules/ai_controller/ai_controller_client.h"
+#include "modules/ai_controller/ai_controller_registry.h"
+#endif
 
 #include "autowork_e2e_config.h"
 
@@ -842,6 +846,64 @@ Dictionary AutoworkE2EServer::_execute_command(const Dictionary &p_cmd) {
 		res["ok"] = false;
 		res["error"] = "sherpa_onnx module is not enabled.";
 #endif
+		return res;
+	}
+	if (action == "ai_controller_status") {
+		Dictionary res;
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+		if (reg) {
+			res = reg->get_status_snapshot();
+			res["ok"] = true;
+		} else {
+			res["ok"] = false;
+			res["error"] = "AIControllerRegistry singleton unavailable.";
+		}
+#else
+		res["ok"] = false;
+		res["error"] = "ai_controller module is not enabled.";
+#endif
+		res["id"] = id;
+		return res;
+	}
+	if (action == "ai_controller_list_actions") {
+		Dictionary res;
+		res["id"] = id;
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+		String game_name = p_cmd.get("game_name", "");
+		AIControllerClient *cli = reg
+				? (game_name.is_empty() ? Object::cast_to<AIControllerClient>(reg->get_primary_client()) : Object::cast_to<AIControllerClient>(reg->find_client_by_game(game_name)))
+				: nullptr;
+		res["ok"] = true;
+		res["has_client"] = cli != nullptr;
+		res["actions"] = cli ? cli->get_registered_action_dicts() : Array();
+#else
+		res["ok"] = false;
+		res["error"] = "ai_controller module is not enabled.";
+#endif
+		return res;
+	}
+	if (action == "ai_controller_invoke_action") {
+		Dictionary res;
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+		String game_name = p_cmd.get("game_name", "");
+		AIControllerClient *cli = reg
+				? (game_name.is_empty() ? Object::cast_to<AIControllerClient>(reg->get_primary_client()) : Object::cast_to<AIControllerClient>(reg->find_client_by_game(game_name)))
+				: nullptr;
+		if (!cli) {
+			res["ok"] = false;
+			res["error"] = "No active AIControllerClient found.";
+		} else {
+			res = cli->invoke_action_locally(p_cmd.get("name", ""), p_cmd.get("data", Dictionary()));
+			res["ok"] = bool(res.get("success", false));
+		}
+#else
+		res["ok"] = false;
+		res["error"] = "ai_controller module is not enabled.";
+#endif
+		res["id"] = id;
 		return res;
 	}
 

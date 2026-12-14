@@ -66,6 +66,7 @@ def get_doc_classes():
         "JustAMCPAIContextTools",
         "JustAMCPLlamaCppTools",
         "JustAMCPSherpaOnnxTools",
+        "JustAMCPAIControllerTools",
     ]
 
 

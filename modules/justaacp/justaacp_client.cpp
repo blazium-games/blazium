@@ -401,6 +401,11 @@ Dictionary JustAACPClient::get_local_ai_capabilities() {
 	caps["sherpa_onnx_enabled"] = false;
 	caps["sherpa_onnx_loaded"] = false;
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	caps["ai_controller_enabled"] = true;
+#else
+	caps["ai_controller_enabled"] = false;
+#endif
 	return caps;
 }
 

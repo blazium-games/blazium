@@ -1547,6 +1547,8 @@
 		</method>
 	</methods>
 	<members>
+		<member name="AIControllerRegistry" type="AIControllerRegistry" setter="" getter="">
+		</member>
 		<member name="AccessibilityServer" type="AccessibilityServer" setter="" getter="">
 			The [AccessibilityServer] singleton.
 		</member>

@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerClient" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Generic AI Controller client connecting a game to a WebSocket or in-process [AIControllerServer].
+	</brief_description>
+	<description>
+		Speaks the VedalAI Neuro Game API and optional generic observation extensions. Runs with [constant Node.PROCESS_MODE_ALWAYS], manages permanent actions, [AIActionWindow]s, dying-action grace periods, reconnect resynchronization, and graceful offline fallback.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="attach_local_server">
+			<return type="int" enum="Error" />
+			<param index="0" name="server" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="connect_to_server">
+			<return type="int" enum="Error" />
+			<param index="0" name="url" type="String" default="&quot;&quot;" />
+			<param index="1" name="auth_token" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="create_action_window">
+			<return type="AIActionWindow" />
+			<param index="0" name="parent" type="Node" default="null" />
+			<description>
+			</description>
+		</method>
+		<method name="detach_local_server">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="disconnect_from_server">
+			<return type="void" />
+			<param index="0" name="code" type="int" default="1000" />
+			<param index="1" name="reason" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="force_actions">
+			<return type="void" />
+			<param index="0" name="state" type="String" />
+			<param index="1" name="query" type="String" />
+			<param index="2" name="action_names" type="PackedStringArray" />
+			<param index="3" name="ephemeral_context" type="bool" default="false" />
+			<param index="4" name="priority" type="int" enum="AIControllerProtocol.ForcePriority" default="0" />
+			<description>
+			</description>
+		</method>
+		<method name="get_character_display_name" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_character_id" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_registered_action_dicts" qualifiers="const">
+			<return type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_registered_action_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="get_status_dict" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_transport_mode" qualifiers="const">
+			<return type="int" enum="AIControllerClient.TransportMode" />
+			<description>
+			</description>
+		</method>
+		<method name="has_active_forced_window" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="invoke_action_locally">
+			<return type="Dictionary" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="data" type="Dictionary" default="{}" />
+			<param index="2" name="id" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="is_connected_to_server" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="notify_shutdown_ready">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="notify_speech_ended">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="notify_speech_started">
+			<return type="void" />
+			<param index="0" name="speaker" type="String" default="&quot;&quot;" />
+			<param index="1" name="text" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="register_action">
+			<return type="int" enum="Error" />
+			<param index="0" name="action" type="AIAction" />
+			<description>
+			</description>
+		</method>
+		<method name="register_actions">
+			<return type="int" enum="Error" />
+			<param index="0" name="actions" type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="send_context">
+			<return type="void" />
+			<param index="0" name="message" type="String" />
+			<param index="1" name="silent" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="send_episodic_event">
+			<return type="void" />
+			<param index="0" name="event_type" type="String" />
+			<param index="1" name="payload" type="Dictionary" default="{}" />
+			<description>
+			</description>
+		</method>
+		<method name="send_observation">
+			<return type="void" />
+			<param index="0" name="observation" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="send_vision_frame">
+			<return type="void" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="metadata" type="Dictionary" default="{}" />
+			<description>
+			</description>
+		</method>
+		<method name="unregister_action">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="unregister_actions">
+			<return type="void" />
+			<param index="0" name="names" type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="agent_id" type="String" setter="set_agent_id" getter="get_agent_id" default="&quot;&quot;">
+		</member>
+		<member name="auth_token" type="String" setter="set_auth_token" getter="get_auth_token" default="&quot;&quot;">
+		</member>
+		<member name="auto_connect" type="bool" setter="set_auto_connect" getter="get_auto_connect" default="false">
+		</member>
+		<member name="auto_reconnect" type="bool" setter="set_auto_reconnect" getter="get_auto_reconnect" default="true">
+		</member>
+		<member name="dying_grace_period_sec" type="float" setter="set_dying_grace_period_sec" getter="get_dying_grace_period_sec" default="2.0">
+		</member>
+		<member name="game_name" type="String" setter="set_game_name" getter="get_game_name" default="&quot;BlaziumGame&quot;">
+		</member>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+		<member name="reconnect_interval_sec" type="float" setter="set_reconnect_interval_sec" getter="get_reconnect_interval_sec" default="3.0">
+		</member>
+		<member name="strict_neuro_mode" type="bool" setter="set_strict_neuro_mode" getter="is_strict_neuro_mode" default="false">
+		</member>
+		<member name="ws_url" type="String" setter="set_ws_url" getter="get_ws_url" default="&quot;&quot;">
+		</member>
+	</members>
+	<signals>
+		<signal name="action_completed">
+			<param index="0" name="id" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="success" type="bool" />
+			<param index="3" name="message" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="action_received">
+			<param index="0" name="id" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="data" type="Dictionary" />
+			<description>
+			</description>
+		</signal>
+		<signal name="character_changed">
+			<param index="0" name="character_id" type="String" />
+			<param index="1" name="display_name" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="connected">
+			<description>
+			</description>
+		</signal>
+		<signal name="disconnected">
+			<param index="0" name="code" type="int" />
+			<param index="1" name="reason" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="failed_to_connect">
+			<param index="0" name="reason" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="shutdown_requested">
+			<param index="0" name="wants_shutdown" type="bool" />
+			<description>
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="TRANSPORT_WEBSOCKET" value="0" enum="TransportMode">
+		</constant>
+		<constant name="TRANSPORT_DIRECT" value="1" enum="TransportMode">
+		</constant>
+	</constants>
+</class>

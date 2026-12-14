@@ -48,6 +48,10 @@
 #ifdef MODULE_SHERPA_ONNX_ENABLED
 #include "modules/sherpa_onnx/sherpa_onnx.h"
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+#include "modules/ai_controller/ai_controller_client.h"
+#include "modules/ai_controller/ai_controller_registry.h"
+#endif
 
 static Dictionary _rc_cmd_ai_capabilities(const Dictionary &p_args) {
 	(void)p_args;
@@ -184,6 +188,73 @@ static Dictionary _rc_cmd_sherpa_onnx_validate_runtime(const Dictionary &p_args)
 #endif
 }
 
+static Dictionary _rc_cmd_ai_controller_status(const Dictionary &p_args) {
+	(void)p_args;
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+	if (!reg) {
+		Dictionary res;
+		res["ok"] = false;
+		res["error"] = "AIControllerRegistry singleton unavailable.";
+		return res;
+	}
+	Dictionary res = reg->get_status_snapshot();
+	res["ok"] = true;
+	return res;
+#else
+	Dictionary res;
+	res["ok"] = false;
+	res["error"] = "ai_controller module is not enabled.";
+	return res;
+#endif
+}
+
+static Dictionary _rc_cmd_ai_controller_actions(const Dictionary &p_args) {
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+	String game_name = p_args.get("game_name", "");
+	AIControllerClient *cli = reg
+			? (game_name.is_empty() ? Object::cast_to<AIControllerClient>(reg->get_primary_client()) : Object::cast_to<AIControllerClient>(reg->find_client_by_game(game_name)))
+			: nullptr;
+	Dictionary res;
+	res["ok"] = true;
+	res["has_client"] = cli != nullptr;
+	res["actions"] = cli ? cli->get_registered_action_dicts() : Array();
+	return res;
+#else
+	(void)p_args;
+	Dictionary res;
+	res["ok"] = false;
+	res["error"] = "ai_controller module is not enabled.";
+	return res;
+#endif
+}
+
+static Dictionary _rc_cmd_ai_controller_send_context(const Dictionary &p_args) {
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+	String game_name = p_args.get("game_name", "");
+	AIControllerClient *cli = reg
+			? (game_name.is_empty() ? Object::cast_to<AIControllerClient>(reg->get_primary_client()) : Object::cast_to<AIControllerClient>(reg->find_client_by_game(game_name)))
+			: nullptr;
+	Dictionary res;
+	if (!cli) {
+		res["ok"] = false;
+		res["error"] = "No active AIControllerClient found.";
+		return res;
+	}
+	cli->send_context(p_args.get("message", ""), bool(p_args.get("silent", false)));
+	res["ok"] = true;
+	return res;
+#else
+	(void)p_args;
+	Dictionary res;
+	res["ok"] = false;
+	res["error"] = "ai_controller module is not enabled.";
+	return res;
+#endif
+}
+
 void RemoteControlAIBuiltins::register_commands(RemoteControlRegistry *p_registry) {
 	if (!p_registry) {
 		return;
@@ -194,4 +265,7 @@ void RemoteControlAIBuiltins::register_commands(RemoteControlRegistry *p_registr
 	p_registry->register_command("llama_cpp_validate_model", callable_mp_static(_rc_cmd_llama_cpp_validate_model), "Validate a GGUF model file without loading weights");
 	p_registry->register_command("sherpa_onnx_status", callable_mp_static(_rc_cmd_sherpa_onnx_status), "Report SherpaOnnx runtime status and version");
 	p_registry->register_command("sherpa_onnx_validate_runtime", callable_mp_static(_rc_cmd_sherpa_onnx_validate_runtime), "Validate a SherpaOnnx runtime directory");
+	p_registry->register_command("ai.controller.status", callable_mp_static(_rc_cmd_ai_controller_status), "Report active AIController clients and servers");
+	p_registry->register_command("ai.controller.actions", callable_mp_static(_rc_cmd_ai_controller_actions), "List registered actions on an active AIControllerClient");
+	p_registry->register_command("ai.controller.send_context", callable_mp_static(_rc_cmd_ai_controller_send_context), "Send a context message through an active AIControllerClient");
 }

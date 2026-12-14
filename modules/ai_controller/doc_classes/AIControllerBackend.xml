@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerBackend" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Base decision backend for [AIControllerServer].
+	</brief_description>
+	<description>
+		Extend via virtual methods ([method _decide_action], [method _on_context], [method _on_action_result], [method _on_speech_state], [method _cancel_peer_request]) or attach callables to implement custom AI agents in GDScript, C#, or Luau.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_cancel_peer_request" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="_decide_action" qualifiers="virtual">
+			<return type="Dictionary" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="game_state" type="Dictionary" />
+			<param index="2" name="actions" type="Array" />
+			<param index="3" name="force_info" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="_on_action_result" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="action_id" type="String" />
+			<param index="2" name="success" type="bool" />
+			<param index="3" name="message" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="_on_context" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="silent" type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="_on_speech_state" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="active" type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="set_context_callable">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+			</description>
+		</method>
+		<method name="set_decide_callable">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+			</description>
+		</method>
+		<method name="set_result_callable">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>

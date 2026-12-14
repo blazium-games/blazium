@@ -72,6 +72,7 @@
 #include "tools/justamcp_remote_control_tools.h"
 #endif
 #include "tools/justamcp_ai_context_tools.h"
+#include "tools/justamcp_ai_controller_tools.h"
 #include "tools/justamcp_llama_cpp_tools.h"
 #include "tools/justamcp_node_tools.h"
 #include "tools/justamcp_particle_tools.h"
@@ -277,6 +278,7 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPAIContextTools);
 		GDREGISTER_CLASS(JustAMCPLlamaCppTools);
 		GDREGISTER_CLASS(JustAMCPSherpaOnnxTools);
+		GDREGISTER_CLASS(JustAMCPAIControllerTools);
 	}
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(JustAMCPDebuggerBridge);
@@ -379,6 +381,18 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 					callable_mp(sherpa_bridge, &JustAMCPSherpaOnnxTools::execute_tool),
 					sherpa_bridge,
 					"sherpa_onnx_tools");
+		}
+#endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			JustAMCPAIControllerTools *ctrl_bridge = memnew(JustAMCPAIControllerTools);
+			JustAMCPToolsetRegistry::get_singleton()->register_toolset_with_owner(
+					"AIController",
+					"AI Controller client/server inspection, context injection, action forcing, and local action invocation tools.",
+					callable_mp(ctrl_bridge, &JustAMCPAIControllerTools::provide_tool_schemas),
+					callable_mp(ctrl_bridge, &JustAMCPAIControllerTools::execute_tool),
+					ctrl_bridge,
+					"ai_controller_tools");
 		}
 #endif
 		_register_all_toolsets();
