@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "justamcp_json_rpc_transport.h"
 #include "justamcp_server.h"
 
 #include "core/config/project_settings.h"
@@ -125,8 +126,15 @@ MCPToolQueueEntry *JustAMCPServer::_enqueue_tool_request(const Variant &p_reques
 	entry->request_id = p_request_id;
 	entry->tool_name = p_tool_name;
 	entry->args = p_args;
-	entry->stateless_response = p_response;
-	entry->has_stateless_response = p_response.is_valid();
+	const int held_client_id = p_options.has("held_client_id") ? int(p_options["held_client_id"]) : -1;
+	if (held_client_id >= 0 && p_response.is_valid() && p_response->is_held()) {
+		entry->held_client_id = held_client_id;
+		entry->held_http_response = p_response;
+		entry->has_stateless_response = false;
+	} else {
+		entry->stateless_response = p_response;
+		entry->has_stateless_response = p_response.is_valid();
+	}
 	if (p_options.has("task_id")) {
 		entry->task_id = p_options["task_id"];
 	}
@@ -193,6 +201,7 @@ MCPToolQueueEntry *JustAMCPServer::_enqueue_tool_request(const Variant &p_reques
 		r_queue_full_error["error"] = error_dict;
 		return nullptr;
 	}
+	_erase_tool_result_tombstone(_make_tombstone_key(entry->session_id, p_request_id));
 	return entry;
 }
 
@@ -355,7 +364,15 @@ void JustAMCPServer::_dispatch_task_augmented_tools_call(const Variant &p_reques
 	}
 	_register_task_route(task_id, session_id, sse_connection_id);
 
-	if (has_stateless) {
+	if (entry->held_client_id >= 0 && entry->held_http_response.is_valid() && !entry->held_http_response->is_sent() && HTTPServer::get_singleton()) {
+		const int status = MCPSessionManager::is_modern_protocol_version(transport_negotiated_protocol)
+				? MCPSessionManager::modern_http_status_for_rpc(rpc_result)
+				: 200;
+		entry->held_http_response->set_status(status);
+		entry->held_http_response->set_json(JustAMCPJsonRpcTransport::sanitize_wire_rpc(rpc_result));
+		HTTPServer::get_singleton()->complete_response(entry->held_client_id, entry->held_http_response);
+		_schedule_process_pending_tools();
+	} else if (has_stateless) {
 		_schedule_process_pending_tools();
 	} else if (send_sse) {
 		_send_sse_routed(JSON::stringify(rpc_result), session_id, sse_connection_id);
@@ -368,52 +385,66 @@ void JustAMCPServer::_dispatch_task_augmented_tools_call(const Variant &p_reques
 #endif
 }
 
-void JustAMCPServer::_schedule_process_pending_tools() {
-	if (pending_tools_drain_scheduled) {
+static void _justamcp_update_low_processor_keep_awake(bool p_has_work, uint64_t p_now_usec) {
+	if (!OS::get_singleton() || !OS::get_singleton()->is_in_low_processor_usage_mode()) {
 		return;
 	}
-	pending_tools_drain_scheduled = true;
+	static int g_saved_low_proc_sleep_usec = -1;
+	static uint64_t g_keep_awake_until_usec = 0;
+
+	if (p_has_work) {
+		const int current_sleep = OS::get_singleton()->get_low_processor_usage_mode_sleep_usec();
+		if (g_saved_low_proc_sleep_usec < 0 && current_sleep > 7000) {
+			g_saved_low_proc_sleep_usec = current_sleep;
+		}
+		if (p_now_usec > 0) {
+			g_keep_awake_until_usec = p_now_usec + 2000000ULL;
+		}
+		if (current_sleep > 7000) {
+			OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(7000);
+		}
+		return;
+	}
+
+	if (g_saved_low_proc_sleep_usec > 7000 && p_now_usec > 0 && p_now_usec > g_keep_awake_until_usec) {
+		OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(g_saved_low_proc_sleep_usec);
+		g_saved_low_proc_sleep_usec = -1;
+		g_keep_awake_until_usec = 0;
+	}
+}
+
+void JustAMCPServer::_schedule_process_pending_tools() {
+	const uint64_t now_usec = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : 0;
+	_justamcp_update_low_processor_keep_awake(true, now_usec);
+
+	if (pending_tools_drain_scheduled.exchange(true)) {
+		return;
+	}
 
 	call_deferred(SNAME("_process_pending_tools"));
 }
 
 void JustAMCPServer::_on_pending_tools_process_frame() {
-	pending_tools_drain_scheduled = false;
+	pending_tools_drain_scheduled.store(false);
 	_process_pending_tools();
 }
 
 void JustAMCPServer::_process_pending_tools() {
-	pending_tools_drain_scheduled = false;
+	pending_tools_drain_scheduled.store(false);
 	const uint64_t pump_start_usec = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : 0;
 	const int pump_budget_usec = CLAMP(JustAMCPSettingsResolver::resolve_int("blazium/justamcp/pump_budget_usec", 8000), 1000, 100000);
 
-	// Keep the editor awake briefly when tool traffic arrives so low-processor-usage mode
-	// does not throttle deferred main-thread MCP drains.
-	if (OS::get_singleton() && OS::get_singleton()->is_in_low_processor_usage_mode()) {
-		static int g_saved_low_proc_sleep_usec = -1;
-		static uint64_t g_keep_awake_until_usec = 0;
-		if (g_saved_low_proc_sleep_usec < 0) {
-			g_saved_low_proc_sleep_usec = OS::get_singleton()->get_low_processor_usage_mode_sleep_usec();
-		}
-		if (pump_start_usec > 0) {
-			g_keep_awake_until_usec = pump_start_usec + 2000000ULL;
-		}
-		if (OS::get_singleton()->get_low_processor_usage_mode_sleep_usec() > 7000) {
-			OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(7000);
-		}
-		if (g_saved_low_proc_sleep_usec > 7000 && pump_start_usec > g_keep_awake_until_usec) {
-			OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(g_saved_low_proc_sleep_usec);
-		}
-	}
-
 	MCPToolQueueEntry *entry = nullptr;
 	bool readonly_lane = false;
+	bool reschedule_more = false;
 	const int max_readonly = _justamcp_readonly_worker_concurrency();
 	{
 		MutexLock lock(mcp_tool_queue.mutex);
 		if (mcp_tool_queue.pending.is_empty()) {
+			_justamcp_update_low_processor_keep_awake(false, pump_start_usec);
 			return;
 		}
+		_justamcp_update_low_processor_keep_awake(true, pump_start_usec);
 
 		const bool can_pick_write = (mcp_tool_queue.current_write == nullptr);
 		const bool can_pick_readonly = (max_readonly > 0)
@@ -423,10 +454,13 @@ void JustAMCPServer::_process_pending_tools() {
 		if (!mcp_tool_queue.processing || can_pick_write || can_pick_readonly) {
 			if (!mcp_tool_queue.processing) {
 				entry = mcp_tool_queue.pick_next_locked(max_readonly, false);
-			} else if (can_pick_readonly && max_readonly > 0) {
-				entry = mcp_tool_queue.pick_next_locked(max_readonly, true);
-			} else if (can_pick_write) {
-				entry = mcp_tool_queue.pick_next_locked(max_readonly, false);
+			} else {
+				if (can_pick_readonly && max_readonly > 0) {
+					entry = mcp_tool_queue.pick_next_locked(max_readonly, true);
+				}
+				if (!entry && can_pick_write) {
+					entry = mcp_tool_queue.pick_next_locked(max_readonly, false);
+				}
 			}
 			if (!entry) {
 				return;
@@ -452,13 +486,23 @@ void JustAMCPServer::_process_pending_tools() {
 		}
 		entry->readonly_lane = readonly_lane;
 		JustAMCPToolQueueState::sync_processing_flag(mcp_tool_queue.current_write, mcp_tool_queue.current_readonly_inflight, mcp_tool_queue.processing);
+
+		if (!mcp_tool_queue.pending.is_empty()) {
+			const bool another_write_slot = (mcp_tool_queue.current_write == nullptr);
+			const bool another_readonly_slot = (max_readonly > 0 && mcp_tool_queue.current_readonly_inflight.size() < max_readonly);
+			reschedule_more = another_write_slot || another_readonly_slot;
+		}
+	}
+
+	if (reschedule_more) {
+		_schedule_process_pending_tools();
 	}
 
 	const bool schedule_worker = readonly_lane && JustAMCPReadonlyTools::is_worker_safe_tool(entry->tool_name);
 	if (schedule_worker && JustAMCPToolDispatch::try_schedule_worker_execute(this, entry->request_id, entry->tool_name, entry->args)) {
 		const uint64_t elapsed_usec = (Time::get_singleton() && pump_start_usec > 0) ? (Time::get_singleton()->get_ticks_usec() - pump_start_usec) : 0;
 		if (max_readonly > 1 && elapsed_usec < uint64_t(pump_budget_usec)) {
-			call_deferred(SNAME("_process_pending_tools"));
+			_schedule_process_pending_tools();
 		}
 		return;
 	}
@@ -471,10 +515,14 @@ void JustAMCPServer::_complete_tool_entry(MCPToolQueueEntry *p_entry, const Dict
 		return;
 	}
 	bool has_stateless = false;
+	int held_client_id = -1;
+	Ref<HTTPResponse> held_http_response;
 	{
 		MutexLock lock(mcp_tool_queue.mutex);
 		p_entry->rpc_result = p_rpc_result;
 		has_stateless = p_entry->has_stateless_response;
+		held_client_id = p_entry->held_client_id;
+		held_http_response = p_entry->held_http_response;
 		for (int i = 0; i < mcp_tool_queue.pending.size(); i++) {
 			if (mcp_tool_queue.pending[i] == p_entry) {
 				mcp_tool_queue.pending.remove_at(i);
@@ -497,7 +545,16 @@ void JustAMCPServer::_complete_tool_entry(MCPToolQueueEntry *p_entry, const Dict
 	}
 	_unregister_task_route(p_entry->task_id);
 
-	if (has_stateless) {
+	if (held_client_id >= 0 && held_http_response.is_valid() && HTTPServer::get_singleton()) {
+		if (!held_http_response->is_sent()) {
+			const int status = MCPSessionManager::is_modern_protocol_version(transport_negotiated_protocol)
+					? MCPSessionManager::modern_http_status_for_rpc(p_rpc_result)
+					: 200;
+			held_http_response->set_status(status);
+			held_http_response->set_json(JustAMCPJsonRpcTransport::sanitize_wire_rpc(p_rpc_result));
+			HTTPServer::get_singleton()->complete_response(held_client_id, held_http_response);
+		}
+	} else if (has_stateless) {
 		_publish_unrouted_stateless_result(p_entry);
 	} else {
 		_send_sse_routed(JSON::stringify(p_rpc_result), p_entry->session_id, p_entry->sse_connection_id);
@@ -505,6 +562,22 @@ void JustAMCPServer::_complete_tool_entry(MCPToolQueueEntry *p_entry, const Dict
 
 	memdelete(p_entry);
 	_schedule_process_pending_tools();
+}
+
+String JustAMCPServer::_make_tombstone_key(const String &p_session_id, const Variant &p_request_id) {
+	const String id_str = JustAMCPJsonRpcHelpers::request_id_to_string(p_request_id);
+	if (id_str.is_empty()) {
+		return String();
+	}
+	return p_session_id.is_empty() ? id_str : (p_session_id + "|" + id_str);
+}
+
+void JustAMCPServer::_erase_tool_result_tombstone(const String &p_tombstone_key) {
+	if (p_tombstone_key.is_empty()) {
+		return;
+	}
+	MutexLock lock(completed_tool_request_mutex);
+	completed_tool_request_tombstones.erase(p_tombstone_key);
 }
 
 void JustAMCPServer::_insert_tool_result_tombstone(const String &p_tombstone_key) {
@@ -556,7 +629,7 @@ void JustAMCPServer::_complete_current_tool_request(const Dictionary &p_rpc_resu
 	}
 
 	if (!completed_entry) {
-		const String tombstone_key = JustAMCPJsonRpcHelpers::request_id_to_string(request_id);
+		const String tombstone_key = _make_tombstone_key(String(), request_id);
 		if (_has_tool_result_tombstone(tombstone_key)) {
 			return;
 		}
@@ -564,10 +637,7 @@ void JustAMCPServer::_complete_current_tool_request(const Dictionary &p_rpc_resu
 		return;
 	}
 
-	const String tombstone_key = JustAMCPJsonRpcHelpers::request_id_to_string(request_id);
-	if (_has_tool_result_tombstone(tombstone_key)) {
-		return;
-	}
+	const String tombstone_key = _make_tombstone_key(completed_entry->session_id, request_id);
 	{
 		MutexLock lock(mcp_tool_queue.mutex);
 		if (completed_entry->result_completed) {
@@ -609,6 +679,16 @@ void JustAMCPServer::_clear_tool_queue() {
 	_release_entry(inflight_write);
 	for (int i = 0; i < inflight_readonly.size(); i++) {
 		_release_entry(inflight_readonly[i]);
+	}
+	{
+		MutexLock elicit_lock(pending_elicitation_mutex);
+		for (KeyValue<String, PendingElicitation> &E : pending_elicitations) {
+			if (E.value.held_entry) {
+				_release_entry(E.value.held_entry);
+				E.value.held_entry = nullptr;
+			}
+		}
+		pending_elicitations.clear();
 	}
 	Vector<MCPToolQueueEntry *> empty_readonly;
 	JustAMCPToolQueueState::sync_processing_flag(nullptr, empty_readonly, mcp_tool_queue.processing);

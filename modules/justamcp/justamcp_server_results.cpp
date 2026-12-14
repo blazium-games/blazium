@@ -55,15 +55,8 @@
 
 void JustAMCPServer::send_tool_result(const Variant &p_request_id, bool p_success, const Variant &p_result, const String &p_error) {
 #if defined(MODULE_HTTPSERVER_ENABLED)
-	const String tombstone_key = JustAMCPJsonRpcHelpers::request_id_to_string(p_request_id);
-	{
-		MutexLock lock(completed_tool_request_mutex);
-		if (!tombstone_key.is_empty() && completed_tool_request_tombstones.has(tombstone_key)) {
-			return;
-		}
-	}
-
 	MCPToolQueueEntry *entry = nullptr;
+	String entry_session_id;
 	{
 		MutexLock lock(mcp_tool_queue.mutex);
 		entry = JustAMCPServerRequestLookup::find_entry_by_request_id(
@@ -72,9 +65,32 @@ void JustAMCPServer::send_tool_result(const Variant &p_request_id, bool p_succes
 			if (entry->result_completed) {
 				return;
 			}
-			entry->result_completed = true;
-			entry->completion_generation++;
+			entry_session_id = entry->session_id;
 		}
+	}
+
+	if (!entry && session_manager && p_request_id.get_type() != Variant::NIL) {
+		int ignored_conn = -1;
+		session_manager->get_request_tool_route(p_request_id, entry_session_id, ignored_conn);
+	}
+
+	const String tombstone_key = _make_tombstone_key(entry_session_id, p_request_id);
+	{
+		MutexLock lock(completed_tool_request_mutex);
+		if (!tombstone_key.is_empty() && completed_tool_request_tombstones.has(tombstone_key)) {
+			if (!entry) {
+				return;
+			}
+		}
+	}
+
+	if (entry) {
+		MutexLock lock(mcp_tool_queue.mutex);
+		if (entry->result_completed) {
+			return;
+		}
+		entry->result_completed = true;
+		entry->completion_generation++;
 	}
 
 	if (!tombstone_key.is_empty()) {
@@ -362,11 +378,28 @@ void JustAMCPServer::hold_tool_for_elicitation(const Variant &p_request_id, cons
 	pending.schema = p_schema.is_empty() ? justamcp_confirm_enum_schema() : p_schema;
 	pending.mode = p_mode.is_empty() ? String("form") : p_mode;
 	pending.created_usec = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : 0;
+#if defined(MODULE_HTTPSERVER_ENABLED)
+	bool freed_write_lane = false;
+	{
+		MutexLock lock(mcp_tool_queue.mutex);
+		if (mcp_tool_queue.current_write && JustAMCPJsonRpcHelpers::request_ids_equal(mcp_tool_queue.current_write->request_id, p_request_id)) {
+			pending.held_entry = mcp_tool_queue.current_write;
+			mcp_tool_queue.current_write = nullptr;
+			JustAMCPToolQueueState::sync_processing_flag(mcp_tool_queue.current_write, mcp_tool_queue.current_readonly_inflight, mcp_tool_queue.processing);
+			freed_write_lane = true;
+		}
+	}
+#endif
 	const String key = JustAMCPJsonRpcHelpers::request_id_to_string(p_request_id);
 	{
 		MutexLock lock(pending_elicitation_mutex);
 		pending_elicitations[key] = pending;
 	}
+#if defined(MODULE_HTTPSERVER_ENABLED)
+	if (freed_write_lane) {
+		_schedule_process_pending_tools();
+	}
+#endif
 }
 
 void JustAMCPServer::complete_elicitation(const String &p_request_id, const Dictionary &p_result) {
@@ -407,6 +440,13 @@ void JustAMCPServer::complete_elicitation(const String &p_request_id, const Dict
 	if (!found) {
 		return;
 	}
+#if defined(MODULE_HTTPSERVER_ENABLED)
+	if (pending.held_entry) {
+		MutexLock lock(mcp_tool_queue.mutex);
+		mcp_tool_queue.pending.push_back(pending.held_entry);
+		pending.held_entry = nullptr;
+	}
+#endif
 
 	String action;
 	Dictionary content;

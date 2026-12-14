@@ -17,6 +17,8 @@
 #ifdef TESTS_ENABLED
 static int _test_mcp_port = -1;
 static int _test_mcp_game_port = -1;
+static String _test_mcp_client_id;
+static String _test_mcp_client_secret;
 #endif
 
 static bool _justamcp_has_arg(const String &p_arg) {
@@ -66,6 +68,40 @@ int JustAMCPCliArgs::mcp_game_port() {
 		}
 	}
 	return -1;
+}
+
+String JustAMCPCliArgs::mcp_client_id() {
+#ifdef TESTS_ENABLED
+	if (!_test_mcp_client_id.is_empty()) {
+		return _test_mcp_client_id;
+	}
+#endif
+	const List<String> &args = OS::get_singleton()->get_cmdline_args();
+	for (const List<String>::Element *E = args.front(); E; E = E->next()) {
+		if (E->get() == "--mcp-client-id" && E->next()) {
+			return E->next()->get();
+		}
+	}
+	return String();
+}
+
+String JustAMCPCliArgs::mcp_client_secret() {
+#ifdef TESTS_ENABLED
+	if (!_test_mcp_client_secret.is_empty()) {
+		return _test_mcp_client_secret;
+	}
+#endif
+	const List<String> &args = OS::get_singleton()->get_cmdline_args();
+	for (const List<String>::Element *E = args.front(); E; E = E->next()) {
+		if (E->get() == "--mcp-client-secret" && E->next()) {
+			return E->next()->get();
+		}
+	}
+	return String();
+}
+
+bool JustAMCPCliArgs::has_mcp_oauth_override() {
+	return !mcp_client_id().is_empty() && !mcp_client_secret().is_empty();
 }
 
 bool JustAMCPCliArgs::enable_mcp() {
@@ -133,8 +169,15 @@ void JustAMCPCliArgs::set_test_mcp_game_port(int p_port) {
 	_test_mcp_game_port = p_port;
 }
 
+void JustAMCPCliArgs::set_test_mcp_oauth(const String &p_client_id, const String &p_client_secret) {
+	_test_mcp_client_id = p_client_id;
+	_test_mcp_client_secret = p_client_secret;
+}
+
 void JustAMCPCliArgs::clear_test_overrides() {
 	_test_mcp_port = -1;
 	_test_mcp_game_port = -1;
+	_test_mcp_client_id = String();
+	_test_mcp_client_secret = String();
 }
 #endif

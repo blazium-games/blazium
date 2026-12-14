@@ -82,6 +82,10 @@ void MCPSessionManager::_process_post_sse_opened(int p_connection_id, const Stri
 		}
 		MCPSSEStream *stream = nullptr;
 		if (!_register_stream(*session, p_connection_id, true, stream) || stream == nullptr) {
+			lock.temp_unlock();
+			if (HTTPServer::get_singleton()) {
+				HTTPServer::get_singleton()->close_sse_connection(p_connection_id);
+			}
 			return;
 		}
 		_touch_session(*session);
