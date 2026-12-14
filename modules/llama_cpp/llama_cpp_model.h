@@ -8,13 +8,13 @@
 
 #pragma once
 
+#include "llama_cpp.h"
+#include "llama_cpp_api_loader.h"
+
 #include "core/object/ref_counted.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
-
-#include "llama_cpp.h"
-#include "llama_cpp_api_loader.h"
 
 #include <atomic>
 

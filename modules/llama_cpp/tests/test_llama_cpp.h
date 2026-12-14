@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include <cstring>
-
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/math/math_funcs.h"
@@ -22,6 +20,8 @@
 #include "modules/llama_cpp/llama_cpp_model.h"
 #include "modules/llama_cpp/llama_cpp_session.h"
 #include "modules/llama_cpp/llama_cpp_text_utils.h"
+
+#include <cstring>
 
 namespace LlamaCppTestSupport {
 

@@ -187,7 +187,7 @@
 			The maximum number of tokens to generate per request.
 		</member>
 		<member name="min_p" type="float" setter="set_min_p" getter="get_min_p" default="0.05">
-			Discards tokens whose probability is below [code]min_p[/code] times the probability of the most likely token. [code]0[/code] disables it.
+			Discards tokens whose probability is below [code skip-lint]min_p[/code] times the probability of the most likely token. [code]0[/code] disables it.
 		</member>
 		<member name="repeat_last_n" type="int" setter="set_repeat_last_n" getter="get_repeat_last_n" default="64">
 			How many of the most recent tokens the repetition penalty looks at. [code]0[/code] disables the penalty.
@@ -208,10 +208,10 @@
 			Sampling temperature. Higher values are more random; [code]0[/code] always picks the most likely token.
 		</member>
 		<member name="top_k" type="int" setter="set_top_k" getter="get_top_k" default="40">
-			Keeps only the [code]top_k[/code] most likely tokens. [code]0[/code] disables it.
+			Keeps only the [code skip-lint]top_k[/code] most likely tokens. [code]0[/code] disables it.
 		</member>
 		<member name="top_p" type="float" setter="set_top_p" getter="get_top_p" default="0.9">
-			Nucleus sampling: keeps the smallest set of tokens whose probabilities add up to [code]top_p[/code]. [code]1.0[/code] disables it.
+			Nucleus sampling: keeps the smallest set of tokens whose probabilities add up to [code skip-lint]top_p[/code]. [code]1.0[/code] disables it.
 		</member>
 	</members>
 	<signals>

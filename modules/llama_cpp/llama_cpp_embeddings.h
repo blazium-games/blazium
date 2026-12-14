@@ -8,12 +8,12 @@
 
 #pragma once
 
+#include "llama_cpp.h"
+#include "llama_cpp_model.h"
+
 #include "core/object/ref_counted.h"
 #include "core/variant/array.h"
 #include "core/variant/variant.h"
-
-#include "llama_cpp.h"
-#include "llama_cpp_model.h"
 
 // Dedicated embedding context for semantic search, RAG retrieval, and NPC memory lookups.
 // Calls are synchronous and must not be used from multiple threads at once.

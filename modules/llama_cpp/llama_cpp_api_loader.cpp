@@ -254,23 +254,23 @@ void llama_cpp_log_callback(enum ggml_log_level p_level, const char *p_text, voi
 #ifdef LLAMA_CPP_STATIC_LINK
 #define LLAMA_CPP_RESOLVE_FN(p_group, p_name) fn.p_name = &p_name;
 #else
-#define LLAMA_CPP_RESOLVE_FN(p_group, p_name)                  \
-	{                                                          \
-		void *sym_ = _lookup_symbol(#p_name);                  \
-		if (sym_) {                                            \
+#define LLAMA_CPP_RESOLVE_FN(p_group, p_name) \
+	{ \
+		void *sym_ = _lookup_symbol(#p_name); \
+		if (sym_) { \
 			fn.p_name = reinterpret_cast<decltype(fn.p_name)>(sym_); \
-		} else {                                               \
+		} else { \
 			missing.push_back(String(#p_group) + ":" + #p_name); \
-		}                                                      \
+		} \
 	}
 #endif
 
-#define LLAMA_CPP_PROBE_FN(p_group, p_name)                                  \
-	{                                                                        \
-		if (!probe_symbol(h_llama, h_ggml, h_ggml_base, #p_name)) {          \
-			probe_missing.push_back(String(#p_group) + ":" + #p_name);       \
-			capabilities[#p_group] = false;                                  \
-		}                                                                    \
+#define LLAMA_CPP_PROBE_FN(p_group, p_name) \
+	{ \
+		if (!probe_symbol(h_llama, h_ggml, h_ggml_base, #p_name)) { \
+			probe_missing.push_back(String(#p_group) + ":" + #p_name); \
+			capabilities[#p_group] = false; \
+		} \
 	}
 
 #define LLAMA_CPP_INIT_CAP(p_group, p_name) capabilities[#p_group] = true;

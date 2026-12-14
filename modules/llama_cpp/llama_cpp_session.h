@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "scene/main/node.h"
-
 #include "llama_cpp_model.h"
+
+#include "scene/main/node.h"
 
 #include <atomic>
 #include <condition_variable>
