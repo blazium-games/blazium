@@ -287,6 +287,21 @@
 		<member name="accessibility/general/updates_per_second" type="int" setter="" getter="" default="60">
 			The number of accessibility information updates per second.
 		</member>
+		<member name="ai_context/logging/max_file_size_mb" type="int" setter="" getter="" default="50">
+			The maximum size, in megabytes, of an [AIInteractionLog] file before it rotates to a new numbered file. [code]0[/code] disables rotation.
+		</member>
+		<member name="ai_context/memory/default_backend" type="int" setter="" getter="" default="0">
+			The default storage backend for [AIMemoryStore]. [code]0[/code] is the File backend and [code]1[/code] is the SQLite3 backend, which requires the [code]sqlite3[/code] module.
+		</member>
+		<member name="ai_context/memory/max_entries" type="int" setter="" getter="" default="10000">
+			The default maximum number of entries an [AIMemoryStore] keeps. The oldest unpinned entries are evicted when the limit is exceeded. [code]0[/code] disables the limit.
+		</member>
+		<member name="ai_context/vision/default_height" type="int" setter="" getter="" default="64">
+			The default height, in pixels, used by [method AIVisionSerializer.capture_viewport_grayscale] when no height is given.
+		</member>
+		<member name="ai_context/vision/default_width" type="int" setter="" getter="" default="64">
+			The default width, in pixels, used by [method AIVisionSerializer.capture_viewport_grayscale] when no width is given.
+		</member>
 		<member name="animation/compatibility/default_parent_skeleton_in_mesh_instance_3d" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [member MeshInstance3D.skeleton] will point to the parent node ([code]..[/code]) by default, which was the behavior before Godot 4.6. It's recommended to keep this setting disabled unless the old behavior is needed for compatibility.
 			[b]Note:[/b] If you disable this option in an existing project, it's strongly recommended to use the [code]Project &gt; Tools &gt; Upgrade Project Files...[/code] option to ensure existing scenes do not break.

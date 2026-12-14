@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIAgentBridge" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Connects AIContext to LLM, embedding, ASR and TTS nodes for a live voice and text loop.
+	</brief_description>
+	<description>
+		AIAgentBridge is a [Node] that runs one conversation loop. It attaches to a [LlamaCppSession] for generation, optionally a [LlamaCppEmbeddings] and a [LlamaCppModel] for memory and token counting, and a [SherpaOnnxASR] and [SherpaOnnxTTS] for speech.
+		Tokens from the LLM are split into sentences and sent to TTS as they arrive, so speech starts before the reply is finished. A new [method submit_user_text] call, or [method interrupt], cancels the current generation and speech.
+		The bridge connects to other objects by signal name and method name only. It works with any object that exposes the same surface, including GDScript, C#, Luau and GDExtension objects. [method get_runtime_capabilities] reports what is attached and ready.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="attach_asr">
+			<return type="void" />
+			<param index="0" name="asr" type="Object" />
+			<description>
+				Connects to [param asr] signals ([code]transcription_completed[/code], [code]transcription_failed[/code]). Replaces any previous recognizer.
+			</description>
+		</method>
+		<method name="attach_embeddings">
+			<return type="void" />
+			<param index="0" name="embeddings" type="Object" />
+			<param index="1" name="model_id" type="String" default="&quot;&quot;" />
+			<description>
+				Uses [param embeddings] as the embedder of the context memory store. Pass [param model_id] to record which model produced the vectors.
+			</description>
+		</method>
+		<method name="attach_llm_session">
+			<return type="void" />
+			<param index="0" name="session" type="Object" />
+			<description>
+				Connects to [param session] signals ([code]token_generated[/code], [code]generation_completed[/code], [code]generation_failed[/code], [code]generation_cancelled[/code]). Replaces any previous session.
+			</description>
+		</method>
+		<method name="attach_tokenizer_model">
+			<return type="void" />
+			<param index="0" name="model" type="Object" />
+			<description>
+				Uses [param model] to count tokens for the context budget.
+			</description>
+		</method>
+		<method name="attach_tts">
+			<return type="void" />
+			<param index="0" name="tts" type="Object" />
+			<description>
+				Uses [param tts] for streamed speech. Sentences are sent to [code]speak_streaming[/code], and [method interrupt] calls [code]cancel_generation[/code].
+			</description>
+		</method>
+		<method name="detach_asr">
+			<return type="void" />
+			<description>
+				Disconnects from the attached speech recognizer.
+			</description>
+		</method>
+		<method name="detach_llm_session">
+			<return type="void" />
+			<description>
+				Disconnects from the attached LLM session.
+			</description>
+		</method>
+		<method name="get_auto_respond_to_asr" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether transcriptions are submitted automatically.
+			</description>
+		</method>
+		<method name="get_auto_speak_stream" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether reply sentences are streamed to TTS.
+			</description>
+		</method>
+		<method name="get_context" qualifiers="const">
+			<return type="AIContext" />
+			<description>
+				Returns the [AIContext] used by this bridge.
+			</description>
+		</method>
+		<method name="get_runtime_capabilities" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary describing what is attached and ready: singletons present, LLM, ASR, TTS, tokenizer, memory and embedding status, and whether a turn is active.
+			</description>
+		</method>
+		<method name="interrupt">
+			<return type="void" />
+			<description>
+				Cancels the current generation and speech, clears pending sentences, and emits [signal interrupted].
+			</description>
+		</method>
+		<method name="is_turn_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a turn is generating.
+			</description>
+		</method>
+		<method name="set_auto_respond_to_asr">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				When [code]true[/code], each final transcription is submitted automatically as a user turn.
+			</description>
+		</method>
+		<method name="set_auto_speak_stream">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				When [code]true[/code], reply sentences are sent to TTS while the reply is still generating.
+			</description>
+		</method>
+		<method name="set_context">
+			<return type="void" />
+			<param index="0" name="context" type="AIContext" />
+			<description>
+				Sets the [AIContext] used to build prompts and record turns.
+			</description>
+		</method>
+		<method name="submit_user_text">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="game_state" type="Dictionary" default="{}" />
+			<param index="2" name="frame" type="Image" default="null" />
+			<description>
+				Starts a turn for [param text]. Builds messages with the context, then calls [code]chat_async[/code] on the LLM and returns its request id. Any turn already running is interrupted first. Returns [code]-1[/code] if no LLM is attached or the request fails.
+			</description>
+		</method>
+		<method name="take_complete_sentences" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="buffer" type="String" />
+			<description>
+				Splits [param buffer] into complete sentences and returns a dictionary with [code]sentences[/code] (a [PackedStringArray]) and [code]remainder[/code]. A [code].[/code], [code]![/code] or [code]?[/code] ends a sentence only when followed by whitespace, and a newline always ends one, so decimals such as [code]3.14[/code] stay intact.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="interrupted">
+			<description>
+				Emitted after [method interrupt] cancels the current turn.
+			</description>
+		</signal>
+		<signal name="response_token">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="token_text" type="String" />
+			<description>
+				Emitted for each token of the reply, as it arrives.
+			</description>
+		</signal>
+		<signal name="sentence_dispatched">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="sentence" type="String" />
+			<description>
+				Emitted when a complete sentence is sent to TTS.
+			</description>
+		</signal>
+		<signal name="turn_completed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="user_text" type="String" />
+			<param index="2" name="assistant_text" type="String" />
+			<param index="3" name="stats" type="Dictionary" />
+			<description>
+				Emitted when a turn finishes. [param assistant_text] is the full reply and [param stats] comes from the LLM.
+			</description>
+		</signal>
+		<signal name="turn_failed">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="error" type="String" />
+			<description>
+				Emitted when a turn cannot start or fails. [param error] describes the problem.
+			</description>
+		</signal>
+		<signal name="turn_started">
+			<param index="0" name="request_id" type="int" />
+			<param index="1" name="user_text" type="String" />
+			<description>
+				Emitted when a turn starts generating. [param request_id] identifies it.
+			</description>
+		</signal>
+	</signals>
+</class>

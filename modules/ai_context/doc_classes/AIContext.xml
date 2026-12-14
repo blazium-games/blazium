@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIContext" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Assembles token-budgeted chat messages from the system prompt, game state, memories and history.
+	</brief_description>
+	<description>
+		[AIContext] builds the prompt for each turn under a strict token budget. Priority order:
+		1. The system prompt and the user input, which are always kept.
+		2. Game state and a screen summary, capped at the fraction set by [method set_state_budget_ratio] of the budget.
+		3. Pinned and retrieved memories, capped at the fraction set by [method set_memory_budget_ratio] of the budget. Memories are added one whole line at a time.
+		4. Recent conversation history, newest first, plus an optional summary of older turns.
+		All system-level content is merged into a single system message, which keeps compatibility with chat templates that reject multiple system messages. Token counts come from an attached tokenizer model (for example [LlamaCppModel]), a callable, or a characters-per-token estimate.
+		Call [method record_turn] after each reply to update history, optionally log the interaction, and store an episode in memory.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_history_message">
+			<return type="void" />
+			<param index="0" name="role" type="String" />
+			<param index="1" name="content" type="String" />
+			<description>
+				Appends a message with [param role] and [param content] to the conversation history. Trimming happens in [method record_turn].
+			</description>
+		</method>
+		<method name="build_chat_messages">
+			<return type="Array" />
+			<param index="0" name="user_input" type="String" />
+			<param index="1" name="game_state" type="Dictionary" default="{}" />
+			<param index="2" name="frame" type="Image" default="null" />
+			<param index="3" name="memory_top_k" type="int" default="5" />
+			<param index="4" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<description>
+				Returns the chat messages for one turn, ready for [method LlamaCppSession.chat_async]. The array starts with a merged system message, followed by the history that fits, and ends with the user message. [param frame] adds an ASCII summary of the screen to the game state. [param memory_top_k] controls how many memories are retrieved.
+			</description>
+		</method>
+		<method name="build_prompt">
+			<return type="String" />
+			<param index="0" name="user_input" type="String" />
+			<param index="1" name="game_state" type="Dictionary" default="{}" />
+			<param index="2" name="frame" type="Image" default="null" />
+			<param index="3" name="memory_top_k" type="int" default="5" />
+			<param index="4" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<description>
+				Returns a plain-text prompt built from the same messages as [method build_chat_messages], ending with an [code]assistant:[/code] cue. Use it for models without a chat template.
+			</description>
+		</method>
+		<method name="clear_history">
+			<return type="void" />
+			<description>
+				Clears the conversation history and the history summary.
+			</description>
+		</method>
+		<method name="count_tokens" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Returns the token count of [param text] using the attached tokenizer, or the characters-per-token estimate when none is attached.
+			</description>
+		</method>
+		<method name="get_chars_per_token" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the characters-per-token estimate used when no tokenizer is attached.
+			</description>
+		</method>
+		<method name="get_history" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns a copy of the conversation history as an array of dictionaries with [code]role[/code] and [code]content[/code] keys.
+			</description>
+		</method>
+		<method name="get_history_summary" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the running summary of trimmed history.
+			</description>
+		</method>
+		<method name="get_interaction_log" qualifiers="const">
+			<return type="AIInteractionLog" />
+			<description>
+				Returns the attached interaction log, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_last_context" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the game state and memory text included in the most recent prompt.
+			</description>
+		</method>
+		<method name="get_last_token_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the estimated token count of the most recent prompt.
+			</description>
+		</method>
+		<method name="get_max_history_turns" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many exchanges are kept in history.
+			</description>
+		</method>
+		<method name="get_memory_budget_ratio" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the fraction of the budget reserved for memories.
+			</description>
+		</method>
+		<method name="get_memory_store" qualifiers="const">
+			<return type="AIMemoryStore" />
+			<description>
+				Returns the memory store used by this context.
+			</description>
+		</method>
+		<method name="get_state_budget_ratio" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the fraction of the budget reserved for game state.
+			</description>
+		</method>
+		<method name="get_system_prompt" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the system prompt.
+			</description>
+		</method>
+		<method name="get_token_budget" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the total token budget for one prompt.
+			</description>
+		</method>
+		<method name="get_vision_serializer" qualifiers="const">
+			<return type="AIVisionSerializer" />
+			<description>
+				Returns the serializer used for game state and screen summaries.
+			</description>
+		</method>
+		<method name="record_turn">
+			<return type="void" />
+			<param index="0" name="user_input" type="String" />
+			<param index="1" name="assistant_reply" type="String" />
+			<param index="2" name="metadata" type="Dictionary" default="{}" />
+			<param index="3" name="store_episode" type="bool" default="true" />
+			<param index="4" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<description>
+				Records a completed exchange. It appends both messages to history, trims history, updates the summary if a summarizer is set, writes to the interaction log when one is open, and stores an episode in [param namespace_id] when [param store_episode] is [code]true[/code].
+			</description>
+		</method>
+		<method name="set_chars_per_token">
+			<return type="void" />
+			<param index="0" name="ratio" type="float" />
+			<description>
+				Sets the characters-per-token estimate used when no tokenizer is attached.
+			</description>
+		</method>
+		<method name="set_history_summarizer">
+			<return type="void" />
+			<param index="0" name="fn" type="Callable" />
+			<description>
+				Sets a callable that condenses dropped history. It receives the previous summary plus the dropped messages as one [String] and returns the new summary.
+			</description>
+		</method>
+		<method name="set_interaction_log">
+			<return type="void" />
+			<param index="0" name="log" type="AIInteractionLog" />
+			<description>
+				Sets an [AIInteractionLog] that [method record_turn] writes to. Pass [code]null[/code] to disable logging.
+			</description>
+		</method>
+		<method name="set_max_history_turns">
+			<return type="void" />
+			<param index="0" name="turns" type="int" />
+			<description>
+				Sets how many user and assistant exchanges [method record_turn] keeps. Older messages are dropped, or folded into the summary when a summarizer is set.
+			</description>
+		</method>
+		<method name="set_memory_budget_ratio">
+			<return type="void" />
+			<param index="0" name="ratio" type="float" />
+			<description>
+				Sets the fraction of the token budget (see [method set_token_budget]) that memories may use, from [code]0.0[/code] to [code]1.0[/code].
+			</description>
+		</method>
+		<method name="set_memory_store">
+			<return type="void" />
+			<param index="0" name="memory" type="AIMemoryStore" />
+			<description>
+				Sets the memory store used for pinned and retrieved memories and episode storage.
+			</description>
+		</method>
+		<method name="set_state_budget_ratio">
+			<return type="void" />
+			<param index="0" name="ratio" type="float" />
+			<description>
+				Sets the fraction of the token budget (see [method set_token_budget]) that game state and the screen summary may use, from [code]0.0[/code] to [code]1.0[/code].
+			</description>
+		</method>
+		<method name="set_system_prompt">
+			<return type="void" />
+			<param index="0" name="prompt" type="String" />
+			<description>
+				Sets the system prompt, which is always the first part of the system message.
+			</description>
+		</method>
+		<method name="set_token_budget">
+			<return type="void" />
+			<param index="0" name="max_tokens" type="int" />
+			<description>
+				Sets the total token budget for one prompt. Minimum is [code]1[/code].
+			</description>
+		</method>
+		<method name="set_tokenizer_callable">
+			<return type="void" />
+			<param index="0" name="fn" type="Callable" />
+			<description>
+				Attaches [param fn] as the token counter. It receives a [String] and returns the token count as an [int].
+			</description>
+		</method>
+		<method name="set_tokenizer_provider">
+			<return type="void" />
+			<param index="0" name="model" type="Object" />
+			<description>
+				Attaches [param model] as the token counter. It must expose [code]tokenize(text, add_special, parse_special)[/code], such as [LlamaCppModel].
+			</description>
+		</method>
+		<method name="set_vision_serializer">
+			<return type="void" />
+			<param index="0" name="vision" type="AIVisionSerializer" />
+			<description>
+				Sets the serializer used for game state and screen summaries.
+			</description>
+		</method>
+	</methods>
+</class>
