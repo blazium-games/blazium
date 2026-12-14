@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "justamcp_json_rpc_transport.h"
 #include "justamcp_mcp_spec.h"
 #include "justamcp_server.h"
 #include "justamcp_server_request_lookup.h"
@@ -99,7 +100,24 @@ void JustAMCPServer::_complete_task_tool_entry(MCPToolQueueEntry *p_entry, bool 
 		session_manager->clear_request_tool_route(completed_entry->request_id);
 	}
 
-	if (completed_entry->has_stateless_response) {
+	if (!task_id.is_empty()) {
+		broadcast_task_status(task_id);
+	}
+
+	if (completed_entry->held_client_id >= 0 && completed_entry->held_http_response.is_valid() && !completed_entry->held_http_response->is_sent() && HTTPServer::get_singleton()) {
+		if (completed_entry->rpc_result.is_empty()) {
+			const Dictionary formatted = _format_tool_result_dict(p_success, p_result, p_error);
+			Dictionary rpc_with_id = formatted.duplicate();
+			rpc_with_id["id"] = completed_entry->request_id;
+			completed_entry->rpc_result = rpc_with_id;
+		}
+		const int status = MCPSessionManager::is_modern_protocol_version(transport_negotiated_protocol)
+				? MCPSessionManager::modern_http_status_for_rpc(completed_entry->rpc_result)
+				: 200;
+		completed_entry->held_http_response->set_status(status);
+		completed_entry->held_http_response->set_json(JustAMCPJsonRpcTransport::sanitize_wire_rpc(completed_entry->rpc_result));
+		HTTPServer::get_singleton()->complete_response(completed_entry->held_client_id, completed_entry->held_http_response);
+	} else if (completed_entry->has_stateless_response) {
 		if (completed_entry->rpc_result.is_empty()) {
 			const Dictionary formatted = _format_tool_result_dict(p_success, p_result, p_error);
 			Dictionary rpc_with_id = formatted.duplicate();
@@ -111,6 +129,32 @@ void JustAMCPServer::_complete_task_tool_entry(MCPToolQueueEntry *p_entry, bool 
 
 	memdelete(completed_entry);
 	_schedule_process_pending_tools();
+}
+
+void JustAMCPServer::_cancel_tools_for_connection(int p_connection_id) {
+	if (p_connection_id < 0) {
+		return;
+	}
+	Vector<Variant> request_ids;
+	{
+		MutexLock lock(mcp_tool_queue.mutex);
+		auto consider = [&](MCPToolQueueEntry *entry) {
+			if (!entry || entry->result_completed || entry->sse_connection_id != p_connection_id) {
+				return;
+			}
+			request_ids.push_back(entry->request_id);
+		};
+		for (int i = 0; i < mcp_tool_queue.pending.size(); i++) {
+			consider(mcp_tool_queue.pending[i]);
+		}
+		consider(mcp_tool_queue.current_write);
+		for (int i = 0; i < mcp_tool_queue.current_readonly_inflight.size(); i++) {
+			consider(mcp_tool_queue.current_readonly_inflight[i]);
+		}
+	}
+	for (int i = 0; i < request_ids.size(); i++) {
+		_on_request_cancelled(request_ids[i], "client disconnected", String());
+	}
 }
 
 void JustAMCPServer::_on_request_cancelled(const Variant &p_request_id, const String &p_reason, const String &p_caller_session_id) {

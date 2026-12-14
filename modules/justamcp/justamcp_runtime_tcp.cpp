@@ -237,6 +237,14 @@ void JustAMCPRuntime::_start_server() {
 			SceneTree::add_idle_callback(_justamcp_load_project_scripts_idle);
 		}
 	}
+#ifdef TOOLS_ENABLED
+	// In editor processes, editor tools already call JustAMCPRuntime::get_singleton()->execute_command()
+	// directly in-process. Do not bind the raw TCP bridge on port 6507, which otherwise returns a
+	// non-HTTP JSON welcome to HTTP clients and collides with Play Mode's game HTTP MCP host.
+	if (Engine::get_singleton() && Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+#endif
 
 	if (server.is_valid() && server->is_listening()) {
 		server->stop();

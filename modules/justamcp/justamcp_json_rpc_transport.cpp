@@ -590,9 +590,20 @@ Dictionary JustAMCPJsonRpcTransport::_handle_json_rpc_payload(JustAMCPServer *p_
 		if (!progress_token.is_empty()) {
 			enqueue_options["progress_token"] = progress_token;
 		}
+		if (p_response.is_valid() && p_response->is_held() && p_response->get_held_client_id() >= 0) {
+			enqueue_options["held_client_id"] = p_response->get_held_client_id();
+		}
 
 		auto wait_stateless_result = [&](MCPToolQueueEntry *p_entry, bool p_task_augmented) -> Dictionary {
-			if (!p_entry || !p_entry->has_stateless_response) {
+			if (!p_entry) {
+				return Dictionary();
+			}
+			if (p_entry->held_client_id >= 0) {
+				Dictionary async_held;
+				async_held["_justamcp_async_held"] = true;
+				return async_held;
+			}
+			if (!p_entry->has_stateless_response) {
 				return Dictionary();
 			}
 			const bool on_http = _is_http_transport(p_response);

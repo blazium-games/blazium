@@ -85,7 +85,10 @@ Dictionary JustAMCPMetaTools::execute(JustAMCPToolExecutor *p_executor, const St
 			result["error"] = justamcp_invalid_mcp_tool_name_message(target_tool);
 			return result;
 		}
-		const Dictionary target_args = p_args.get("arguments", Dictionary());
+		Dictionary target_args = Dictionary(p_args.get("arguments", Dictionary())).duplicate();
+		if (p_args.has("_session_id") && !target_args.has("_session_id")) {
+			target_args["_session_id"] = p_args["_session_id"];
+		}
 		const bool allow_bypass = JustAMCPSettingsResolver::resolve_allow_execute_tool_bypass();
 		if (allow_bypass) {
 			return p_executor->execute_tool_direct(target_tool, target_args);
@@ -154,10 +157,14 @@ Dictionary JustAMCPMetaTools::execute(JustAMCPToolExecutor *p_executor, const St
 			result["error"] = "Toolset registry unavailable";
 			return result;
 		}
+		Dictionary inner_args = Dictionary(p_args.get("arguments", Dictionary())).duplicate();
+		if (p_args.has("_session_id") && !inner_args.has("_session_id")) {
+			inner_args["_session_id"] = p_args["_session_id"];
+		}
 		return JustAMCPToolsetRegistry::get_singleton()->call_toolset(
 				p_args.get("toolset_name", ""),
 				p_args.get("tool_name", ""),
-				p_args.get("arguments", Dictionary()));
+				inner_args);
 	}
 	return result;
 }

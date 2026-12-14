@@ -16,6 +16,9 @@ public:
 	static bool is_valid_port(int p_port);
 	static int mcp_port();
 	static int mcp_game_port();
+	static String mcp_client_id();
+	static String mcp_client_secret();
+	static bool has_mcp_oauth_override();
 	static bool enable_mcp();
 	static bool enable_mcp_game_control();
 	static bool disable_game_mcp();
@@ -29,6 +32,7 @@ public:
 #ifdef TESTS_ENABLED
 	static void set_test_mcp_port(int p_port);
 	static void set_test_mcp_game_port(int p_port);
+	static void set_test_mcp_oauth(const String &p_client_id, const String &p_client_secret);
 	static void clear_test_overrides();
 #endif
 };

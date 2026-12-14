@@ -99,6 +99,9 @@ bool JustAMCPSettingsResolver::uses_project_override() {
 }
 
 bool JustAMCPSettingsResolver::resolve_bool(const String &p_path, bool p_default) {
+	if (p_path == "blazium/justamcp/oauth_enabled" && JustAMCPCliArgs::has_mcp_oauth_override()) {
+		return true;
+	}
 	bool found = false;
 	const Variant value = _justamcp_read_setting(p_path, &found);
 	if (!found) {
@@ -117,6 +120,14 @@ int JustAMCPSettingsResolver::resolve_int(const String &p_path, int p_default) {
 }
 
 String JustAMCPSettingsResolver::resolve_string(const String &p_path, const String &p_default) {
+	if (JustAMCPCliArgs::has_mcp_oauth_override()) {
+		if (p_path == "blazium/justamcp/client_id") {
+			return JustAMCPCliArgs::mcp_client_id();
+		}
+		if (p_path == "blazium/justamcp/client_secret") {
+			return JustAMCPCliArgs::mcp_client_secret();
+		}
+	}
 	bool found = false;
 	const Variant value = _justamcp_read_setting(p_path, &found);
 	if (!found) {

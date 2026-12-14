@@ -265,6 +265,7 @@ void JustAMCPServer::_on_sse_connection_closed(int p_connection_id) {
 	if (session_manager) {
 		session_manager->on_sse_connection_closed(p_connection_id);
 	}
+	_cancel_tools_for_connection(p_connection_id);
 	if (current_sse_connection_id == p_connection_id) {
 		current_sse_connection_id = -1;
 	}
@@ -319,6 +320,10 @@ void JustAMCPServer::_deferred_held_json_rpc(int p_client_id, const String &p_bo
 		}
 	}
 	if (!response->is_sent()) {
+		if (result.get("_justamcp_async_held", false)) {
+			// Tool request is queued asynchronously and will call HTTPServer::complete_response() upon completion.
+			return;
+		}
 		if (result.is_empty()) {
 			response->set_status(202);
 			response->set_body("");

@@ -142,7 +142,7 @@ void JustAMCPProjectSettings::register_editor_settings() {
 	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::STRING, "blazium/justamcp/client_id"));
 
 	EDITOR_DEF_BASIC("blazium/justamcp/client_secret", "");
-	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::STRING, "blazium/justamcp/client_secret"));
+	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::STRING, "blazium/justamcp/client_secret", PROPERTY_HINT_PASSWORD));
 
 	EDITOR_DEF_BASIC("blazium/justamcp/oauth_authorization_servers", "");
 	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::STRING, "blazium/justamcp/oauth_authorization_servers"));

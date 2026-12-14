@@ -126,6 +126,7 @@
 #include "tests/test_justamcp_enqueue_rate_limit.cpp"
 #include "tests/test_justamcp_export_task_support_required.cpp"
 #include "tests/test_justamcp_get_sse_does_not_steal_post_pending.cpp"
+#include "tests/test_justamcp_hang_fixes.cpp"
 #include "tests/test_justamcp_http_get_sse.cpp"
 #include "tests/test_justamcp_http_get_sse_replay.cpp"
 #include "tests/test_justamcp_http_integration.cpp"
