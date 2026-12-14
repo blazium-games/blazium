@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="LlamaCpp" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="LlamaCpp" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Singleton that loads the llama.cpp runtime and validates runtime directories and GGUF files.
 	</brief_description>
@@ -57,24 +57,11 @@
 				Returns [code]true[/code] when the runtime is loaded and all required symbols were resolved.
 			</description>
 		</method>
-		<method name="is_verbose_logging" qualifiers="const">
-			<return type="bool" />
-			<description>
-				Returns [code]true[/code] when llama informational log messages are printed.
-			</description>
-		</method>
 		<method name="load_library">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" default="&quot;&quot;" />
 			<description>
 				Loads the llama runtime from [param path], which may be a runtime directory or the path of the [code]llama[/code] library itself. When [param path] is empty, the default search order is used. Returns [constant OK] on success; otherwise see [method get_last_error].
-			</description>
-		</method>
-		<method name="set_verbose_logging">
-			<return type="void" />
-			<param index="0" name="enabled" type="bool" />
-			<description>
-				Enables or disables informational llama log output. Warnings and errors are always printed.
 			</description>
 		</method>
 		<method name="supports_gpu_offload" qualifiers="const">

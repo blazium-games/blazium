@@ -1637,6 +1637,9 @@
 		</member>
 		<member name="KickAPI" type="KickAPI" setter="" getter="">
 		</member>
+		<member name="LlamaCpp" type="LlamaCpp" setter="" getter="">
+			The [LlamaCpp] singleton.
+		</member>
 		<member name="Marshalls" type="Marshalls" setter="" getter="">
 			The [Marshalls] singleton.
 		</member>
