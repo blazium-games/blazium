@@ -103,6 +103,19 @@ bool check_elf_header(const PackedByteArray &p_buf, bool p_check_host_arch, Stri
 			r_error = vformat("ELF architecture mismatch: expected 64-bit aarch64, found class=%d machine=%d.", elf_class, machine);
 			return false;
 		}
+#elif defined(__arm__)
+		if (elf_class != 1 || machine != 40) {
+			r_error = vformat("ELF architecture mismatch: expected 32-bit arm, found class=%d machine=%d.", elf_class, machine);
+			return false;
+		}
+#elif defined(__i386__)
+		if (elf_class != 1 || machine != 3) {
+			r_error = vformat("ELF architecture mismatch: expected 32-bit x86, found class=%d machine=%d.", elf_class, machine);
+			return false;
+		}
+#else
+		(void)elf_class;
+		(void)machine;
 #endif
 	}
 	return true;
@@ -764,13 +777,13 @@ Error LlamaCppAPILoader::load(const String &p_path) {
 	last_warnings.clear();
 
 	bool verify_sha = false;
-	bool verbose = false;
+	bool verbose_cfg = verbose;
 	if (ProjectSettings::get_singleton()) {
 		if (ProjectSettings::get_singleton()->has_setting("llama_cpp/runtime/verify_sha256")) {
 			verify_sha = ProjectSettings::get_singleton()->get("llama_cpp/runtime/verify_sha256");
 		}
 		if (ProjectSettings::get_singleton()->has_setting("llama_cpp/runtime/verbose_logging")) {
-			verbose = ProjectSettings::get_singleton()->get("llama_cpp/runtime/verbose_logging");
+			verbose_cfg = ProjectSettings::get_singleton()->get("llama_cpp/runtime/verbose_logging");
 		}
 	}
 	Vector<String> candidates;
@@ -861,7 +874,8 @@ Error LlamaCppAPILoader::load(const String &p_path) {
 		return ERR_CANT_RESOLVE;
 	}
 
-	g_verbose_logging.store(verbose);
+	verbose = verbose_cfg;
+	g_verbose_logging.store(verbose_cfg);
 	fn.llama_log_set(llama_cpp_log_callback, nullptr);
 	fn.llama_backend_init();
 

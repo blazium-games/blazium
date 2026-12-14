@@ -17,8 +17,15 @@
 
 // Upstream headers (thirdparty/llama-cpp/include). Only types and prototypes are used;
 // no llama/ggml symbol is referenced at link time unless LLAMA_CPP_STATIC_LINK is defined.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+#endif
 #include "ggml-backend.h"
 #include "llama.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 // Every native entry point the module uses. X(group, name).
 // Groups are used to report exactly which subsystem is missing from a mismatched runtime.
@@ -105,7 +112,7 @@
 	X(backends, ggml_backend_dev_memory) \
 	X(backends, ggml_backend_dev_type)
 
-#define LLAMA_CPP_DECLARE_FN(p_group, p_name) decltype(&p_name) p_name = nullptr;
+#define LLAMA_CPP_DECLARE_FN(p_group, p_name) decltype(&::p_name) p_name = nullptr;
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
