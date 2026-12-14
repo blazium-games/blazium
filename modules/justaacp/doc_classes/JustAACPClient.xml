@@ -9,12 +9,6 @@
 	<tutorials>
 	</tutorials>
 	<methods>
-		<method name="get_local_ai_capabilities" qualifiers="static">
-			<return type="Dictionary" />
-			<description>
-				Returns a dictionary reporting which local AI modules ([code]ai_context[/code], [code]llama_cpp[/code], [code]sherpa_onnx[/code], and SQLite3 memory) are compiled in and loaded.
-			</description>
-		</method>
 		<method name="build_session_new_params" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="cwd" type="String" />
@@ -38,6 +32,12 @@
 			<return type="String" />
 			<description>
 				Returns the identifier of the active session mode, or an empty string when no mode has been reported.
+			</description>
+		</method>
+		<method name="get_local_ai_capabilities" qualifiers="static">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary reporting which local AI modules ([code]ai_context[/code], [code]llama_cpp[/code], [code]sherpa_onnx[/code], and SQLite3 memory) are compiled in and loaded.
 			</description>
 		</method>
 		<method name="get_session_id" qualifiers="const">

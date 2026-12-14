@@ -1316,6 +1316,32 @@
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_xr_set_head_pose" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_xr_set_head_pose[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Sets an XR head pose when an interface is active.
 		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_build_prompt" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_capabilities" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_capture_ascii" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_diff_state" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_add" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_clear" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_fts" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_load" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_query" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_save" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_upsert_fact" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_serialize_node" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/analysis_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Analysis Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/analysis_tools/[/code] can be toggled separately.
 		</member>
@@ -1987,6 +2013,24 @@
 		</member>
 		<member name="blazium/justamcp/tools/input_tools/blazium_simulate_touch" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_simulate_touch[/code] tool from the Input Tools family to MCP clients. Mocks screen touch interactions passing accurate index, position, and tap evaluation vectors cleanly bypassing OS screens.
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_chat" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_embed" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_load_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_status" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_tokenize" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_unload_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_validate_model" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_validate_runtime" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the MCP Client Bridge Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/mcp_client_tools/[/code] can be toggled separately.
@@ -2942,6 +2986,18 @@
 		<member name="blazium/justamcp/tools/shader_tools/blazium_visual_shader_edit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_visual_shader_edit[/code] tool from the Shader Tools family to MCP clients. Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.
 		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_load_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_status" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_unload_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_validate_model" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_validate_runtime" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/spatial_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Spatial Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/spatial_tools/[/code] can be toggled separately.
 		</member>
@@ -3203,6 +3259,8 @@
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_validate_tilemap_structure" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_validate_tilemap_structure[/code] tool from the TileMap Tools family to MCP clients. Analyzes TileMap or TileMapLayer structure in a scene file.
 		</member>
+		<member name="blazium/justamcp/toolsets/AIContext" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/toolsets/Agent" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Agent JustAMCP toolset. Multi-agent session, safety, verification, and client setup tools.
 		</member>
@@ -3253,6 +3311,8 @@
 		</member>
 		<member name="blazium/justamcp/toolsets/Input" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Input JustAMCP toolset. Input map and action tools.
+		</member>
+		<member name="blazium/justamcp/toolsets/LlamaCpp" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/MCPClient" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the MCPClient JustAMCP toolset. Outbound MCP client bridges to external MCP servers.
@@ -3305,6 +3365,8 @@
 		<member name="blazium/justamcp/toolsets/Shader" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Shader JustAMCP toolset. Shader file and material tools.
 		</member>
+		<member name="blazium/justamcp/toolsets/SherpaOnnx" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/toolsets/Spatial" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Spatial JustAMCP toolset. Spatial mapping and navigation tools.
 		</member>
@@ -3323,6 +3385,12 @@
 		<member name="blazium/justamcp/z_mcp_config" type="String" setter="" getter="" default="&quot;&quot;">
 			Advanced JustAMCP JSON configuration managed by the editor plugin UI. Stores supplemental MCP server options not exposed as individual project settings.
 		</member>
+		<member name="blazium/livewallpaper/cover_all_screens" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/livewallpaper/enabled" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/livewallpaper/pause_on_lock" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/remote_control/allow_eval" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [RemoteControlServer] allows [code]POST /v1/eval[/code] expression evaluation.
 		</member>
@@ -3340,6 +3408,28 @@
 		</member>
 		<member name="blazium/remote_control/token" type="String" setter="" getter="" default="&quot;&quot;">
 			Optional auth token for remote control requests. Override with [code]--remote-control-token=&lt;token&gt;[/code].
+		</member>
+		<member name="blazium/screensaver/change_password_scene" type="String" setter="" getter="" default="&quot;&quot;">
+		</member>
+		<member name="blazium/screensaver/configure_scene" type="String" setter="" getter="" default="&quot;&quot;">
+		</member>
+		<member name="blazium/screensaver/cover_all_screens" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/screensaver/cover_mode" type="String" setter="" getter="" default="&quot;virtual&quot;">
+		</member>
+		<member name="blazium/screensaver/enabled" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/screensaver/lock_workstation_on_exit" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/screensaver/password_enabled" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/screensaver/quit_on_input" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/screensaver/quit_on_mouse_move_threshold" type="int" setter="" getter="" default="5">
+		</member>
+		<member name="blazium/screensaver/screen" type="int" setter="" getter="" default="-1">
+		</member>
+		<member name="blazium/screensaver/unlock_scene" type="String" setter="" getter="" default="&quot;&quot;">
 		</member>
 		<member name="blazium/semanticsearch/async_job_ttl_ms" type="int" setter="" getter="" default="1800000">
 			Time-to-live in milliseconds for completed or expired asynchronous semantic search jobs retained in memory.
