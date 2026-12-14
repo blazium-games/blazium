@@ -29,8 +29,9 @@
 
 #ifdef TESTS_ENABLED
 
-#include "modules/modules_enabled.gen.h"
 #include "tests/test_macros.h"
+
+#include "modules/modules_enabled.gen.h"
 
 void test_justamcp_registry_dispatch() {
 	TEST_FAIL_COND(!JustAMCPToolsetRegistry::get_singleton(), "JustAMCPToolsetRegistry singleton is required");
@@ -40,6 +41,18 @@ void test_justamcp_registry_dispatch() {
 #endif
 #ifdef MODULE_SEMANTICSEARCH_ENABLED
 	CHECK(JustAMCPToolsetRegistry::get_singleton()->describe_toolset("SemanticSearch").get("ok", false));
+#endif
+#ifdef MODULE_AI_CONTEXT_ENABLED
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->describe_toolset("AIContext").get("ok", false));
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->call_toolset("AIContext", "ai_context_capabilities", Dictionary()).get("ok", false));
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->describe_toolset("LlamaCpp").get("ok", false));
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->call_toolset("LlamaCpp", "llama_cpp_status", Dictionary()).get("ok", false));
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->describe_toolset("SherpaOnnx").get("ok", false));
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->call_toolset("SherpaOnnx", "sherpa_onnx_status", Dictionary()).get("ok", false));
 #endif
 }
 

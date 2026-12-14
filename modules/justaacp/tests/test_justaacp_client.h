@@ -85,6 +85,11 @@ TEST_CASE("[JustAACP] Session setup injects blazium-cli mcp and protocol handles
 		}
 	}
 	CHECK(found_cli);
+	Dictionary meta = params.get("_meta", Dictionary());
+	Dictionary ai_caps = meta.get("blaziumAiCapabilities", Dictionary());
+	CHECK(ai_caps.has("ai_context_enabled"));
+	CHECK(ai_caps.has("llama_cpp_enabled"));
+	CHECK(ai_caps.has("sherpa_onnx_enabled"));
 
 	// Initialize handshake -> session/new auto-request.
 	const int64_t init_id = client->send_initialize();

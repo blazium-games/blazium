@@ -29,6 +29,7 @@
 
 #include "remote_control_builtins.h"
 
+#include "remote_control_ai_builtins.h"
 #include "remote_control_registry.h"
 #include "remote_control_server.h"
 
@@ -945,4 +946,5 @@ void remote_control_register_builtin_commands(RemoteControlRegistry *p_registry)
 	p_registry->register_command("focus_window", callable_mp_static(remote_control_cmd_focus_window), "Bring editor/game window to front");
 	p_registry->register_command("bring_to_front", callable_mp_static(remote_control_cmd_focus_window), "Alias for focus_window");
 	p_registry->register_command("mcp_status", callable_mp_static(remote_control_cmd_mcp_status), "JustAMCP server status (port/started)");
+	RemoteControlAIBuiltins::register_commands(p_registry);
 }

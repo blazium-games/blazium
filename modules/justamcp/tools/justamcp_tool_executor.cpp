@@ -625,6 +625,63 @@ static Array _collect_tool_schemas(bool p_register_only, bool p_ignore_settings,
 	}
 #endif
 
+#ifdef MODULE_AI_CONTEXT_ENABLED
+	if (p_category_only.is_empty() || p_category_only == "ai_context_tools") {
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			Array ai_schemas = JustAMCPToolsetRegistry::get_singleton()->collect_tool_schemas(
+					"AIContext", p_register_only, p_ignore_settings, p_include_disabled_tools);
+			if (!ai_schemas.is_empty() || p_register_only) {
+				current_category = "ai_context_tools";
+				is_core = false;
+				if (p_register_only) {
+					JustAMCPToolSchemaCache::invalidate_category(current_category);
+				}
+				for (int i = 0; i < ai_schemas.size(); i++) {
+					tools.push_back(ai_schemas[i]);
+				}
+			}
+		}
+	}
+#endif
+
+#ifdef MODULE_LLAMA_CPP_ENABLED
+	if (p_category_only.is_empty() || p_category_only == "llama_cpp_tools") {
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			Array llama_schemas = JustAMCPToolsetRegistry::get_singleton()->collect_tool_schemas(
+					"LlamaCpp", p_register_only, p_ignore_settings, p_include_disabled_tools);
+			if (!llama_schemas.is_empty() || p_register_only) {
+				current_category = "llama_cpp_tools";
+				is_core = false;
+				if (p_register_only) {
+					JustAMCPToolSchemaCache::invalidate_category(current_category);
+				}
+				for (int i = 0; i < llama_schemas.size(); i++) {
+					tools.push_back(llama_schemas[i]);
+				}
+			}
+		}
+	}
+#endif
+
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+	if (p_category_only.is_empty() || p_category_only == "sherpa_onnx_tools") {
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			Array sherpa_schemas = JustAMCPToolsetRegistry::get_singleton()->collect_tool_schemas(
+					"SherpaOnnx", p_register_only, p_ignore_settings, p_include_disabled_tools);
+			if (!sherpa_schemas.is_empty() || p_register_only) {
+				current_category = "sherpa_onnx_tools";
+				is_core = false;
+				if (p_register_only) {
+					JustAMCPToolSchemaCache::invalidate_category(current_category);
+				}
+				for (int i = 0; i < sherpa_schemas.size(); i++) {
+					tools.push_back(sherpa_schemas[i]);
+				}
+			}
+		}
+	}
+#endif
+
 #ifdef MODULE_AUTOWORK_ENABLED
 	if (p_category_only.is_empty() || p_category_only == "autowork_tools") {
 		current_category = "autowork_tools";

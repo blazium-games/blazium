@@ -9,10 +9,30 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="attach_local_asr">
+			<return type="void" />
+			<param index="0" name="asr" type="Object" />
+			<description>
+				Attaches a speech recognizer (such as [SherpaOnnxASR]) to the dock's local [AIAgentBridge] when running in Local LLM mode.
+			</description>
+		</method>
+		<method name="attach_local_tts">
+			<return type="void" />
+			<param index="0" name="tts" type="Object" />
+			<description>
+				Attaches a text-to-speech engine (such as [SherpaOnnxTTS]) to the dock's local [AIAgentBridge] when running in Local LLM mode.
+			</description>
+		</method>
 		<method name="get_client" qualifiers="const">
 			<return type="JustAACPClient" />
 			<description>
 				Returns the [JustAACPClient] that this dock owns and uses for the agent connection.
+			</description>
+		</method>
+		<method name="get_local_bridge" qualifiers="const">
+			<return type="Object" />
+			<description>
+				Returns the active local [AIAgentBridge] node when the Local LLM preset is connected, or [code]null[/code] otherwise.
 			</description>
 		</method>
 	</methods>

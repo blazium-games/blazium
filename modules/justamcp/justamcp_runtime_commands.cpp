@@ -55,6 +55,19 @@
 #include "scene/main/window.h"
 #include "servers/audio/audio_server.h"
 
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_AI_CONTEXT_ENABLED
+#include "modules/ai_context/ai_memory_store.h"
+#include "modules/ai_context/ai_vision_serializer.h"
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+#include "modules/llama_cpp/llama_cpp.h"
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+#include "modules/sherpa_onnx/sherpa_onnx.h"
+#endif
+
 #ifdef TOOLS_ENABLED
 #include "tools/justamcp_tool_executor.h"
 
@@ -74,6 +87,91 @@ Dictionary JustAMCPRuntime::execute_command(const String &p_command, const Dicti
 		Dictionary ret;
 		ret["type"] = "pong";
 		ret["timestamp"] = Time::get_singleton()->get_unix_time_from_system();
+		return ret;
+	} else if (p_command == "ai_capabilities") {
+		Dictionary ret;
+		ret["ok"] = true;
+#ifdef MODULE_AI_CONTEXT_ENABLED
+		ret["ai_context_enabled"] = true;
+		ret["sqlite3_available"] = AIMemoryStore::is_sqlite3_available();
+#else
+		ret["ai_context_enabled"] = false;
+		ret["sqlite3_available"] = false;
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+		LlamaCpp *llama = LlamaCpp::get_singleton();
+		ret["llama_cpp_enabled"] = true;
+		ret["llama_cpp_loaded"] = llama && llama->is_library_loaded();
+#else
+		ret["llama_cpp_enabled"] = false;
+		ret["llama_cpp_loaded"] = false;
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+		SherpaOnnx *sherpa = SherpaOnnx::get_singleton();
+		ret["sherpa_onnx_enabled"] = true;
+		ret["sherpa_onnx_loaded"] = sherpa && sherpa->is_library_loaded();
+#else
+		ret["sherpa_onnx_enabled"] = false;
+		ret["sherpa_onnx_loaded"] = false;
+#endif
+		return ret;
+	} else if (p_command == "ai_serialize_node") {
+		Dictionary ret;
+#ifdef MODULE_AI_CONTEXT_ENABLED
+		SceneTree *tree = SceneTree::get_singleton();
+		Window *root = tree ? tree->get_root() : nullptr;
+		const String node_path = p_params.get("path", "");
+		Node *target = root ? (node_path.is_empty() ? (Node *)root : root->get_node_or_null(NodePath(node_path))) : nullptr;
+		if (!target) {
+			ret["ok"] = false;
+			ret["error"] = "Node not found: " + node_path;
+			return ret;
+		}
+		Ref<AIVisionSerializer> vis;
+		vis.instantiate();
+		PackedStringArray wl;
+		Array wl_arr = p_params.get("property_whitelist", Array());
+		for (int i = 0; i < wl_arr.size(); i++) {
+			wl.push_back(String(wl_arr[i]));
+		}
+		Dictionary state = vis->serialize_node_state(target, int(p_params.get("max_depth", 3)), wl);
+		ret["ok"] = true;
+		ret["state"] = state;
+		if (bool(p_params.get("markdown", true))) {
+			ret["markdown"] = vis->serialize_dict_to_markdown(state, p_params.get("title", "Game State"));
+		}
+#else
+		ret["ok"] = false;
+		ret["error"] = "ai_context module is not enabled.";
+#endif
+		return ret;
+	} else if (p_command == "ai_capture_ascii") {
+		Dictionary ret;
+#ifdef MODULE_AI_CONTEXT_ENABLED
+		SceneTree *tree = SceneTree::get_singleton();
+		Window *root = tree ? tree->get_root() : nullptr;
+		if (!root) {
+			ret["ok"] = false;
+			ret["error"] = "SceneTree root unavailable.";
+			return ret;
+		}
+		Ref<AIVisionSerializer> vis;
+		vis.instantiate();
+		Ref<Image> img = vis->capture_viewport_grayscale(root, 0, 0);
+		if (img.is_null() || img->is_empty()) {
+			ret["ok"] = false;
+			ret["error"] = "Viewport capture returned empty image.";
+			return ret;
+		}
+		ret["ok"] = true;
+		ret["ascii"] = vis->image_to_ascii(img, MAX(4, int(p_params.get("cols", 48))), MAX(4, int(p_params.get("rows", 24))));
+		if (bool(p_params.get("include_base64", false))) {
+			ret["base64_png"] = vis->image_to_base64_png(img);
+		}
+#else
+		ret["ok"] = false;
+		ret["error"] = "ai_context module is not enabled.";
+#endif
 		return ret;
 	} else if (p_command == "get_tree") {
 		return _cmd_get_tree(p_params);

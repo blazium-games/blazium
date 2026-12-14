@@ -39,6 +39,9 @@
 
 void JustAACPAgentDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_client"), &JustAACPAgentDock::get_client);
+	ClassDB::bind_method(D_METHOD("get_local_bridge"), &JustAACPAgentDock::get_local_bridge);
+	ClassDB::bind_method(D_METHOD("attach_local_tts", "tts"), &JustAACPAgentDock::attach_local_tts);
+	ClassDB::bind_method(D_METHOD("attach_local_asr", "asr"), &JustAACPAgentDock::attach_local_asr);
 }
 
 JustAACPAgentDock::JustAACPAgentDock() {
@@ -74,6 +77,9 @@ JustAACPAgentDock::JustAACPAgentDock() {
 	preset_option->add_item("blazium-cli acp proxy (opencode acp)", 2);
 	preset_option->add_item("blazium-cli acp proxy (gemini --acp)", 3);
 	preset_option->add_item("Custom ACP command...", 4);
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	preset_option->add_item("Local LLM (llama.cpp + AIContext)", 5);
+#endif
 	preset_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	preset_option->connect("item_selected", callable_mp(this, &JustAACPAgentDock::_on_preset_changed));
 	top->add_child(preset_option);
@@ -99,6 +105,21 @@ JustAACPAgentDock::JustAACPAgentDock() {
 	custom_cmd_edit->set_placeholder("e.g. blazium-cli acp proxy -- claude-agent-acp");
 	custom_cmd_edit->set_visible(false);
 	add_child(custom_cmd_edit);
+
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	local_model_edit = memnew(LineEdit);
+	local_model_edit->set_placeholder("Path to local .gguf model (e.g. user://models/model.gguf)");
+	local_model_edit->set_visible(false);
+	add_child(local_model_edit);
+
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+	speak_replies_check = memnew(CheckBox);
+	speak_replies_check->set_text("Speak Replies (SherpaOnnx TTS)");
+	speak_replies_check->set_visible(false);
+	speak_replies_check->connect("toggled", callable_mp(this, &JustAACPAgentDock::_on_speak_replies_toggled));
+	add_child(speak_replies_check);
+#endif
+#endif
 
 	// Status, mode & configOptions bar.
 	HBoxContainer *meta = memnew(HBoxContainer);
@@ -169,11 +190,99 @@ JustAACPAgentDock::JustAACPAgentDock() {
 }
 
 JustAACPAgentDock::~JustAACPAgentDock() {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	_disconnect_local_ai();
+#endif
 	if (client) {
 		memdelete(client);
 		client = nullptr;
 	}
 }
+
+Object *JustAACPAgentDock::get_local_bridge() const {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	return local_bridge;
+#else
+	return nullptr;
+#endif
+}
+
+void JustAACPAgentDock::attach_local_tts(Object *p_tts) {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	if (local_bridge) {
+		local_bridge->attach_tts(p_tts);
+	}
+#else
+	(void)p_tts;
+#endif
+}
+
+void JustAACPAgentDock::attach_local_asr(Object *p_asr) {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	if (local_bridge) {
+		local_bridge->attach_asr(p_asr);
+	}
+#else
+	(void)p_asr;
+#endif
+}
+
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+void JustAACPAgentDock::_disconnect_local_ai() {
+	if (local_bridge) {
+		local_bridge->interrupt();
+		local_bridge->detach_llm_session();
+		local_bridge->detach_asr();
+		if (local_bridge->get_parent()) {
+			local_bridge->get_parent()->remove_child(local_bridge);
+		}
+		memdelete(local_bridge);
+		local_bridge = nullptr;
+	}
+	if (local_llama_session) {
+		local_llama_session->detach_model();
+		memdelete(local_llama_session);
+		local_llama_session = nullptr;
+	}
+	if (local_llama_model.is_valid()) {
+		local_llama_model->unload();
+		local_llama_model.unref();
+	}
+	local_ai_context.unref();
+	local_mode_connected = false;
+}
+
+void JustAACPAgentDock::_on_local_token(int64_t p_request_id, const String &p_token) {
+	(void)p_request_id;
+	_append_transcript(p_token);
+}
+
+void JustAACPAgentDock::_on_local_turn_completed(int64_t p_request_id, const String &p_user_text, const String &p_assistant_text, const Dictionary &p_stats) {
+	(void)p_request_id;
+	(void)p_user_text;
+	(void)p_assistant_text;
+	(void)p_stats;
+	_append_transcript("\n");
+	status_label->set_text("Local LLM Ready");
+}
+
+void JustAACPAgentDock::_on_local_turn_failed(int64_t p_request_id, const String &p_error) {
+	(void)p_request_id;
+	_append_transcript("\n[color=red][Local LLM Error] " + p_error + "[/color]\n");
+	status_label->set_text("Local LLM Error");
+}
+
+void JustAACPAgentDock::_on_local_interrupted() {
+	_append_transcript("\n[color=orange][Interrupted][/color]\n");
+	status_label->set_text("Local LLM Ready");
+}
+
+void JustAACPAgentDock::_on_speak_replies_toggled(bool p_pressed) {
+	if (local_bridge) {
+		local_bridge->set_auto_speak_stream(p_pressed);
+	}
+}
+#endif
 
 void JustAACPAgentDock::_append_transcript(const String &p_bbcode) {
 	if (transcript) {
@@ -185,9 +294,69 @@ void JustAACPAgentDock::_on_preset_changed(int p_index) {
 	if (custom_cmd_edit) {
 		custom_cmd_edit->set_visible(p_index == 4);
 	}
+	if (local_model_edit) {
+		local_model_edit->set_visible(p_index == 5);
+	}
+	if (speak_replies_check) {
+		speak_replies_check->set_visible(p_index == 5);
+	}
 }
 
 void JustAACPAgentDock::_on_connect_pressed() {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	if (local_mode_connected) {
+		_disconnect_local_ai();
+		connect_btn->set_text("Connect");
+		status_label->set_text("Disconnected");
+		send_btn->set_disabled(true);
+		new_session_btn->set_disabled(true);
+		cancel_btn->set_disabled(true);
+		mode_option->set_disabled(true);
+		return;
+	}
+	if (preset_option && preset_option->get_selected() == 5) {
+		const String model_path = local_model_edit ? local_model_edit->get_text().strip_edges() : "";
+		if (model_path.is_empty()) {
+			status_label->set_text("Enter a local .gguf model path.");
+			return;
+		}
+		local_llama_model.instantiate();
+		Error merr = local_llama_model->load_from_file(model_path);
+		if (merr != OK) {
+			status_label->set_text("Failed to load model: " + local_llama_model->get_last_error());
+			local_llama_model.unref();
+			return;
+		}
+		local_llama_session = memnew(LlamaCppSession);
+		Error serr = local_llama_session->attach_model(local_llama_model);
+		if (serr != OK) {
+			status_label->set_text("Failed to init session: " + local_llama_session->get_last_error());
+			_disconnect_local_ai();
+			return;
+		}
+		local_ai_context.instantiate();
+		local_ai_context->set_tokenizer_provider(local_llama_model.ptr());
+		local_bridge = memnew(AIAgentBridge);
+		add_child(local_bridge);
+		local_bridge->set_context(local_ai_context);
+		local_bridge->attach_llm_session(local_llama_session);
+		local_bridge->attach_tokenizer_model(local_llama_model.ptr());
+		if (speak_replies_check) {
+			local_bridge->set_auto_speak_stream(speak_replies_check->is_pressed());
+		}
+		local_bridge->connect("response_token", callable_mp(this, &JustAACPAgentDock::_on_local_token));
+		local_bridge->connect("turn_completed", callable_mp(this, &JustAACPAgentDock::_on_local_turn_completed));
+		local_bridge->connect("turn_failed", callable_mp(this, &JustAACPAgentDock::_on_local_turn_failed));
+		local_bridge->connect("interrupted", callable_mp(this, &JustAACPAgentDock::_on_local_interrupted));
+		local_mode_connected = true;
+		connect_btn->set_text("Disconnect");
+		status_label->set_text("Local LLM Ready");
+		send_btn->set_disabled(false);
+		new_session_btn->set_disabled(false);
+		cancel_btn->set_disabled(false);
+		return;
+	}
+#endif
 	if (!client) {
 		return;
 	}
@@ -259,6 +428,16 @@ void JustAACPAgentDock::_on_connect_pressed() {
 }
 
 void JustAACPAgentDock::_on_new_session_pressed() {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	if (local_mode_connected && local_ai_context.is_valid()) {
+		local_ai_context->clear_history();
+		if (transcript) {
+			transcript->clear();
+		}
+		status_label->set_text("Local LLM Ready (history cleared)");
+		return;
+	}
+#endif
 	if (client && client->is_initialized()) {
 		client->send_session_new();
 		status_label->set_text("Starting new ACP session...");
@@ -266,6 +445,12 @@ void JustAACPAgentDock::_on_new_session_pressed() {
 }
 
 void JustAACPAgentDock::_on_cancel_pressed() {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	if (local_mode_connected && local_bridge) {
+		local_bridge->interrupt();
+		return;
+	}
+#endif
 	if (client && client->is_connected_to_agent()) {
 		client->send_session_cancel();
 		_append_transcript("\n[color=orange][Cancelled][/color]\n");
@@ -273,6 +458,19 @@ void JustAACPAgentDock::_on_cancel_pressed() {
 }
 
 void JustAACPAgentDock::_on_send_pressed() {
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	if (local_mode_connected && local_bridge) {
+		const String text = prompt_input->get_text().strip_edges();
+		if (text.is_empty()) {
+			return;
+		}
+		prompt_input->set_text("");
+		_append_transcript("\n[b][color=#66b3ff]You:[/color][/b] " + text + "\n[b][color=#7ce38b]Local LLM:[/color][/b] ");
+		status_label->set_text("Generating...");
+		local_bridge->submit_user_text(text);
+		return;
+	}
+#endif
 	if (!client || client->get_session_id().is_empty()) {
 		return;
 	}

@@ -76,7 +76,7 @@ Ref<Image> AIVisionSerializer::capture_image(const Ref<Image> &p_src, int p_targ
 Ref<Image> AIVisionSerializer::capture_viewport_grayscale(Viewport *p_viewport, int p_width, int p_height, Rect2i p_region) const {
 	ERR_FAIL_NULL_V(p_viewport, Ref<Image>());
 	Ref<ViewportTexture> tex = p_viewport->get_texture();
-	ERR_FAIL_NULL_V(tex, Ref<Image>());
+	ERR_FAIL_COND_V(tex.is_null(), Ref<Image>());
 	Ref<Image> frame = tex->get_image();
 	if (frame.is_null()) {
 		return Ref<Image>();

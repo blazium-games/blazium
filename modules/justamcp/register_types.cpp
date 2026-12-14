@@ -71,6 +71,8 @@
 #ifdef MODULE_REMOTE_CONTROL_ENABLED
 #include "tools/justamcp_remote_control_tools.h"
 #endif
+#include "tools/justamcp_ai_context_tools.h"
+#include "tools/justamcp_llama_cpp_tools.h"
 #include "tools/justamcp_node_tools.h"
 #include "tools/justamcp_particle_tools.h"
 #include "tools/justamcp_physics_tools.h"
@@ -84,6 +86,7 @@
 #include "tools/justamcp_script_tools.h"
 #include "tools/justamcp_semantic_search_tools.h"
 #include "tools/justamcp_shader_tools.h"
+#include "tools/justamcp_sherpa_onnx_tools.h"
 #include "tools/justamcp_spriteframes_tools.h"
 #include "tools/justamcp_task_manager.h"
 #include "tools/justamcp_theme_tools.h"
@@ -271,6 +274,9 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPToolCategoryBridge);
 		GDREGISTER_CLASS(JustAMCPMCPClientBridge);
 		GDREGISTER_CLASS(JustAMCPSemanticSearchTools);
+		GDREGISTER_CLASS(JustAMCPAIContextTools);
+		GDREGISTER_CLASS(JustAMCPLlamaCppTools);
+		GDREGISTER_CLASS(JustAMCPSherpaOnnxTools);
 	}
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(JustAMCPDebuggerBridge);
@@ -337,6 +343,42 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 					callable_mp(remote_control_bridge, &JustAMCPRemoteControlTools::execute_tool),
 					remote_control_bridge,
 					"remote_control_tools");
+		}
+#endif
+#ifdef MODULE_AI_CONTEXT_ENABLED
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			JustAMCPAIContextTools *ai_context_bridge = memnew(JustAMCPAIContextTools);
+			JustAMCPToolsetRegistry::get_singleton()->register_toolset_with_owner(
+					"AIContext",
+					"AI vision/state serialization, namespaced RAG memory store, and token-budget prompt assembly tools.",
+					callable_mp(ai_context_bridge, &JustAMCPAIContextTools::provide_tool_schemas),
+					callable_mp(ai_context_bridge, &JustAMCPAIContextTools::execute_tool),
+					ai_context_bridge,
+					"ai_context_tools");
+		}
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			JustAMCPLlamaCppTools *llama_bridge = memnew(JustAMCPLlamaCppTools);
+			JustAMCPToolsetRegistry::get_singleton()->register_toolset_with_owner(
+					"LlamaCpp",
+					"Local llama.cpp runtime status, validation, tokenization, embedding, and chat tools.",
+					callable_mp(llama_bridge, &JustAMCPLlamaCppTools::provide_tool_schemas),
+					callable_mp(llama_bridge, &JustAMCPLlamaCppTools::execute_tool),
+					llama_bridge,
+					"llama_cpp_tools");
+		}
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			JustAMCPSherpaOnnxTools *sherpa_bridge = memnew(JustAMCPSherpaOnnxTools);
+			JustAMCPToolsetRegistry::get_singleton()->register_toolset_with_owner(
+					"SherpaOnnx",
+					"Local SherpaOnnx speech runtime status, validation, and model inspection tools.",
+					callable_mp(sherpa_bridge, &JustAMCPSherpaOnnxTools::provide_tool_schemas),
+					callable_mp(sherpa_bridge, &JustAMCPSherpaOnnxTools::execute_tool),
+					sherpa_bridge,
+					"sherpa_onnx_tools");
 		}
 #endif
 		_register_all_toolsets();

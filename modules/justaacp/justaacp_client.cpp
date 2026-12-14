@@ -50,6 +50,15 @@
 #include "modules/justamcp/justamcp_server.h"
 #include "modules/justamcp/tools/justamcp_tool_executor.h"
 #endif
+#ifdef MODULE_AI_CONTEXT_ENABLED
+#include "modules/ai_context/ai_memory_store.h"
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+#include "modules/llama_cpp/llama_cpp.h"
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+#include "modules/sherpa_onnx/sherpa_onnx.h"
+#endif
 
 void JustAACPClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_json_rpc_message", "msg"), &JustAACPClient::_on_json_rpc_message);
@@ -77,6 +86,7 @@ void JustAACPClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("respond_permission", "request_id", "outcome", "option_id"), &JustAACPClient::respond_permission, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("respond_elicitation", "request_id", "action", "content"), &JustAACPClient::respond_elicitation, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("build_session_new_params", "cwd"), &JustAACPClient::build_session_new_params);
+	ClassDB::bind_static_method("JustAACPClient", D_METHOD("get_local_ai_capabilities"), &JustAACPClient::get_local_ai_capabilities);
 	ClassDB::bind_method(D_METHOD("handle_incoming_message", "msg"), &JustAACPClient::handle_incoming_message);
 	ClassDB::bind_method(D_METHOD("set_capture_outbound_for_tests", "enable"), &JustAACPClient::set_capture_outbound_for_tests);
 	ClassDB::bind_method(D_METHOD("take_test_outbound_messages"), &JustAACPClient::take_test_outbound_messages);
@@ -359,7 +369,39 @@ Dictionary JustAACPClient::build_session_new_params(const String &p_cwd) const {
 	mcp_servers.push_back(cli_srv);
 
 	params["mcpServers"] = mcp_servers;
+
+	Dictionary meta;
+	meta["blaziumAiCapabilities"] = get_local_ai_capabilities();
+	params["_meta"] = meta;
 	return params;
+}
+
+Dictionary JustAACPClient::get_local_ai_capabilities() {
+	Dictionary caps;
+#ifdef MODULE_AI_CONTEXT_ENABLED
+	caps["ai_context_enabled"] = true;
+	caps["sqlite3_available"] = AIMemoryStore::is_sqlite3_available();
+#else
+	caps["ai_context_enabled"] = false;
+	caps["sqlite3_available"] = false;
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+	LlamaCpp *llama = LlamaCpp::get_singleton();
+	caps["llama_cpp_enabled"] = true;
+	caps["llama_cpp_loaded"] = llama && llama->is_library_loaded();
+#else
+	caps["llama_cpp_enabled"] = false;
+	caps["llama_cpp_loaded"] = false;
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+	SherpaOnnx *sherpa = SherpaOnnx::get_singleton();
+	caps["sherpa_onnx_enabled"] = true;
+	caps["sherpa_onnx_loaded"] = sherpa && sherpa->is_library_loaded();
+#else
+	caps["sherpa_onnx_enabled"] = false;
+	caps["sherpa_onnx_loaded"] = false;
+#endif
+	return caps;
 }
 
 int64_t JustAACPClient::send_session_new(const String &p_cwd) {

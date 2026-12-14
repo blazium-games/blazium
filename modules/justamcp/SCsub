@@ -15,6 +15,9 @@ if env["module_luau_module_enabled"]:
         ]
     )
 
+if env.get("module_llama_cpp_enabled", False):
+    env_justamcp.Prepend(CPPPATH=["#thirdparty/llama-cpp/include"])
+
 
 def make_justamcp_host_html(target, source, env):
     with open(source[0].srcnode().abspath, "r", encoding="utf-8") as src:

@@ -35,8 +35,18 @@
 
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+
+#include "modules/modules_enabled.gen.h"
+
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+#include "modules/ai_context/ai_agent_bridge.h"
+#include "modules/ai_context/ai_context.h"
+#include "modules/llama_cpp/llama_cpp_model.h"
+#include "modules/llama_cpp/llama_cpp_session.h"
+#endif
 #include "scene/gui/option_button.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/scroll_container.h"
@@ -50,9 +60,26 @@ private:
 
 	OptionButton *preset_option = nullptr;
 	LineEdit *custom_cmd_edit = nullptr;
+	LineEdit *local_model_edit = nullptr;
+	CheckBox *speak_replies_check = nullptr;
 	Button *connect_btn = nullptr;
 	Button *new_session_btn = nullptr;
 	Button *cancel_btn = nullptr;
+
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	bool local_mode_connected = false;
+	Ref<AIContext> local_ai_context;
+	Ref<LlamaCppModel> local_llama_model;
+	LlamaCppSession *local_llama_session = nullptr;
+	AIAgentBridge *local_bridge = nullptr;
+
+	void _disconnect_local_ai();
+	void _on_local_token(int64_t p_request_id, const String &p_token);
+	void _on_local_turn_completed(int64_t p_request_id, const String &p_user_text, const String &p_assistant_text, const Dictionary &p_stats);
+	void _on_local_turn_failed(int64_t p_request_id, const String &p_error);
+	void _on_local_interrupted();
+	void _on_speak_replies_toggled(bool p_pressed);
+#endif
 
 	OptionButton *mode_option = nullptr;
 	HBoxContainer *config_bar = nullptr;
@@ -103,6 +130,9 @@ protected:
 
 public:
 	JustAACPClient *get_client() const { return client; }
+	Object *get_local_bridge() const;
+	void attach_local_tts(Object *p_tts);
+	void attach_local_asr(Object *p_asr);
 
 	JustAACPAgentDock();
 	~JustAACPAgentDock();

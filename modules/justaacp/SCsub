@@ -6,5 +6,8 @@ Import("env_modules")
 
 env_justaacp = env_modules.Clone()
 
+if env.get("module_llama_cpp_enabled", False):
+    env_justaacp.Prepend(CPPPATH=["#thirdparty/llama-cpp/include"])
+
 if env.editor_build:
     env_justaacp.add_source_files(env.modules_sources, "*.cpp")

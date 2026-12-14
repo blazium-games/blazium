@@ -139,6 +139,7 @@ public:
 	void respond_elicitation(const Variant &p_request_id, const String &p_action, const Dictionary &p_content = Dictionary());
 
 	Dictionary build_session_new_params(const String &p_cwd) const;
+	static Dictionary get_local_ai_capabilities();
 	void handle_incoming_message(const Dictionary &p_msg);
 
 	void set_capture_outbound_for_tests(bool p_enable) { capture_outbound_for_tests = p_enable; }
