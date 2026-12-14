@@ -28,6 +28,7 @@
 /**************************************************************************/
 
 #include "test_justamcp_hang_fixes.h"
+
 #include "test_justamcp_fixture.h"
 
 #ifdef TESTS_ENABLED
