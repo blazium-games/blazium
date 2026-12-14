@@ -87,6 +87,9 @@ void test_justamcp_toolset_schema_gate() {
 #ifdef MODULE_SHERPA_ONNX_ENABLED
 	expected_names.push_back("SherpaOnnx");
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	expected_names.push_back("AIController");
+#endif
 
 	const Dictionary listed = JustAMCPToolsetRegistry::get_singleton()->list_toolsets();
 	CHECK(listed.get("ok", false));

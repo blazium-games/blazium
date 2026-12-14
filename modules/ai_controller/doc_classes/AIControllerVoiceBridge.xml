@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerVoiceBridge" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Bridges [AIControllerVoiceChannel] and [AIControllerServer] with SherpaOnnx TTS, ASR, and VAD nodes.
+	</brief_description>
+	<description>
+		Streams synthesized TTS speech to the voice channel with automatic speaking-state notifications, transcribes incoming speaker PCM into server context, and supports VAD-driven barge-in cancellation.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="attach_asr">
+			<return type="void" />
+			<param index="0" name="asr" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="attach_server">
+			<return type="void" />
+			<param index="0" name="server" type="Object" />
+			<param index="1" name="peer_id" type="int" default="0" />
+			<description>
+			</description>
+		</method>
+		<method name="attach_tts">
+			<return type="void" />
+			<param index="0" name="tts" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="attach_vad">
+			<return type="void" />
+			<param index="0" name="vad" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="attach_voice_channel">
+			<return type="void" />
+			<param index="0" name="channel" type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="cancel_speaking">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="speak_text">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_transcribe_incoming" type="bool" setter="set_auto_transcribe_incoming" getter="get_auto_transcribe_incoming" default="true">
+		</member>
+		<member name="barge_in_enabled" type="bool" setter="set_barge_in_enabled" getter="is_barge_in_enabled" default="true">
+		</member>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+		<member name="target_peer_id" type="int" setter="set_target_peer_id" getter="get_target_peer_id" default="0">
+		</member>
+	</members>
+	<signals>
+		<signal name="barge_in_triggered">
+			<description>
+			</description>
+		</signal>
+		<signal name="transcript_received">
+			<param index="0" name="text" type="String" />
+			<description>
+			</description>
+		</signal>
+	</signals>
+</class>

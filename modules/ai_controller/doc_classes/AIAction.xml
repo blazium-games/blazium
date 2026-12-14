@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIAction" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Typed action definition supporting two-phase validation-before-execution for AI agents.
+	</brief_description>
+	<description>
+		Represents an action that an AI agent can invoke on the game. Can be subclassed via virtual methods ([method _get_name], [method _get_description], [method _get_schema], [method _validate_action], [method _execute_action]) or created declaratively via [method create].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_execute_action" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="_get_description" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="_get_name" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="_get_schema" qualifiers="virtual const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="_validate_action" qualifiers="virtual">
+			<return type="AIActionResult" />
+			<param index="0" name="data" type="Dictionary" />
+			<param index="1" name="state" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="create" qualifiers="static">
+			<return type="AIAction" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="description" type="String" />
+			<param index="2" name="schema" type="Dictionary" default="{}" />
+			<param index="3" name="validate" type="Callable" default="Callable()" />
+			<param index="4" name="execute" type="Callable" default="Callable()" />
+			<description>
+			</description>
+		</method>
+		<method name="execute_action">
+			<return type="void" />
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_action_description" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_action_name" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_action_schema" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_array" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="items_schema" type="Dictionary" />
+			<param index="1" name="description" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_bool" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="description" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_enum" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="values" type="Array" />
+			<param index="1" name="description" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_int" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="min" type="int" default="-9223372036854775808" />
+			<param index="1" name="max" type="int" default="9223372036854775807" />
+			<param index="2" name="description" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_number" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="min" type="float" default="-inf" />
+			<param index="1" name="max" type="float" default="inf" />
+			<param index="2" name="description" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_object" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="properties" type="Dictionary" />
+			<param index="1" name="required" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+			</description>
+		</method>
+		<method name="schema_string" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="description" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="set_action_description">
+			<return type="void" />
+			<param index="0" name="description" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_action_name">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_action_schema">
+			<return type="void" />
+			<param index="0" name="schema" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="set_execute_callable">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+			</description>
+		</method>
+		<method name="set_validate_callable">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+			</description>
+		</method>
+		<method name="to_protocol_dict" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="validate_action">
+			<return type="AIActionResult" />
+			<param index="0" name="data" type="Dictionary" />
+			<param index="1" name="state" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>

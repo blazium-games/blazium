@@ -682,6 +682,25 @@ static Array _collect_tool_schemas(bool p_register_only, bool p_ignore_settings,
 	}
 #endif
 
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	if (p_category_only.is_empty() || p_category_only == "ai_controller_tools") {
+		if (JustAMCPToolsetRegistry::get_singleton()) {
+			Array ctrl_schemas = JustAMCPToolsetRegistry::get_singleton()->collect_tool_schemas(
+					"AIController", p_register_only, p_ignore_settings, p_include_disabled_tools);
+			if (!ctrl_schemas.is_empty() || p_register_only) {
+				current_category = "ai_controller_tools";
+				is_core = false;
+				if (p_register_only) {
+					JustAMCPToolSchemaCache::invalidate_category(current_category);
+				}
+				for (int i = 0; i < ctrl_schemas.size(); i++) {
+					tools.push_back(ctrl_schemas[i]);
+				}
+			}
+		}
+	}
+#endif
+
 #ifdef MODULE_AUTOWORK_ENABLED
 	if (p_category_only.is_empty() || p_category_only == "autowork_tools") {
 		current_category = "autowork_tools";

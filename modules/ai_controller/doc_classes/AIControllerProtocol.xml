@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerProtocol" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Wire protocol codec, JSON Schema validator, and JSON-Schema-to-GBNF converter for the VedalAI Neuro Game API and generic AIController extensions.
+	</brief_description>
+	<description>
+		Provides static helpers to encode and parse Neuro Game API v1 messages, validate action names and JSON Schemas, and convert registered action schemas into GBNF grammars for constrained local LLM tool calling.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="actions_to_gbnf" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="actions" type="Array" />
+			<param index="1" name="allowed_names" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+			</description>
+		</method>
+		<method name="build_action_invoke" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="data" type="Variant" default="null" />
+			<param index="3" name="encode_data_as_json_string" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="build_action_result" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="id" type="String" />
+			<param index="2" name="success" type="bool" />
+			<param index="3" name="message" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="build_actions_force" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="state" type="String" />
+			<param index="2" name="query" type="String" />
+			<param index="3" name="ephemeral_context" type="bool" />
+			<param index="4" name="action_names" type="PackedStringArray" />
+			<param index="5" name="priority" type="int" enum="AIControllerProtocol.ForcePriority" default="0" />
+			<description>
+			</description>
+		</method>
+		<method name="build_actions_register" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="actions" type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="build_actions_unregister" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="action_names" type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="build_character_metadata" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="character_id" type="String" />
+			<param index="1" name="display_name" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="build_context" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="silent" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="build_episodic_event" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="event_type" type="String" />
+			<param index="2" name="payload" type="Dictionary" default="{}" />
+			<param index="3" name="agent_id" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="build_observation" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="observation" type="Dictionary" />
+			<param index="2" name="agent_id" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="build_reregister_all" qualifiers="static">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="build_shutdown_graceful" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="wants_shutdown" type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="build_shutdown_ready" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="build_speech_ended" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="build_speech_started" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="speaker" type="String" default="&quot;&quot;" />
+			<param index="2" name="text" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="build_startup" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="build_vision_frame" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="game" type="String" />
+			<param index="1" name="vision_summary" type="Dictionary" />
+			<param index="2" name="agent_id" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="encode_message" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="message" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="parse_action_data" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="raw_data" type="Variant" />
+			<description>
+			</description>
+		</method>
+		<method name="parse_message" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="json_text" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="priority_to_string" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="priority" type="int" enum="AIControllerProtocol.ForcePriority" />
+			<description>
+			</description>
+		</method>
+		<method name="string_to_priority" qualifiers="static">
+			<return type="int" enum="AIControllerProtocol.ForcePriority" />
+			<param index="0" name="priority" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="validate_action_name" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="validate_action_schema" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="schema" type="Dictionary" />
+			<param index="1" name="strict_neuro" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="validate_value_against_schema" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="schema" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="PRIORITY_LOW" value="0" enum="ForcePriority">
+		</constant>
+		<constant name="PRIORITY_MEDIUM" value="1" enum="ForcePriority">
+		</constant>
+		<constant name="PRIORITY_HIGH" value="2" enum="ForcePriority">
+		</constant>
+		<constant name="PRIORITY_CRITICAL" value="3" enum="ForcePriority">
+		</constant>
+	</constants>
+</class>

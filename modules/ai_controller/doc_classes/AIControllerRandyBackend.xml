@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerRandyBackend" inherits="AIControllerBackend" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Deterministic/seeded random ("Randy"-style) testing backend for [AIControllerServer].
+	</brief_description>
+	<description>
+		Selects a valid registered or forced action and synthesizes JSON-Schema-compliant arguments for automated fuzzing and integration tests.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="generate_sample_for_schema">
+			<return type="Variant" />
+			<param index="0" name="schema" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
+		</member>
+	</members>
+</class>

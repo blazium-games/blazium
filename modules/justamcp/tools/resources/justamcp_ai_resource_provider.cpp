@@ -45,6 +45,9 @@
 #ifdef MODULE_SHERPA_ONNX_ENABLED
 #include "modules/sherpa_onnx/sherpa_onnx.h"
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+#include "modules/ai_controller/ai_controller_registry.h"
+#endif
 
 static Dictionary _ai_json_contents(const String &p_uri, const Dictionary &p_payload) {
 	Dictionary result;
@@ -98,6 +101,11 @@ Dictionary JustAMCPAIResourceProvider::read(const String &p_uri, const String &p
 		payload["sherpa_onnx_enabled"] = false;
 		payload["sherpa_onnx_loaded"] = false;
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		payload["ai_controller_enabled"] = true;
+#else
+		payload["ai_controller_enabled"] = false;
+#endif
 		return _ai_json_contents(p_uri, payload);
 	}
 
@@ -134,6 +142,18 @@ Dictionary JustAMCPAIResourceProvider::read(const String &p_uri, const String &p
 		return _ai_json_contents(p_uri, payload);
 #else
 		return _ai_json_error(p_uri, "sherpa_onnx module is not enabled.");
+#endif
+	}
+
+	if (p_canonical_uri == "blazium://ai/controller/state") {
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+		if (!reg) {
+			return _ai_json_error(p_uri, "AIControllerRegistry singleton unavailable.");
+		}
+		return _ai_json_contents(p_uri, reg->get_status_snapshot());
+#else
+		return _ai_json_error(p_uri, "ai_controller module is not enabled.");
 #endif
 	}
 

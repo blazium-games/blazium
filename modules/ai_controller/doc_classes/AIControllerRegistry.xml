@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerRegistry" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Runtime discovery singleton tracking active [AIControllerClient] and [AIControllerServer] nodes.
+	</brief_description>
+	<description>
+		Automatically tracks [AIControllerClient] and [AIControllerServer] instances as they enter and exit the scene tree, enabling game scripts, [JustAMCPAIControllerTools], RemoteControl, and Autowork to inspect or invoke active controllers.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="find_client_by_game">
+			<return type="Object" />
+			<param index="0" name="game_name" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_clients">
+			<return type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_primary_client">
+			<return type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="get_primary_server">
+			<return type="Object" />
+			<description>
+			</description>
+		</method>
+		<method name="get_servers">
+			<return type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_status_snapshot">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>

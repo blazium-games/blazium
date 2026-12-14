@@ -143,6 +143,8 @@ bool JustAMCPReadonlyTools::is_readonly_tool(const String &p_tool_name) {
 		"sherpa_onnx_status",
 		"sherpa_onnx_validate_runtime",
 		"sherpa_onnx_validate_model",
+		"ai_controller_status",
+		"ai_controller_list_actions",
 		"search_tools",
 		"get_guide",
 		"list_toolsets",

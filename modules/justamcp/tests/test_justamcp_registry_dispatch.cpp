@@ -54,6 +54,10 @@ void test_justamcp_registry_dispatch() {
 	CHECK(JustAMCPToolsetRegistry::get_singleton()->describe_toolset("SherpaOnnx").get("ok", false));
 	CHECK(JustAMCPToolsetRegistry::get_singleton()->call_toolset("SherpaOnnx", "sherpa_onnx_status", Dictionary()).get("ok", false));
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->describe_toolset("AIController").get("ok", false));
+	CHECK(JustAMCPToolsetRegistry::get_singleton()->call_toolset("AIController", "ai_controller_status", Dictionary()).get("ok", false));
+#endif
 }
 
 #endif

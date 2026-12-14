@@ -302,6 +302,20 @@
 		<member name="ai_context/vision/default_width" type="int" setter="" getter="" default="64">
 			The default width, in pixels, used by [method AIVisionSerializer.capture_viewport_grayscale] when no width is given.
 		</member>
+		<member name="ai_controller/actions/dying_grace_period_sec" type="float" setter="" getter="" default="2.0">
+		</member>
+		<member name="ai_controller/connection/default_ws_url" type="String" setter="" getter="" default="&quot;&quot;">
+		</member>
+		<member name="ai_controller/connection/reconnect_interval_sec" type="float" setter="" getter="" default="3.0">
+		</member>
+		<member name="ai_controller/server/default_bind_host" type="String" setter="" getter="" default="&quot;127.0.0.1&quot;">
+		</member>
+		<member name="ai_controller/server/default_port" type="int" setter="" getter="" default="8000">
+		</member>
+		<member name="ai_controller/server/max_force_retries" type="int" setter="" getter="" default="3">
+		</member>
+		<member name="ai_controller/voice/sample_rate" type="int" setter="" getter="" default="48000">
+		</member>
 		<member name="animation/compatibility/default_parent_skeleton_in_mesh_instance_3d" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [member MeshInstance3D.skeleton] will point to the parent node ([code]..[/code]) by default, which was the behavior before Godot 4.6. It's recommended to keep this setting disabled unless the old behavior is needed for compatibility.
 			[b]Note:[/b] If you disable this option in an existing project, it's strongly recommended to use the [code]Project &gt; Tools &gt; Upgrade Project Files...[/code] option to ensure existing scenes do not break.
@@ -1341,6 +1355,18 @@
 		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_upsert_fact" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_serialize_node" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_controller_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/ai_controller_tools/blazium_ai_controller_force_action" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_controller_tools/blazium_ai_controller_invoke_action" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_controller_tools/blazium_ai_controller_list_actions" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_controller_tools/blazium_ai_controller_send_context" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_controller_tools/blazium_ai_controller_status" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/analysis_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Analysis Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/analysis_tools/[/code] can be toggled separately.
@@ -3260,6 +3286,8 @@
 			If [code]true[/code], exposes the [code]blazium_validate_tilemap_structure[/code] tool from the TileMap Tools family to MCP clients. Analyzes TileMap or TileMapLayer structure in a scene file.
 		</member>
 		<member name="blazium/justamcp/toolsets/AIContext" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/toolsets/AIController" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Agent" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Agent JustAMCP toolset. Multi-agent session, safety, verification, and client setup tools.

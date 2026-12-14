@@ -56,6 +56,9 @@ static const JustAMCPToolPrefixRoute PREFIX_ROUTES[] = {
 #ifdef MODULE_SHERPA_ONNX_ENABLED
 	{ "sherpa_onnx_", "SherpaOnnx" },
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+	{ "ai_controller_", "AIController" },
+#endif
 };
 
 static const JustAMCPToolPrefixRoute EXACT_ROUTES[] = {

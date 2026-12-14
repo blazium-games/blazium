@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIActionResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Validation result returned by [AIAction] validation callbacks.
+	</brief_description>
+	<description>
+		Encapsulates whether an incoming action invocation passed validation along with an optional feedback message sent back to the AI agent.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="failure" qualifiers="static">
+			<return type="AIActionResult" />
+			<param index="0" name="message" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="get_message" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="is_success" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="success" qualifiers="static">
+			<return type="AIActionResult" />
+			<param index="0" name="message" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>

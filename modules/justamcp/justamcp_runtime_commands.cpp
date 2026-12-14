@@ -67,6 +67,10 @@
 #ifdef MODULE_SHERPA_ONNX_ENABLED
 #include "modules/sherpa_onnx/sherpa_onnx.h"
 #endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+#include "modules/ai_controller/ai_controller_client.h"
+#include "modules/ai_controller/ai_controller_registry.h"
+#endif
 
 #ifdef TOOLS_ENABLED
 #include "tools/justamcp_tool_executor.h"
@@ -113,6 +117,47 @@ Dictionary JustAMCPRuntime::execute_command(const String &p_command, const Dicti
 #else
 		ret["sherpa_onnx_enabled"] = false;
 		ret["sherpa_onnx_loaded"] = false;
+#endif
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		ret["ai_controller_enabled"] = true;
+#else
+		ret["ai_controller_enabled"] = false;
+#endif
+		return ret;
+	} else if (p_command == "ai_controller_status") {
+		Dictionary ret;
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+		if (reg) {
+			ret = reg->get_status_snapshot();
+			ret["ok"] = true;
+		} else {
+			ret["ok"] = false;
+			ret["error"] = "AIControllerRegistry singleton unavailable.";
+		}
+#else
+		ret["ok"] = false;
+		ret["error"] = "ai_controller module is not enabled.";
+#endif
+		return ret;
+	} else if (p_command == "ai_controller_invoke_action") {
+		Dictionary ret;
+#ifdef MODULE_AI_CONTROLLER_ENABLED
+		AIControllerRegistry *reg = AIControllerRegistry::get_singleton();
+		String game_name = p_params.get("game_name", "");
+		AIControllerClient *cli = reg
+				? (game_name.is_empty() ? Object::cast_to<AIControllerClient>(reg->get_primary_client()) : Object::cast_to<AIControllerClient>(reg->find_client_by_game(game_name)))
+				: nullptr;
+		if (!cli) {
+			ret["ok"] = false;
+			ret["error"] = "No active AIControllerClient found.";
+			return ret;
+		}
+		ret = cli->invoke_action_locally(p_params.get("name", ""), p_params.get("data", Dictionary()));
+		ret["ok"] = bool(ret.get("success", false));
+#else
+		ret["ok"] = false;
+		ret["error"] = "ai_controller module is not enabled.";
 #endif
 		return ret;
 	} else if (p_command == "ai_serialize_node") {
