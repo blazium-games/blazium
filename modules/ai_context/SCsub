@@ -1,0 +1,13 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_ai = env_modules.Clone()
+
+# SQLite3 storage is optional. Without the sqlite3 module, AIMemoryStore keeps only the File backend.
+if env["module_sqlite3_enabled"]:
+    env_ai.Append(CPPDEFINES=["AI_CONTEXT_SQLITE3_ENABLED"])
+
+env_ai.add_source_files(env.modules_sources, "*.cpp")

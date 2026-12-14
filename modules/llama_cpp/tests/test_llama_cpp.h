@@ -203,7 +203,13 @@ TEST_CASE("[Modules][LlamaCpp] split GGUF requires every shard") {
 	const String dir = LlamaCppTestSupport::test_dir().path_join("split_model");
 	DirAccess::make_dir_recursive_absolute(dir);
 
+	// The second shard is removed before and after the test so that a leftover
+	// file from a previous run cannot turn the incomplete set into a complete one.
 	const String first = dir.path_join("tiny-00001-of-00002.gguf");
+	const String second = dir.path_join("tiny-00002-of-00002.gguf");
+	if (FileAccess::exists(second)) {
+		(void)DirAccess::remove_absolute(second);
+	}
 	CHECK(LlamaCppTestSupport::write_bytes(first, LlamaCppTestSupport::gguf_header(3, 1, 1)));
 
 	Dictionary incomplete = LlamaCppAPILoader::validate_gguf_file(first);
@@ -211,12 +217,13 @@ TEST_CASE("[Modules][LlamaCpp] split GGUF requires every shard") {
 	CHECK_FALSE(bool(incomplete["split_shards_ok"]));
 	CHECK(int64_t(incomplete["split_count"]) == 2);
 
-	const String second = dir.path_join("tiny-00002-of-00002.gguf");
 	CHECK(LlamaCppTestSupport::write_bytes(second, LlamaCppTestSupport::gguf_header(3, 1, 1)));
 
 	Dictionary complete = LlamaCppAPILoader::validate_gguf_file(first);
 	CHECK(LlamaCppTestSupport::dict_ok(complete));
 	CHECK(bool(complete["split_shards_ok"]));
+
+	(void)DirAccess::remove_absolute(second);
 }
 
 TEST_CASE("[Modules][LlamaCpp] unloaded model refuses to load and reports defaults") {

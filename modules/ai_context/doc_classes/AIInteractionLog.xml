@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIInteractionLog" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes interactions, preference pairs and feedback as JSONL for fine-tuning and curation.
+	</brief_description>
+	<description>
+		AIInteractionLog records data for the external collect, curate, fine-tune and redeploy loop. Interactions are written as ChatML or Alpaca JSON lines, preference pairs as DPO-style records, and curation feedback as separate records that reference an interaction id.
+		Every string passes through the optional redactor (see [method set_redactor]) before it is written. When a file reaches the limit set by [method set_max_file_bytes], it is renamed to [code]&lt;name&gt;_001.&lt;ext&gt;[/code], [code]&lt;name&gt;_002.&lt;ext&gt;[/code] and so on, and a new file is started.
+		The default size limit comes from the [code]ai_context/logging/max_file_size_mb[/code] project setting.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the log file.
+			</description>
+		</method>
+		<method name="flush">
+			<return type="void" />
+			<description>
+				Flushes pending writes to disk.
+			</description>
+		</method>
+		<method name="get_entries_written" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of records written since the log was opened.
+			</description>
+		</method>
+		<method name="get_format" qualifiers="const">
+			<return type="int" enum="AIInteractionLog.LogFormat" />
+			<description>
+				Returns the format used for interaction records.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message from the most recent failed operation, or an empty string.
+			</description>
+		</method>
+		<method name="get_max_file_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the file size, in bytes, at which the log rotates.
+			</description>
+		</method>
+		<method name="get_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the log file that was opened.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when a log file is open.
+			</description>
+		</method>
+		<method name="log_feedback">
+			<return type="int" enum="Error" />
+			<param index="0" name="interaction_id" type="String" />
+			<param index="1" name="rating" type="int" />
+			<param index="2" name="correction" type="String" default="&quot;&quot;" />
+			<param index="3" name="notes" type="String" default="&quot;&quot;" />
+			<description>
+				Writes a curation record for [param interaction_id] with a [param rating], an optional [param correction] and optional [param notes]. Returns an error when the log is not open.
+			</description>
+		</method>
+		<method name="log_interaction">
+			<return type="String" />
+			<param index="0" name="system_prompt" type="String" />
+			<param index="1" name="context" type="String" />
+			<param index="2" name="user_input" type="String" />
+			<param index="3" name="assistant_output" type="String" />
+			<param index="4" name="metadata" type="Dictionary" default="{}" />
+			<description>
+				Writes one interaction and returns its generated id, or an empty string on failure. ChatML records hold a [code]messages[/code] array. Alpaca records hold [code]instruction[/code], [code]input[/code] and [code]output[/code]. [param metadata] is stored as provided.
+			</description>
+		</method>
+		<method name="log_preference">
+			<return type="String" />
+			<param index="0" name="prompt" type="String" />
+			<param index="1" name="chosen" type="String" />
+			<param index="2" name="rejected" type="String" />
+			<param index="3" name="metadata" type="Dictionary" default="{}" />
+			<description>
+				Writes a preference pair with [param prompt], the [param chosen] response and the [param rejected] response, and returns its id. Use it for DPO or reward-model data.
+			</description>
+		</method>
+		<method name="open">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="format" type="int" enum="AIInteractionLog.LogFormat" default="0" />
+			<param index="2" name="append" type="bool" default="true" />
+			<description>
+				Opens [param path] for logging in [param format]. With [param append] the existing file is extended; otherwise it is replaced. Returns an error if the file cannot be opened.
+			</description>
+		</method>
+		<method name="set_max_file_bytes">
+			<return type="void" />
+			<param index="0" name="bytes" type="int" />
+			<description>
+				Sets the file size, in bytes, at which the log rotates to a new file. [code]0[/code] disables rotation.
+			</description>
+		</method>
+		<method name="set_redactor">
+			<return type="void" />
+			<param index="0" name="fn" type="Callable" />
+			<description>
+				Sets a callable that receives each string before it is written and returns the scrubbed version. Use it to remove personal data.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="LOG_FORMAT_CHATML_JSONL" value="0" enum="LogFormat">
+			Writes each interaction as a ChatML record with a [code]messages[/code] array, compatible with Unsloth, Axolotl and llama.cpp fine-tuning.
+		</constant>
+		<constant name="LOG_FORMAT_ALPACA_JSONL" value="1" enum="LogFormat">
+			Writes each interaction as an Alpaca record with [code]instruction[/code], [code]input[/code] and [code]output[/code] fields.
+		</constant>
+	</constants>
+</class>

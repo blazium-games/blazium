@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIMemoryStore" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Namespaced long-term memory with hybrid vector and lexical retrieval, and File or SQLite3 persistence.
+	</brief_description>
+	<description>
+		AIMemoryStore keeps facts (upserted by key), episodes (summaries of past turns) and working notes for NPCs, saves or sessions. Each entry belongs to a namespace, so one NPC cannot read another NPC's memories.
+		[method query] ranks entries by a blend of cosine similarity over embeddings, BM25 lexical match, recency and importance. Embeddings come from an attached provider (for example [LlamaCppEmbeddings], which exposes [code]embed[/code] and [code]embed_batch[/code]) or from a callable. Without a provider, a deterministic hashed n-gram embedder is used, so retrieval works with no model loaded.
+		Persistence uses [constant STORAGE_BACKEND_FILE] (JSONL plus a binary vector file, written atomically) or [constant STORAGE_BACKEND_SQLITE3] (a WAL-mode database with BLOB embeddings and an FTS5 index, available when the [code]sqlite3[/code] module is enabled). Store and read calls are thread-safe.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_memories_batch">
+			<return type="PackedInt64Array" />
+			<param index="0" name="entries" type="Array" />
+			<description>
+				Stores each dictionary in [param entries] (keys: [code]text[/code], [code]kind[/code], [code]tags[/code], [code]importance[/code], [code]namespace_id[/code], [code]pinned[/code]) and returns their ids. Uses [code]embed_batch[/code] on the provider when it exists.
+			</description>
+		</method>
+		<method name="add_memory">
+			<return type="int" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="kind" type="int" default="1" />
+			<param index="2" name="tags" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="3" name="importance" type="float" default="0.5" />
+			<param index="4" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<param index="5" name="pinned" type="bool" default="false" />
+			<param index="6" name="embedding" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Stores [param text] and returns its id, or [code]-1[/code] for empty text. If [param embedding] is empty, the attached embedder computes it. When dedup is enabled and a near-duplicate exists in the same namespace and kind, that entry is reinforced and its id is returned instead.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="int" />
+			<param index="0" name="namespace_id" type="String" default="&quot;&quot;" />
+			<description>
+				Removes all entries in [param namespace_id] (all namespaces when empty). Returns the number removed.
+			</description>
+		</method>
+		<method name="clear_embedding_provider">
+			<return type="void" />
+			<description>
+				Detaches the embedder and returns to the built-in hashed n-gram fallback.
+			</description>
+		</method>
+		<method name="evict_to_limit">
+			<return type="int" />
+			<param index="0" name="max_entries" type="int" />
+			<param index="1" name="namespace_id" type="String" default="&quot;&quot;" />
+			<description>
+				Removes the lowest-priority unpinned entries until at most [param max_entries] remain in [param namespace_id] (all namespaces when empty). Pinned entries are never removed. Returns the number removed.
+			</description>
+		</method>
+		<method name="export_json" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="namespace_id" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the entries in [param namespace_id] as a JSON array, without embeddings. Use [method import_json] to restore them.
+			</description>
+		</method>
+		<method name="get_count" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="namespace_id" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the number of entries in [param namespace_id], or in all namespaces when empty.
+			</description>
+		</method>
+		<method name="get_dedup_threshold" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the current deduplication threshold.
+			</description>
+		</method>
+		<method name="get_embedding_dimension" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the vector size the current embedder produces.
+			</description>
+		</method>
+		<method name="get_embedding_model_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the model id recorded with the attached embedder, or [code]hash_ngram_v1[/code] for the fallback.
+			</description>
+		</method>
+		<method name="get_entry" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the entry with [param id] as a dictionary, or an empty dictionary if it does not exist.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message from the most recent failed operation, or an empty string.
+			</description>
+		</method>
+		<method name="get_max_entries" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the global entry limit.
+			</description>
+		</method>
+		<method name="get_pinned" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<description>
+				Returns every pinned entry in [param namespace_id], ordered by id.
+			</description>
+		</method>
+		<method name="get_storage_backend" qualifiers="const">
+			<return type="int" enum="AIMemoryStore.StorageBackend" />
+			<description>
+				Returns the active storage backend.
+			</description>
+		</method>
+		<method name="has_dimension_mismatch" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when any stored embedding has a different size from the current embedder. Such entries are skipped by vector scoring until [method reindex_embeddings] runs.
+			</description>
+		</method>
+		<method name="has_embedding_provider" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when an embedding provider or callable is attached.
+			</description>
+		</method>
+		<method name="import_json">
+			<return type="int" />
+			<param index="0" name="json_text" type="String" />
+			<description>
+				Imports a JSON array produced by [method export_json]. Facts are upserted by key and other records are added. Returns the number of records imported. Embeddings are recomputed.
+			</description>
+		</method>
+		<method name="is_sqlite3_available" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the SQLite3 backend is compiled in.
+			</description>
+		</method>
+		<method name="load">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Replaces the store contents with the data saved at [param path] using the active backend. Returns an error when the data is missing or corrupt.
+			</description>
+		</method>
+		<method name="query">
+			<return type="Array" />
+			<param index="0" name="query_text" type="String" />
+			<param index="1" name="top_k" type="int" default="5" />
+			<param index="2" name="kind_filter" type="int" default="-1" />
+			<param index="3" name="required_tags" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="4" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<param index="5" name="vector_weight" type="float" default="0.7" />
+			<param index="6" name="recency_weight" type="float" default="0.15" />
+			<param index="7" name="importance_weight" type="float" default="0.15" />
+			<description>
+				Returns up to [param top_k] matches for [param query_text], best first, as dictionaries with the entry fields plus [code]score[/code], [code]lexical_score[/code] and [code]vector_score[/code]. The score blends [param vector_weight] times cosine similarity with lexical match, then adds [param recency_weight] and [param importance_weight]. Returned entries get their access time and count updated. An empty [param namespace_id] searches all namespaces.
+			</description>
+		</method>
+		<method name="reindex_embeddings">
+			<return type="int" />
+			<description>
+				Re-embeds every stored entry with the current embedder and returns the number of entries processed.
+			</description>
+		</method>
+		<method name="remove_memory">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes the entry with [param id]. Returns [code]true[/code] if it existed.
+			</description>
+		</method>
+		<method name="save">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Writes the store to [param path] with the active backend. The File backend writes [code]&lt;path&gt;.jsonl[/code] and [code]&lt;path&gt;.vec[/code] atomically. The SQLite3 backend writes a database file at [param path].
+			</description>
+		</method>
+		<method name="search_text_fts">
+			<return type="Array" />
+			<param index="0" name="query" type="String" />
+			<param index="1" name="top_k" type="int" default="5" />
+			<param index="2" name="namespace_id" type="String" default="&quot;&quot;" />
+			<description>
+				Returns up to [param top_k] entries matching the words in [param query] using the FTS5 index of the SQLite3 database last saved or loaded. Requires the SQLite3 backend. Query text is escaped, so punctuation cannot cause a syntax error.
+			</description>
+		</method>
+		<method name="set_dedup_threshold">
+			<return type="void" />
+			<param index="0" name="cosine_threshold" type="float" default="0.0" />
+			<description>
+				Sets the cosine similarity at which a new memory counts as a duplicate of an existing one in the same namespace and kind. [code]0.0[/code] disables deduplication.
+			</description>
+		</method>
+		<method name="set_embedding_callable">
+			<return type="void" />
+			<param index="0" name="fn" type="Callable" />
+			<param index="1" name="model_id" type="String" default="&quot;&quot;" />
+			<description>
+				Attaches [param fn] as the embedder. It receives a [String] and must return a [PackedFloat32Array].
+			</description>
+		</method>
+		<method name="set_embedding_provider">
+			<return type="void" />
+			<param index="0" name="provider" type="Object" />
+			<param index="1" name="model_id" type="String" default="&quot;&quot;" />
+			<description>
+				Attaches [param provider] as the embedder. It must expose [code]embed(text, normalize)[/code] and may expose [code]embed_batch(texts, normalize)[/code]. Pass [param model_id] to record which model produced the vectors.
+			</description>
+		</method>
+		<method name="set_max_entries">
+			<return type="void" />
+			<param index="0" name="max_entries" type="int" />
+			<description>
+				Sets the global entry limit enforced after every insert. [code]0[/code] disables the limit.
+			</description>
+		</method>
+		<method name="set_storage_backend">
+			<return type="int" enum="Error" />
+			<param index="0" name="backend" type="int" enum="AIMemoryStore.StorageBackend" />
+			<description>
+				Selects the backend used by [method save] and [method load]. Returns [constant @GlobalScope.ERR_UNAVAILABLE] when SQLite3 is requested but not compiled in.
+			</description>
+		</method>
+		<method name="summarize_episodes">
+			<return type="int" />
+			<param index="0" name="max_episodes" type="int" />
+			<param index="1" name="summarizer" type="Callable" />
+			<param index="2" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<description>
+				Folds the oldest [param max_episodes] unpinned episodes in [param namespace_id] into one summary. [param summarizer] receives the joined episode text and returns the summary. The originals are removed and the summary id is returned, or [code]-1[/code] when there is nothing to summarize or the summarizer fails.
+			</description>
+		</method>
+		<method name="upsert_fact">
+			<return type="int" />
+			<param index="0" name="fact_key" type="String" />
+			<param index="1" name="text" type="String" />
+			<param index="2" name="tags" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="3" name="importance" type="float" default="0.8" />
+			<param index="4" name="namespace_id" type="String" default="&quot;default&quot;" />
+			<param index="5" name="pinned" type="bool" default="false" />
+			<description>
+				Creates or updates the fact stored under [param fact_key] in [param namespace_id]. Returns the entry id. Updating replaces the text, tags, importance and pinned state, and re-embeds the text.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="MEMORY_KIND_ANY" value="-1" enum="MemoryKind">
+			Matches every kind in [method query].
+		</constant>
+		<constant name="MEMORY_KIND_FACT" value="0" enum="MemoryKind">
+			A durable fact, upserted by key with [method upsert_fact].
+		</constant>
+		<constant name="MEMORY_KIND_EPISODE" value="1" enum="MemoryKind">
+			A record of something that happened, such as a conversation turn or a summary.
+		</constant>
+		<constant name="MEMORY_KIND_WORKING" value="2" enum="MemoryKind">
+			A short-lived working note.
+		</constant>
+		<constant name="STORAGE_BACKEND_FILE" value="0" enum="StorageBackend">
+			Stores JSONL metadata and a binary vector file. Works everywhere, including Web.
+		</constant>
+		<constant name="STORAGE_BACKEND_SQLITE3" value="1" enum="StorageBackend">
+			Stores a WAL-mode SQLite database with an FTS5 index. Requires the [code]sqlite3[/code] module.
+		</constant>
+	</constants>
+</class>

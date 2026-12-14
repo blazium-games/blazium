@@ -393,6 +393,11 @@
 /modules/zip/tests/                           @godotengine/core @godotengine/tests
 
 ## Blazium
+/modules/ai_context/                           @blazium-games
+/modules/ai_context/**/*.py                    @blazium-games @godotengine/buildsystem
+/modules/ai_context/**/SCsub                   @blazium-games @godotengine/buildsystem
+/modules/ai_context/doc_classes/               @blazium-games @godotengine/documentation
+/modules/ai_context/tests/                     @blazium-games @godotengine/tests
 /modules/analytics/                           @blazium-games
 /modules/anticheat/                           @blazium-games
 /modules/assettags/                           @blazium-games

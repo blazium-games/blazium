@@ -287,6 +287,21 @@
 		<member name="accessibility/general/updates_per_second" type="int" setter="" getter="" default="60">
 			The number of accessibility information updates per second.
 		</member>
+		<member name="ai_context/logging/max_file_size_mb" type="int" setter="" getter="" default="50">
+			The maximum size, in megabytes, of an [AIInteractionLog] file before it rotates to a new numbered file. [code]0[/code] disables rotation.
+		</member>
+		<member name="ai_context/memory/default_backend" type="int" setter="" getter="" default="0">
+			The default storage backend for [AIMemoryStore]. [code]0[/code] is the File backend and [code]1[/code] is the SQLite3 backend, which requires the [code]sqlite3[/code] module.
+		</member>
+		<member name="ai_context/memory/max_entries" type="int" setter="" getter="" default="10000">
+			The default maximum number of entries an [AIMemoryStore] keeps. The oldest unpinned entries are evicted when the limit is exceeded. [code]0[/code] disables the limit.
+		</member>
+		<member name="ai_context/vision/default_height" type="int" setter="" getter="" default="64">
+			The default height, in pixels, used by [method AIVisionSerializer.capture_viewport_grayscale] when no height is given.
+		</member>
+		<member name="ai_context/vision/default_width" type="int" setter="" getter="" default="64">
+			The default width, in pixels, used by [method AIVisionSerializer.capture_viewport_grayscale] when no width is given.
+		</member>
 		<member name="animation/compatibility/default_parent_skeleton_in_mesh_instance_3d" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [member MeshInstance3D.skeleton] will point to the parent node ([code]..[/code]) by default, which was the behavior before Godot 4.6. It's recommended to keep this setting disabled unless the old behavior is needed for compatibility.
 			[b]Note:[/b] If you disable this option in an existing project, it's strongly recommended to use the [code]Project &gt; Tools &gt; Upgrade Project Files...[/code] option to ensure existing scenes do not break.
@@ -1301,6 +1316,32 @@
 		<member name="blazium/justamcp/tools/agent_gap_tools/blazium_xr_set_head_pose" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_xr_set_head_pose[/code] tool from the Agent Workflow and Session Tools family to MCP clients. Sets an XR head pose when an interface is active.
 		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_build_prompt" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_capabilities" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_capture_ascii" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_diff_state" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_add" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_clear" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_fts" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_load" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_query" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_save" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_memory_upsert_fact" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/ai_context_tools/blazium_ai_context_serialize_node" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/analysis_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Analysis Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/analysis_tools/[/code] can be toggled separately.
 		</member>
@@ -1972,6 +2013,24 @@
 		</member>
 		<member name="blazium/justamcp/tools/input_tools/blazium_simulate_touch" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_simulate_touch[/code] tool from the Input Tools family to MCP clients. Mocks screen touch interactions passing accurate index, position, and tap evaluation vectors cleanly bypassing OS screens.
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_chat" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_embed" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_load_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_status" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_tokenize" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_unload_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_validate_model" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/llama_cpp_tools/blazium_llama_cpp_validate_runtime" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/tools/mcp_client_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the MCP Client Bridge Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/mcp_client_tools/[/code] can be toggled separately.
@@ -2927,6 +2986,18 @@
 		<member name="blazium/justamcp/tools/shader_tools/blazium_visual_shader_edit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_visual_shader_edit[/code] tool from the Shader Tools family to MCP clients. Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.
 		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools" type="bool" setter="" getter="" default="false">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_load_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_status" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_unload_runtime" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_validate_model" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="blazium/justamcp/tools/sherpa_onnx_tools/blazium_sherpa_onnx_validate_runtime" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/tools/spatial_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Spatial Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/spatial_tools/[/code] can be toggled separately.
 		</member>
@@ -3188,6 +3259,8 @@
 		<member name="blazium/justamcp/tools/tilemap_tools/blazium_validate_tilemap_structure" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_validate_tilemap_structure[/code] tool from the TileMap Tools family to MCP clients. Analyzes TileMap or TileMapLayer structure in a scene file.
 		</member>
+		<member name="blazium/justamcp/toolsets/AIContext" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/toolsets/Agent" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Agent JustAMCP toolset. Multi-agent session, safety, verification, and client setup tools.
 		</member>
@@ -3239,6 +3312,8 @@
 		<member name="blazium/justamcp/toolsets/Input" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Input JustAMCP toolset. Input map and action tools.
 		</member>
+		<member name="blazium/justamcp/toolsets/LlamaCpp" type="bool" setter="" getter="" default="true">
+		</member>
 		<member name="blazium/justamcp/toolsets/MCPClient" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the MCPClient JustAMCP toolset. Outbound MCP client bridges to external MCP servers.
 		</member>
@@ -3289,6 +3364,8 @@
 		</member>
 		<member name="blazium/justamcp/toolsets/Shader" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Shader JustAMCP toolset. Shader file and material tools.
+		</member>
+		<member name="blazium/justamcp/toolsets/SherpaOnnx" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="blazium/justamcp/toolsets/Spatial" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Spatial JustAMCP toolset. Spatial mapping and navigation tools.

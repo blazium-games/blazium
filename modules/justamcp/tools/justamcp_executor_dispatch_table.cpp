@@ -47,6 +47,15 @@ static const JustAMCPToolPrefixRoute PREFIX_ROUTES[] = {
 #ifdef MODULE_REMOTE_CONTROL_ENABLED
 	{ "remote_control_", "RemoteControl" },
 #endif
+#ifdef MODULE_AI_CONTEXT_ENABLED
+	{ "ai_context_", "AIContext" },
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+	{ "llama_cpp_", "LlamaCpp" },
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+	{ "sherpa_onnx_", "SherpaOnnx" },
+#endif
 };
 
 static const JustAMCPToolPrefixRoute EXACT_ROUTES[] = {

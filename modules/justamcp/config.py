@@ -63,6 +63,9 @@ def get_doc_classes():
         "JustAMCPMCPClient",
         "JustAMCPMCPClientBridge",
         "JustAMCPSemanticSearchTools",
+        "JustAMCPAIContextTools",
+        "JustAMCPLlamaCppTools",
+        "JustAMCPSherpaOnnxTools",
     ]
 
 

@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIVisionSerializer" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Converts screen captures, scene state and game dictionaries into compact text, tensors and PNG payloads for LLMs.
+	</brief_description>
+	<description>
+		[AIVisionSerializer] turns what the player sees and the game state into inputs for language and vision models. Images can be cropped to a region of interest, downsampled, converted to grayscale, rendered as ASCII luminance art, encoded as base64 PNG, or flattened to a normalized float tensor for ONNX encoders.
+		For keyframe gating, [method should_update_frame] compares each frame with the last accepted keyframe, so static screens do not trigger redundant model calls.
+		Game state is gathered from registered adapters (see [method register_adapter]), from scene nodes via [method serialize_node_state], and from plain dictionaries. [method diff_state] reports only what changed between two snapshots, and [method build_state_context] renders a deterministic Markdown snapshot.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="build_state_context" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="base_state" type="Dictionary" default="{}" />
+			<description>
+				Merges [param base_state] with the output of every registered adapter, in name order, and renders the result with [method serialize_dict_to_markdown] under a "Game State" heading.
+			</description>
+		</method>
+		<method name="capture_image" qualifiers="const">
+			<return type="Image" />
+			<param index="0" name="src" type="Image" />
+			<param index="1" name="target_width" type="int" default="64" />
+			<param index="2" name="target_height" type="int" default="64" />
+			<param index="3" name="grayscale" type="bool" default="true" />
+			<param index="4" name="region" type="Rect2i" default="Rect2i(0, 0, 0, 0)" />
+			<description>
+				Returns a copy of [param src] cropped to [param region] (when it has area), optionally converted to [constant Image.FORMAT_L8] grayscale, and resized to [param target_width] x [param target_height]. A target of [code]0[/code] keeps the original size. The source image is never modified.
+			</description>
+		</method>
+		<method name="capture_viewport_grayscale" qualifiers="const">
+			<return type="Image" />
+			<param index="0" name="viewport" type="Viewport" />
+			<param index="1" name="width" type="int" default="0" />
+			<param index="2" name="height" type="int" default="0" />
+			<param index="3" name="region" type="Rect2i" default="Rect2i(0, 0, 0, 0)" />
+			<description>
+				Captures the current texture of [param viewport] as a grayscale image via [method capture_image]. A width or height of [code]0[/code] uses [code]ai_context/vision/default_width[/code] and [code]ai_context/vision/default_height[/code] from the project settings.
+			</description>
+		</method>
+		<method name="clear_adapters">
+			<return type="void" />
+			<description>
+				Removes all registered state adapters.
+			</description>
+		</method>
+		<method name="compute_frame_delta" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="prev" type="Image" />
+			<param index="1" name="curr" type="Image" />
+			<description>
+				Returns the normalized mean absolute luminance difference between two frames in [code][0.0, 1.0][/code]. Both frames are compared at 64x64 grayscale. Returns [code]1.0[/code] when either frame is missing.
+			</description>
+		</method>
+		<method name="diff_state" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="prev" type="Dictionary" />
+			<param index="1" name="curr" type="Dictionary" />
+			<description>
+				Compares two state dictionaries and returns a dictionary with [code]added[/code] and [code]changed[/code] (path to new value) and [code]removed[/code] (array of paths). Nested dictionaries are flattened into slash-separated paths such as [code]pos/x[/code].
+			</description>
+		</method>
+		<method name="get_adapter_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all registered adapters, sorted alphabetically.
+			</description>
+		</method>
+		<method name="has_adapter" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if an adapter is registered under [param name].
+			</description>
+		</method>
+		<method name="image_to_ascii" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="cols" type="int" default="48" />
+			<param index="2" name="rows" type="int" default="24" />
+			<description>
+				Returns [param cols] x [param rows] ASCII art of the image luminance, using a ramp from space (dark) to [code]@[/code] (bright). Useful for text-only models that still need a rough picture of the screen.
+			</description>
+		</method>
+		<method name="image_to_base64_png" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="image" type="Image" />
+			<description>
+				Encodes [param image] as PNG and returns the bytes as base64 text, for multimodal models that accept inline images.
+			</description>
+		</method>
+		<method name="image_to_float_tensor" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="normalize_0_1" type="bool" default="true" />
+			<description>
+				Returns the image as a flat float32 buffer of one value per pixel in row-major order, ready for ONNX vision encoders. With [param normalize_0_1] the values are in [code][0.0, 1.0][/code]; otherwise they are the raw 0-255 luminance.
+			</description>
+		</method>
+		<method name="register_adapter">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="serializer" type="Callable" />
+			<description>
+				Registers [param serializer] under [param name]. The callable takes no arguments and returns a [Dictionary] or [String] that [method build_state_context] includes in the snapshot. Registering an existing name replaces it.
+			</description>
+		</method>
+		<method name="reset_last_frame">
+			<return type="void" />
+			<description>
+				Forgets the stored keyframe, so the next [method should_update_frame] call accepts its frame.
+			</description>
+		</method>
+		<method name="serialize_dict_to_markdown" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="state" type="Dictionary" />
+			<param index="1" name="title" type="String" default="&quot;&quot;" />
+			<description>
+				Renders [param state] as deterministic Markdown with sorted keys, optionally preceded by a [code]##[/code] heading for [param title]. Nested dictionaries and arrays become indented bullet lists.
+			</description>
+		</method>
+		<method name="serialize_node_state" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="max_depth" type="int" default="3" />
+			<param index="2" name="property_whitelist" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Returns a dictionary describing [param node]: name, class, non-internal groups, position for [Node2D], [Node3D] and [Control], text for nodes that expose a [code]text[/code] property, the values of [param property_whitelist], and children up to [param max_depth] levels deep.
+			</description>
+		</method>
+		<method name="should_update_frame">
+			<return type="bool" />
+			<param index="0" name="frame" type="Image" />
+			<param index="1" name="delta_threshold" type="float" default="0.02" />
+			<description>
+				Returns [code]true[/code] when [param frame] differs from the last accepted keyframe by at least [param delta_threshold]. The first frame is always accepted. An accepted frame becomes the new keyframe.
+			</description>
+		</method>
+		<method name="unregister_adapter">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Removes the adapter registered under [param name], if any.
+			</description>
+		</method>
+	</methods>
+</class>

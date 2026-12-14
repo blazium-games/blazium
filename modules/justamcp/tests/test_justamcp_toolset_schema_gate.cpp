@@ -38,6 +38,7 @@
 #include "../tools/justamcp_category_registry.h"
 #include "../tools/justamcp_tool_schema_cache.h"
 #include "../tools/justamcp_toolset_registry.h"
+
 #include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
 #include "tests/test_macros.h"
@@ -76,6 +77,15 @@ void test_justamcp_toolset_schema_gate() {
 #endif
 #ifdef MODULE_SEMANTICSEARCH_ENABLED
 	expected_names.push_back("SemanticSearch");
+#endif
+#ifdef MODULE_AI_CONTEXT_ENABLED
+	expected_names.push_back("AIContext");
+#endif
+#ifdef MODULE_LLAMA_CPP_ENABLED
+	expected_names.push_back("LlamaCpp");
+#endif
+#ifdef MODULE_SHERPA_ONNX_ENABLED
+	expected_names.push_back("SherpaOnnx");
 #endif
 
 	const Dictionary listed = JustAMCPToolsetRegistry::get_singleton()->list_toolsets();
