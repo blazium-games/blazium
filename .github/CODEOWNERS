@@ -448,6 +448,12 @@
 /modules/remote_control/                      @blazium-games
 /modules/screensaver/                         @blazium-games
 /modules/semanticsearch/                      @blazium-games
+/modules/sherpa_onnx/                         @blazium-games
+/modules/sherpa_onnx/**/*.py                  @blazium-games @godotengine/buildsystem
+/modules/sherpa_onnx/**/SCsub                 @blazium-games @godotengine/buildsystem
+/modules/sherpa_onnx/doc_classes/             @blazium-games @godotengine/documentation
+/modules/sherpa_onnx/editor/                  @blazium-games @godotengine/editor
+/modules/sherpa_onnx/tests/                   @blazium-games @godotengine/tests
 /modules/socialexports/                       @blazium-games
 /modules/socketio/                            @blazium-games
 /modules/sqlite3/                             @blazium-games

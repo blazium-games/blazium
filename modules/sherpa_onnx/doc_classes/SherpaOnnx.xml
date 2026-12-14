@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SherpaOnnx" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Runtime loader, diagnostics, and audio utilities for SherpaOnnx neural speech models.
+	</brief_description>
+	<description>
+		Singleton managing the SherpaOnnx native runtime library (loaded dynamically from next to the game executable, [code]res://sherpa_onnx/bin[/code], [code]user://sherpa_onnx/bin[/code], or an explicit path, or optionally linked at build time). Also provides runtime/model validation and PCM audio conversion helpers for TTS, ASR, and VAD.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="audio_frames_to_mono_pcm" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="frames" type="PackedVector2Array" />
+			<description>
+				Converts stereo [PackedVector2Array] audio frames (such as from [AudioEffectCapture]) into normalized mono float32 PCM samples.
+			</description>
+		</method>
+		<method name="audio_stream_wav_to_pcm" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="stream" type="AudioStreamWAV" />
+			<description>
+				Decodes an 8-bit or 16-bit mono/stereo [AudioStreamWAV] into a [Dictionary] with [code]samples[/code] ([PackedFloat32Array]) and [code]sample_rate[/code] ([int]).
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the last error message recorded by the runtime loader.
+			</description>
+		</method>
+		<method name="get_loaded_library_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the resolved filesystem path of the currently loaded SherpaOnnx runtime library, or an empty string if unloaded.
+			</description>
+		</method>
+		<method name="get_version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the version string reported by the loaded SherpaOnnx runtime library.
+			</description>
+		</method>
+		<method name="is_library_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the SherpaOnnx runtime library is loaded and ready.
+			</description>
+		</method>
+		<method name="load_library">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" default="&quot;&quot;" />
+			<description>
+				Validates and loads the SherpaOnnx runtime library and its companion ONNX Runtime library from [param path] or default search directories.
+			</description>
+		</method>
+		<method name="pcm_to_audio_stream_wav" qualifiers="const">
+			<return type="AudioStreamWAV" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="sample_rate" type="int" />
+			<description>
+				Converts mono float32 PCM samples in [code][-1.0, 1.0][/code] into a 16-bit mono [AudioStreamWAV].
+			</description>
+		</method>
+		<method name="resample_pcm" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="from_rate" type="int" />
+			<param index="2" name="to_rate" type="int" />
+			<description>
+				Resamples mono float32 PCM samples from [param from_rate] Hz to [param to_rate] Hz using linear interpolation.
+			</description>
+		</method>
+		<method name="unload_library">
+			<return type="int" enum="Error" />
+			<description>
+				Unloads the SherpaOnnx runtime library. Returns [constant ERR_BUSY] if any TTS, ASR, or VAD instance still holds active native handles.
+			</description>
+		</method>
+		<method name="validate_model_files" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="model_type" type="int" enum="SherpaOnnx.ModelType" />
+			<param index="1" name="paths" type="Dictionary" />
+			<description>
+				Validates that required model files for [param model_type] exist on the OS filesystem, are readable, and are non-empty.
+			</description>
+		</method>
+		<method name="validate_runtime" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="dir" type="String" default="&quot;&quot;" />
+			<description>
+				Inspects [param dir] (or default search directories) for the SherpaOnnx primary library, companion ONNX Runtime library, binary header/architecture validity, and optional SHA-256 manifest.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="PROVIDER_CPU" value="0" enum="Provider">
+			CPU execution provider.
+		</constant>
+		<constant name="PROVIDER_CUDA" value="1" enum="Provider">
+			NVIDIA CUDA execution provider.
+		</constant>
+		<constant name="PROVIDER_COREML" value="2" enum="Provider">
+			Apple CoreML execution provider.
+		</constant>
+		<constant name="PROVIDER_DIRECTML" value="3" enum="Provider">
+			Windows DirectML execution provider.
+		</constant>
+		<constant name="MODEL_TTS_KOKORO" value="0" enum="ModelType">
+			Kokoro neural TTS model.
+		</constant>
+		<constant name="MODEL_TTS_VITS" value="1" enum="ModelType">
+			VITS neural TTS model.
+		</constant>
+		<constant name="MODEL_TTS_MATCHA" value="2" enum="ModelType">
+			Matcha neural TTS model.
+		</constant>
+		<constant name="MODEL_TTS_KITTEN" value="3" enum="ModelType">
+			KittenTTS neural TTS model.
+		</constant>
+		<constant name="MODEL_ASR_OFFLINE_WHISPER" value="4" enum="ModelType">
+			Offline Whisper speech recognition model.
+		</constant>
+		<constant name="MODEL_ASR_OFFLINE_TRANSDUCER" value="5" enum="ModelType">
+			Offline Transducer speech recognition model.
+		</constant>
+		<constant name="MODEL_ASR_OFFLINE_PARAFORMER" value="6" enum="ModelType">
+			Offline Paraformer speech recognition model.
+		</constant>
+		<constant name="MODEL_ASR_OFFLINE_SENSE_VOICE" value="7" enum="ModelType">
+			Offline SenseVoice speech recognition model.
+		</constant>
+		<constant name="MODEL_ASR_OFFLINE_MOONSHINE" value="8" enum="ModelType">
+			Offline Moonshine speech recognition model.
+		</constant>
+		<constant name="MODEL_ASR_ONLINE_TRANSDUCER" value="9" enum="ModelType">
+			Online/streaming Transducer speech recognition model.
+		</constant>
+		<constant name="MODEL_ASR_ONLINE_PARAFORMER" value="10" enum="ModelType">
+			Online/streaming Paraformer speech recognition model.
+		</constant>
+		<constant name="MODEL_VAD_SILERO" value="11" enum="ModelType">
+			Silero voice activity detection model.
+		</constant>
+		<constant name="MODEL_VAD_TEN" value="12" enum="ModelType">
+			Ten voice activity detection model.
+		</constant>
+	</constants>
+</class>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SherpaOnnxVAD" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Voice activity detection powered by SherpaOnnx (Silero VAD / Ten VAD).
+	</brief_description>
+	<description>
+		Detects speech segments in mono float32 PCM audio streams using local Silero VAD or Ten VAD ONNX models.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="accept_waveform">
+			<return type="void" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<description>
+				Feeds mono float32 PCM samples into the voice activity detector.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Clears all queued speech segments without resetting internal detector state.
+			</description>
+		</method>
+		<method name="flush">
+			<return type="void" />
+			<description>
+				Flushes any trailing speech segment at the end of an audio stream.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the last error message from model loading.
+			</description>
+		</method>
+		<method name="is_empty" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if no completed speech segments are queued.
+			</description>
+		</method>
+		<method name="is_model_loaded" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a VAD model is currently loaded.
+			</description>
+		</method>
+		<method name="is_speech_detected" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if speech is currently detected in the incoming audio.
+			</description>
+		</method>
+		<method name="load_silero_vad">
+			<return type="int" enum="Error" />
+			<param index="0" name="model_path" type="String" />
+			<param index="1" name="threshold" type="float" default="0.5" />
+			<param index="2" name="min_silence_duration" type="float" default="0.5" />
+			<param index="3" name="min_speech_duration" type="float" default="0.25" />
+			<param index="4" name="window_size" type="int" default="512" />
+			<param index="5" name="sample_rate" type="int" default="16000" />
+			<param index="6" name="buffer_size_in_seconds" type="float" default="30.0" />
+			<description>
+				Validates and loads a Silero VAD ONNX model.
+			</description>
+		</method>
+		<method name="load_ten_vad">
+			<return type="int" enum="Error" />
+			<param index="0" name="model_path" type="String" />
+			<param index="1" name="threshold" type="float" default="0.5" />
+			<param index="2" name="min_silence_duration" type="float" default="0.5" />
+			<param index="3" name="min_speech_duration" type="float" default="0.25" />
+			<param index="4" name="window_size" type="int" default="256" />
+			<param index="5" name="sample_rate" type="int" default="16000" />
+			<param index="6" name="buffer_size_in_seconds" type="float" default="30.0" />
+			<description>
+				Validates and loads a Ten VAD ONNX model.
+			</description>
+		</method>
+		<method name="pop_segment">
+			<return type="Dictionary" />
+			<description>
+				Pops and returns the next completed speech segment as a [Dictionary] with [code]start[/code] ([int]) and [code]samples[/code] ([PackedFloat32Array]), or an empty dictionary if none are queued.
+			</description>
+		</method>
+		<method name="reset">
+			<return type="void" />
+			<description>
+				Resets the voice activity detector state.
+			</description>
+		</method>
+		<method name="unload_model">
+			<return type="void" />
+			<description>
+				Releases the loaded native VAD model.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="debug_mode" type="bool" setter="set_debug_mode" getter="get_debug_mode" default="false">
+			Enables verbose native SherpaOnnx debug logging.
+		</member>
+		<member name="num_threads" type="int" setter="set_num_threads" getter="get_num_threads" default="1">
+			Number of inference threads.
+		</member>
+		<member name="provider" type="int" setter="set_provider" getter="get_provider" enum="SherpaOnnx.Provider" default="0">
+			Execution provider used for ONNX Runtime inference.
+		</member>
+	</members>
+</class>
