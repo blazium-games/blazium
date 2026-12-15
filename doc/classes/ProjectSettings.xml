@@ -3225,6 +3225,12 @@
 		<member name="blazium/semanticsearch/scan_filesystem" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], automatically scans the project filesystem to keep the semantic search index synchronized with project assets.
 		</member>
+		<member name="blazium_games/chauffeur" type="String" setter="" getter="" default="&quot;chauffeur&quot;">
+			Executable name or path used by the Blazium Games dock to publish packs. The deploy key is passed only to that child process.
+		</member>
+		<member name="blazium_games/redistributable" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to the Games SDK library copied beside an export. Windows exports it as [code]blazium_api64.dll[/code]. Linux exports it as [code]libblazium_api.so[/code].
+		</member>
 		<member name="collada/use_ambient" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], ambient lights will be imported from COLLADA models as [DirectionalLight3D]. If [code]false[/code], ambient lights will be ignored.
 		</member>

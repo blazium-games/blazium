@@ -1556,6 +1556,9 @@
 		<member name="Betacade" type="Betacade" setter="" getter="">
 			The [Betacade] singleton.
 		</member>
+		<member name="BlaziumGames" type="BlaziumGames" setter="" getter="">
+			The [BlaziumGames] singleton.
+		</member>
 		<member name="CameraServer" type="CameraServer" setter="" getter="">
 			The [CameraServer] singleton.
 		</member>

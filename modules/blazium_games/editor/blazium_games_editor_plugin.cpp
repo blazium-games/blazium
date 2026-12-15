@@ -43,6 +43,7 @@
 #else
 #include "core/object/callable_method_pointer.h"
 #endif
+#include "core/input/shortcut.h"
 #include "core/os/os.h"
 #include "editor/editor_interface.h"
 #include "scene/gui/box_container.h"
