@@ -1962,9 +1962,6 @@
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_scene_extract" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_scene_extract[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Extracts a scene node subtree into a standalone PackedScene .tscn/.scn file.
 		</member>
-		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_scene_reload" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], exposes the [code]blazium_scene_reload[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Reloads a scene path or the current edited scene.
-		</member>
 		<member name="blazium/justamcp/tools/ergonomics_tools/blazium_script_outline" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_script_outline[/code] tool from the Scene and Resource Ergonomics Tools family to MCP clients. Extracts class_name, extends, signals, enums, constants, @export vars, inner classes, and functions from a GDScript file or source string.
 		</member>
@@ -3463,6 +3460,12 @@
 		</member>
 		<member name="blazium/warcry/username" type="String" setter="" getter="" default="&quot;editor&quot;">
 			Default username for [method WarcryClient.connect_to_server] and [method WarcryClient.authenticate].
+		</member>
+		<member name="blazium_games/chauffeur" type="String" setter="" getter="" default="&quot;chauffeur&quot;">
+			Executable name or path used by the Blazium Games dock to publish packs. The deploy key is passed only to that child process.
+		</member>
+		<member name="blazium_games/redistributable" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to the Games SDK library copied beside an export. Windows exports it as [code]blazium_api64.dll[/code]. Linux exports it as [code]libblazium_api.so[/code].
 		</member>
 		<member name="collada/use_ambient" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], ambient lights will be imported from COLLADA models as [DirectionalLight3D]. If [code]false[/code], ambient lights will be ignored.

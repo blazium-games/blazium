@@ -1,0 +1,98 @@
+// blazium_api_flat.h — C exports implemented by blazium_api64.dll / libblazium_api.so.
+#pragma once
+
+#include "blazium_api_common.h"
+
+S_API EBlaziumAPIInitResult S_CALLTYPE BlaziumAPI_InitFlat(BlaziumErrMsg *p_out_err_msg);
+S_API void S_CALLTYPE BlaziumAPI_Shutdown();
+S_API void S_CALLTYPE BlaziumAPI_RunCallbacks();
+// 1 when the host is reached again, 0 when a call drops the pipe. Pointers from the flat API stay valid across the last eight calls on the same thread.
+S_API void S_CALLTYPE BlaziumAPI_SetConnectionCallback(void (*fn)(int connected));
+// 0 when the signed-in user is gone, 1 when a different user is signed in after a host restart.
+S_API void S_CALLTYPE BlaziumAPI_SetUserChangedCallback(void (*fn)(int logged_on));
+
+S_API int S_CALLTYPE BlaziumAPI_IBlaziumUser_BLoggedOn();
+S_API const char *S_CALLTYPE BlaziumAPI_IBlaziumUser_GetUserUid();
+S_API const char *S_CALLTYPE BlaziumAPI_IBlaziumUser_GetDisplayName();
+S_API const char *S_CALLTYPE BlaziumAPI_IBlaziumUser_GetAvatarUrl();
+S_API const char *S_CALLTYPE BlaziumAPI_IBlaziumUser_GetUsername();
+S_API const char *S_CALLTYPE BlaziumAPI_IBlaziumUser_GetGameUid();
+
+S_API EBlaziumAPIInitResult S_CALLTYPE BlaziumGameServer_InitFlat(uint16_t game_port, const char *version, BlaziumErrMsg *p_out_err_msg);
+S_API void S_CALLTYPE BlaziumGameServer_Shutdown();
+S_API void S_CALLTYPE BlaziumGameServer_RunCallbacks();
+S_API int S_CALLTYPE BlaziumGameServer_LogOn();
+S_API void S_CALLTYPE BlaziumGameServer_LogOff();
+S_API int S_CALLTYPE BlaziumGameServer_BLoggedOn();
+S_API const char *S_CALLTYPE BlaziumGameServer_GetServerId();
+
+S_API const char *S_CALLTYPE BlaziumAPI_CreateLobby(const char *lobby_type);
+S_API const char *S_CALLTYPE BlaziumAPI_JoinLobby(const char *lobby_id);
+S_API const char *S_CALLTYPE BlaziumAPI_LobbyStatus(const char *lobby_id);
+S_API const char *S_CALLTYPE BlaziumAPI_FetchIce(const char *session_id);
+S_API const char *S_CALLTYPE BlaziumAPI_LobbySeat();
+S_API const char *S_CALLTYPE BlaziumAPI_LeaveLobby();
+// Asks the host for a short-lived token for this game. audience is "sapi" (Scripted API) or "lobby".
+// Returns {"ok":true,"token":"...","audience":"sapi","game_uid":"...","expires_at":"<RFC3339>","expires_in":<seconds>}
+// or {"ok":false,"code":"...","error":"..."}. The SDK never mints a token; the host asks blazium.games. A token is
+// reused until a minute before it expires. Send it as "Authorization: Bearer <token>" and treat it as a secret.
+// Codes: bad_audience, not_logged_on, no_host, host_too_old, server_mode, user_changed, or the host's own refusal.
+S_API const char *S_CALLTYPE BlaziumAPI_RequestToken(const char *audience);
+// Drops every cached token, so the next BlaziumAPI_RequestToken asks again (use it after a 401).
+S_API void S_CALLTYPE BlaziumAPI_ForgetTokens();
+// ---- Sign-in without a launcher -----------------------------------------------------------------
+// For a game whose game.blaze says "mode": "standalone": a phone, a console, a web or desktop game
+// with the SDK but no Blazium launcher on the machine. BlaziumAPI_InitFlat succeeds with nobody signed
+// in; sign the player in, then BlaziumAPI_RunCallbacks keeps the session fresh.
+//
+//   BlaziumAPI_StartLogin()  -> {"ok":true,"state":"starting"}  (again while waiting: same answer)
+//   BlaziumAPI_LoginState()  -> poll once a frame or twice a second:
+//       {"ok":true,"state":"waiting","logged_on":false,"login_url":"...","user_code":"ABCD-EFGH",
+//        "verification_url":"https://blazium.games/connect","expires_in":1800}
+//     Show login_url as a link or a QR code. On a console or TV show user_code and verification_url.
+//     state is idle, starting, waiting, pending (signed in; the account has a step left on the website,
+//     named by "gate"), complete (logged_on is true), failed ("error" says why) or cancelled.
+//   BlaziumAPI_CancelLogin() ends a sign-in in progress.
+//   BlaziumAPI_Logout()      ends the session and forgets the saved copy.
+// A launcher-run game gets {"ok":false,"code":"host_too_old"} or the launcher's own answer, so call
+// these only when the game runs standalone.
+S_API const char *S_CALLTYPE BlaziumAPI_StartLogin();
+S_API const char *S_CALLTYPE BlaziumAPI_LoginState();
+S_API const char *S_CALLTYPE BlaziumAPI_CancelLogin();
+S_API const char *S_CALLTYPE BlaziumAPI_Logout();
+// The session token, for a platform secure store. Treat it as a password. Empty when nobody is signed in.
+S_API const char *S_CALLTYPE BlaziumAPI_ExportSession();
+// Puts back a session from BlaziumAPI_ExportSession once the Blazium service accepts it (this call waits
+// for that answer). {"ok":true} or {"ok":false,"code":"unusable"}, also when the service cannot be reached.
+S_API const char *S_CALLTYPE BlaziumAPI_RestoreSession(const char *token);
+// A dedicated server or game backend asks who a player is, from the "server" token the player's game
+// sent it (BlaziumAPI_RequestToken("server")). Needs the game's server key and no host. A token works once.
+// Returns {"ok":true,"user_uid":"...","game_uid":"..."} or {"ok":false,"code":"...","error":"..."}.
+S_API const char *S_CALLTYPE BlaziumGameServer_VerifyPlayer(const char *server_key, const char *token);
+S_API const char *S_CALLTYPE BlaziumAPI_SignInWithSteamTicket(const char *ticket);
+S_API const char *S_CALLTYPE BlaziumAPI_GetSteamId();
+S_API const char *S_CALLTYPE BlaziumAPI_GetSteamExpires();
+S_API const char *S_CALLTYPE BlaziumAPI_ReportBug(const char *message, const char *client_version, const char *os_name, const char *arch, const char *log_text);
+S_API const char *S_CALLTYPE BlaziumAPI_ReportInGameBug(const char *message, const char *client_version, const char *os_name, const char *arch, const char *log_text, const char *build_id, const char *screenshot_path);
+S_API const char *S_CALLTYPE BlaziumAPI_BugNotices();
+S_API const char *S_CALLTYPE BlaziumAPI_AckBugNotices(const char *uids_json);
+// Edition and DLC ownership come from blazium_ownership_verify's statement fields
+// after it accepts user, game, expiry, and sig under the game server key.
+S_API const char *S_CALLTYPE BlaziumAPI_Ownership(const char *edition, const char *listing_uid);
+S_API const char *S_CALLTYPE BlaziumAPI_UnlockAchievement(const char *slug);
+S_API const char *S_CALLTYPE BlaziumAPI_SetStat(const char *slug, int64_t value);
+S_API const char *S_CALLTYPE BlaziumAPI_RecordEvent(const char *name);
+S_API const char *S_CALLTYPE BlaziumAPI_RecordStandardEvents(const char *build_id, const char *device_uid);
+S_API const char *S_CALLTYPE BlaziumAPI_Progress();
+S_API const char *S_CALLTYPE BlaziumAPI_SetPresence(const char *status);
+S_API const char *S_CALLTYPE BlaziumAPI_PatchNotices();
+S_API const char *S_CALLTYPE BlaziumAPI_AckPatchNotices(const char *uids_json);
+S_API const char *S_CALLTYPE BlaziumAPI_TransferItem(const char *item_ids_json, int64_t itemdef_id, int64_t count, const char *direction, const char *request_id);
+S_API const char *S_CALLTYPE BlaziumAPI_SocketItem(const char *parent_id, const char *child_id, int64_t index, const char *request_id);
+S_API const char *S_CALLTYPE BlaziumAPI_UnsocketItem(const char *child_id, const char *request_id);
+S_API const char *S_CALLTYPE BlaziumAPI_SetItemStats(const char *item_id, const char *stats_json, const char *request_id);
+S_API const char *S_CALLTYPE BlaziumAPI_UseItem(const char *item_id, const char *request_id);
+S_API const char *S_CALLTYPE BlaziumGameServer_UnlockAchievement(const char *server_key, const char *user_uid, const char *slug);
+S_API const char *S_CALLTYPE BlaziumGameServer_SetStat(const char *server_key, const char *user_uid, const char *slug, int64_t value);
+S_API const char *S_CALLTYPE BlaziumGameServer_RecordEvent(const char *server_key, const char *user_uid, const char *name);
+S_API const char *S_CALLTYPE BlaziumAPI_ServerProgressRead(const char *server_key, const char *user_uid);

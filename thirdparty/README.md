@@ -97,6 +97,21 @@ Patches:
 - `0007-unused-value.patch` ([GH-125561](https://github.com/godotengine/godot/pull/125561))
 
 
+## blazium_games_sdk
+
+- Upstream: https://github.com/blazium-games/games_sdk
+- Version: 2.2.0 (`BLAZIUM_SDK_VERSION` in `blazium_api_common.h`)
+- License: MIT (headers, schema, and samples only)
+
+Files extracted from the public SDK drop:
+
+- `include/blazium/` (headers and `blaze.schema.json`)
+- `LICENSE.txt`
+- `README.md`
+
+The redistributable libraries are not vendored. A game ships them beside the executable.
+
+
 ## brotli
 
 - Upstream: https://github.com/google/brotli
