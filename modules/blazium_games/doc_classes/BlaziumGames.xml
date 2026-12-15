@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="BlaziumGames" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="BlaziumGames" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Public Games SDK binding. Loads the redistributable and pumps callbacks once per frame.
 	</brief_description>
@@ -9,6 +9,48 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="avatar_url">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="cancel_login">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="create_lobby">
+			<return type="Dictionary" />
+			<param index="0" name="lobby_type" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="display_name">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="export_session">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="fetch_ice">
+			<return type="Dictionary" />
+			<param index="0" name="session_id" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="forget_tokens">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="game_uid">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
 		<method name="init">
 			<return type="String" />
 			<description>
@@ -41,11 +83,81 @@
 				True when init_server succeeded.
 			</description>
 		</method>
+		<method name="join_lobby">
+			<return type="Dictionary" />
+			<param index="0" name="lobby_id" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="leave_lobby">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="lobby_seat">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="lobby_status">
+			<return type="Dictionary" />
+			<param index="0" name="lobby_id" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="logged_on">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="login_state">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="logout">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="poll">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="probe_symbols">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="redact" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Returns text with tokens, tickets, and session secrets masked.
+			</description>
+		</method>
+		<method name="report_bug">
+			<return type="Dictionary" />
+			<param index="0" name="message" type="String" />
+			<param index="1" name="client_version" type="String" />
+			<param index="2" name="os_name" type="String" />
+			<param index="3" name="arch" type="String" />
+			<param index="4" name="log_text" type="String" />
+			<description>
+			</description>
+		</method>
 		<method name="request_token">
 			<return type="Dictionary" />
 			<param index="0" name="audience" type="String" />
 			<description>
 				Asks the SDK for a scoped token. Audience is sapi, lobby, or server.
+			</description>
+		</method>
+		<method name="restore_session">
+			<return type="Dictionary" />
+			<param index="0" name="token" type="String" />
+			<description>
 			</description>
 		</method>
 		<method name="shutdown">
@@ -54,11 +166,24 @@
 				Shuts the SDK down and unloads the library.
 			</description>
 		</method>
-		<method name="redact" qualifiers="static">
-			<return type="String" />
-			<param index="0" name="text" type="String" />
+		<method name="start_login">
+			<return type="Dictionary" />
 			<description>
-				Returns text with tokens, tickets, and session secrets masked.
+			</description>
+		</method>
+		<method name="symbol_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="user_uid">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="username">
+			<return type="String" />
+			<description>
 			</description>
 		</method>
 	</methods>

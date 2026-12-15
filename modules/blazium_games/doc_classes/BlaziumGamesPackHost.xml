@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="BlaziumGamesPackHost" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="BlaziumGamesPackHost" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		In-memory stand-in for every Scripted API and scripted lobby call.
 	</brief_description>
@@ -9,11 +9,26 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="begin_callback">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="commit_callback">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
 		<method name="eval">
 			<return type="Dictionary" />
 			<param index="0" name="source" type="String" />
 			<description>
 				Runs Luau in a sandboxed state with the dummy host installed.
+			</description>
+		</method>
+		<method name="get_kind" qualifiers="const">
+			<return type="String" />
+			<description>
 			</description>
 		</method>
 		<method name="invoke">
@@ -24,18 +39,93 @@
 				Calls one dummy by name. A bad argument returns a raised error table.
 			</description>
 		</method>
-		<method name="validate_sapi_dir">
-			<return type="PackedStringArray" />
-			<param index="0" name="dir" type="String" />
+		<method name="require_source" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="name" type="String" />
 			<description>
-				Checks Scripted API file names without contacting the service.
 			</description>
 		</method>
-		<method name="validate_lobby_dir">
+		<method name="rollback_callback">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="run_file">
+			<return type="Dictionary" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="test" type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="run_tests">
+			<return type="Dictionary" />
+			<param index="0" name="dir" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_boards">
+			<return type="void" />
+			<param index="0" name="names" type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="set_config_value">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+			</description>
+		</method>
+		<method name="set_http_allow">
+			<return type="void" />
+			<param index="0" name="hosts" type="PackedStringArray" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="set_http_reply">
+			<return type="void" />
+			<param index="0" name="reply" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="set_kind">
+			<return type="void" />
+			<param index="0" name="kind" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_pack_dir">
+			<return type="void" />
+			<param index="0" name="dir" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_secret">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_stubber">
+			<return type="void" />
+			<param index="0" name="stubber" type="Variant" />
+			<description>
+			</description>
+		</method>
+		<method name="validate_lobby_dir" qualifiers="const">
 			<return type="PackedStringArray" />
 			<param index="0" name="dir" type="String" />
 			<description>
 				Checks a scripted lobby directory and blazium.json without contacting the service.
+			</description>
+		</method>
+		<method name="validate_sapi_dir" qualifiers="const">
+			<return type="PackedStringArray" />
+			<param index="0" name="dir" type="String" />
+			<description>
+				Checks Scripted API file names without contacting the service.
 			</description>
 		</method>
 	</methods>
