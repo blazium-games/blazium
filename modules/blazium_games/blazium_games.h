@@ -33,6 +33,7 @@
 
 #include "blazium_games_loader.h"
 
+#include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/variant/dictionary.h"
 

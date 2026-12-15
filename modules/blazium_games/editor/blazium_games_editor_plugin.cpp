@@ -38,7 +38,11 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#if __has_include("core/object/callable_mp.h")
 #include "core/object/callable_mp.h"
+#else
+#include "core/object/callable_method_pointer.h"
+#endif
 #include "core/os/os.h"
 #include "editor/editor_interface.h"
 #include "scene/gui/box_container.h"

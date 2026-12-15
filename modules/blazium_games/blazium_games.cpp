@@ -37,7 +37,11 @@
 
 #include "core/config/engine.h"
 #include "core/io/json.h"
+#if __has_include("core/object/callable_mp.h")
 #include "core/object/callable_mp.h"
+#else
+#include "core/object/callable_method_pointer.h"
+#endif
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 
