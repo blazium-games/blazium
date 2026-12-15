@@ -88,7 +88,7 @@ TEST_CASE("[BlaziumGamesPack] data boards crypto and http stay in memory") {
 	verdict = host->invoke("std.validate", args({ 1, schema }));
 	CHECK_FALSE(bool(verdict[0]));
 
-	Array first = host->invoke("std.random.pick", args({ 7, Array() }));
+	CHECK(host->invoke("std.random.pick", args({ 7, Array() })).get_type() == Variant::NIL);
 	Array list;
 	list.push_back("alpha");
 	list.push_back("beta");
