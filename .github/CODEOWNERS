@@ -174,6 +174,12 @@
 /modules/betsy/                               @godotengine/asset-pipeline
 /modules/betsy/**/*.py                        @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/betsy/**/SCsub                       @godotengine/asset-pipeline @godotengine/buildsystem
+/modules/blazium_games/                       @blazium-games
+/modules/blazium_games/**/*.py                @blazium-games @godotengine/buildsystem
+/modules/blazium_games/**/SCsub               @blazium-games @godotengine/buildsystem
+/modules/blazium_games/doc_classes/           @blazium-games @godotengine/documentation
+/modules/blazium_games/editor/                @blazium-games @godotengine/editor
+/modules/blazium_games/tests/                 @blazium-games @godotengine/tests
 /modules/bmp/                                 @godotengine/asset-pipeline
 /modules/bmp/**/*.py                          @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/bmp/**/SCsub                         @godotengine/asset-pipeline @godotengine/buildsystem
@@ -609,4 +615,5 @@
 # Thirdparty
 
 /thirdparty/                                  @godotengine/buildsystem
+/thirdparty/blazium_games_sdk/                @blazium-games @godotengine/buildsystem
 /thirdparty/jolt_physics/                     @godotengine/buildsystem @godotengine/jolt-physics
