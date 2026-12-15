@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BlaziumGamesPackHost" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		In-memory stand-in for every Scripted API and scripted lobby call.
+	</brief_description>
+	<description>
+		Used by the editor to validate and preview packs. Each host function has the server's signature and an in-memory body. HTTP, webhooks, secrets, and grants never leave the machine. Live packs still run on the Scripted API and scripted lobby services.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="eval">
+			<return type="Dictionary" />
+			<param index="0" name="source" type="String" />
+			<description>
+				Runs Luau in a sandboxed state with the dummy host installed.
+			</description>
+		</method>
+		<method name="invoke">
+			<return type="Variant" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Array" />
+			<description>
+				Calls one dummy by name. A bad argument returns a raised error table.
+			</description>
+		</method>
+		<method name="validate_sapi_dir">
+			<return type="PackedStringArray" />
+			<param index="0" name="dir" type="String" />
+			<description>
+				Checks Scripted API file names without contacting the service.
+			</description>
+		</method>
+		<method name="validate_lobby_dir">
+			<return type="PackedStringArray" />
+			<param index="0" name="dir" type="String" />
+			<description>
+				Checks a scripted lobby directory and blazium.json without contacting the service.
+			</description>
+		</method>
+	</methods>
+</class>

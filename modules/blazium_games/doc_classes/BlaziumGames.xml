@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BlaziumGames" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Public Games SDK binding. Loads the redistributable and pumps callbacks once per frame.
+	</brief_description>
+	<description>
+		BlaziumGames is the public engine singleton for the Games SDK. It is not the private launcher host. The engine does not ship the library; place blazium_api64.dll or libblazium_api.so beside the game. Call init or init_server once. The frame hook calls RunCallbacks. Tokens returned to the game are never written to the log.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="init">
+			<return type="String" />
+			<description>
+				Loads the library and initializes the client. Returns an SDK result name such as OK or FailedGeneric.
+			</description>
+		</method>
+		<method name="init_server">
+			<return type="String" />
+			<param index="0" name="port" type="int" />
+			<param index="1" name="version" type="String" />
+			<description>
+				Initializes the dedicated-server side of the SDK. Cannot be combined with init in the same process.
+			</description>
+		</method>
+		<method name="is_library_loaded">
+			<return type="bool" />
+			<description>
+				True when the redistributable was opened.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				True after a successful init or init_server.
+			</description>
+		</method>
+		<method name="is_server" qualifiers="const">
+			<return type="bool" />
+			<description>
+				True when init_server succeeded.
+			</description>
+		</method>
+		<method name="request_token">
+			<return type="Dictionary" />
+			<param index="0" name="audience" type="String" />
+			<description>
+				Asks the SDK for a scoped token. Audience is sapi, lobby, or server.
+			</description>
+		</method>
+		<method name="shutdown">
+			<return type="void" />
+			<description>
+				Shuts the SDK down and unloads the library.
+			</description>
+		</method>
+		<method name="redact" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Returns text with tokens, tickets, and session secrets masked.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="connection_changed">
+			<param index="0" name="connected" type="bool" />
+			<description>
+				Emitted on the main thread when the SDK connection callback runs.
+			</description>
+		</signal>
+		<signal name="user_changed">
+			<param index="0" name="logged_on" type="bool" />
+			<description>
+				Emitted on the main thread when the signed-in user changes.
+			</description>
+		</signal>
+	</signals>
+</class>

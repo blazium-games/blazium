@@ -86,6 +86,12 @@
 /modules/basis_universal/                     @godotengine/import
 /modules/bcdec/                               @godotengine/import
 /modules/betsy/                               @godotengine/import
+/modules/blazium_games/                       @blazium-games
+/modules/blazium_games/**/*.py                @blazium-games @godotengine/buildsystem
+/modules/blazium_games/**/SCsub               @blazium-games @godotengine/buildsystem
+/modules/blazium_games/doc_classes/           @blazium-games @godotengine/documentation
+/modules/blazium_games/editor/                @blazium-games @godotengine/editor
+/modules/blazium_games/tests/                 @blazium-games @godotengine/tests
 /modules/bmp/                                 @godotengine/import
 /modules/cvtt/                                @godotengine/import
 /modules/dds/                                 @godotengine/import
@@ -242,6 +248,7 @@
 # Thirdparty
 
 /thirdparty/                                  @godotengine/buildsystem
+/thirdparty/blazium_games_sdk/                @blazium-games @godotengine/buildsystem
 
 # Buildsystem (After everything to catch all)
 

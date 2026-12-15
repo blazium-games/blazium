@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blazium.games/schema/blaze/v1.json",
+  "title": "Blazium game configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["game_uid"],
+  "properties": {
+    "game_uid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Asset UID of this game on blazium.games. Same value as BLAZIUM_GAMES_APP_ID."
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["launcher", "standalone"],
+      "default": "launcher",
+      "description": "launcher: the Blazium launcher on this machine owns the sign-in. standalone: no launcher; the SDK signs the player in itself (a link, a short code, or a QR on a console) and keeps the session."
+    },
+    "persist": {
+      "type": "boolean",
+      "default": false,
+      "description": "Standalone only. Keep the signed-in session between runs, protected for the current OS user (DPAPI on Windows, a private file elsewhere). Leave it off to ask every run, or save the session yourself with BlaziumAPI_ExportSession."
+    }
+  }
+}
