@@ -219,7 +219,8 @@ void BlaziumGamesExportPlugin::_export_end() {
 		src = ProjectSettings::get_singleton()->globalize_path(src);
 	}
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-	if (da.is_valid() && !src.is_empty() && FileAccess::exists(src)) {
+	const bool desktop = export_features.has("windows") || export_features.has("linux") || export_features.has("linuxbsd");
+	if (desktop && da.is_valid() && !src.is_empty() && FileAccess::exists(src)) {
 		const bool windows = export_features.has("windows");
 		const String name = windows ? "blazium_api64.dll" : "libblazium_api.so";
 		da->copy(src, dest_dir.path_join(name));
