@@ -1110,6 +1110,7 @@ void EditorNode::_notification(int p_what) {
 					}
 				}
 				ProjectSettings::get_singleton()->save();
+				_maybe_prompt_convert_godot_to_blazium();
 			}
 
 			_titlebar_resized();
@@ -1811,7 +1812,10 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 	Error err;
 
 	Ref<Resource> res;
-	if (force_textfile_extensions.has(p_resource.get_extension())) {
+	const String res_ext = p_resource.get_extension().to_lower();
+	const String res_file = p_resource.get_file().to_lower();
+	const bool is_env_dotfile = (res_file == ".env" || res_file.begins_with(".env."));
+	if (force_textfile_extensions.has(res_ext)) {
 		const String resource_type = ResourceLoader::get_resource_type(p_resource);
 		if (resource_type != "Translation" && ResourceLoader::exists(p_resource, "")) {
 			res = ResourceLoader::load(p_resource, "", ResourceFormatLoader::CACHE_MODE_REUSE, &err);
@@ -1824,9 +1828,9 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 		}
 	} else if (ResourceLoader::exists(p_resource, "")) {
 		res = ResourceLoader::load(p_resource, "", ResourceFormatLoader::CACHE_MODE_REUSE, &err);
-	} else if (textfile_extensions.has(p_resource.get_extension())) {
+	} else if (textfile_extensions.has(res_ext) || is_env_dotfile) {
 		res = ScriptEditor::get_singleton()->open_file(p_resource);
-	} else if (other_file_extensions.has(p_resource.get_extension())) {
+	} else if (other_file_extensions.has(res_ext)) {
 		OS::get_singleton()->shell_open(ProjectSettings::get_singleton()->globalize_path(p_resource));
 		return OK;
 	}
@@ -2191,6 +2195,43 @@ void EditorNode::clear_node_reference(Ref<Resource> p_res) {
 
 void EditorNode::_menu_option(int p_option) {
 	_menu_option_confirm(p_option, false);
+}
+
+void EditorNode::_maybe_prompt_convert_godot_to_blazium() {
+	if (cmdline_mode || !DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {
+		return;
+	}
+	const String res_path = ProjectSettings::get_singleton()->get_resource_path();
+	if (res_path.is_empty()) {
+		return;
+	}
+	if (ProjectSettings::get_singleton()->get_project_settings_text_file() != ProjectSettings::PROJECT_FILE_GODOT) {
+		return;
+	}
+	if (FileAccess::exists(res_path.path_join(ProjectSettings::PROJECT_FILE_BLAZIUM))) {
+		return;
+	}
+	if (!convert_to_blazium_dialog) {
+		convert_to_blazium_dialog = memnew(ConfirmationDialog);
+		convert_to_blazium_dialog->set_title(TTR("Convert to Blazium Project?"));
+		convert_to_blazium_dialog->set_autowrap(true);
+		convert_to_blazium_dialog->set_text(TTR("This project is currently using project.godot.\n\nWould you like to convert it to a Blazium project (project.blazium)?\n\nA backup will be saved as project.godot.bak, your .godot/ cache will be preserved, and .blazium/ will be added to .gitignore if present."));
+		convert_to_blazium_dialog->set_ok_button_text(TTR("Convert to project.blazium"));
+		convert_to_blazium_dialog->set_cancel_button_text(TTR("Keep project.godot"));
+		convert_to_blazium_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_convert_project_to_blazium_confirmed));
+		gui_base->add_child(convert_to_blazium_dialog);
+	}
+	convert_to_blazium_dialog->popup_centered();
+}
+
+void EditorNode::_convert_project_to_blazium_confirmed() {
+	Error err = ProjectSettings::get_singleton()->convert_to_blazium_project(true);
+	if (err == OK) {
+		EditorToaster::get_singleton()->popup_str(TTR("Converted project.godot to project.blazium (backup saved as project.godot.bak)."), EditorToaster::SEVERITY_INFO);
+		_update_title();
+	} else {
+		show_warning(vformat(TTR("Failed to convert project.godot to project.blazium (error %d)."), (int)err));
+	}
 }
 
 void EditorNode::_menu_confirm_current() {

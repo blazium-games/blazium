@@ -124,7 +124,7 @@ bool JustAACPSecurity::is_high_risk_write_path(const String &p_relative_path) {
 	if (rel.begins_with(".cursor/") || rel.begins_with(".claude/") || rel.begins_with(".vscode/") || rel.begins_with(".github/workflows/")) {
 		return true;
 	}
-	if (rel == "project.godot" || rel == "export_presets.cfg") {
+	if (rel == "project.godot" || rel == "project.blazium" || rel == "export_presets.cfg") {
 		return true;
 	}
 	return false;

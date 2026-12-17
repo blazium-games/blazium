@@ -749,7 +749,37 @@ void ProjectManager::_open_selected_projects_check_warnings() {
 		return;
 	}
 
-	// Open if the project is up-to-date.
+	// Offer one-time conversion if this is a legacy project.godot project.
+	_open_selected_projects_check_blazium_conversion();
+}
+
+void ProjectManager::_open_selected_projects_check_blazium_conversion() {
+	Vector<ProjectList::Item> selected_projects = project_list->get_selected_projects();
+	if (selected_projects.size() == 1) {
+		const String dir = selected_projects[0].path;
+		if (FileAccess::exists(dir.path_join(ProjectSettings::PROJECT_FILE_GODOT)) &&
+				!FileAccess::exists(dir.path_join(ProjectSettings::PROJECT_FILE_BLAZIUM))) {
+			pending_blazium_convert_dir = dir;
+			ask_convert_to_blazium_dialog->popup_centered();
+			return;
+		}
+	}
+	_open_selected_projects();
+}
+
+void ProjectManager::_convert_godot_to_blazium_confirmed() {
+	if (!pending_blazium_convert_dir.is_empty()) {
+		Error err = ProjectSettings::convert_godot_project_to_blazium_in_dir(pending_blazium_convert_dir, true);
+		if (err != OK) {
+			_show_error(vformat(TTR("Failed to convert project.godot to project.blazium (error %d). Opening as project.godot."), (int)err));
+		}
+		pending_blazium_convert_dir = String();
+	}
+	_open_selected_projects();
+}
+
+void ProjectManager::_convert_godot_to_blazium_skip() {
+	pending_blazium_convert_dir = String();
 	_open_selected_projects();
 }
 
@@ -2001,6 +2031,16 @@ ProjectManager::ProjectManager() {
 		ask_full_convert_dialog->set_text(TTRC("This option will perform full project conversion, updating scenes, resources and scripts from Godot 3 to work in Blazium.\n\nNote that this is a best-effort conversion, i.e. it makes upgrading the project easier, but it will not open out-of-the-box and will still require manual adjustments.\n\nIMPORTANT: Make sure to backup your project before converting, as this operation makes it impossible to open it in older versions of Godot."));
 		ask_full_convert_dialog->connect(SceneStringName(confirmed), callable_mp(this, &ProjectManager::_perform_full_project_conversion));
 		add_child(ask_full_convert_dialog);
+
+		ask_convert_to_blazium_dialog = memnew(ConfirmationDialog);
+		ask_convert_to_blazium_dialog->set_title(TTRC("Convert to Blazium Project?"));
+		ask_convert_to_blazium_dialog->set_autowrap(true);
+		ask_convert_to_blazium_dialog->set_text(TTRC("This project uses a Godot project file (project.godot).\n\nWould you like to convert it to a Blazium project (project.blazium)?\n\nA backup will be saved as project.godot.bak, your .godot/ cache will be preserved, and .blazium/ will be added to .gitignore if present."));
+		ask_convert_to_blazium_dialog->set_ok_button_text(TTRC("Convert to project.blazium"));
+		ask_convert_to_blazium_dialog->set_cancel_button_text(TTRC("Keep project.godot"));
+		ask_convert_to_blazium_dialog->connect(SceneStringName(confirmed), callable_mp(this, &ProjectManager::_convert_godot_to_blazium_confirmed));
+		ask_convert_to_blazium_dialog->connect("canceled", callable_mp(this, &ProjectManager::_convert_godot_to_blazium_skip));
+		add_child(ask_convert_to_blazium_dialog);
 
 		project_dialog = memnew(ProjectDialog);
 		project_dialog->connect("projects_updated", callable_mp(this, &ProjectManager::_on_projects_updated));

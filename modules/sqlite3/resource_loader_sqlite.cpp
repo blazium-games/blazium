@@ -30,6 +30,7 @@
 /**************************************************************************/
 
 #include "resource_loader_sqlite.h"
+
 #include "resource_sqlite.h"
 
 Ref<Resource> ResourceFormatLoaderSQLite::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, ResourceFormatLoader::CacheMode p_cache_mode) {
@@ -41,6 +42,8 @@ Ref<Resource> ResourceFormatLoaderSQLite::load(const String &p_path, const Strin
 
 void ResourceFormatLoaderSQLite::get_recognized_extensions(List<String> *p_extensions) const {
 	p_extensions->push_back("sqlite");
+	p_extensions->push_back("sqlite3");
+	p_extensions->push_back("db");
 }
 
 bool ResourceFormatLoaderSQLite::handles_type(const String &p_type) const {
@@ -50,7 +53,7 @@ bool ResourceFormatLoaderSQLite::handles_type(const String &p_type) const {
 
 String ResourceFormatLoaderSQLite::get_resource_type(const String &p_path) const {
 	String el = p_path.get_extension().to_lower();
-	if (el == "sqlite") {
+	if (el == "sqlite" || el == "sqlite3" || el == "db") {
 		return "SQLiteDatabase";
 	}
 	return "";

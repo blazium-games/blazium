@@ -392,6 +392,7 @@ private:
 	Node *_last_instantiated_scene = nullptr;
 
 	ConfirmationDialog *confirmation = nullptr;
+	ConfirmationDialog *convert_to_blazium_dialog = nullptr;
 	bool stop_project_confirmation = false;
 	bool stop_download_confirmation = false;
 	Button *confirmation_button = nullptr;
@@ -567,6 +568,8 @@ private:
 
 	void _menu_option(int p_option);
 	void _menu_confirm_current();
+	void _maybe_prompt_convert_godot_to_blazium();
+	void _convert_project_to_blazium_confirmed();
 	void _menu_option_confirm(int p_option, bool p_confirmed);
 
 	void _android_build_source_selected(const String &p_file);

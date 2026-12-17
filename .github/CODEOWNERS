@@ -436,6 +436,11 @@
 /modules/justaacp/**/SCsub                    @blazium-games @godotengine/buildsystem
 /modules/justaacp/doc_classes/                @blazium-games @godotengine/documentation
 /modules/justaacp/tests/                      @blazium-games @godotengine/tests
+/modules/json_module/                         @blazium-games
+/modules/json_module/**/*.py                  @blazium-games @godotengine/buildsystem
+/modules/json_module/**/SCsub                 @blazium-games @godotengine/buildsystem
+/modules/json_module/doc_classes/             @blazium-games @godotengine/documentation
+/modules/json_module/tests/                   @blazium-games @godotengine/tests
 /modules/justamcp/                            @blazium-games
 /modules/justamcp/**/*.py                     @blazium-games @godotengine/buildsystem
 /modules/justamcp/**/SCsub                    @blazium-games @godotengine/buildsystem
@@ -475,6 +480,7 @@
 /modules/sqlite3/                             @blazium-games
 /modules/steam/                               @blazium-games
 /modules/tiled_importer/                      @blazium-games
+/modules/tiled_importer/editor/               @blazium-games @godotengine/editor
 /modules/town_sdk/                            @blazium-games
 /modules/trenchbroom/                         @blazium-games
 /modules/twitchapi/                           @blazium-games
