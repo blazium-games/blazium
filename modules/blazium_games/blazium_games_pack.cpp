@@ -163,6 +163,9 @@ bool BlaziumGamesPackHost::_stubbed(const String &p_method, const Array &p_args,
 	if (stub->should_call_super(this, StringName(p_method), p_args)) {
 		return false;
 	}
+	if (!stub->has_return(this, StringName(p_method), p_args)) {
+		return false;
+	}
 	r_value = stub->get_return(this, StringName(p_method), p_args);
 	return true;
 #else

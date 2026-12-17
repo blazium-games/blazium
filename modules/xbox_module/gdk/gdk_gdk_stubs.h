@@ -41,6 +41,33 @@ typedef long HRESULT;
 #ifndef E_NOTIMPL
 #define E_NOTIMPL ((HRESULT)0x80004001L)
 #endif
+#ifndef E_POINTER
+#define E_POINTER ((HRESULT)0x80004003L)
+#endif
+#ifndef E_ABORT
+#define E_ABORT ((HRESULT)0x80004004L)
+#endif
+#ifndef E_FAIL
+#define E_FAIL ((HRESULT)0x80004005L)
+#endif
+#ifndef E_INVALIDARG
+#define E_INVALIDARG ((HRESULT)0x80070057L)
+#endif
+#ifndef E_OUTOFMEMORY
+#define E_OUTOFMEMORY ((HRESULT)0x8007000EL)
+#endif
+#ifndef E_BOUNDS
+#define E_BOUNDS ((HRESULT)0x8000000BL)
+#endif
+#ifndef SUCCEEDED
+#define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
+#endif
+#ifndef FAILED
+#define FAILED(hr) (((HRESULT)(hr)) < 0)
+#endif
+#ifndef CALLBACK
+#define CALLBACK
+#endif
 
 #ifdef _WIN32
 #undef min

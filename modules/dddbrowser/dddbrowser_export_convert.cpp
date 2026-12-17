@@ -51,7 +51,9 @@
 #include "scene/resources/sky.h"
 #include "scene/resources/texture.h"
 
-#if 0 // MODULE_LUAU_MODULE_ENABLED — Luau is stubbed on Godot 4.8
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_LUAU_MODULE_ENABLED
 #include "modules/luau_module/luau_script.h"
 #endif
 
@@ -272,7 +274,7 @@ String DDDBrowserExportConvert::resolve_luau_script_path(Node *p_node) {
 	if (script.is_null()) {
 		return String();
 	}
-#if 0 // MODULE_LUAU_MODULE_ENABLED — Luau is stubbed on Godot 4.8
+#ifdef MODULE_LUAU_MODULE_ENABLED
 	if (Object::cast_to<LuauScript>(script.ptr())) {
 		String path = script->get_path();
 		if (!path.is_empty()) {

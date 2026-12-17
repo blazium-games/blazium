@@ -43,6 +43,11 @@ protected:
 
 	Ref<AutoworkSpy> spy;
 	Ref<AutoworkStubber> stubber;
+	bool include_native = false;
+
+	String _wire_header(bool p_call_real) const;
+	void _append_method(String &r_source, const MethodInfo &p_method) const;
+	Variant _compile_double(const String &p_extends, const List<MethodInfo> &p_methods, bool p_call_real, const String &p_label);
 
 public:
 	AutoworkDoubler();
@@ -50,8 +55,8 @@ public:
 
 	void set_spy(const Ref<AutoworkSpy> &p_spy);
 	void set_stubber(const Ref<AutoworkStubber> &p_stubber);
+	void set_include_native(bool p_include);
 
-	// Doubling methods
-	Variant double_script(const String &p_path);
+	Variant double_script(const String &p_path, bool p_call_real = false);
 	Variant double_scene(const String &p_path);
 };

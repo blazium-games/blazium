@@ -413,11 +413,20 @@
 /modules/anticheat/                           @blazium-games
 /modules/assettags/                           @blazium-games
 /modules/autowork/                            @blazium-games
+/modules/autowork/**/*.py                     @blazium-games @godotengine/buildsystem
+/modules/autowork/**/SCsub                    @blazium-games @godotengine/buildsystem
+/modules/autowork/doc_classes/                @blazium-games @godotengine/documentation
+/modules/autowork/tests/                      @blazium-games @godotengine/tests
 /modules/clickertools/                        @blazium-games
 /modules/coldstorage/                         @blazium-games
 /modules/crash_reporter/                      @blazium-games
 /modules/crowdcontrol/                        @blazium-games
 /modules/dddbrowser/                          @blazium-games
+/modules/dddbrowser/**/*.py                   @blazium-games @godotengine/buildsystem
+/modules/dddbrowser/**/SCsub                  @blazium-games @godotengine/buildsystem
+/modules/dddbrowser/doc_classes/              @blazium-games @godotengine/documentation
+/modules/dddbrowser/editor/                   @blazium-games @godotengine/editor
+/modules/dddbrowser/tests/                    @blazium-games @godotengine/tests
 /modules/device_autorun/                      @blazium-games
 /modules/discord_module/                      @blazium-games
 /modules/discord_module/doc_classes/          @blazium-games @godotengine/documentation
@@ -483,6 +492,11 @@
 /modules/tiled_importer/editor/               @blazium-games @godotengine/editor
 /modules/town_sdk/                            @blazium-games
 /modules/trenchbroom/                         @blazium-games
+/modules/trenchbroom/**/*.py                  @blazium-games @godotengine/buildsystem
+/modules/trenchbroom/**/SCsub                 @blazium-games @godotengine/buildsystem
+/modules/trenchbroom/doc_classes/             @blazium-games @godotengine/documentation
+/modules/trenchbroom/editor/                  @blazium-games @godotengine/editor
+/modules/trenchbroom/tests/                   @blazium-games @godotengine/tests
 /modules/twitchapi/                           @blazium-games
 /modules/warcry/                              @blazium-games
 /modules/xbox_module/                         @blazium-games

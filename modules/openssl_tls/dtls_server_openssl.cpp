@@ -48,9 +48,7 @@ Ref<PacketPeerDTLS> DTLSServerOpenSSL::take_connection(Ref<PacketPeerUDP> p_peer
 	Ref<PacketPeerOpenSSLDTLS> out;
 	ERR_FAIL_COND_V(tls_options.is_null() || p_peer.is_null(), out);
 	out.instantiate();
-	if (out->accept_peer(p_peer, tls_options) != OK) {
-		return Ref<PacketPeerDTLS>();
-	}
+	out->accept_peer(p_peer, tls_options);
 	return out;
 }
 
