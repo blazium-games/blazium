@@ -254,15 +254,14 @@ Error TLSContextOpenSSL::init_client(bool p_dtls, const String &p_hostname, cons
 		}
 		CharString host = cn.utf8();
 		if (host.size() > 1) {
-			SSL_set_tlsext_host_name(ssl, host.ptr());
 			// OpenSSL 4 does not match a subject CN unless this flag is set.
 			// Engine certificates identify the host in the CN, which is what
 			// the previous TLS stack accepted.
 			SSL_set_hostflags(ssl, X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT);
-			const bool looks_like_ip = cn.contains_char(':') || cn.get_slice_count(".") == 4;
-			if (looks_like_ip) {
+			if (cn.is_valid_ip_address()) {
 				SSL_set1_ipaddr(ssl, host.ptr());
 			} else {
+				SSL_set_tlsext_host_name(ssl, host.ptr());
 				SSL_set1_dnsname(ssl, host.ptr());
 			}
 		}

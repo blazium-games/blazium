@@ -159,6 +159,7 @@ TEST_CASE("[OpenSSL] TLS 1.3 negotiates X25519MLKEM768") {
 	REQUIRE(client->put_partial_data(message, 4, sent) == OK);
 	CHECK(sent == 4);
 	server->poll();
+	CHECK(server->get_available_bytes() == 4);
 	uint8_t received[4] = {};
 	int got = 0;
 	REQUIRE(server->get_partial_data(received, 4, got) == OK);
@@ -220,15 +221,14 @@ TEST_CASE("[OpenSSL] DTLS negotiates X25519MLKEM768") {
 	REQUIRE(client->put_packet(message, 4) == OK);
 	const uint8_t *received = nullptr;
 	int got = 0;
-	Error read = ERR_UNAVAILABLE;
-	for (int i = 0; i < 20 && read != OK; i++) {
+	for (int i = 0; i < 20 && server->get_available_packet_count() == 0; i++) {
 		server->poll();
-		read = server->get_packet(&received, got);
-		if (read == ERR_UNAVAILABLE) {
+		if (server->get_available_packet_count() == 0) {
 			OS::get_singleton()->delay_usec(10000);
 		}
 	}
-	REQUIRE(read == OK);
+	REQUIRE(server->get_available_packet_count() == 1);
+	REQUIRE(server->get_packet(&received, got) == OK);
 	CHECK(got == 4);
 	CHECK(memcmp(received, message, 4) == 0);
 }

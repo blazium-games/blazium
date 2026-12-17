@@ -146,11 +146,18 @@ Error Obfuscation::load_identity() {
 	ERR_FAIL_COND_V(crypto.is_null(), ERR_UNAVAILABLE);
 	Ref<CryptoKey> key = Ref<CryptoKey>(CryptoKey::create());
 	ERR_FAIL_COND_V(key.is_null(), ERR_UNAVAILABLE);
-	Error err = key->load(dir.path_join("secret.key"), false);
-	if (err != OK) {
-		err = key->load(dir.path_join("public.key"), true);
+	const String secret_path = dir.path_join("secret.key");
+	const String public_path = dir.path_join("public.key");
+	Error err = ERR_FILE_NOT_FOUND;
+	if (FileAccess::exists(secret_path)) {
+		err = key->load(secret_path, false);
 	}
-	ERR_FAIL_COND_V(err != OK, err);
+	if (err != OK && FileAccess::exists(public_path)) {
+		err = key->load(public_path, true);
+	}
+	if (err != OK) {
+		return err;
+	}
 	identity.instantiate();
 	identity->set_key(key);
 	Ref<FileAccess> hf = FileAccess::open(dir.path_join("hmac.bin"), FileAccess::READ);
