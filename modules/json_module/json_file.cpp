@@ -31,6 +31,7 @@
 
 #include "core/config/engine.h"
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
 
 String JSONFile::strip_comments(const String &p_jsonc) {
 	String out;

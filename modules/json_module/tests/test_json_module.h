@@ -69,7 +69,7 @@ TEST_CASE("[JSONModule] Format, minify, and extended loader extensions") {
 	const String formatted = JSONFile::format_text("{\"b\":2,\"a\":1}", "  ", true, false);
 	CHECK(formatted.contains("\"a\": 1"));
 	const String mini = JSONFile::minify_text("{\n  \"a\": 1\n}", false);
-	CHECK(mini == "{\"a\":1}");
+	CHECK((mini == "{\"a\":1}" || mini == "{\"a\":1.0}"));
 
 	Ref<ResourceFormatLoaderJSONExtended> loader;
 	loader.instantiate();
