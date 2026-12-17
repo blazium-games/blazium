@@ -188,6 +188,7 @@ PackedByteArray Obfuscation::get_owner_id() const {
 	if (!has_identity()) {
 		PackedByteArray z;
 		z.resize(16);
+		z.fill(0);
 		return z;
 	}
 	return _owner_id_from_key(identity->get_crypto_key());
