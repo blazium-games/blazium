@@ -2228,7 +2228,7 @@ void EditorNode::_convert_project_to_blazium_confirmed() {
 	Error err = ProjectSettings::get_singleton()->convert_to_blazium_project(true);
 	if (err == OK) {
 		EditorToaster::get_singleton()->popup_str(TTR("Converted project.godot to project.blazium (backup saved as project.godot.bak)."), EditorToaster::SEVERITY_INFO);
-		update_title();
+		_update_title();
 	} else {
 		show_warning(vformat(TTR("Failed to convert project.godot to project.blazium (error %d)."), (int)err));
 	}
