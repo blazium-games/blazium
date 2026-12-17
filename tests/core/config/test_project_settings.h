@@ -237,4 +237,42 @@ TEST_CASE("[ProjectSettings] get_project_settings_file_name prefers blazium") {
 	DirAccess::remove_absolute(temp_dir);
 }
 
+TEST_CASE("[ProjectSettings] Convert project.godot to project.blazium with backup and .gitignore") {
+	const String temp_dir = TestUtils::get_temp_path("project_settings_convert_test");
+	DirAccess::make_dir_recursive_absolute(temp_dir);
+
+	const String blazium_path = temp_dir.path_join(ProjectSettings::PROJECT_FILE_BLAZIUM);
+	const String godot_path = temp_dir.path_join(ProjectSettings::PROJECT_FILE_GODOT);
+	const String backup_path = temp_dir.path_join(String(ProjectSettings::PROJECT_FILE_GODOT) + ".bak");
+	const String gitignore_path = temp_dir.path_join(".gitignore");
+
+	DirAccess::remove_absolute(blazium_path);
+	DirAccess::remove_absolute(godot_path);
+	DirAccess::remove_absolute(backup_path);
+	DirAccess::remove_absolute(gitignore_path);
+
+	{
+		Ref<FileAccess> f = FileAccess::open(godot_path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("config_version=5\n[application]\nconfig/name=\"Demo\"\n");
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(gitignore_path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string(".godot/\n");
+	}
+
+	CHECK_EQ(ProjectSettings::convert_godot_project_to_blazium_in_dir(temp_dir, true), OK);
+	CHECK(FileAccess::exists(blazium_path));
+	CHECK_FALSE(FileAccess::exists(godot_path));
+	CHECK(FileAccess::exists(backup_path));
+	CHECK_EQ(ProjectSettings::get_project_settings_file_name(temp_dir, false), String(ProjectSettings::PROJECT_FILE_BLAZIUM));
+	CHECK(FileAccess::get_file_as_string(gitignore_path).contains(".blazium/"));
+
+	DirAccess::remove_absolute(blazium_path);
+	DirAccess::remove_absolute(backup_path);
+	DirAccess::remove_absolute(gitignore_path);
+	DirAccess::remove_absolute(temp_dir);
+}
+
 } // namespace TestProjectSettings

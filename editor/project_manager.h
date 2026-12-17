@@ -230,10 +230,14 @@ class ProjectManager : public Control {
 
 	ConfirmationDialog *ask_full_convert_dialog = nullptr;
 	ConfirmationDialog *ask_update_settings = nullptr;
+	ConfirmationDialog *ask_convert_to_blazium = nullptr;
 	Button *full_convert_button = nullptr;
 
 	String version_convert_feature;
 	bool open_in_recovery_mode = false;
+
+	void _convert_selected_project_to_blazium_and_open();
+	void _open_selected_project_as_godot();
 
 #ifndef DISABLE_DEPRECATED
 	void _minor_project_migrate();

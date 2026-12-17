@@ -113,12 +113,138 @@ public:
 	virtual void _update_cache() override;
 	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
 
-	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "json" }; }
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "json", "jsonc", "jsonl" }; }
 	virtual String _get_name() const override { return TTR("JSON"); }
 
 	virtual Ref<EditorSyntaxHighlighter> _create() const override;
 
 	EditorJSONSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorYAMLSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorYAMLSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "yml", "yaml" }; }
+	virtual String _get_name() const override { return TTR("YAML"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorYAMLSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorConfigSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorConfigSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "toml", "ini", "cfg", "blazium", "godot" }; }
+	virtual String _get_name() const override { return TTR("Config / TOML / INI"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorConfigSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorXMLSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorXMLSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "xml", "svg", "html", "tmx", "tsx" }; }
+	virtual String _get_name() const override { return TTR("XML / Markup"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorXMLSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorEnvSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorEnvSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "env" }; }
+	virtual String _get_name() const override { return TTR("DotEnv"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorEnvSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorFGDSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorFGDSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "fgd" }; }
+	virtual String _get_name() const override { return TTR("FGD"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorFGDSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorDelimitedTextSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorDelimitedTextSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "csv", "tsv", "psv" }; }
+	virtual String _get_name() const override { return TTR("Delimited Text (CSV/TSV/PSV)"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorDelimitedTextSyntaxHighlighter() { highlighter.instantiate(); }
+};
+
+class EditorMarkdownSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorMarkdownSyntaxHighlighter, EditorSyntaxHighlighter)
+
+private:
+	Ref<CodeHighlighter> highlighter;
+
+public:
+	virtual void _update_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "md" }; }
+	virtual String _get_name() const override { return TTR("Markdown"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorMarkdownSyntaxHighlighter() { highlighter.instantiate(); }
 };
 
 ///////////////////////////////////////////////////////////////////////////////

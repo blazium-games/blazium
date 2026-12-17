@@ -467,6 +467,9 @@ private:
 	ProjectUpgradeTool *project_upgrade_tool = nullptr;
 
 	ConfirmationDialog *csv_choice_dialog = nullptr;
+	ConfirmationDialog *convert_to_blazium_dialog = nullptr;
+	void _convert_project_to_blazium_confirmed();
+	void _convert_project_to_blazium_declined();
 	Label *csv_choice_label = nullptr;
 	OptionButton *csv_choice_option = nullptr;
 	CheckBox *csv_choice_remember = nullptr;
