@@ -1483,9 +1483,9 @@ Dictionary JustAMCPEditorTools::execute_tool(const String &p_tool_name, const Di
 			return open_result;
 		}
 		if (ext == "gd" || ext == "cs" || ext == "luau" || ext == "lua" || ext == "gdshader" || ext == "gdshaderinc") {
-			Ref<Script> script = ResourceLoader::load(path);
-			if (script.is_valid()) {
-				EditorInterface::get_singleton()->edit_script(script, line > 0 ? line : -1);
+			Ref<Script> script_res = ResourceLoader::load(path);
+			if (script_res.is_valid()) {
+				EditorInterface::get_singleton()->edit_script(script_res, line > 0 ? line : -1);
 				open_result["ok"] = true;
 				open_result["path"] = path;
 				open_result["editor"] = "script_editor";
