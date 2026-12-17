@@ -354,7 +354,7 @@ String MultiuserEditorAccessList::canonicalize_path(const String &p_path) {
 		if (p == "..") {
 			return String();
 		}
-		if (p.find_char(0) != -1) {
+		if (p.contains(String::chr(0))) {
 			return String();
 		}
 		if (!first) {
