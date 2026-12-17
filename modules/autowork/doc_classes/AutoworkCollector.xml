@@ -37,18 +37,21 @@
 			<return type="void" />
 			<param index="0" name="enable" type="bool" />
 			<description>
+				When [param enable] is [code]true[/code], [method process_directory] also scans subdirectories.
 			</description>
 		</method>
 		<method name="set_script_prefix">
 			<return type="void" />
 			<param index="0" name="prefix" type="String" />
 			<description>
+				Only collects scripts whose filename begins with [param prefix]. An empty prefix matches every filename.
 			</description>
 		</method>
 		<method name="set_script_suffix">
 			<return type="void" />
 			<param index="0" name="suffix" type="String" />
 			<description>
+				Only collects scripts whose filename ends with [param suffix].
 			</description>
 		</method>
 	</methods>

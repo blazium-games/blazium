@@ -270,6 +270,23 @@ void PacketPeerOpenSSLDTLS::poll() {
 		return;
 	}
 	_pump_timeout();
+	SSL *ssl = tls_ctx->get_ssl();
+	if (ssl != nullptr && SSL_pending(ssl) == 0) {
+		uint8_t probe = 0;
+		const int ret = SSL_peek(ssl, &probe, 1);
+		if (ret <= 0) {
+			const int err = SSL_get_error(ssl, ret);
+			if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+				// Idle.
+			} else if (err == SSL_ERROR_ZERO_RETURN) {
+				disconnect_from_peer();
+			} else {
+				TLSContextOpenSSL::print_error("DTLS poll");
+				_cleanup();
+				status = STATUS_ERROR;
+			}
+		}
+	}
 }
 
 int PacketPeerOpenSSLDTLS::get_available_packet_count() const {

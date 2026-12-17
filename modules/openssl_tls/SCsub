@@ -364,10 +364,13 @@ def _spec():
     if platform == "linuxbsd":
         # Same arguments as the merged Linux build. `config` picks the host
         # target, including the assembler, instead of a hardcoded name.
+        # A 32-bit Linux build needs an explicit 32-bit target; otherwise ld
+        # skips the 64-bit libssl.a and fails with "cannot find -lssl".
+        extra = ["linux-x86", "-fPIC"] if env["arch"] == "x86_32" else ["-fPIC"]
         return {
             "use_config_script": True,
             "target": None,
-            "extra_args": ["-fPIC"],
+            "extra_args": extra,
             "use_nmake": False,
             "env_updates": {},
         }
