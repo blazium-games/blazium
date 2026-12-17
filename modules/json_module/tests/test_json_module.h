@@ -27,8 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef TEST_JSON_MODULE_H
-#define TEST_JSON_MODULE_H
+#pragma once
 
 #include "modules/json_module/json_file.h"
 #include "tests/test_macros.h"
@@ -128,5 +127,3 @@ TEST_CASE("[EditorSyntaxHighlighters] Supported language extensions for structur
 #endif
 
 } // namespace TestJSONModule
-
-#endif // TEST_JSON_MODULE_H
