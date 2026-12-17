@@ -48,7 +48,7 @@ Array SemanticAssetIndex::search_lexical_with_filters(const String &p_query, int
 		last_filter_error = filter_snapshot.filter_error;
 		return Array();
 	}
-	if (filter_snapshot.has_tag_filter && filter_snapshot.allowed_paths.is_empty()) {
+	if ((filter_snapshot.has_tag_filter || filter_snapshot.has_metadata_filter) && filter_snapshot.allowed_paths.is_empty()) {
 		MutexLock lock(index_mutex);
 		last_filter_error = String();
 		return Array();
