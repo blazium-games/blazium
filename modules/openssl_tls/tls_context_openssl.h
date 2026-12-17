@@ -33,6 +33,20 @@
 #include "core/crypto/crypto.h"
 #include "core/object/ref_counted.h"
 
+#ifdef MINGW_ENABLED
+// gdscript_tokenizer.h undefines these Windows macros so its token names
+// compile. OpenSSL's public headers include winsock2.h, which needs them.
+#ifndef VOID
+#define VOID void
+#endif
+#ifndef CONST
+#define CONST const
+#endif
+#ifndef IN
+#define IN
+#endif
+#endif
+
 #include <openssl/ssl.h>
 
 // Blazium glue only. OpenSSL itself stays Apache 2.0. See LICENSE.OpenSSL.txt.

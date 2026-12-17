@@ -224,7 +224,7 @@ Error StreamPeerOpenSSL::put_data(const uint8_t *p_data, int p_bytes) {
 			return err;
 		}
 		if (sent == 0) {
-			return OK;
+			return ERR_BUSY;
 		}
 		p_data += sent;
 		p_bytes -= sent;
@@ -265,7 +265,7 @@ Error StreamPeerOpenSSL::get_data(uint8_t *p_buffer, int p_bytes) {
 			return err;
 		}
 		if (got == 0) {
-			return OK;
+			return ERR_BUSY;
 		}
 		p_buffer += got;
 		p_bytes -= got;
@@ -283,19 +283,22 @@ void StreamPeerOpenSSL::poll() {
 		}
 		return;
 	}
-	uint8_t byte = 0;
-	const int ret = SSL_read(tls_ctx->get_ssl(), &byte, 0);
-	if (ret < 0) {
-		const int err = SSL_get_error(tls_ctx->get_ssl(), ret);
-		if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
-			// Idle.
-		} else if (err == SSL_ERROR_ZERO_RETURN) {
-			disconnect_from_stream();
-			return;
-		} else {
-			TLSContextOpenSSL::print_error("SSL_read poll");
-			disconnect_from_stream();
-			return;
+	SSL *ssl = tls_ctx->get_ssl();
+	if (SSL_pending(ssl) == 0) {
+		uint8_t probe = 0;
+		const int ret = SSL_peek(ssl, &probe, 1);
+		if (ret <= 0) {
+			const int err = SSL_get_error(ssl, ret);
+			if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+				// Idle.
+			} else if (err == SSL_ERROR_ZERO_RETURN) {
+				disconnect_from_stream();
+				return;
+			} else {
+				TLSContextOpenSSL::print_error("SSL_peek poll");
+				disconnect_from_stream();
+				return;
+			}
 		}
 	}
 	Ref<StreamPeerTCP> tcp = base;

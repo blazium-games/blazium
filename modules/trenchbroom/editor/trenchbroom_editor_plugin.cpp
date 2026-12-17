@@ -91,7 +91,6 @@ void TrenchbroomEditorPlugin::_notification(int p_what) {
 			}
 			_register_editor_icons();
 			progress_container = _create_progress_bar();
-			progress_container->set_visible(false);
 			add_blazium_window("TrenchBroom", "Build Progress", progress_container);
 		} break;
 	}
@@ -200,9 +199,7 @@ void TrenchbroomEditorPlugin::edit(Object *p_object) {
 }
 
 void TrenchbroomEditorPlugin::make_visible(bool p_visible) {
-	if (progress_container) {
-		progress_container->set_visible(p_visible);
-	}
+	(void)p_visible;
 }
 
 TrenchbroomEditorPlugin::~TrenchbroomEditorPlugin() {

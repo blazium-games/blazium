@@ -38,7 +38,6 @@
 #include "core/math/math_funcs.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
-#include "editor/editor_node.h"
 
 namespace {
 #ifdef TOOLS_ENABLED

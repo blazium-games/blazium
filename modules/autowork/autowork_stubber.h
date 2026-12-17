@@ -45,7 +45,10 @@ public:
 	~AutoworkStubber();
 
 	void set_return(const Variant &p_object, const StringName &p_method_name, const Variant &p_return_value, const Variant &p_args = Variant());
+	void mark_call_super(const Variant &p_object, const StringName &p_method_name, const Variant &p_args = Variant());
+	void move_stub(const Variant &p_object, const StringName &p_method_name, const Variant &p_from_args, const Variant &p_to_args);
 	Variant get_return(const Variant &p_object, const StringName &p_method_name, const Array &p_args = Array());
+	bool has_return(const Variant &p_object, const StringName &p_method_name, const Array &p_args = Array());
 	bool should_call_super(const Variant &p_object, const StringName &p_method_name, const Array &p_args = Array());
 	void clear();
 };
