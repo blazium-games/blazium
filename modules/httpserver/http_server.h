@@ -174,6 +174,7 @@ public:
 #ifdef TESTS_ENABLED
 	int test_pump_sse_keepalive_once(int p_connection_id, uint64_t p_last_keepalive_usec, uint64_t p_now_usec);
 	int test_get_client_count() const;
+	int test_get_route_count() const;
 #endif
 
 	HTTPServer();

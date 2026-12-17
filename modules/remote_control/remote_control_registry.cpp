@@ -31,7 +31,13 @@
 
 #include "remote_control_builtins.h"
 
+#include "core/object/callable_method_pointer.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
+#include "core/os/thread.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/scene_string_names.h"
 
 RemoteControlRegistry *RemoteControlRegistry::singleton = nullptr;
 
@@ -58,8 +64,11 @@ void RemoteControlRegistry::register_command(const String &p_name, const Callabl
 	entry.description = p_description;
 	entry.schema = p_schema;
 	entry.callable = p_callable;
-	MutexLock lock(mutex);
-	commands[p_name] = entry;
+	{
+		MutexLock lock(mutex);
+		commands[p_name] = entry;
+	}
+	_connect_tree_exiting();
 }
 
 void RemoteControlRegistry::unregister_command(const String &p_name) {
@@ -142,12 +151,59 @@ void RemoteControlRegistry::register_builtins() {
 	remote_control_register_builtin_commands(this);
 }
 
+void RemoteControlRegistry::_connect_tree_exiting() {
+	if (!Thread::is_main_thread()) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	if (!tree && OS::get_singleton()) {
+		tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	}
+	if (!tree) {
+		return;
+	}
+	Window *root = tree->get_root();
+	if (!root) {
+		return;
+	}
+	const ObjectID root_id = root->get_instance_id();
+	if (tree_exit_root_id == root_id) {
+		return;
+	}
+	_disconnect_tree_exiting();
+	const Callable cb = callable_mp(this, &RemoteControlRegistry::_on_scene_tree_exiting);
+	if (!root->is_connected(SceneStringName(tree_exiting), cb)) {
+		root->connect(SceneStringName(tree_exiting), cb, CONNECT_ONE_SHOT);
+	}
+	tree_exit_root_id = root_id;
+}
+
+void RemoteControlRegistry::_disconnect_tree_exiting() {
+	if (tree_exit_root_id.is_null()) {
+		return;
+	}
+	if (Node *root = Object::cast_to<Node>(ObjectDB::get_instance(tree_exit_root_id))) {
+		const Callable cb = callable_mp(this, &RemoteControlRegistry::_on_scene_tree_exiting);
+		if (root->is_connected(SceneStringName(tree_exiting), cb)) {
+			root->disconnect(SceneStringName(tree_exiting), cb);
+		}
+	}
+	tree_exit_root_id = ObjectID();
+}
+
+void RemoteControlRegistry::_on_scene_tree_exiting() {
+	tree_exit_root_id = ObjectID();
+	clear();
+}
+
 RemoteControlRegistry::RemoteControlRegistry() {
 	singleton = this;
 	register_builtins();
 }
 
 RemoteControlRegistry::~RemoteControlRegistry() {
+	_disconnect_tree_exiting();
+	clear();
 	if (singleton == this) {
 		singleton = nullptr;
 	}

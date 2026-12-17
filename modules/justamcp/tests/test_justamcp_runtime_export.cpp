@@ -19,10 +19,17 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_method_pointer.h"
 #include "core/object/object.h"
+#include "core/object/ref_counted.h"
+#include "core/object/script_language.h"
 #include "modules/modules_enabled.gen.h"
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif
 #ifdef MODULE_HTTPSERVER_ENABLED
 #include "modules/httpserver/http_response.h"
+#include "modules/httpserver/http_server.h"
 #endif
+#include "scene/main/node.h"
 #include "tests/test_macros.h"
 
 class JustAMCPTestProjectHost : public Object {
@@ -32,6 +39,17 @@ public:
 	}
 	String hello(const Dictionary &p_args) {
 		return "hello " + String(p_args.get("name", "world"));
+	}
+	String self_unregister_tool(const Dictionary &p_args) {
+		JustAMCPProjectRegistry::unregister_tool("self_unregister_tool");
+		Dictionary schema;
+		schema["type"] = "object";
+		JustAMCPProjectRegistry::register_tool("added_during_call", "Added re-entrantly", schema, Callable());
+		return "tool_reentrant_ok";
+	}
+	String self_unregister_prompt(const Dictionary &p_args) {
+		JustAMCPProjectRegistry::unregister_prompt("self_unregister_prompt");
+		return "prompt_reentrant_ok";
 	}
 };
 
@@ -353,6 +371,207 @@ void test_justamcp_invalid_ports_are_rejected() {
 	ps->set_setting("blazium/justamcp/server_port", prev_port);
 	ps->set_setting("blazium/justamcp/export_port", prev_export);
 	ps->set_setting("blazium/justamcp/override_editor_settings", prev_override);
+}
+
+void test_justamcp_project_node_freed_before_runtime_cleanup() {
+	JustAMCPProjectRegistry::clear();
+	{
+		JustAMCPRuntime runtime;
+		Dictionary schema;
+		schema["type"] = "object";
+		JustAMCPProjectRegistry::register_tool("stale_node_tool", "Tool from freed node", schema, Callable());
+
+		Node *node = memnew(Node);
+		const ObjectID node_id = node->get_instance_id();
+		runtime.test_attach_project_mcp_instance(node, Ref<Script>());
+		CHECK(runtime.test_project_mcp_instance_count() == 1);
+
+		// Simulate SceneTree teardown deleting the Node before JustAMCPRuntime cleans up.
+		memdelete(node);
+		CHECK(ObjectDB::get_instance(node_id) == nullptr);
+
+		runtime.test_release_project_mcp_instances(false);
+		CHECK(runtime.test_project_mcp_instance_count() == 0);
+		CHECK(!JustAMCPProjectRegistry::has_tool("stale_node_tool"));
+
+		// Verify non-Node Object instances are released on tree_exiting before ScriptServer finishes.
+		Object *obj = memnew(Object);
+		const ObjectID obj_id = obj->get_instance_id();
+		runtime.test_attach_project_mcp_instance(obj, Ref<Script>());
+		CHECK(runtime.test_project_mcp_instance_count() == 1);
+
+		runtime.test_on_scene_tree_exiting();
+		CHECK(runtime.test_project_mcp_instance_count() == 0);
+		CHECK(ObjectDB::get_instance(obj_id) == nullptr);
+	}
+
+	// Verify non-singleton JustAMCPRuntime destructor still runs _cleanup().
+	ObjectID dtor_obj_id;
+	{
+		JustAMCPRuntime non_singleton;
+		Object *obj = memnew(Object);
+		dtor_obj_id = obj->get_instance_id();
+		non_singleton.test_attach_project_mcp_instance(obj, Ref<Script>());
+	}
+	CHECK(ObjectDB::get_instance(dtor_obj_id) == nullptr);
+	JustAMCPProjectRegistry::clear();
+}
+
+void test_justamcp_project_refcounted_script_lifetime() {
+	JustAMCPProjectRegistry::clear();
+	{
+		JustAMCPRuntime runtime;
+		RefCounted *bare_rc = memnew(RefCounted);
+		const ObjectID bare_id = bare_rc->get_instance_id();
+		runtime.test_attach_project_mcp_instance(bare_rc, Ref<Script>());
+		CHECK(runtime.test_project_mcp_ref_count() == 1);
+		CHECK(runtime.test_project_mcp_instance_count() == 0);
+		CHECK(ObjectDB::get_instance(bare_id) != nullptr);
+
+		runtime.test_release_project_mcp_instances(false);
+		CHECK(runtime.test_project_mcp_ref_count() == 0);
+		CHECK(ObjectDB::get_instance(bare_id) == nullptr);
+	}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+	{
+		JustAMCPRuntime runtime;
+		Ref<GDScript> script;
+		script.instantiate();
+		script->set_source_code(
+				"extends RefCounted\n"
+				"var registered := false\n"
+				"func register():\n"
+				"\tregistered = true\n"
+				"func _handle(args):\n"
+				"\treturn \"rc_ok\"\n");
+		CHECK(script->reload() == OK);
+
+		Object *inst = ClassDB::instantiate(script->get_instance_base_type());
+		CHECK(inst != nullptr);
+		const ObjectID inst_id = inst->get_instance_id();
+		runtime.test_attach_project_mcp_instance(inst, script);
+		CHECK(runtime.test_project_mcp_ref_count() == 1);
+		CHECK(runtime.test_project_mcp_instance_count() == 0);
+		CHECK(bool(inst->get("registered")));
+
+		Dictionary schema;
+		schema["type"] = "object";
+		runtime.register_tool("rc_script_tool", "RefCounted script tool", schema, Callable(inst, "_handle"));
+		CHECK(JustAMCPProjectRegistry::has_tool("rc_script_tool"));
+
+		const Dictionary call_res = JustAMCPProjectRegistry::call_tool("rc_script_tool", Dictionary());
+		CHECK(bool(call_res.get("ok", false)));
+		CHECK(String(call_res.get("result", "")) == "rc_ok");
+
+		runtime.test_release_project_mcp_instances(false);
+		CHECK(runtime.test_project_mcp_ref_count() == 0);
+		CHECK(!JustAMCPProjectRegistry::has_tool("rc_script_tool"));
+		CHECK(ObjectDB::get_instance(inst_id) == nullptr);
+	}
+#endif
+	JustAMCPProjectRegistry::clear();
+}
+
+void test_justamcp_disabled_runtime_idle_guard() {
+	JustAMCPRuntime *existing = JustAMCPRuntime::get_singleton();
+	JustAMCPRuntime *owned = nullptr;
+	if (!existing) {
+		owned = memnew(JustAMCPRuntime);
+		existing = owned;
+	}
+	const bool prev_enabled = existing->is_enabled();
+	existing->test_set_enabled_raw(false);
+	existing->test_release_project_mcp_instances(false);
+	CHECK(!existing->test_are_project_scripts_loaded());
+
+	JustAMCPRuntime::test_run_project_scripts_idle_callback();
+	CHECK(!existing->test_are_project_scripts_loaded());
+
+	existing->test_set_enabled_raw(prev_enabled);
+	if (owned) {
+		memdelete(owned);
+	}
+}
+
+void test_justamcp_project_registry_reentrant_call() {
+	JustAMCPProjectRegistry::clear();
+	JustAMCPTestProjectHost *host = memnew(JustAMCPTestProjectHost);
+	Dictionary schema;
+	schema["type"] = "object";
+	JustAMCPProjectRegistry::register_tool("self_unregister_tool", "Unregisters itself", schema, callable_mp(host, &JustAMCPTestProjectHost::self_unregister_tool));
+	JustAMCPProjectRegistry::register_prompt("self_unregister_prompt", "Unregisters itself", callable_mp(host, &JustAMCPTestProjectHost::self_unregister_prompt));
+
+	const Dictionary tool_res = JustAMCPProjectRegistry::call_tool("self_unregister_tool", Dictionary());
+	CHECK(bool(tool_res.get("ok", false)));
+	CHECK(String(tool_res.get("result", "")) == "tool_reentrant_ok");
+	CHECK(!JustAMCPProjectRegistry::has_tool("self_unregister_tool"));
+	CHECK(JustAMCPProjectRegistry::has_tool("added_during_call"));
+
+	const Dictionary prompt_res = JustAMCPProjectRegistry::call_prompt("self_unregister_prompt", Dictionary());
+	CHECK(bool(prompt_res.get("ok", false)));
+	CHECK(!JustAMCPProjectRegistry::has_prompt("self_unregister_prompt"));
+
+	JustAMCPProjectRegistry::clear();
+	memdelete(host);
+}
+
+void test_justamcp_server_stop_unregisters_routes_and_signals() {
+#if defined(MODULE_HTTPSERVER_ENABLED)
+	HTTPServer *http = HTTPServer::get_singleton();
+	if (!http) {
+		return;
+	}
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	CHECK(ps);
+	const int prev_port = int(ps->get_setting("blazium/justamcp/server_port", 6506));
+	const int prev_export = int(ps->get_setting("blazium/justamcp/export_port", 0));
+	const bool prev_override = bool(ps->get_setting("blazium/justamcp/override_editor_settings", false));
+	const bool prev_game = bool(ps->get_setting("blazium/justamcp/game_control_enabled", false));
+
+	ps->set_setting("blazium/justamcp/override_editor_settings", true);
+	ps->set_setting("blazium/justamcp/server_port", 16518);
+	ps->set_setting("blazium/justamcp/export_port", 16519);
+	ps->set_setting("blazium/justamcp/game_control_enabled", true);
+	JustAMCPCliArgs::clear_test_overrides();
+
+	const int routes_before = http->test_get_route_count();
+	List<Object::Connection> open_before;
+	List<Object::Connection> close_before;
+	http->get_signal_connection_list("sse_connection_opened", &open_before);
+	http->get_signal_connection_list("sse_connection_closed", &close_before);
+
+	{
+		JustAMCPServer server;
+		server.set_runtime_host(true);
+		server.test_start_server();
+		if (server.is_server_started()) {
+			CHECK(http->test_get_route_count() > routes_before);
+			List<Object::Connection> open_during;
+			List<Object::Connection> close_during;
+			http->get_signal_connection_list("sse_connection_opened", &open_during);
+			http->get_signal_connection_list("sse_connection_closed", &close_during);
+			CHECK(open_during.size() == open_before.size() + 1);
+			CHECK(close_during.size() == close_before.size() + 1);
+
+			server.test_stop_server();
+			CHECK(!server.is_server_started());
+			CHECK(http->test_get_route_count() == routes_before);
+
+			List<Object::Connection> open_after;
+			List<Object::Connection> close_after;
+			http->get_signal_connection_list("sse_connection_opened", &open_after);
+			http->get_signal_connection_list("sse_connection_closed", &close_after);
+			CHECK(open_after.size() == open_before.size());
+			CHECK(close_after.size() == close_before.size());
+		}
+	}
+
+	ps->set_setting("blazium/justamcp/server_port", prev_port);
+	ps->set_setting("blazium/justamcp/export_port", prev_export);
+	ps->set_setting("blazium/justamcp/override_editor_settings", prev_override);
+	ps->set_setting("blazium/justamcp/game_control_enabled", prev_game);
+#endif
 }
 
 #endif

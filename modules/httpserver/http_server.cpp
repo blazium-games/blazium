@@ -1107,6 +1107,11 @@ int HTTPServer::test_get_client_count() const {
 	MutexLock lock(server_lock);
 	return clients.size();
 }
+
+int HTTPServer::test_get_route_count() const {
+	MutexLock lock(server_lock);
+	return routes.size();
+}
 #endif
 
 HTTPServer::HTTPServer() {

@@ -62,8 +62,22 @@ private:
 
 	class JustAMCPToolExecutor *executor = nullptr;
 	class JustAMCPServer *http_host = nullptr;
-	Vector<Object *> project_mcp_instances;
+	// ObjectIDs, not raw pointers: a Node instance is owned by the SceneTree and is freed
+	// in OS::delete_main_loop(), before uninitialize_justamcp_module() deletes this runtime.
+	Vector<ObjectID> project_mcp_instances;
+	// Ref-counted project scripts (extends RefCounted) are owned here.
+	Vector<Ref<RefCounted>> project_mcp_refs;
 	bool project_scripts_loaded = false;
+	bool project_scripts_idle_hooked = false;
+	bool _print_handler_added = false;
+	ObjectID _tree_exit_root_id;
+
+	void _connect_tree_exiting(class SceneTree *p_tree);
+	void _disconnect_tree_exiting();
+	void _register_project_mcp_instance(Object *p_inst, const Ref<class Script> &p_script);
+	void _release_project_mcp_instances(bool p_tree_exiting = false);
+	void _on_scene_tree_exiting();
+	void _clear_watched_signals();
 
 	Vector<Dictionary> _error_log_slots;
 	int _error_log_count = 0;
@@ -187,6 +201,18 @@ public:
 
 	static bool is_valid_project_mcp_dir(const String &p_dir);
 	void load_project_mcp_scripts();
+
+#ifdef TESTS_ENABLED
+	void test_attach_project_mcp_instance(Object *p_inst, const Ref<class Script> &p_script);
+	void test_release_project_mcp_instances(bool p_tree_exiting = false);
+	void test_on_scene_tree_exiting();
+	static void test_run_project_scripts_idle_callback();
+	int test_project_mcp_instance_count() const { return project_mcp_instances.size(); }
+	int test_project_mcp_ref_count() const { return project_mcp_refs.size(); }
+	int test_custom_command_count() const { return _custom_commands.size(); }
+	bool test_are_project_scripts_loaded() const { return project_scripts_loaded; }
+	void test_set_enabled_raw(bool p_enabled) { enabled = p_enabled; }
+#endif
 
 	JustAMCPRuntime();
 	~JustAMCPRuntime();

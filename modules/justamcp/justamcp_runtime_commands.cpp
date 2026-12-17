@@ -49,6 +49,7 @@
 #include "scene/gui/base_button.h"
 #include "scene/gui/control.h"
 #include "scene/main/multiplayer_api.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "servers/audio_server.h"
@@ -317,6 +318,11 @@ Dictionary JustAMCPRuntime::_cmd_run_custom_command(const Dictionary &p_params) 
 }
 
 void JustAMCPRuntime::register_custom_command(const String &p_name, const Callable &p_callable) {
+	if (SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr) {
+		_connect_tree_exiting(tree);
+	} else if (SceneTree *tree_singleton = SceneTree::get_singleton()) {
+		_connect_tree_exiting(tree_singleton);
+	}
 	_custom_commands[p_name] = p_callable;
 }
 

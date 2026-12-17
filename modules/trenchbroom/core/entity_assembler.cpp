@@ -98,14 +98,21 @@ Node *TrenchbroomEntityAssembler::generate_solid_entity_node(Node *p_node, const
 	Node *node = p_node;
 
 	if (!p_definition->get_node_class().is_empty()) {
-		if (ClassDB::class_exists(p_definition->get_node_class())) {
-			node = Object::cast_to<Node>(ClassDB::instantiate(p_definition->get_node_class()));
+		const StringName node_class = p_definition->get_node_class();
+		if (ClassDB::class_exists(node_class)) {
+			if (ClassDB::is_parent_class(node_class, "Node") && ClassDB::can_instantiate(node_class)) {
+				node = Object::cast_to<Node>(ClassDB::instantiate(node_class));
+			}
 		} else {
 			const Ref<Script> node_script = get_script_by_class_name(p_definition->get_node_class());
 			if (node_script.is_valid() && node_script->can_instantiate()) {
-				Object *script_object = ClassDB::instantiate(node_script->get_instance_base_type());
-				node_script->instance_create(script_object);
-				node = Object::cast_to<Node>(script_object);
+				const StringName base_type = node_script->get_instance_base_type();
+				if (base_type != StringName() && ClassDB::is_parent_class(base_type, "Node") && ClassDB::can_instantiate(base_type)) {
+					node = Object::cast_to<Node>(ClassDB::instantiate(base_type));
+					if (node) {
+						node->set_script(node_script);
+					}
+				}
 			}
 		}
 	} else {
@@ -254,14 +261,21 @@ Node *TrenchbroomEntityAssembler::generate_point_entity_node(Node *p_node, const
 #endif
 		node = p_definition->get_scene_file()->instantiate(flag);
 	} else if (!p_definition->get_node_class().is_empty()) {
-		if (ClassDB::class_exists(p_definition->get_node_class())) {
-			node = Object::cast_to<Node>(ClassDB::instantiate(p_definition->get_node_class()));
+		const StringName node_class = p_definition->get_node_class();
+		if (ClassDB::class_exists(node_class)) {
+			if (ClassDB::is_parent_class(node_class, "Node") && ClassDB::can_instantiate(node_class)) {
+				node = Object::cast_to<Node>(ClassDB::instantiate(node_class));
+			}
 		} else {
 			const Ref<Script> node_script = get_script_by_class_name(p_definition->get_node_class());
 			if (node_script.is_valid() && node_script->can_instantiate()) {
-				Object *script_object = ClassDB::instantiate(node_script->get_instance_base_type());
-				node_script->instance_create(script_object);
-				node = Object::cast_to<Node>(script_object);
+				const StringName base_type = node_script->get_instance_base_type();
+				if (base_type != StringName() && ClassDB::is_parent_class(base_type, "Node") && ClassDB::can_instantiate(base_type)) {
+					node = Object::cast_to<Node>(ClassDB::instantiate(base_type));
+					if (node) {
+						node->set_script(node_script);
+					}
+				}
 			}
 		}
 	}

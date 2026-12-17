@@ -87,6 +87,7 @@ Autowork::Autowork() {
 }
 
 Autowork::~Autowork() {
+	_remove_error_handler();
 	if (!finished) {
 		aborted = true;
 		finished = true;
