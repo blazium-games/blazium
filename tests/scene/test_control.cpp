@@ -1309,10 +1309,10 @@ TEST_CASE("[SceneTree][Control] grow_to_desired_size respects Container parent a
 		vbox->add_child(child);
 
 		SceneTree::get_singleton()->process(0);
-		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, 400.0f), "VBoxContainer should size child to container width.");
+		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, real_t(400.0)), "VBoxContainer should size child to container width.");
 
 		child->grow_to_desired_size();
-		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, 400.0f), "grow_to_desired_size() must not resize a Control owned by a Container.");
+		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, real_t(400.0)), "grow_to_desired_size() must not resize a Control owned by a Container.");
 
 		memdelete(vbox);
 	}
@@ -1331,11 +1331,11 @@ TEST_CASE("[SceneTree][Control] grow_to_desired_size respects Container parent a
 		SceneTree::get_singleton()->process(0);
 		child->grow_to_desired_size();
 		CHECK(child->is_expanded_by_desired_size());
-		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, 500.0f), "Control should expand to desired size.");
+		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, real_t(500.0)), "Control should expand to desired size.");
 
 		child->desired = Size2(200, 200);
 		child->grow_to_desired_size();
-		CHECK_MESSAGE(child->get_size().x >= 500.0f, "Anchored Control must not shrink its anchored axis below current size in grow_to_desired_size().");
+		CHECK_MESSAGE(child->get_size().x >= real_t(500.0), "Anchored Control must not shrink its anchored axis below current size in grow_to_desired_size().");
 
 		memdelete(parent);
 	}
