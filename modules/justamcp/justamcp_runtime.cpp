@@ -44,6 +44,7 @@
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/math/expression.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
@@ -135,6 +136,7 @@ JustAMCPRuntime::JustAMCPRuntime() {
 	_print_handler.printfunc = _print_handler_callback;
 	_print_handler.userdata = this;
 	add_print_handler(&_print_handler);
+	_print_handler_added = true;
 
 	if (enabled) {
 		_start_server();
@@ -145,10 +147,10 @@ JustAMCPRuntime::JustAMCPRuntime() {
 }
 
 JustAMCPRuntime::~JustAMCPRuntime() {
-	if (singleton != this && !executor) {
-		return;
+	if (_print_handler_added) {
+		remove_print_handler(&_print_handler);
+		_print_handler_added = false;
 	}
-	remove_print_handler(&_print_handler);
 	if (singleton == this) {
 		singleton = nullptr;
 	}
@@ -156,6 +158,11 @@ JustAMCPRuntime::~JustAMCPRuntime() {
 }
 
 void JustAMCPRuntime::register_tool(const String &p_name, const String &p_description, const Dictionary &p_input_schema, const Callable &p_callable) {
+	if (SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr) {
+		_connect_tree_exiting(tree);
+	} else if (SceneTree *tree_singleton = SceneTree::get_singleton()) {
+		_connect_tree_exiting(tree_singleton);
+	}
 	JustAMCPProjectRegistry::register_tool(p_name, p_description, p_input_schema, p_callable);
 #ifdef TOOLS_ENABLED
 	if (JustAMCPServer::get_singleton() && JustAMCPServer::get_singleton()->is_server_started()) {
@@ -169,6 +176,11 @@ void JustAMCPRuntime::unregister_tool(const String &p_name) {
 }
 
 void JustAMCPRuntime::register_prompt(const String &p_name, const String &p_description, const Callable &p_callable) {
+	if (SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr) {
+		_connect_tree_exiting(tree);
+	} else if (SceneTree *tree_singleton = SceneTree::get_singleton()) {
+		_connect_tree_exiting(tree_singleton);
+	}
 	JustAMCPProjectRegistry::register_prompt(p_name, p_description, p_callable);
 #ifdef TOOLS_ENABLED
 	if (JustAMCPServer::get_singleton() && JustAMCPServer::get_singleton()->is_server_started()) {
@@ -218,6 +230,69 @@ bool JustAMCPRuntime::is_listening() const {
 	return enabled && server.is_valid() && server->is_listening();
 }
 
+void JustAMCPRuntime::_connect_tree_exiting(SceneTree *p_tree) {
+	if (!p_tree || !p_tree->get_root()) {
+		return;
+	}
+	Window *root = p_tree->get_root();
+	const ObjectID root_id = root->get_instance_id();
+	if (_tree_exit_root_id == root_id) {
+		return;
+	}
+	_disconnect_tree_exiting();
+	Callable cb = callable_mp(this, &JustAMCPRuntime::_on_scene_tree_exiting);
+	if (!root->is_connected(SNAME("tree_exiting"), cb)) {
+		root->connect(SNAME("tree_exiting"), cb, CONNECT_ONE_SHOT);
+	}
+	_tree_exit_root_id = root_id;
+}
+
+void JustAMCPRuntime::_disconnect_tree_exiting() {
+	if (_tree_exit_root_id.is_null()) {
+		return;
+	}
+	if (Node *root = Object::cast_to<Node>(ObjectDB::get_instance(_tree_exit_root_id))) {
+		Callable cb = callable_mp(this, &JustAMCPRuntime::_on_scene_tree_exiting);
+		if (root->is_connected(SNAME("tree_exiting"), cb)) {
+			root->disconnect(SNAME("tree_exiting"), cb);
+		}
+	}
+	_tree_exit_root_id = ObjectID();
+}
+
+void JustAMCPRuntime::_register_project_mcp_instance(Object *p_inst, const Ref<Script> &p_script) {
+	if (!p_inst) {
+		return;
+	}
+	// Take a Ref to RefCounted instances *before* set_script(). Calling set_script() on a
+	// RefCounted that nothing references faults inside SafeRefCount::ref, and a RefCounted
+	// must never be memdelete'd through a raw pointer later.
+	Ref<RefCounted> ref_holder = Object::cast_to<RefCounted>(p_inst);
+	if (p_script.is_valid()) {
+		p_inst->set_script(p_script);
+	}
+	SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr;
+	if (!tree) {
+		tree = SceneTree::get_singleton();
+	}
+	if (tree) {
+		_connect_tree_exiting(tree);
+	}
+	if (Node *node = Object::cast_to<Node>(p_inst)) {
+		if (tree && tree->get_root() && !node->get_parent()) {
+			tree->get_root()->add_child(node);
+		}
+	}
+	if (ref_holder.is_valid()) {
+		project_mcp_refs.push_back(ref_holder);
+	} else {
+		project_mcp_instances.push_back(p_inst->get_instance_id());
+	}
+	if (p_inst->has_method("register")) {
+		p_inst->call("register");
+	}
+}
+
 void JustAMCPRuntime::load_project_mcp_scripts() {
 	if (project_scripts_loaded) {
 		return;
@@ -251,18 +326,21 @@ void JustAMCPRuntime::load_project_mcp_scripts() {
 		if (!inst) {
 			continue;
 		}
-		inst->set_script(mcp_script);
-		if (Node *node = Object::cast_to<Node>(inst)) {
-			if (SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop())) {
-				if (tree->get_root()) {
-					tree->get_root()->add_child(node);
-				}
-			}
-		}
-		project_mcp_instances.push_back(inst);
-		if (inst->has_method("register")) {
-			inst->call("register");
-		}
+		_register_project_mcp_instance(inst, mcp_script);
 		_debug_print("JustAMCP: Loaded project MCP script " + path);
 	}
 }
+
+#ifdef TESTS_ENABLED
+void JustAMCPRuntime::test_attach_project_mcp_instance(Object *p_inst, const Ref<Script> &p_script) {
+	_register_project_mcp_instance(p_inst, p_script);
+}
+
+void JustAMCPRuntime::test_release_project_mcp_instances(bool p_tree_exiting) {
+	_release_project_mcp_instances(p_tree_exiting);
+}
+
+void JustAMCPRuntime::test_on_scene_tree_exiting() {
+	_on_scene_tree_exiting();
+}
+#endif

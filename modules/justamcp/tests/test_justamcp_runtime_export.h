@@ -19,6 +19,11 @@ void test_justamcp_runtime_host_refuses_editor_port();
 void test_justamcp_project_mcp_name_and_dir_validation();
 void test_justamcp_runtime_host_call_and_get();
 void test_justamcp_invalid_ports_are_rejected();
+void test_justamcp_project_node_freed_before_runtime_cleanup();
+void test_justamcp_project_refcounted_script_lifetime();
+void test_justamcp_disabled_runtime_idle_guard();
+void test_justamcp_project_registry_reentrant_call();
+void test_justamcp_server_stop_unregisters_routes_and_signals();
 
 TEST_CASE("[Modules][JustAMCP] Autowork skips MCP unless --enable-mcp") {
 	test_justamcp_skip_autowork_unless_enable_mcp();
@@ -54,4 +59,24 @@ TEST_CASE("[Modules][JustAMCP] runtime-host tools/call and prompts/get") {
 
 TEST_CASE("[Modules][JustAMCP] invalid MCP ports are rejected") {
 	test_justamcp_invalid_ports_are_rejected();
+}
+
+TEST_CASE("[Modules][JustAMCP] project Node freed before runtime cleanup does not UAF") {
+	test_justamcp_project_node_freed_before_runtime_cleanup();
+}
+
+TEST_CASE("[Modules][JustAMCP] RefCounted project script lifetime and cleanup") {
+	test_justamcp_project_refcounted_script_lifetime();
+}
+
+TEST_CASE("[Modules][JustAMCP] disabled runtime idle callback does not reload scripts") {
+	test_justamcp_disabled_runtime_idle_guard();
+}
+
+TEST_CASE("[Modules][JustAMCP] project registry re-entrant call_tool and call_prompt") {
+	test_justamcp_project_registry_reentrant_call();
+}
+
+TEST_CASE("[Modules][JustAMCP] JustAMCPServer stop unregisters all routes and SSE signals") {
+	test_justamcp_server_stop_unregisters_routes_and_signals();
 }

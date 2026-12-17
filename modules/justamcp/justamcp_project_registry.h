@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/array.h"
@@ -46,6 +47,7 @@ private:
 		Callable callable;
 	};
 
+	static Mutex &mutex();
 	static HashMap<String, ToolEntry> &tools();
 	static HashMap<String, PromptEntry> &prompts();
 };

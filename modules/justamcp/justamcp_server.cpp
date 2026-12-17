@@ -607,8 +607,10 @@ void JustAMCPServer::_start_server_internal(bool p_ignore_cmdline_block) {
 	print_line("JustAMCP: Server Activated on port " + itos(port));
 	emit_signal("server_status_changed", true);
 #ifdef TOOLS_ENABLED
-	_ensure_headless_tool_executor();
-	JustAMCPToolSchemaCache::get_schemas(false, false, false, false);
+	if (!runtime_host) {
+		_ensure_headless_tool_executor();
+		JustAMCPToolSchemaCache::get_schemas(false, false, false, false);
+	}
 #endif
 #else
 	ERR_PRINT("HTTPServer module is not enabled! JustAMCP requires it to act as an MCP server.");
@@ -675,6 +677,14 @@ void JustAMCPServer::_stop_server() {
 		HTTPServer::get_singleton()->unregister_route("POST", "/mcp");
 		HTTPServer::get_singleton()->unregister_route("DELETE", "/mcp");
 		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/mcp");
+		HTTPServer::get_singleton()->unregister_route("GET", "/.well-known/oauth-protected-resource");
+		HTTPServer::get_singleton()->unregister_route("GET", "/.well-known/oauth-protected-resource/mcp");
+		HTTPServer::get_singleton()->unregister_route("GET", "/.well-known/oauth-authorization-server");
+		HTTPServer::get_singleton()->unregister_route("GET", "/.well-known/openid-configuration");
+		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/.well-known/oauth-protected-resource");
+		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/.well-known/oauth-protected-resource/mcp");
+		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/.well-known/oauth-authorization-server");
+		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/.well-known/openid-configuration");
 #ifdef TOOLS_ENABLED
 		HTTPServer::get_singleton()->unregister_route("GET", "/oauth/callback");
 		HTTPServer::get_singleton()->unregister_route("GET", "/oauth/client-metadata.json");
@@ -685,9 +695,15 @@ void JustAMCPServer::_stop_server() {
 		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/mcp-apps/host");
 		HTTPServer::get_singleton()->unregister_route("OPTIONS", "/mcp-apps/proxy");
 #endif
-		if (session_manager) {
-			session_manager->clear_all();
+		if (HTTPServer::get_singleton()->is_connected("sse_connection_opened", callable_mp(this, &JustAMCPServer::_on_sse_connection_opened))) {
+			HTTPServer::get_singleton()->disconnect("sse_connection_opened", callable_mp(this, &JustAMCPServer::_on_sse_connection_opened));
 		}
+		if (HTTPServer::get_singleton()->is_connected("sse_connection_closed", callable_mp(this, &JustAMCPServer::_on_sse_connection_closed))) {
+			HTTPServer::get_singleton()->disconnect("sse_connection_closed", callable_mp(this, &JustAMCPServer::_on_sse_connection_closed));
+		}
+	}
+	if (session_manager) {
+		session_manager->clear_all();
 	}
 #endif
 	server_started = false;

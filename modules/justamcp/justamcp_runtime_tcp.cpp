@@ -28,6 +28,7 @@
 /**************************************************************************/
 
 #include "justamcp_cli_args.h"
+#include "justamcp_project_registry.h"
 #include "justamcp_runtime.h"
 #include "justamcp_server.h"
 #include "tools/justamcp_settings_resolver.h"
@@ -41,6 +42,7 @@
 #include "core/os/time.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #ifdef TOOLS_ENABLED
 #include "tools/justamcp_tool_executor.h"
 #endif
@@ -183,7 +185,7 @@ void JustAMCPRuntime::push_error_log(const String &p_message, bool p_is_error) {
 	} else {
 		entry["type"] = "log";
 	}
-	entry["timestamp"] = Time::get_singleton()->get_unix_time_from_system();
+	entry["timestamp"] = Time::get_singleton() ? Time::get_singleton()->get_unix_time_from_system() : 0.0;
 	if (_error_log_slots.size() != 500) {
 		_error_log_slots.resize(500);
 	}
@@ -196,10 +198,19 @@ void JustAMCPRuntime::push_error_log(const String &p_message, bool p_is_error) {
 }
 
 static void _justamcp_load_project_scripts_idle() {
-	if (JustAMCPRuntime *runtime = JustAMCPRuntime::get_singleton()) {
+	JustAMCPRuntime *runtime = JustAMCPRuntime::get_singleton();
+	// Only load while the runtime is enabled: _cleanup() resets project_scripts_loaded, and without
+	// this guard a disabled runtime re-instantiates res://mcp/register.gd on the very next frame.
+	if (runtime && runtime->is_enabled()) {
 		runtime->load_project_mcp_scripts();
 	}
 }
+
+#ifdef TESTS_ENABLED
+void JustAMCPRuntime::test_run_project_scripts_idle_callback() {
+	_justamcp_load_project_scripts_idle();
+}
+#endif
 
 void JustAMCPRuntime::_start_server() {
 	if (JustAMCPCliArgs::skip_mcp_server()) {
@@ -233,7 +244,9 @@ void JustAMCPRuntime::_start_server() {
 		}
 		if (Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop())) {
 			load_project_mcp_scripts();
-		} else {
+		} else if (!project_scripts_idle_hooked) {
+			// Idle callbacks are permanent and run every frame; register once only.
+			project_scripts_idle_hooked = true;
 			SceneTree::add_idle_callback(_justamcp_load_project_scripts_idle);
 		}
 	}
@@ -295,6 +308,70 @@ void JustAMCPRuntime::_start_server() {
 	}
 }
 
+void JustAMCPRuntime::_clear_watched_signals() {
+	SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr;
+	if (!tree) {
+		tree = SceneTree::get_singleton();
+	}
+	Window *root = tree ? tree->get_root() : nullptr;
+	for (const KeyValue<String, Callable> &E : watched_signals) {
+		if (root) {
+			const int sep = E.key.rfind(":");
+			if (sep > 0) {
+				const String node_path = E.key.substr(0, sep);
+				const String signal_name = E.key.substr(sep + 1);
+				if (Node *node = root->get_node_or_null(node_path)) {
+					if (node->is_connected(signal_name, E.value)) {
+						node->disconnect(signal_name, E.value);
+					}
+				}
+			}
+		}
+	}
+	watched_signals.clear();
+}
+
+void JustAMCPRuntime::_release_project_mcp_instances(bool p_tree_exiting) {
+	JustAMCPProjectRegistry::clear();
+	for (int i = 0; i < project_mcp_instances.size(); i++) {
+		// The SceneTree may already have freed the node (normal shutdown: OS::delete_main_loop()
+		// runs before uninitialize_modules(SCENE)). Resolve through ObjectDB, never a raw pointer.
+		Object *inst = ObjectDB::get_instance(project_mcp_instances[i]);
+		if (!inst) {
+			continue;
+		}
+		Node *node = Object::cast_to<Node>(inst);
+		if (p_tree_exiting) {
+			// During SceneTree::finalize(), root is about to memdelete all of its children;
+			// leave tree-owned nodes to root and only free non-Node or detached orphan instances
+			// while ScriptServer languages are still alive.
+			if (node && (node->get_parent() || node->is_inside_tree())) {
+				continue;
+			}
+			memdelete(inst);
+			continue;
+		}
+		if (node && node->is_inside_tree() && SceneTree::get_singleton()) {
+			node->queue_free();
+			continue;
+		}
+		if (node && node->get_parent()) {
+			node->get_parent()->remove_child(node);
+		}
+		memdelete(inst);
+	}
+	project_mcp_instances.clear();
+	project_mcp_refs.clear();
+}
+
+void JustAMCPRuntime::_on_scene_tree_exiting() {
+	_tree_exit_root_id = ObjectID();
+	_clear_watched_signals();
+	_custom_commands.clear();
+	_release_project_mcp_instances(true);
+	project_scripts_loaded = false;
+}
+
 void JustAMCPRuntime::_cleanup() {
 	quit_thread = true;
 	if (server_thread) {
@@ -315,18 +392,10 @@ void JustAMCPRuntime::_cleanup() {
 		memdelete(http_host);
 		http_host = nullptr;
 	}
-	for (int i = 0; i < project_mcp_instances.size(); i++) {
-		if (Object *inst = project_mcp_instances[i]) {
-			if (Node *node = Object::cast_to<Node>(inst)) {
-				if (node->is_inside_tree()) {
-					node->queue_free();
-					continue;
-				}
-			}
-			memdelete(inst);
-		}
-	}
-	project_mcp_instances.clear();
+	_disconnect_tree_exiting();
+	_clear_watched_signals();
+	_custom_commands.clear();
+	_release_project_mcp_instances(false);
 	project_scripts_loaded = false;
 
 	{

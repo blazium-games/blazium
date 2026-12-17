@@ -1093,6 +1093,11 @@ int HTTPServer::test_get_client_count() const {
 }
 #endif
 
+int HTTPServer::get_route_count() const {
+	MutexLock lock(server_lock);
+	return routes.size();
+}
+
 Error HTTPServer::complete_response(int p_client_id, const Ref<HTTPResponse> &p_response) {
 	MutexLock lock(server_lock);
 	if (!clients.has(p_client_id)) {

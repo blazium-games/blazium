@@ -14,6 +14,11 @@
 #include "core/io/json.h"
 #include "core/variant/variant.h"
 
+Mutex &JustAMCPProjectRegistry::mutex() {
+	static Mutex registry_mutex;
+	return registry_mutex;
+}
+
 HashMap<String, JustAMCPProjectRegistry::ToolEntry> &JustAMCPProjectRegistry::tools() {
 	static HashMap<String, ToolEntry> registry;
 	return registry;
@@ -46,18 +51,22 @@ void JustAMCPProjectRegistry::register_tool(const String &p_name, const String &
 	entry.description = p_description;
 	entry.input_schema = p_input_schema;
 	entry.callable = p_callable;
+	MutexLock lock(mutex());
 	tools()[p_name] = entry;
 }
 
 void JustAMCPProjectRegistry::unregister_tool(const String &p_name) {
+	MutexLock lock(mutex());
 	tools().erase(p_name);
 }
 
 bool JustAMCPProjectRegistry::has_tool(const String &p_name) {
+	MutexLock lock(mutex());
 	return tools().has(p_name);
 }
 
 Array JustAMCPProjectRegistry::list_tool_schemas() {
+	MutexLock lock(mutex());
 	Array schemas;
 	for (const KeyValue<String, ToolEntry> &E : tools()) {
 		Dictionary schema;
@@ -79,18 +88,23 @@ Dictionary JustAMCPProjectRegistry::list_tools() {
 
 Dictionary JustAMCPProjectRegistry::call_tool(const String &p_name, const Dictionary &p_args) {
 	Dictionary ret;
-	if (!tools().has(p_name)) {
-		ret["ok"] = false;
-		ret["error"] = "Unknown project tool: " + p_name;
-		return ret;
+	Callable callable;
+	{
+		MutexLock lock(mutex());
+		if (!tools().has(p_name)) {
+			ret["ok"] = false;
+			ret["error"] = "Unknown project tool: " + p_name;
+			return ret;
+		}
+		const ToolEntry &entry = tools()[p_name];
+		if (!entry.callable.is_valid()) {
+			ret["ok"] = false;
+			ret["error"] = "Project tool '" + p_name + "' has no callable.";
+			return ret;
+		}
+		callable = entry.callable;
 	}
-	const ToolEntry &entry = tools()[p_name];
-	if (!entry.callable.is_valid()) {
-		ret["ok"] = false;
-		ret["error"] = "Project tool '" + p_name + "' has no callable.";
-		return ret;
-	}
-	Variant result = entry.callable.call(p_args);
+	Variant result = callable.call(p_args);
 	ret["ok"] = true;
 	ret["result"] = result;
 	return ret;
@@ -110,18 +124,22 @@ void JustAMCPProjectRegistry::register_prompt(const String &p_name, const String
 	entry.name = p_name;
 	entry.description = p_description;
 	entry.callable = p_callable;
+	MutexLock lock(mutex());
 	prompts()[p_name] = entry;
 }
 
 void JustAMCPProjectRegistry::unregister_prompt(const String &p_name) {
+	MutexLock lock(mutex());
 	prompts().erase(p_name);
 }
 
 bool JustAMCPProjectRegistry::has_prompt(const String &p_name) {
+	MutexLock lock(mutex());
 	return prompts().has(p_name);
 }
 
 Array JustAMCPProjectRegistry::list_prompt_schemas() {
+	MutexLock lock(mutex());
 	Array schemas;
 	for (const KeyValue<String, PromptEntry> &E : prompts()) {
 		Dictionary schema;
@@ -134,18 +152,23 @@ Array JustAMCPProjectRegistry::list_prompt_schemas() {
 
 Dictionary JustAMCPProjectRegistry::call_prompt(const String &p_name, const Dictionary &p_args) {
 	Dictionary ret;
-	if (!prompts().has(p_name)) {
-		ret["ok"] = false;
-		ret["error"] = "Unknown project prompt: " + p_name;
-		return ret;
+	Callable callable;
+	{
+		MutexLock lock(mutex());
+		if (!prompts().has(p_name)) {
+			ret["ok"] = false;
+			ret["error"] = "Unknown project prompt: " + p_name;
+			return ret;
+		}
+		const PromptEntry &entry = prompts()[p_name];
+		if (!entry.callable.is_valid()) {
+			ret["ok"] = false;
+			ret["error"] = "Project prompt '" + p_name + "' has no callable.";
+			return ret;
+		}
+		callable = entry.callable;
 	}
-	const PromptEntry &entry = prompts()[p_name];
-	if (!entry.callable.is_valid()) {
-		ret["ok"] = false;
-		ret["error"] = "Project prompt '" + p_name + "' has no callable.";
-		return ret;
-	}
-	Variant result = entry.callable.call(p_args);
+	Variant result = callable.call(p_args);
 	ret["ok"] = true;
 	if (result.get_type() == Variant::DICTIONARY) {
 		Dictionary payload = result;
@@ -174,6 +197,7 @@ Dictionary JustAMCPProjectRegistry::call_prompt(const String &p_name, const Dict
 }
 
 void JustAMCPProjectRegistry::clear() {
+	MutexLock lock(mutex());
 	tools().clear();
 	prompts().clear();
 }
