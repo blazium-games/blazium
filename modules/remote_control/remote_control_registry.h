@@ -50,6 +50,11 @@ class RemoteControlRegistry : public Object {
 	static RemoteControlRegistry *singleton;
 	mutable Mutex mutex;
 	HashMap<String, CommandEntry> commands;
+	ObjectID tree_exit_root_id;
+
+	void _connect_tree_exiting();
+	void _disconnect_tree_exiting();
+	void _on_scene_tree_exiting();
 
 protected:
 	static void _bind_methods();

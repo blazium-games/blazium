@@ -30,6 +30,7 @@
 #include "register_types.h"
 
 #include "justamcp_cli_args.h"
+#include "justamcp_project_registry.h"
 #include "justamcp_project_settings.h"
 #include "justamcp_runtime.h"
 #include "justamcp_server.h"
@@ -417,6 +418,10 @@ void uninitialize_justamcp_module(ModuleInitializationLevel p_level) {
 				memdelete(runtime);
 			}
 		}
+		JustAMCPProjectRegistry::clear();
+#ifdef TOOLS_ENABLED
+		JustAMCPToolSchemaCache::invalidate();
+#endif
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
@@ -429,6 +434,7 @@ void uninitialize_justamcp_module(ModuleInitializationLevel p_level) {
 		if (JustAMCPToolsetRegistry *registry = JustAMCPToolsetRegistry::get_singleton()) {
 			memdelete(registry);
 		}
+		JustAMCPToolSchemaCache::invalidate();
 	}
 #endif
 }

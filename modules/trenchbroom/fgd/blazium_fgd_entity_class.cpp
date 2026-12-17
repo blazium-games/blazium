@@ -30,13 +30,15 @@
 #include "blazium_fgd_entity_class.h"
 
 #include "blazium_fgd_file.h"
+
 #include "core/io/json.h"
 #include "core/object/class_db.h"
 #include "core/string/print_string.h"
-#include "modules/trenchbroom/util/trenchbroom_util.h"
+#include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/material.h"
 #include "scene/resources/texture.h"
-#include "scene/resources/audio/audio_stream.h"
+
+#include "modules/trenchbroom/util/trenchbroom_util.h"
 
 void BlaziumFGDEntityClass::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_prefix", "prefix"), &BlaziumFGDEntityClass::set_prefix);
@@ -89,15 +91,21 @@ String BlaziumFGDEntityClass::build_def_text(BlaziumFGDFile::TargetMapEditor p_t
 	Dictionary meta_props = meta_properties.duplicate();
 
 	if (entity_extension_script.is_valid() && entity_extension_script->can_instantiate()) {
-		Object *ex = ClassDB::instantiate(entity_extension_script->get_instance_base_type());
-		if (ex) {
-			entity_extension_script->instance_create(ex);
-			if (ex->has_method("_trenchbroom_attach_properties")) {
-				ex->call("_trenchbroom_attach_properties", const_cast<BlaziumFGDEntityClass *>(this));
-			} else if (ex->has_method("_func_godot_attach_properties")) {
-				ex->call("_func_godot_attach_properties", const_cast<BlaziumFGDEntityClass *>(this));
+		const StringName base_type = entity_extension_script->get_instance_base_type();
+		if (base_type != StringName() && ClassDB::can_instantiate(base_type)) {
+			Object *ex = ClassDB::instantiate(base_type);
+			if (ex) {
+				Ref<RefCounted> ref_holder = Object::cast_to<RefCounted>(ex);
+				ex->set_script(entity_extension_script);
+				if (ex->has_method("_trenchbroom_attach_properties")) {
+					ex->call("_trenchbroom_attach_properties", const_cast<BlaziumFGDEntityClass *>(this));
+				} else if (ex->has_method("_func_godot_attach_properties")) {
+					ex->call("_func_godot_attach_properties", const_cast<BlaziumFGDEntityClass *>(this));
+				}
+				if (ref_holder.is_null()) {
+					memdelete(ex);
+				}
 			}
-			memdelete(ex);
 		}
 	}
 

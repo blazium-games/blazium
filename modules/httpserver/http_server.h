@@ -133,6 +133,7 @@ public:
 	void register_route(const String &p_method, const String &p_path, const Callable &p_callback);
 	void unregister_route(const String &p_method, const String &p_path);
 	void clear_routes();
+	int get_route_count() const;
 
 	// Static file serving
 	void set_static_directory(const String &p_path);
