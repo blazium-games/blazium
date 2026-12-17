@@ -2125,17 +2125,30 @@ void Control::grow_to_desired_size() {
 	if (!is_inside_tree()) {
 		return;
 	}
+	if (!is_set_as_top_level() && Object::cast_to<Container>(get_parent_control())) {
+		return;
+	}
 
 	Size2 desired_size = get_bound_desired_size();
 	if (desired_size <= get_combined_minimum_size()) {
 		return;
 	}
 
+	Size2 current_size = get_size();
 	if (data.expanded_by_desired_size) {
-		set_size(desired_size);
+		Size2 target_size = desired_size;
+		if (!Math::is_equal_approx(data.anchor[SIDE_LEFT], data.anchor[SIDE_RIGHT])) {
+			target_size.x = MAX(target_size.x, current_size.x);
+		}
+		if (!Math::is_equal_approx(data.anchor[SIDE_TOP], data.anchor[SIDE_BOTTOM])) {
+			target_size.y = MAX(target_size.y, current_size.y);
+		}
+		if (!target_size.is_equal_approx(current_size)) {
+			set_size(target_size);
+		}
 		data.expanded_by_desired_size = true;
-	} else if (desired_size.x > get_size().x || desired_size.y > get_size().y) {
-		set_size(desired_size);
+	} else if (desired_size.x > current_size.x || desired_size.y > current_size.y) {
+		set_size(desired_size.max(current_size));
 		data.expanded_by_desired_size = true;
 	}
 }
