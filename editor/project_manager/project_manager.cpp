@@ -771,7 +771,7 @@ void ProjectManager::_convert_godot_to_blazium_confirmed() {
 	if (!pending_blazium_convert_dir.is_empty()) {
 		Error err = ProjectSettings::convert_godot_project_to_blazium_in_dir(pending_blazium_convert_dir, true);
 		if (err != OK) {
-			show_warning(vformat(TTR("Failed to convert project.godot to project.blazium (error %d). Opening as project.godot."), (int)err));
+			_show_error(vformat(TTR("Failed to convert project.godot to project.blazium (error %d). Opening as project.godot."), (int)err));
 		}
 		pending_blazium_convert_dir = String();
 	}
