@@ -265,12 +265,227 @@ void EditorJSONSyntaxHighlighter::_update_cache() {
 	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
 	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
 
+	const Color keyword_color = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	highlighter->add_keyword_color("true", keyword_color);
+	highlighter->add_keyword_color("false", keyword_color);
+	highlighter->add_keyword_color("null", keyword_color);
+
 	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
 	highlighter->add_color_region("\"", "\"", string_color);
+
+	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region("//", "", comment_color, true);
+	highlighter->add_color_region("/*", "*/", comment_color, false);
 }
 
 Ref<EditorSyntaxHighlighter> EditorJSONSyntaxHighlighter::_create() const {
 	Ref<EditorJSONSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorYAMLSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color keyword_color = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	for (const char *kw : { "true", "false", "null", "yes", "no", "on", "off" }) {
+		highlighter->add_keyword_color(kw, keyword_color);
+	}
+
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("\"", "\"", string_color);
+	highlighter->add_color_region("'", "'", string_color);
+
+	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region("#", "", comment_color, true);
+}
+
+Ref<EditorSyntaxHighlighter> EditorYAMLSyntaxHighlighter::_create() const {
+	Ref<EditorYAMLSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorConfigSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color keyword_color = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	for (const char *kw : { "true", "false", "null", "PackedStringArray", "Vector2", "Vector3", "Color" }) {
+		highlighter->add_keyword_color(kw, keyword_color);
+	}
+
+	const Color section_color = EDITOR_GET("text_editor/theme/highlighting/control_flow_keyword_color");
+	highlighter->add_color_region("[", "]", section_color, true);
+
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("\"", "\"", string_color);
+	highlighter->add_color_region("'", "'", string_color);
+
+	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region(";", "", comment_color, true);
+	highlighter->add_color_region("#", "", comment_color, true);
+}
+
+Ref<EditorSyntaxHighlighter> EditorConfigSyntaxHighlighter::_create() const {
+	Ref<EditorConfigSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorXMLSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("\"", "\"", string_color);
+	highlighter->add_color_region("'", "'", string_color);
+
+	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region("<!--", "-->", comment_color, false);
+
+	const Color directive_color = EDITOR_GET("text_editor/theme/highlighting/control_flow_keyword_color");
+	highlighter->add_color_region("<?", "?>", directive_color, false);
+	highlighter->add_color_region("<!", ">", directive_color, false);
+}
+
+Ref<EditorSyntaxHighlighter> EditorXMLSyntaxHighlighter::_create() const {
+	Ref<EditorXMLSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorEnvSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color keyword_color = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	for (const char *kw : { "export", "true", "false" }) {
+		highlighter->add_keyword_color(kw, keyword_color);
+	}
+
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("\"", "\"", string_color);
+	highlighter->add_color_region("'", "'", string_color);
+
+	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region("#", "", comment_color, true);
+}
+
+Ref<EditorSyntaxHighlighter> EditorEnvSyntaxHighlighter::_create() const {
+	Ref<EditorEnvSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorFGDSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color keyword_color = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	for (const char *kw : { "SolidClass", "PointClass", "BaseClass", "NPCClass", "KeyFrameClass", "MoveClass", "FilterClass", "include", "mapsize", "MaterialExclusion", "AutoVisGroup" }) {
+		highlighter->add_keyword_color(kw, keyword_color);
+	}
+
+	const Color type_color = EDITOR_GET("text_editor/theme/highlighting/base_type_color");
+	for (const char *ty : { "integer", "float", "string", "choices", "flags", "color255", "color1", "studio", "sprite", "sound", "target_source", "target_destination", "vector", "angle", "base", "size", "color", "iconsprite", "model" }) {
+		highlighter->add_keyword_color(ty, type_color);
+	}
+
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("\"", "\"", string_color);
+
+	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region("//", "", comment_color, true);
+}
+
+Ref<EditorSyntaxHighlighter> EditorFGDSyntaxHighlighter::_create() const {
+	Ref<EditorFGDSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorDelimitedTextSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("\"", "\"", string_color);
+}
+
+Ref<EditorSyntaxHighlighter> EditorDelimitedTextSyntaxHighlighter::_create() const {
+	Ref<EditorDelimitedTextSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorMarkdownSyntaxHighlighter::_update_cache() {
+	highlighter->set_text_edit(text_edit);
+	highlighter->clear_keyword_colors();
+	highlighter->clear_member_keyword_colors();
+	highlighter->clear_color_regions();
+
+	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+
+	const Color heading_color = EDITOR_GET("text_editor/theme/highlighting/control_flow_keyword_color");
+	highlighter->add_color_region("#", "", heading_color, true);
+
+	const Color code_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	highlighter->add_color_region("```", "```", code_color, false);
+	highlighter->add_color_region("`", "`", code_color, true);
+
+	const Color quote_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
+	highlighter->add_color_region(">", "", quote_color, true);
+}
+
+Ref<EditorSyntaxHighlighter> EditorMarkdownSyntaxHighlighter::_create() const {
+	Ref<EditorMarkdownSyntaxHighlighter> syntax_highlighter;
 	syntax_highlighter.instantiate();
 	return syntax_highlighter;
 }
@@ -2616,7 +2831,9 @@ bool ScriptEditor::edit(const Ref<Resource> &p_resource, int p_line, int p_col, 
 			continue;
 		}
 
-		if (languages.has(p_resource->get_path().get_extension())) {
+		const String res_ext = p_resource->get_path().get_extension().to_lower();
+		const String res_file = p_resource->get_path().get_file().to_lower();
+		if (languages.has(res_ext) || ((res_file == ".env" || res_file.begins_with(".env.")) && languages.has("env"))) {
 			se->set_syntax_highlighter(highlighter);
 			highlighter_set = true;
 		}
@@ -4497,6 +4714,34 @@ ScriptEditor::ScriptEditor(WindowWrapper *p_wrapper) {
 	Ref<EditorJSONSyntaxHighlighter> json_syntax_highlighter;
 	json_syntax_highlighter.instantiate();
 	register_syntax_highlighter(json_syntax_highlighter);
+
+	Ref<EditorYAMLSyntaxHighlighter> yaml_syntax_highlighter;
+	yaml_syntax_highlighter.instantiate();
+	register_syntax_highlighter(yaml_syntax_highlighter);
+
+	Ref<EditorConfigSyntaxHighlighter> config_syntax_highlighter;
+	config_syntax_highlighter.instantiate();
+	register_syntax_highlighter(config_syntax_highlighter);
+
+	Ref<EditorXMLSyntaxHighlighter> xml_syntax_highlighter;
+	xml_syntax_highlighter.instantiate();
+	register_syntax_highlighter(xml_syntax_highlighter);
+
+	Ref<EditorEnvSyntaxHighlighter> env_syntax_highlighter;
+	env_syntax_highlighter.instantiate();
+	register_syntax_highlighter(env_syntax_highlighter);
+
+	Ref<EditorFGDSyntaxHighlighter> fgd_syntax_highlighter;
+	fgd_syntax_highlighter.instantiate();
+	register_syntax_highlighter(fgd_syntax_highlighter);
+
+	Ref<EditorDelimitedTextSyntaxHighlighter> delimited_syntax_highlighter;
+	delimited_syntax_highlighter.instantiate();
+	register_syntax_highlighter(delimited_syntax_highlighter);
+
+	Ref<EditorMarkdownSyntaxHighlighter> markdown_syntax_highlighter;
+	markdown_syntax_highlighter.instantiate();
+	register_syntax_highlighter(markdown_syntax_highlighter);
 
 	_update_online_doc();
 }

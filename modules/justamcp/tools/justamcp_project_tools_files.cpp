@@ -35,6 +35,7 @@
 #include "justamcp_project_tools.h"
 #include "justamcp_scene_file_io.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #ifdef TOOLS_ENABLED
@@ -281,6 +282,9 @@ Dictionary JustAMCPProjectTools::delete_file(const Dictionary &p_args) {
 	Dictionary err = _sandbox_path(p_args.get("file_path", p_args.get("path", "")), path);
 	if (!err.is_empty()) {
 		return err;
+	}
+	if (ProjectSettings::is_project_settings_file(path) || path == "res://export_presets.cfg") {
+		return MCP_ERROR(-32000, "Refusing to delete protected project path: " + path);
 	}
 	Ref<DirAccess> dir = DirAccess::create_for_path(path.get_base_dir());
 	if (dir.is_null() || dir->remove(path) != OK) {

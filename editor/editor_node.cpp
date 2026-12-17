@@ -747,7 +747,23 @@ void EditorNode::_notification(int p_what) {
 
 			// Save the project after opening to mark it as last modified, except in headless mode.
 			if (DisplayServer::get_singleton()->window_can_draw()) {
-				ProjectSettings::get_singleton()->save();
+				const bool is_godot_project = ProjectSettings::get_singleton()->get_project_settings_text_file() == ProjectSettings::PROJECT_FILE_GODOT;
+				const bool skip_convert_prompt = EditorSettings::get_singleton()->get_project_metadata("blazium", "skip_godot_conversion_prompt", false);
+				if (is_godot_project && !skip_convert_prompt) {
+					if (!convert_to_blazium_dialog) {
+						convert_to_blazium_dialog = memnew(ConfirmationDialog);
+						convert_to_blazium_dialog->set_title(TTR("Convert to Blazium Project?"));
+						convert_to_blazium_dialog->set_autowrap(true);
+						convert_to_blazium_dialog->set_ok_button_text(TTR("Convert to Blazium Project"));
+						convert_to_blazium_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_convert_project_to_blazium_confirmed));
+						convert_to_blazium_dialog->add_button(TTR("Keep as Godot Project"), false)->connect(SceneStringName(pressed), callable_mp(this, &EditorNode::_convert_project_to_blazium_declined));
+						gui_base->add_child(convert_to_blazium_dialog);
+					}
+					convert_to_blazium_dialog->set_text(vformat(TTR("This project currently uses Godot's project file (\"%s\").\n\nWould you like to convert it to a Blazium project (\"%s\") configured for Blazium %s?\n\nA backup will be saved as \"%s.bak\"."), ProjectSettings::PROJECT_FILE_GODOT, ProjectSettings::PROJECT_FILE_BLAZIUM, VERSION_NUMBER, ProjectSettings::PROJECT_FILE_GODOT));
+					convert_to_blazium_dialog->popup_centered(Size2i(460 * EDSCALE, 0));
+				} else {
+					ProjectSettings::get_singleton()->save();
+				}
 			}
 
 			_titlebar_resized();
@@ -1502,17 +1518,39 @@ void EditorNode::_open_command_palette() {
 	command_palette->open_popup();
 }
 
+void EditorNode::_convert_project_to_blazium_confirmed() {
+	Error err = ProjectSettings::get_singleton()->convert_to_blazium_project(true);
+	if (err != OK) {
+		show_warning(vformat(TTR("Failed to convert project to %s (error %d)."), ProjectSettings::PROJECT_FILE_BLAZIUM, err));
+		return;
+	}
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->scan_changes();
+	}
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("Converted project to %s (backup saved as %s.bak)."), ProjectSettings::PROJECT_FILE_BLAZIUM, ProjectSettings::PROJECT_FILE_GODOT), EditorToaster::SEVERITY_INFO);
+}
+
+void EditorNode::_convert_project_to_blazium_declined() {
+	if (convert_to_blazium_dialog) {
+		convert_to_blazium_dialog->hide();
+	}
+	EditorSettings::get_singleton()->set_project_metadata("blazium", "skip_godot_conversion_prompt", true);
+	ProjectSettings::get_singleton()->save();
+}
+
 Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_deps) {
 	dependency_errors.clear();
 
 	Error err;
 
 	Ref<Resource> res;
+	const String ext = p_resource.get_extension().to_lower();
+	const String file_lower = p_resource.get_file().to_lower();
 	if (ResourceLoader::exists(p_resource, "")) {
 		res = ResourceLoader::load(p_resource, "", ResourceFormatLoader::CACHE_MODE_REUSE, &err);
-	} else if (textfile_extensions.has(p_resource.get_extension())) {
+	} else if (textfile_extensions.has(ext) || file_lower == ".env" || file_lower.begins_with(".env.")) {
 		res = ScriptEditor::get_singleton()->open_file(p_resource);
-	} else if (other_file_extensions.has(p_resource.get_extension())) {
+	} else if (other_file_extensions.has(ext)) {
 		OS::get_singleton()->shell_open(ProjectSettings::get_singleton()->globalize_path(p_resource));
 		return OK;
 	}

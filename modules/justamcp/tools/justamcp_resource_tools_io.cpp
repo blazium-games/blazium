@@ -209,7 +209,7 @@ void JustAMCPResourceTools::_list_resources_recursive(const String &p_path, cons
 			_list_resources_recursive(full_path, p_type_filter, r_results, p_max_results);
 		} else {
 			String ext = file_name.get_extension().to_lower();
-			if (ext == "tres" || ext == "res" || ext == "tscn" || ext == "material" || ext == "mesh") {
+			if (ext == "tres" || ext == "res" || ext == "tscn" || ext == "material" || ext == "mesh" || ext == "json" || ext == "jsonc" || ext == "jsonl" || ext == "sqlite" || ext == "sqlite3" || ext == "db" || ext == "gif" || ext == "tmx" || ext == "tmj" || ext == "world" || ext == "tsx" || ext == "tsj" || ext == "map" || ext == "vmf" || ext == "wad" || ext == "wal" || ext == "lmp" || ext == "csv" || ext == "tsv" || ext == "psv") {
 				Dictionary item;
 				item["path"] = full_path;
 				item["extension"] = ext;

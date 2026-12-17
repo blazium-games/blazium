@@ -34,6 +34,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/script_language.h"
@@ -216,8 +217,9 @@ Dictionary JustAMCPScriptTools::_validate_script(const Dictionary &p_params) {
 	}
 	String path = p_params["path"];
 
-	if (!(path.ends_with(".gd") || path.ends_with(".cs") || path.ends_with(".luau"))) {
-		return MCP_INVALID_PARAMS("validate_script expects a script path (.gd/.cs/.luau), got: " + path);
+	const String ext = path.get_extension().to_lower();
+	if (!(ext == "gd" || ext == "cs" || ext == "luau" || ext == "lua" || ext == "json" || ext == "jsonc" || ext == "jsonl")) {
+		return MCP_INVALID_PARAMS("validate_script expects a script or JSON path (.gd/.cs/.luau/.lua/.json/.jsonc/.jsonl), got: " + path);
 	}
 
 	if (!FileAccess::exists(path)) {
@@ -237,7 +239,129 @@ Dictionary JustAMCPScriptTools::_validate_script(const Dictionary &p_params) {
 	String source_code = file->get_as_text();
 	file->close();
 
-	if (path.get_extension().to_lower() == "cs") {
+	if (ext == "json" || ext == "jsonc" || ext == "jsonl") {
+		Dictionary res;
+		res["path"] = path;
+		res["compiler"] = "json";
+		if (ext == "jsonl") {
+			PackedStringArray lines = source_code.split("\n");
+			for (int i = 0; i < lines.size(); i++) {
+				String line = lines[i].strip_edges();
+				if (line.is_empty()) {
+					continue;
+				}
+				Ref<JSON> json;
+				json.instantiate();
+				if (json->parse(line, false) != OK) {
+					res["valid"] = false;
+					res["error_line"] = i + 1;
+					res["message"] = json->get_error_message();
+					return MCP_SUCCESS(res);
+				}
+			}
+			res["valid"] = true;
+			res["message"] = "JSONL parses successfully";
+			return MCP_SUCCESS(res);
+		}
+		Ref<JSON> json;
+		json.instantiate();
+		String text_to_parse = source_code;
+		if (ext == "jsonc") {
+			String stripped;
+			bool in_str = false;
+			bool esc = false;
+			bool in_lc = false;
+			bool in_bc = false;
+			for (int i = 0; i < source_code.length(); i++) {
+				char32_t c = source_code[i];
+				char32_t n = (i + 1 < source_code.length()) ? source_code[i + 1] : 0;
+				if (in_lc) {
+					if (c == '\n') {
+						in_lc = false;
+						stripped += c;
+					}
+					continue;
+				}
+				if (in_bc) {
+					if (c == '*' && n == '/') {
+						in_bc = false;
+						i++;
+					} else if (c == '\n') {
+						stripped += c;
+					}
+					continue;
+				}
+				if (in_str) {
+					stripped += c;
+					if (esc) {
+						esc = false;
+					} else if (c == '\\') {
+						esc = true;
+					} else if (c == '"') {
+						in_str = false;
+					}
+					continue;
+				}
+				if (c == '"') {
+					in_str = true;
+					stripped += c;
+				} else if (c == '/' && n == '/') {
+					in_lc = true;
+					i++;
+				} else if (c == '/' && n == '*') {
+					in_bc = true;
+					i++;
+				} else {
+					stripped += c;
+				}
+			}
+			text_to_parse = stripped;
+		}
+		if (json->parse(text_to_parse, false) == OK) {
+			res["valid"] = true;
+			res["message"] = "JSON parses successfully";
+		} else {
+			res["valid"] = false;
+			res["error_line"] = json->get_error_line();
+			res["message"] = json->get_error_message();
+		}
+		return MCP_SUCCESS(res);
+	}
+
+	if (ext == "luau" || ext == "lua") {
+		Dictionary res;
+		res["path"] = path;
+		if (!ClassDB::class_exists("LuauScript")) {
+			res["valid"] = false;
+			res["compiler"] = "unavailable";
+			res["message"] = "The Luau compiler is not in this build.";
+			return MCP_SUCCESS(res);
+		}
+		Object *luau = ClassDB::instantiate("LuauScript");
+		Ref<Script> luau_script = Object::cast_to<Script>(luau);
+		if (luau_script.is_null()) {
+			if (luau) {
+				memdelete(luau);
+			}
+			res["valid"] = false;
+			res["compiler"] = "unavailable";
+			res["message"] = "The Luau compiler is not in this build.";
+			return MCP_SUCCESS(res);
+		}
+		luau_script->set_source_code(source_code);
+		const Error luau_err = luau_script->reload();
+		res["compiler"] = "luau";
+		res["valid"] = luau_err == OK;
+		if (luau_err == OK) {
+			res["message"] = "Script compiles successfully";
+		} else {
+			res["error_code"] = luau_err;
+			res["message"] = "Luau compilation failed.";
+		}
+		return MCP_SUCCESS(res);
+	}
+
+	if (ext == "cs") {
 		Dictionary res;
 		res["path"] = path;
 		if (!ClassDB::class_exists("CSharpScript")) {

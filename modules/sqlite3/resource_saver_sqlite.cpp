@@ -45,6 +45,8 @@ Error ResourceFormatSaverSQLite::save(const Ref<Resource> &p_resource, const Str
 void ResourceFormatSaverSQLite::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
 	if (Object::cast_to<SQLiteDatabase>(p_resource.ptr())) {
 		p_extensions->push_back("sqlite");
+		p_extensions->push_back("sqlite3");
+		p_extensions->push_back("db");
 	}
 }
 

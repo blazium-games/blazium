@@ -159,6 +159,8 @@ public:
 	static String get_project_settings_file_name(const String &p_dir, bool p_warn_if_both = true);
 	static bool is_project_settings_file(const String &p_path);
 	static bool project_settings_exists(const String &p_dir);
+	static Error convert_godot_project_to_blazium_in_dir(const String &p_dir, bool p_keep_backup = true);
+	Error convert_to_blazium_project(bool p_keep_backup = true);
 
 	void set_setting(const String &p_setting, const Variant &p_value);
 	Variant get_setting(const String &p_setting, const Variant &p_default_value = Variant()) const;

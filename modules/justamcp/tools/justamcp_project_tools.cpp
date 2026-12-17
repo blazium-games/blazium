@@ -265,8 +265,11 @@ void JustAMCPProjectTools::_collect_scripts(const String &p_path, Array &r_resul
 				continue;
 			}
 			_collect_scripts(full_path, r_results, p_include_addons, p_max_results);
-		} else if (name.ends_with(".gd")) {
-			r_results.push_back(full_path);
+		} else {
+			const String ext = name.get_extension().to_lower();
+			if (ext == "gd" || ext == "cs" || ext == "luau" || ext == "lua") {
+				r_results.push_back(full_path);
+			}
 		}
 		name = dir->get_next();
 	}

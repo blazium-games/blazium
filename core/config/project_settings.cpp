@@ -99,6 +99,91 @@ bool ProjectSettings::project_settings_exists(const String &p_dir) {
 	return !get_project_settings_file_name(p_dir, false).is_empty();
 }
 
+static void _ensure_blazium_gitignore_entry(const String &p_dir) {
+	const String gitignore_path = p_dir.path_join(".gitignore");
+	if (!FileAccess::exists(gitignore_path)) {
+		return;
+	}
+	Error err = OK;
+	String content = FileAccess::get_file_as_string(gitignore_path, &err);
+	if (err != OK) {
+		return;
+	}
+	if (content.contains(".blazium/") || content.contains(".blazium\n") || content.ends_with(".blazium")) {
+		return;
+	}
+	Ref<FileAccess> f = FileAccess::open(gitignore_path, FileAccess::WRITE);
+	if (f.is_null()) {
+		return;
+	}
+	if (!content.is_empty() && !content.ends_with("\n")) {
+		content += "\n";
+	}
+	content += "# Blazium module metadata\n.blazium/\n";
+	f->store_string(content);
+}
+
+Error ProjectSettings::convert_godot_project_to_blazium_in_dir(const String &p_dir, bool p_keep_backup) {
+	const String godot_path = p_dir.path_join(PROJECT_FILE_GODOT);
+	const String blazium_path = p_dir.path_join(PROJECT_FILE_BLAZIUM);
+	ERR_FAIL_COND_V_MSG(!FileAccess::exists(godot_path), ERR_FILE_NOT_FOUND, vformat("Cannot convert project: '%s' does not exist.", godot_path));
+	if (FileAccess::exists(blazium_path)) {
+		return ERR_ALREADY_EXISTS;
+	}
+
+	Error err = OK;
+	String contents = FileAccess::get_file_as_string(godot_path, &err);
+	ERR_FAIL_COND_V(err != OK, err);
+
+	Ref<FileAccess> out = FileAccess::open(blazium_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V(err != OK || out.is_null(), err != OK ? err : ERR_CANT_CREATE);
+	out->store_string(contents);
+	out->close();
+
+	if (p_keep_backup) {
+		const String backup_path = p_dir.path_join(String(PROJECT_FILE_GODOT) + ".bak");
+		if (FileAccess::exists(backup_path)) {
+			DirAccess::remove_absolute(backup_path);
+		}
+		DirAccess::rename_absolute(godot_path, backup_path);
+	} else {
+		DirAccess::remove_absolute(godot_path);
+	}
+
+	_ensure_blazium_gitignore_entry(p_dir);
+	return OK;
+}
+
+Error ProjectSettings::convert_to_blazium_project(bool p_keep_backup) {
+	ERR_FAIL_COND_V(resource_path.is_empty(), ERR_UNCONFIGURED);
+	const String godot_path = resource_path.path_join(PROJECT_FILE_GODOT);
+	const String blazium_path = resource_path.path_join(PROJECT_FILE_BLAZIUM);
+	if (project_settings_text_file == PROJECT_FILE_BLAZIUM && FileAccess::exists(blazium_path)) {
+		return OK;
+	}
+	ERR_FAIL_COND_V(!FileAccess::exists(godot_path), ERR_FILE_NOT_FOUND);
+
+	project_settings_text_file = PROJECT_FILE_BLAZIUM;
+	Error err = save();
+	if (err != OK) {
+		project_settings_text_file = PROJECT_FILE_GODOT;
+		return err;
+	}
+
+	if (p_keep_backup) {
+		const String backup_path = resource_path.path_join(String(PROJECT_FILE_GODOT) + ".bak");
+		if (FileAccess::exists(backup_path)) {
+			DirAccess::remove_absolute(backup_path);
+		}
+		DirAccess::rename_absolute(godot_path, backup_path);
+	} else {
+		DirAccess::remove_absolute(godot_path);
+	}
+
+	_ensure_blazium_gitignore_entry(resource_path);
+	return OK;
+}
+
 String ProjectSettings::get_project_settings_path() const {
 	return resource_path.path_join(project_settings_text_file);
 }
