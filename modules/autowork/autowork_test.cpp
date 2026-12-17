@@ -113,6 +113,7 @@ void AutoworkTest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("wait_until", "callable", "max_wait", "message"), &AutoworkTest::wait_until, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("wait_while", "callable", "max_wait", "message"), &AutoworkTest::wait_while, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("wait_for_signal", "signal", "max_wait", "message"), &AutoworkTest::wait_for_signal, DEFVAL(""));
+	ClassDB::bind_vararg_method(METHOD_FLAGS_DEFAULT, "_signal_callback", &AutoworkTest::_signal_callback, MethodInfo("_signal_callback"));
 
 	ClassDB::bind_method(D_METHOD("get_call_count", "object", "method", "args"), &AutoworkTest::get_call_count, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("get_call_parameters", "object", "method", "index"), &AutoworkTest::get_call_parameters, DEFVAL(-1));
@@ -1290,7 +1291,7 @@ Signal AutoworkTest::wait_for_signal(const Signal &p_signal, double p_max_wait, 
 	_signal = p_signal;
 	_time_left = p_max_wait;
 
-	_signal.connect(callable_mp(this, &AutoworkTest::_signal_callback), CONNECT_ONE_SHOT);
+	_signal.connect(Callable(this, "_signal_callback"), CONNECT_ONE_SHOT);
 
 	Callable check_signal_timeout = callable_mp(this, &AutoworkTest::_check_signal_timeout);
 	if (!tree->is_connected("physics_frame", check_signal_timeout)) {
