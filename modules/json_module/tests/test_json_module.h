@@ -29,8 +29,9 @@
 
 #pragma once
 
-#include "modules/json_module/json_file.h"
 #include "tests/test_macros.h"
+
+#include "modules/json_module/json_file.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/script/syntax_highlighters.h"

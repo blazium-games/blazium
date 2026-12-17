@@ -29,9 +29,10 @@
 
 #include "register_types.h"
 
+#include "json_file.h"
+
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "json_file.h"
 
 static Ref<ResourceFormatLoaderJSONExtended> resource_loader_json_ext;
 static Ref<ResourceFormatSaverJSONExtended> resource_saver_json_ext;

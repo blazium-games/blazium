@@ -32,7 +32,6 @@
 #include "blazium_games.h"
 
 #include "blazium_games_connect.h"
-
 #include "blazium_games_web.h"
 
 #define BLAZIUM_API_STATIC
