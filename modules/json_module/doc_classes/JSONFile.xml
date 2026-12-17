@@ -12,7 +12,7 @@
 		<method name="format_text" qualifiers="static">
 			<return type="String" />
 			<param index="0" name="text" type="String" />
-			<param index="1" name="indent" type="String" default="&quot;\t&quot;" />
+			<param index="1" name="indent" type="String" default="&quot;	&quot;" />
 			<param index="2" name="sort_keys" type="bool" default="false" />
 			<param index="3" name="allow_comments" type="bool" default="false" />
 			<description>
@@ -79,7 +79,7 @@
 		<method name="save_file" qualifiers="const">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="indent" type="String" default="&quot;\t&quot;" />
+			<param index="1" name="indent" type="String" default="&quot;	&quot;" />
 			<param index="2" name="sort_keys" type="bool" default="false" />
 			<description>
 				Serializes [member data] and writes it to [param path]. Writes one compact JSON object per line when [param path] ends with `.jsonl`.
