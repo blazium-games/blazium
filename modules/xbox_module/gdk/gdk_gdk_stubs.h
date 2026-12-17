@@ -41,6 +41,9 @@ typedef long HRESULT;
 #ifndef E_NOTIMPL
 #define E_NOTIMPL ((HRESULT)0x80004001L)
 #endif
+#ifndef CALLBACK
+#define CALLBACK
+#endif
 
 #ifdef _WIN32
 #undef min

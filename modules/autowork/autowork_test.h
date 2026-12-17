@@ -80,18 +80,22 @@ class AutoworkTest : public Node {
 		ERR_FAIL_NULL_MSG(tree, "SceneTree is invalid, this is a bug.");
 		_time_left -= tree->get_physics_process_time();
 		if (_time_left < 0.0) {
-			_signal.disconnect(callable_mp(this, &AutoworkTest::_signal_callback));
+			Callable cb = Callable(this, "_signal_callback");
+			if (_signal.is_connected(cb)) {
+				_signal.disconnect(cb);
+			}
 			_signal = Signal();
 			_time_left = 0.0;
 			emit_signal("timeout", false);
 		}
 	}
 
-	template <typename... VarArgs>
-	void _signal_callback(VarArgs... p_args) {
+	Variant _signal_callback(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
+		r_error.error = Callable::CallError::CALL_OK;
 		_signal = Signal();
 		_time_left = 0.0;
 		emit_signal("timeout", true);
+		return Variant();
 	}
 
 	Signal _emit_deferred(const String &p_signal_name) {

@@ -33,6 +33,8 @@
 #include "core/error/error_list.h"
 #include "core/io/ip_address.h"
 
+struct _ENetPeer;
+
 /// Abstract ENet interface for UDP/DTLS/custom backends.
 /// Intentionally does not include enet.h (Winsock) so module code can include this
 /// without breaking Object/ConnectFlags.
@@ -46,6 +48,8 @@ public:
 	virtual void close() = 0;
 	virtual void set_refuse_new_connections(bool p_enable) {} /* Only used by dtls server */
 	virtual bool can_upgrade() { return false; } /* Only true in ENetUDP */
+	virtual void disconnect_peer(struct _ENetPeer *p_peer) {}
+	virtual void bind_peer(struct _ENetPeer *p_peer) {}
 	virtual ~ENetGodotSocket() {}
 };
 
