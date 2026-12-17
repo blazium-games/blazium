@@ -173,23 +173,26 @@ void JustAMCPScriptTools::_find_scripts(const String &p_path, bool p_recursive, 
 			if (p_recursive) {
 				_find_scripts(full_path, p_recursive, r_scripts, p_max_results);
 			}
-		} else if (file_name.get_extension() == "gd" || file_name.get_extension() == "cs" || file_name.get_extension() == "gdshader") {
-			Dictionary info;
-			info["path"] = full_path;
-			info["type"] = file_name.get_extension();
+		} else {
+			const String ext = file_name.get_extension().to_lower();
+			if (ext == "gd" || ext == "cs" || ext == "gdshader" || ext == "luau" || ext == "lua" || ext == "luauc") {
+				Dictionary info;
+				info["path"] = full_path;
+				info["type"] = ext;
 
-			Ref<FileAccess> file = FileAccess::open(full_path, FileAccess::READ);
-			if (file.is_valid()) {
-				info["size"] = file->get_length();
-				String first_line = file->get_line().strip_edges();
-				if (first_line.begins_with("class_name ")) {
-					info["class_name"] = first_line.substr(11).strip_edges();
-				} else if (first_line.begins_with("extends ")) {
-					info["extends"] = first_line.substr(8).strip_edges();
+				Ref<FileAccess> file = FileAccess::open(full_path, FileAccess::READ);
+				if (file.is_valid()) {
+					info["size"] = file->get_length();
+					String first_line = file->get_line().strip_edges();
+					if (first_line.begins_with("class_name ")) {
+						info["class_name"] = first_line.substr(11).strip_edges();
+					} else if (first_line.begins_with("extends ")) {
+						info["extends"] = first_line.substr(8).strip_edges();
+					}
+					file->close();
 				}
-				file->close();
+				r_scripts.push_back(info);
 			}
-			r_scripts.push_back(info);
 		}
 		file_name = dir->get_next();
 	}
@@ -239,16 +242,28 @@ Dictionary JustAMCPScriptTools::_create_script(const Dictionary &p_params) {
 	String class_name_str = p_params.has("class_name") ? String(p_params["class_name"]) : "";
 
 	if (content.is_empty()) {
+		const String ext = path.get_extension().to_lower();
 		Vector<String> lines;
-		if (!class_name_str.is_empty()) {
-			lines.push_back("class_name " + class_name_str);
+		if (ext == "luau" || ext == "lua") {
+			lines.push_back("--!strict");
+			lines.push_back("local M = {}");
+			lines.push_back("");
+			lines.push_back("function M._ready(self)");
+			lines.push_back("end");
+			lines.push_back("");
+			lines.push_back("return M");
+			lines.push_back("");
+		} else {
+			if (!class_name_str.is_empty()) {
+				lines.push_back("class_name " + class_name_str);
+			}
+			lines.push_back("extends " + base_class);
+			lines.push_back("");
+			lines.push_back("");
+			lines.push_back("func _ready() -> void:");
+			lines.push_back("\tpass");
+			lines.push_back("");
 		}
-		lines.push_back("extends " + base_class);
-		lines.push_back("");
-		lines.push_back("");
-		lines.push_back("func _ready() -> void:");
-		lines.push_back("\tpass");
-		lines.push_back("");
 		content = String("\n").join(lines);
 	}
 
@@ -386,8 +401,8 @@ Dictionary JustAMCPScriptTools::_delete_script(const Dictionary &p_params) {
 	}
 	String path = p_params["path"];
 	const String ext = path.get_extension().to_lower();
-	if (ext != "gd" && ext != "cs") {
-		return MCP_INVALID_PARAMS("delete_script path must be a script file (.gd, .cs)");
+	if (ext != "gd" && ext != "cs" && ext != "luau" && ext != "lua") {
+		return MCP_INVALID_PARAMS("delete_script path must be a script file (.gd, .cs, .luau, .lua)");
 	}
 	const String main_scene = ProjectSettings::get_singleton() ? String(ProjectSettings::get_singleton()->get_setting("application/run/main_scene", "")) : String();
 	if (ProjectSettings::is_project_settings_file(path) || path == "res://export_presets.cfg" || path == "res://main.gd" || path == "res://main.tscn" || (!main_scene.is_empty() && (path == main_scene || path == main_scene.get_basename() + ".gd"))) {

@@ -1414,18 +1414,48 @@ Dictionary JustAMCPEditorTools::execute_tool(const String &p_tool_name, const Di
 	}
 	if (p_tool_name == "open_in_blazium") {
 		const String path = p_args.get("path", p_args.get("file_path", ""));
+		const int line = int(p_args.get("line", -1));
 		Dictionary open_args;
 		open_args["path"] = path;
-		open_args["line"] = p_args.get("line", -1);
-		if (path.ends_with(".tscn") || path.ends_with(".scn")) {
+		open_args["line"] = line;
+		const String ext = path.get_extension().to_lower();
+		if (ext == "tscn" || ext == "scn") {
 			return editor_open_scene(open_args);
 		}
 		Dictionary open_result;
+		if (!EditorInterface::get_singleton()) {
+			open_result["ok"] = false;
+			open_result["error"] = "EditorInterface unavailable.";
+			return open_result;
+		}
+		if (ext == "gd" || ext == "cs" || ext == "luau" || ext == "lua" || ext == "gdshader" || ext == "gdshaderinc") {
+			Ref<Script> script = ResourceLoader::load(path);
+			if (script.is_valid()) {
+				EditorInterface::get_singleton()->edit_script(script, line > 0 ? line : -1);
+				open_result["ok"] = true;
+				open_result["path"] = path;
+				open_result["editor"] = "script_editor";
+				open_result["message"] = "Script opened in the Script Editor.";
+				return open_result;
+			}
+		}
+		const String file_lower = path.get_file().to_lower();
+		const bool is_text_or_json = ext == "json" || ext == "jsonc" || ext == "jsonl" || ext == "yml" || ext == "yaml" || ext == "toml" || ext == "xml" || ext == "ini" || ext == "cfg" || ext == "blazium" || ext == "godot" || ext == "env" || ext == "fgd" || ext == "csv" || ext == "tsv" || ext == "psv" || ext == "md" || ext == "txt" || ext == "log" || file_lower == ".env" || file_lower.begins_with(".env.");
+		if (is_text_or_json && EditorNode::get_singleton() && FileAccess::exists(path)) {
+			if (EditorNode::get_singleton()->load_resource(path) == OK) {
+				open_result["ok"] = true;
+				open_result["path"] = path;
+				open_result["editor"] = "script_editor";
+				open_result["message"] = "File opened in the Script Editor.";
+				return open_result;
+			}
+		}
 		Ref<Resource> resource = ResourceLoader::load(path);
-		if (resource.is_valid() && EditorInterface::get_singleton()) {
+		if (resource.is_valid()) {
 			EditorInterface::get_singleton()->edit_resource(resource);
 			open_result["ok"] = true;
 			open_result["path"] = path;
+			open_result["editor"] = "inspector";
 			open_result["message"] = "Resource opened in the editor inspector.";
 			return open_result;
 		}

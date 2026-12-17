@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="BlaziumGames" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="BlaziumGames" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Public Games SDK binding. Loads the redistributable and pumps callbacks once per frame.
 	</brief_description>
@@ -9,8 +9,25 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="ack_bug_notices">
+			<return type="Dictionary" />
+			<param index="0" name="uids_json" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="ack_patch_notices">
+			<return type="Dictionary" />
+			<param index="0" name="uids_json" type="String" />
+			<description>
+			</description>
+		</method>
 		<method name="avatar_url">
 			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="bug_notices">
+			<return type="Dictionary" />
 			<description>
 			</description>
 		</method>
@@ -48,6 +65,12 @@
 		</method>
 		<method name="game_uid">
 			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_lobby_data">
+			<return type="Dictionary" />
+			<param index="0" name="lobby_id" type="String" />
 			<description>
 			</description>
 		</method>
@@ -89,6 +112,12 @@
 			<description>
 			</description>
 		</method>
+		<method name="kick">
+			<return type="Dictionary" />
+			<param index="0" name="peer_id" type="String" />
+			<description>
+			</description>
+		</method>
 		<method name="leave_lobby">
 			<return type="Dictionary" />
 			<description>
@@ -120,6 +149,16 @@
 			<description>
 			</description>
 		</method>
+		<method name="ownership">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="patch_notices">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
 		<method name="poll">
 			<return type="void" />
 			<description>
@@ -127,6 +166,17 @@
 		</method>
 		<method name="probe_symbols">
 			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="progress">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="record_event">
+			<return type="Dictionary" />
+			<param index="0" name="name" type="String" />
 			<description>
 			</description>
 		</method>
@@ -147,6 +197,11 @@
 			<description>
 			</description>
 		</method>
+		<method name="request_chat_token">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
 		<method name="request_token">
 			<return type="Dictionary" />
 			<param index="0" name="audience" type="String" />
@@ -160,19 +215,64 @@
 			<description>
 			</description>
 		</method>
+		<method name="send_action">
+			<return type="Dictionary" />
+			<param index="0" name="action_id" type="String" />
+			<param index="1" name="params_json" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="send_chat">
+			<return type="Dictionary" />
+			<param index="0" name="message" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_ready">
+			<return type="Dictionary" />
+			<param index="0" name="ready" type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="set_stat">
+			<return type="Dictionary" />
+			<param index="0" name="slug" type="String" />
+			<param index="1" name="value" type="int" />
+			<description>
+			</description>
+		</method>
 		<method name="shutdown">
 			<return type="void" />
 			<description>
 				Shuts the SDK down and unloads the library.
 			</description>
 		</method>
+		<method name="start_game">
+			<return type="Dictionary" />
+			<param index="0" name="params_json" type="String" />
+			<description>
+			</description>
+		</method>
 		<method name="start_login">
 			<return type="Dictionary" />
+			<param index="0" name="game_uid" type="String" default="&quot;&quot;" />
 			<description>
 			</description>
 		</method>
 		<method name="symbol_names" qualifiers="const">
 			<return type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="transfer_item">
+			<return type="Dictionary" />
+			<param index="0" name="body_json" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="unlock_achievement">
+			<return type="Dictionary" />
+			<param index="0" name="slug" type="String" />
 			<description>
 			</description>
 		</method>

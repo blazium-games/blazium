@@ -38,7 +38,12 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#if __has_include("core/object/callable_mp.h")
 #include "core/object/callable_mp.h"
+#else
+#include "core/object/callable_method_pointer.h"
+#endif
+#include "core/input/shortcut.h"
 #include "core/os/os.h"
 #include "editor/editor_interface.h"
 #include "scene/gui/box_container.h"
@@ -214,7 +219,8 @@ void BlaziumGamesExportPlugin::_export_end() {
 		src = ProjectSettings::get_singleton()->globalize_path(src);
 	}
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-	if (da.is_valid() && !src.is_empty() && FileAccess::exists(src)) {
+	const bool desktop = export_features.has("windows") || export_features.has("linux") || export_features.has("linuxbsd");
+	if (desktop && da.is_valid() && !src.is_empty() && FileAccess::exists(src)) {
 		const bool windows = export_features.has("windows");
 		const String name = windows ? "blazium_api64.dll" : "libblazium_api.so";
 		da->copy(src, dest_dir.path_join(name));

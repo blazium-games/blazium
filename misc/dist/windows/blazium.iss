@@ -17,6 +17,7 @@ AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 AppComments=Blazium Engine editor
 ChangesEnvironment=yes
+ChangesAssociations=yes
 DefaultDirName={localappdata}\Blazium
 DefaultGroupName=Blazium Engine
 AllowNoIcons=yes
@@ -38,6 +39,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "modifypath"; Description: "Add Blazium to PATH environment variable"
+Name: "associateblazium"; Description: "Associate .blazium project files with Blazium Engine"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.blazium"; ValueType: string; ValueName: ""; ValueData: "Blazium.Project"; Flags: uninsdeletevalue; Tasks: associateblazium
+Root: HKA; Subkey: "Software\Classes\Blazium.Project"; ValueType: string; ValueName: ""; ValueData: "Blazium Project"; Flags: uninsdeletekey; Tasks: associateblazium
+Root: HKA; Subkey: "Software\Classes\Blazium.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: associateblazium
+Root: HKA; Subkey: "Software\Classes\Blazium.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --editor ""%1"""; Tasks: associateblazium
 
 [Files]
 Source: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion

@@ -190,6 +190,9 @@ class ProjectManager : public Control {
 	void _run_project();
 	void _run_project_confirm();
 	void _open_selected_projects();
+	void _open_selected_projects_check_blazium_conversion();
+	void _convert_godot_to_blazium_confirmed();
+	void _convert_godot_to_blazium_skip();
 	void _open_selected_projects_with_migration();
 	void _open_selected_projects_check_warnings();
 	void _open_selected_projects_check_recovery_mode();
@@ -247,6 +250,8 @@ class ProjectManager : public Control {
 	// Project converter/migration tool.
 
 	ConfirmationDialog *ask_full_convert_dialog = nullptr;
+	ConfirmationDialog *ask_convert_to_blazium_dialog = nullptr;
+	String pending_blazium_convert_dir;
 	ConfirmationDialog *ask_update_settings = nullptr;
 	VBoxContainer *ask_update_vb = nullptr;
 	Label *ask_update_label = nullptr;

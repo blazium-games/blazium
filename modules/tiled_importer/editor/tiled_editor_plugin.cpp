@@ -96,7 +96,8 @@ void TiledEditorPlugin::_on_reimport_pressed() {
 	if (dock) {
 		const Vector<String> paths = dock->get_selected_paths();
 		for (const String &path : paths) {
-			if (path.get_extension().to_lower() == "tmx") {
+			const String ext = path.get_extension().to_lower();
+			if (ext == "tmx" || ext == "tmj" || ext == "world" || ext == "tsx" || ext == "tsj") {
 				tmx_path = path;
 				break;
 			}
@@ -104,7 +105,7 @@ void TiledEditorPlugin::_on_reimport_pressed() {
 	}
 	if (tmx_path.is_empty()) {
 		if (status_label) {
-			status_label->set_text("Select a .tmx file in the FileSystem dock first.");
+			status_label->set_text("Select a Tiled file (.tmx, .tmj, .world, .tsx, .tsj) in the FileSystem dock first.");
 		}
 		return;
 	}

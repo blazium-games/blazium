@@ -33,6 +33,7 @@
 
 #include "blazium_games_loader.h"
 
+#include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/variant/dictionary.h"
 
@@ -81,7 +82,7 @@ public:
 
 	Dictionary request_token(const String &p_audience);
 	void forget_tokens();
-	Dictionary start_login();
+	Dictionary start_login(const String &p_game_uid = String());
 	Dictionary login_state();
 	Dictionary cancel_login();
 	Dictionary logout();
@@ -96,5 +97,22 @@ public:
 	Dictionary leave_lobby();
 
 	Dictionary report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log);
+	Dictionary bug_notices();
+	Dictionary ack_bug_notices(const String &p_uids_json);
+	Dictionary ownership();
+	Dictionary progress();
+	Dictionary unlock_achievement(const String &p_slug);
+	Dictionary set_stat(const String &p_slug, int64_t p_value);
+	Dictionary record_event(const String &p_name);
+	Dictionary patch_notices();
+	Dictionary ack_patch_notices(const String &p_uids_json);
+	Dictionary transfer_item(const String &p_body_json);
+	Dictionary request_chat_token();
+	Dictionary send_action(const String &p_action_id, const String &p_params_json);
+	Dictionary start_game(const String &p_params_json);
+	Dictionary set_ready(bool p_ready);
+	Dictionary kick(const String &p_peer_id);
+	Dictionary send_chat(const String &p_message);
+	Dictionary get_lobby_data(const String &p_lobby_id);
 	static String redact(const String &p_text);
 };

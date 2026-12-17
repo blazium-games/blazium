@@ -2644,7 +2644,11 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 				continue;
 			}
 
-			if (languages.has(p_resource->get_path().get_extension())) {
+			const String res_path = p_resource->get_path();
+			const String res_ext = res_path.get_extension().to_lower();
+			const String res_file = res_path.get_file().to_lower();
+			const bool is_env_dotfile = (res_file == ".env" || res_file.begins_with(".env."));
+			if (languages.has(res_ext) || (is_env_dotfile && languages.has("env"))) {
 				teb->set_syntax_highlighter(highlighter);
 				highlighter_set = true;
 				continue;
@@ -3955,7 +3959,11 @@ Ref<EditorSyntaxHighlighter> DocumentEditorContainer::create_syntax_highlighter(
 	const Ref<Script> scr = p_resource;
 	for (const Ref<EditorSyntaxHighlighter> &registered : syntax_highlighters) {
 		const PackedStringArray languages = registered->_get_supported_languages();
-		const bool supported = scr.is_valid() ? languages.has(scr->get_language()->get_name()) : languages.has(p_resource->get_path().get_extension());
+		const String res_path = p_resource->get_path();
+		const String res_ext = res_path.get_extension().to_lower();
+		const String res_file = res_path.get_file().to_lower();
+		const bool is_env_dotfile = (res_file == ".env" || res_file.begins_with(".env."));
+		const bool supported = scr.is_valid() ? languages.has(scr->get_language()->get_name()) : (languages.has(res_ext) || (is_env_dotfile && languages.has("env")));
 		if (!supported) {
 			continue;
 		}
@@ -4344,6 +4352,30 @@ DocumentEditorContainer::DocumentEditorContainer(bool p_is_main_editor, const St
 	Ref<EditorJSONSyntaxHighlighter> json_syntax_highlighter;
 	json_syntax_highlighter.instantiate();
 	register_syntax_highlighter(json_syntax_highlighter);
+
+	Ref<EditorYAMLSyntaxHighlighter> yaml_syntax_highlighter;
+	yaml_syntax_highlighter.instantiate();
+	register_syntax_highlighter(yaml_syntax_highlighter);
+
+	Ref<EditorConfigSyntaxHighlighter> config_syntax_highlighter;
+	config_syntax_highlighter.instantiate();
+	register_syntax_highlighter(config_syntax_highlighter);
+
+	Ref<EditorXMLSyntaxHighlighter> xml_syntax_highlighter;
+	xml_syntax_highlighter.instantiate();
+	register_syntax_highlighter(xml_syntax_highlighter);
+
+	Ref<EditorEnvSyntaxHighlighter> env_syntax_highlighter;
+	env_syntax_highlighter.instantiate();
+	register_syntax_highlighter(env_syntax_highlighter);
+
+	Ref<EditorFGDSyntaxHighlighter> fgd_syntax_highlighter;
+	fgd_syntax_highlighter.instantiate();
+	register_syntax_highlighter(fgd_syntax_highlighter);
+
+	Ref<EditorDelimitedTextSyntaxHighlighter> delimited_syntax_highlighter;
+	delimited_syntax_highlighter.instantiate();
+	register_syntax_highlighter(delimited_syntax_highlighter);
 
 	Ref<EditorMarkdownSyntaxHighlighter> markdown_syntax_highlighter;
 	markdown_syntax_highlighter.instantiate();

@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 
 #include "modules/luau_module/lua_state.h"
 #include "modules/modules_enabled.gen.h"
@@ -160,6 +161,9 @@ bool BlaziumGamesPackHost::_stubbed(const String &p_method, const Array &p_args,
 		return false;
 	}
 	if (stub->should_call_super(this, StringName(p_method), p_args)) {
+		return false;
+	}
+	if (!stub->has_return(this, StringName(p_method), p_args)) {
 		return false;
 	}
 	r_value = stub->get_return(this, StringName(p_method), p_args);
@@ -649,7 +653,7 @@ Variant BlaziumGamesPackHost::invoke(const String &p_name, const Array &p_args) 
 		const int n = p_name == "std.crypto.uuid" ? 16 : (p_args.is_empty() ? 16 : (int)p_args[0]);
 		PackedByteArray bytes;
 		bytes.resize(MAX(n, 1));
-		CryptoCore::generate_random(bytes.ptrw(), bytes.size());
+		OS::get_singleton()->get_entropy(bytes.ptrw(), bytes.size());
 		String hex;
 		for (int i = 0; i < bytes.size(); i++) {
 			hex += vformat("%02x", bytes[i]);
