@@ -8566,10 +8566,13 @@ void EditorNode::_update_main_menu_width() {
 	// The menu sits in a ScrollContainer, whose panel adds its own margins.
 	const Ref<StyleBox> scroll_panel = menu_scroll_box->get_scroll_container()->get_theme_stylebox(SceneStringName(panel));
 	const real_t wanted = main_menu_bar->get_combined_minimum_size().x + (scroll_panel.is_valid() ? scroll_panel->get_minimum_size().x : 0);
-	// Measure against the window, not the title bar: the title bar can't get
-	// narrower than its minimum size, which includes the menu's own width.
+	// Measure against the window, not gui_base or the title bar: both are
+	// clamped to their combined minimum size, which includes the menu's own
+	// width and would otherwise feed back into `available` on narrow/headless
+	// windows.
 	const real_t margin = gui_base->get_theme_constant(SNAME("window_border_margin"), EditorStringName(Editor));
-	const real_t available = MAX((real_t)0, gui_base->get_size().x - 2 * margin - used);
+	const real_t window_width = get_viewport() ? get_viewport()->get_visible_rect().size.x : gui_base->get_size().x;
+	const real_t available = MAX((real_t)0, window_width - 2 * margin - used);
 	const real_t width = MIN(wanted, available);
 	if (!Math::is_equal_approx(menu_scroll_box->get_custom_minimum_size().x, width)) {
 		menu_scroll_box->set_custom_minimum_size(Size2(width, 0));

@@ -236,6 +236,8 @@ Error CallQueue::flush() {
 	}
 
 	flushing = true;
+	flush_page = 0;
+	flush_offset = 0;
 
 	uint32_t i = 0;
 	uint32_t offset = 0;
@@ -254,6 +256,8 @@ Error CallQueue::flush() {
 
 		//pre-advance so this function is reentrant
 		offset += advance;
+		flush_page = i;
+		flush_offset = offset;
 
 		Object *target = message->callable.get_object();
 
@@ -293,11 +297,15 @@ Error CallQueue::flush() {
 			i++;
 			offset = 0;
 		}
+		flush_page = i;
+		flush_offset = offset;
 	}
 
 	page_bytes[0] = 0;
 	pages_used = 1;
 
+	flush_page = 0;
+	flush_offset = 0;
 	flushing = false;
 	UNLOCK_MUTEX;
 	return OK;
@@ -305,6 +313,11 @@ Error CallQueue::flush() {
 
 void CallQueue::clear() {
 	LOCK_MUTEX;
+
+	if (flushing) {
+		UNLOCK_MUTEX;
+		ERR_FAIL_MSG("Cannot clear CallQueue while flushing.");
+	}
 
 	if (pages.is_empty()) {
 		UNLOCK_MUTEX;
@@ -351,73 +364,65 @@ void CallQueue::statistics() {
 	HashMap<Callable, int> call_count;
 	int null_count = 0;
 
-	for (uint32_t i = 0; i < pages_used; i++) {
-		uint32_t offset = 0;
-		while (offset < page_bytes[i]) {
-			Page *page = pages[i];
+	if (!pages.is_empty()) {
+		uint32_t start_page = flushing ? flush_page : 0;
+		for (uint32_t i = start_page; i < pages_used; i++) {
+			uint32_t offset = (flushing && i == start_page) ? flush_offset : 0;
+			while (offset < page_bytes[i]) {
+				Page *page = pages[i];
 
-			//lock on each iteration, so a call can re-add itself to the message queue
+				Message *message = (Message *)&page->data[offset];
 
-			Message *message = (Message *)&page->data[offset];
-
-			uint32_t advance = sizeof(Message);
-			if ((message->type & FLAG_MASK) != TYPE_NOTIFICATION) {
-				advance += sizeof(Variant) * message->args;
-			}
-
-			Object *target = message->callable.get_object();
-
-			bool null_target = true;
-			switch (message->type & FLAG_MASK) {
-				case TYPE_CALL: {
-					if (target || (message->type & FLAG_NULL_IS_OK)) {
-						if (!call_count.has(message->callable)) {
-							call_count[message->callable] = 0;
-						}
-
-						call_count[message->callable]++;
-						null_target = false;
-					}
-				} break;
-				case TYPE_NOTIFICATION: {
-					if (target) {
-						if (!notify_count.has(message->notification)) {
-							notify_count[message->notification] = 0;
-						}
-
-						notify_count[message->notification]++;
-						null_target = false;
-					}
-				} break;
-				case TYPE_SET: {
-					if (target) {
-						StringName t = message->callable.get_method();
-						if (!set_count.has(t)) {
-							set_count[t] = 0;
-						}
-
-						set_count[t]++;
-						null_target = false;
-					}
-				} break;
-			}
-			if (null_target) {
-				// Object was deleted.
-				fprintf(stdout, "Object was deleted while awaiting a callback.\n");
-
-				null_count++;
-			}
-
-			offset += advance;
-
-			if ((message->type & FLAG_MASK) != TYPE_NOTIFICATION) {
-				Variant *args = (Variant *)(message + 1);
-				for (int k = 0; k < message->args; k++) {
-					args[k].~Variant();
+				uint32_t advance = sizeof(Message);
+				if ((message->type & FLAG_MASK) != TYPE_NOTIFICATION) {
+					advance += sizeof(Variant) * message->args;
 				}
-			}
 
-			message->~Message();
+				Object *target = message->callable.get_object();
+
+				bool null_target = true;
+				switch (message->type & FLAG_MASK) {
+					case TYPE_CALL: {
+						if (target || (message->type & FLAG_NULL_IS_OK)) {
+							if (!call_count.has(message->callable)) {
+								call_count[message->callable] = 0;
+							}
+
+							call_count[message->callable]++;
+							null_target = false;
+						}
+					} break;
+					case TYPE_NOTIFICATION: {
+						if (target) {
+							if (!notify_count.has(message->notification)) {
+								notify_count[message->notification] = 0;
+							}
+
+							notify_count[message->notification]++;
+							null_target = false;
+						}
+					} break;
+					case TYPE_SET: {
+						if (target) {
+							StringName t = message->callable.get_method();
+							if (!set_count.has(t)) {
+								set_count[t] = 0;
+							}
+
+							set_count[t]++;
+							null_target = false;
+						}
+					} break;
+				}
+				if (null_target) {
+					// Object was deleted.
+					fprintf(stdout, "Object was deleted while awaiting a callback.\n");
+
+					null_count++;
+				}
+
+				offset += advance;
+			}
 		}
 	}
 
@@ -444,14 +449,16 @@ bool CallQueue::is_flushing() const {
 }
 
 bool CallQueue::has_messages() const {
+	LOCK_MUTEX;
+	bool result = true;
 	if (pages_used == 0) {
-		return false;
+		result = false;
+	} else if (pages_used == 1 && page_bytes[0] == 0) {
+		result = false;
 	}
-	if (pages_used == 1 && page_bytes[0] == 0) {
-		return false;
-	}
+	UNLOCK_MUTEX;
 
-	return true;
+	return result;
 }
 
 int CallQueue::get_max_buffer_usage() const {

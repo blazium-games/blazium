@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_control)
 
 #include "core/input/input_map.h" // IWYU pragma: keep // Used by `SEND_GUI_ACTION` macro.
 #include "scene/2d/node_2d.h"
+#include "scene/gui/box_container.h"
 #include "scene/gui/control.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -1283,6 +1284,61 @@ TEST_CASE("[SceneTree][Control] Grow direction") {
 	}
 
 	memdelete(test_control);
+}
+
+class DesiredSizeControl : public Control {
+	GDCLASS(DesiredSizeControl, Control);
+
+public:
+	Size2 desired = Size2(100, 30);
+
+	Size2 get_desired_size() const override {
+		return desired;
+	}
+};
+
+TEST_CASE("[SceneTree][Control] grow_to_desired_size respects Container parent and anchors") {
+	SUBCASE("Child of Container is not resized by grow_to_desired_size") {
+		VBoxContainer *vbox = memnew(VBoxContainer);
+		vbox->set_size(Size2(400, 200));
+		SceneTree::get_singleton()->get_root()->add_child(vbox);
+
+		DesiredSizeControl *child = memnew(DesiredSizeControl);
+		child->set_custom_minimum_size(Size2(50, 30));
+		child->desired = Size2(250, 30);
+		vbox->add_child(child);
+
+		SceneTree::get_singleton()->process(0);
+		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, real_t(400.0)), "VBoxContainer should size child to container width.");
+
+		child->grow_to_desired_size();
+		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, real_t(400.0)), "grow_to_desired_size() must not resize a Control owned by a Container.");
+
+		memdelete(vbox);
+	}
+
+	SUBCASE("Anchored Control does not shrink anchored axis below current size") {
+		Control *parent = memnew(Control);
+		parent->set_size(Size2(400, 200));
+		SceneTree::get_singleton()->get_root()->add_child(parent);
+
+		DesiredSizeControl *child = memnew(DesiredSizeControl);
+		child->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		child->set_custom_minimum_size(Size2(50, 30));
+		child->desired = Size2(500, 200);
+		parent->add_child(child);
+
+		SceneTree::get_singleton()->process(0);
+		child->grow_to_desired_size();
+		CHECK(child->is_expanded_by_desired_size());
+		CHECK_MESSAGE(Math::is_equal_approx(child->get_size().x, real_t(500.0)), "Control should expand to desired size.");
+
+		child->desired = Size2(200, 200);
+		child->grow_to_desired_size();
+		CHECK_MESSAGE(child->get_size().x >= real_t(500.0), "Anchored Control must not shrink its anchored axis below current size in grow_to_desired_size().");
+
+		memdelete(parent);
+	}
 }
 
 } // namespace TestControl
