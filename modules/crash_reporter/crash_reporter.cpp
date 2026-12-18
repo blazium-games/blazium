@@ -619,11 +619,28 @@ Error CrashReporter::upload_report(const String &p_id) {
 		}
 	}
 
-	const CrashReporterUtil::MultipartBody body = CrashReporterUtil::build_multipart(dump_bytes, p_id + ".dmp", meta_json, log_bytes, p_id + ".log", "----BlaziumCrashBoundary");
-	emit_signal(SNAME("upload_progress"), p_id, (int64_t)0, (int64_t)body.data.size());
-
+	const String endpoint = get_endpoint();
 	const String ua = vformat("BlaziumCrashReporter/%s", VERSION_FULL_NAME);
-	const CrashReporterHTTPResult result = CrashReporterHTTP::upload_report(get_endpoint(), get_app_id(), get_build_id(), ua, body.data, body.content_type, _setting_int("application/crash_reporter/timeout_sec", 30), _setting_bool("application/crash_reporter/verify_tls", true), _setting_int("application/crash_reporter/retry_count", 3), _setting_int("application/crash_reporter/retry_backoff_sec", 5), &upload_cancel);
+	const int timeout_sec = _setting_int("application/crash_reporter/timeout_sec", 30);
+	const bool verify_tls = _setting_bool("application/crash_reporter/verify_tls", true);
+	const int retry_count = _setting_int("application/crash_reporter/retry_count", 3);
+	const int retry_backoff = _setting_int("application/crash_reporter/retry_backoff_sec", 5);
+
+	CrashReporterHTTPResult result;
+	if (CrashReporterHTTP::is_blazium_games_endpoint(endpoint)) {
+		const CharString meta_utf8 = meta_json.utf8();
+		Vector<uint8_t> meta_bytes;
+		meta_bytes.resize(meta_utf8.length());
+		if (meta_utf8.length() > 0) {
+			memcpy(meta_bytes.ptrw(), meta_utf8.get_data(), meta_utf8.length());
+		}
+		emit_signal(SNAME("upload_progress"), p_id, (int64_t)0, (int64_t)(meta_bytes.size() + dump_bytes.size() + log_bytes.size()));
+		result = CrashReporterHTTP::upload_report_two_step(endpoint, get_app_id(), get_build_id(), ua, meta_bytes, dump_bytes, log_bytes, timeout_sec, verify_tls, retry_count, retry_backoff, &upload_cancel);
+	} else {
+		const CrashReporterUtil::MultipartBody body = CrashReporterUtil::build_multipart(dump_bytes, p_id + ".dmp", meta_json, log_bytes, p_id + ".log", "----BlaziumCrashBoundary");
+		emit_signal(SNAME("upload_progress"), p_id, (int64_t)0, (int64_t)body.data.size());
+		result = CrashReporterHTTP::upload_report(endpoint, get_app_id(), get_build_id(), ua, body.data, body.content_type, timeout_sec, verify_tls, retry_count, retry_backoff, &upload_cancel);
+	}
 
 	uploading = false;
 	if (result.error == OK) {

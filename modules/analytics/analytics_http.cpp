@@ -42,7 +42,7 @@ String AnalyticsHTTP::normalize_endpoint(const String &p_endpoint) {
 	while (endpoint.ends_with("/")) {
 		endpoint = endpoint.substr(0, endpoint.length() - 1);
 	}
-	if (!endpoint.contains("/v1/events")) {
+	if (!endpoint.contains("/v1/events") && !endpoint.contains("/api/v1/public/events")) {
 		endpoint += "/v1/events";
 	}
 	return endpoint;
