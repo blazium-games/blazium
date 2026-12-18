@@ -69,12 +69,18 @@ jobs:
               return 0
             fi
             cat > "addfiles-${os}.yml" <<EOF
-          version: "${VER}"
-          type: "release"
-          title: "Blazium Engine ${VER}"
-          description: "Official Blazium Engine editor build for ${os} x86_64."
-          files:
-            - "${file}"
+          version: v1
+          spec: addfiles
+          asset:
+              type: release
+              version: "${VER}"
+              title: "Blazium Engine ${VER}"
+              description: "Official Blazium Engine editor build for ${os} x86_64."
+              channel: ${CHANNEL}
+              os: ${os}
+              arch: x86_64
+              files:
+                  - file: "${file}"
           EOF
             chauffeur addfiles --asset "addfiles-${os}.yml" --os "$os" --arch x86_64 --channel "$CHANNEL"
           }
