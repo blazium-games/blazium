@@ -596,7 +596,7 @@ def _openssl_archive(stem):
 # Static libssl must be linked into the engine binary, not only the module objects.
 # iOS libtool and the Windows MSVC/clang-cl link lines treat a short LIBS name as
 # an engine archive (ssl.windows....a). Pass the built files instead.
-windows_msvc = env["platform"] == "windows" and not env["use_mingw"]
+windows_msvc = env["platform"] == "windows" and env.msvc
 if env["platform"] == "ios" or windows_msvc:
     env.Prepend(LIBS=[env.File(_openssl_archive("ssl")), env.File(_openssl_archive("crypto"))])
 else:
