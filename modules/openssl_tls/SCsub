@@ -17,14 +17,13 @@ Import("env_modules")
 # The tarball is downloaded at build time and is not vendored into the engine.
 OPENSSL_VERSION = "4.1.0"
 OPENSSL_SHA256 = "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd"
-OPENSSL_URL = "https://github.com/openssl/openssl/releases/download/openssl-%s/openssl-%s.tar.gz" % (
-    OPENSSL_VERSION,
-    OPENSSL_VERSION,
+OPENSSL_URL = (
+    f"https://github.com/openssl/openssl/releases/download/openssl-{OPENSSL_VERSION}/openssl-{OPENSSL_VERSION}.tar.gz"
 )
 
 openssl_root = Dir("#thirdparty/openssl").abspath
-tarball = os.path.join(openssl_root, "openssl-%s.tar.gz" % OPENSSL_VERSION)
-source_dir = os.path.join(openssl_root, "openssl-%s" % OPENSSL_VERSION)
+tarball = os.path.join(openssl_root, f"openssl-{OPENSSL_VERSION}.tar.gz")
+source_dir = os.path.join(openssl_root, f"openssl-{OPENSSL_VERSION}")
 
 
 def _sha256(path):
@@ -104,7 +103,7 @@ def _find_perl(run_env):
     if os.name != "nt":
         found = _which("perl", run_env)
         if not found:
-            raise RuntimeError("perl is required to build OpenSSL for %s." % env["platform"])
+            raise RuntimeError("perl is required to build OpenSSL for {}.".format(env["platform"]))
         return found
     found = _first_perl(
         _perl_candidates(run_env, [r"C:\Strawberry\perl\bin\perl.exe"]),
@@ -144,7 +143,7 @@ def _tool_path(key):
 
 
 def _assignment(name, value):
-    return "%s=%s" % (name, value.replace("\\", "/"))
+    return "{}={}".format(name, value.replace("\\", "/"))
 
 
 def _variant():
@@ -163,7 +162,7 @@ def _variant():
         tool = "ndk" + str(env.get("ndk_platform", "android-21")).split("-")[-1]
     else:
         tool = "native"
-    return "%s-%s-%s" % (platform, arch, tool)
+    return f"{platform}-{arch}-{tool}"
 
 
 def _find_make(run_env):
@@ -179,12 +178,10 @@ def _find_make(run_env):
             return found
     siblings = []
     if os.name == "nt":
-        siblings.extend(
-            [
-                r"C:\msys64\usr\bin\make.exe",
-                r"C:\msys64\mingw64\bin\mingw32-make.exe",
-            ]
-        )
+        siblings.extend([
+            r"C:\msys64\usr\bin\make.exe",
+            r"C:\msys64\mingw64\bin\mingw32-make.exe",
+        ])
         for compiler in ("gcc", "clang"):
             cc = _which(compiler, run_env)
             if cc:
@@ -200,12 +197,12 @@ def _find_make(run_env):
 def _ensure_source():
     os.makedirs(openssl_root, exist_ok=True)
     if not os.path.exists(tarball):
-        print("Downloading OpenSSL %s" % OPENSSL_VERSION)
+        print(f"Downloading OpenSSL {OPENSSL_VERSION}")
         sys.stdout.flush()
         urllib.request.urlretrieve(OPENSSL_URL, tarball)
     actual = _sha256(tarball)
     if actual != OPENSSL_SHA256:
-        raise RuntimeError("OpenSSL tarball checksum mismatch: %s" % actual)
+        raise RuntimeError(f"OpenSSL tarball checksum mismatch: {actual}")
     configure = os.path.join(source_dir, "Configure")
     # An in-source Makefile would poison every later architecture. The Linux
     # build used to configure in the source tree; keep that tree pristine.
@@ -233,7 +230,7 @@ def _ndk_bin(ndk):
         path = os.path.join(prebuilt, name, "bin")
         if os.path.isdir(path):
             return path
-    raise RuntimeError("Could not find the NDK LLVM toolchain under %s." % prebuilt)
+    raise RuntimeError(f"Could not find the NDK LLVM toolchain under {prebuilt}.")
 
 
 def _windows_spec():
@@ -252,7 +249,7 @@ def _windows_spec():
             target = "VC-WIN32-ARM"
             llvm = False
         else:
-            raise RuntimeError("OpenSSL has no Visual C++ target for Windows arch %s." % arch)
+            raise RuntimeError(f"OpenSSL has no Visual C++ target for Windows arch {arch}.")
         if llvm:
             extra.append("CC=clang-cl")
         # nmake dependency scanning dominates a one-shot static build.
@@ -266,7 +263,7 @@ def _windows_spec():
     elif arch == "arm64":
         target = "mingwarm64"
     else:
-        raise RuntimeError("OpenSSL has no MinGW target for Windows arch %s." % arch)
+        raise RuntimeError(f"OpenSSL has no MinGW target for Windows arch {arch}.")
     rc_set = False
     for key in ("CC", "AR", "RANLIB", "RC"):
         tool = _tool_path(key)
@@ -310,7 +307,7 @@ def _macos_spec():
         target = "darwin64-x86_64"
         extra = ["-mmacosx-version-min=10.13"]
     else:
-        raise RuntimeError("OpenSSL has no macOS target for arch %s." % arch)
+        raise RuntimeError(f"OpenSSL has no macOS target for arch {arch}.")
     extra.append("-fPIC")
     if env.get("osxcross"):
         cc = _tool_path("CC")
@@ -336,7 +333,7 @@ def _ios_spec():
         target = "ios64-xcrun"
         extra = ["-miphoneos-version-min=12.0"]
     else:
-        raise RuntimeError("OpenSSL has no iOS target for arch %s (simulator=%s)." % (arch, simulator))
+        raise RuntimeError(f"OpenSSL has no iOS target for arch {arch} (simulator={simulator}).")
     extra.append("-fPIC")
     if env.get("osxcross"):
         if simulator:
@@ -364,12 +361,12 @@ def _android_spec():
     }
     arch = env["arch"]
     if arch not in targets:
-        raise RuntimeError("OpenSSL has no Android target for arch %s." % arch)
+        raise RuntimeError(f"OpenSSL has no Android target for arch {arch}.")
     ndk = str(env.get("ANDROID_NDK_ROOT", ""))
     if not ndk or not os.path.isdir(ndk):
         raise RuntimeError("ANDROID_NDK_ROOT is not set. OpenSSL for Android is built with the NDK.")
     api = str(env.get("ndk_platform", "android-21")).split("-")[-1]
-    extra = ["-fPIC", "-D__ANDROID_API__=%s" % api]
+    extra = ["-fPIC", f"-D__ANDROID_API__={api}"]
     if arch == "arm64":
         # Same Cortex-A53 workaround the Android platform passes to the engine.
         extra.append("-mfix-cortex-a53-835769")
@@ -429,7 +426,7 @@ def _find_lib_dir(prefix):
         if "libssl.a" in files or "libssl.lib" in files:
             found.append(root)
     if not found:
-        raise RuntimeError("OpenSSL install at %s did not produce libssl." % prefix)
+        raise RuntimeError(f"OpenSSL install at {prefix} did not produce libssl.")
     found.sort(key=lambda path: (len(path), path))
     return found[0]
 
@@ -466,7 +463,7 @@ def ensure_openssl():
     prefix_arg = prefix.replace("\\", "/")
     args = ["no-shared", "no-tests", "no-docs"]
     args.extend(spec["extra_args"])
-    args.extend(["--prefix=%s" % prefix_arg, "--libdir=lib"])
+    args.extend([f"--prefix={prefix_arg}", "--libdir=lib"])
 
     # Linux keeps the process environment so `config` sees the same compiler
     # the merged build did. Other targets get an explicit toolchain.
@@ -507,7 +504,7 @@ def ensure_openssl():
     else:
         cmd = [os.path.join(source_dir, "config")] + args
 
-    print("Building OpenSSL %s (%s)" % (OPENSSL_VERSION, tag))
+    print(f"Building OpenSSL {OPENSSL_VERSION} ({tag})")
     _run(cmd, build_dir, run_env)
     if spec["use_nmake"]:
         _run(["nmake"], build_dir, run_env)
@@ -525,13 +522,13 @@ def ensure_openssl():
             if perl:
                 run_env["PATH"] = os.path.dirname(perl) + os.pathsep + run_env["PATH"]
         jobs = str(os.cpu_count() or 2)
-        _run([make, "-j%s" % jobs], build_dir, run_env)
+        _run([make, f"-j{jobs}"], build_dir, run_env)
         _run([make, "install_sw"], build_dir, run_env)
 
     lib_dir = _find_lib_dir(prefix)
     header = os.path.join(prefix, "include", "openssl", "ssl.h")
     if not os.path.isfile(header):
-        raise RuntimeError("OpenSSL headers were not installed at %s." % header)
+        raise RuntimeError(f"OpenSSL headers were not installed at {header}.")
     with open(os.path.join(prefix, "libdir.txt"), "w", encoding="utf-8") as handle:
         handle.write(lib_dir)
 
@@ -589,11 +586,11 @@ if env["builtin_mbedtls"]:
 
 
 def _openssl_archive(stem):
-    for candidate in ("lib%s.lib" % stem, "lib%s.a" % stem, "%s.lib" % stem):
+    for candidate in (f"lib{stem}.lib", f"lib{stem}.a", f"{stem}.lib"):
         path = os.path.join(lib_dir, candidate)
         if os.path.isfile(path):
             return path
-    raise RuntimeError("OpenSSL %s library was not found in %s." % (stem, lib_dir))
+    raise RuntimeError(f"OpenSSL {stem} library was not found in {lib_dir}.")
 
 
 # Static libssl must be linked into the engine binary, not only the module objects.

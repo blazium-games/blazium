@@ -243,6 +243,8 @@
 /modules/multiplayer/editor/                  @godotengine/network @godotengine/editor
 /modules/multiplayer/tests/                   @godotengine/network @godotengine/tests
 /modules/openssl_tls/                         @godotengine/network
+/modules/openssl_tls/**/*.py                  @godotengine/network @godotengine/buildsystem
+/modules/openssl_tls/**/SCsub                 @godotengine/network @godotengine/buildsystem
 /modules/openssl_tls/tests/                   @godotengine/network @godotengine/tests
 /modules/upnp/                                @godotengine/network
 /modules/upnp/**/*.py                         @godotengine/network @godotengine/buildsystem
