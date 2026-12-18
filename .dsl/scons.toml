@@ -9,9 +9,9 @@ args = ["platform=windows", "target=editor", "arch=x86_64",
         "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
         "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
         "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.win-x64-template-debug]
 platform = "win32"
@@ -33,9 +33,9 @@ args = ["platform=windows", "target=editor", "arch=x86_32",
         "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
         "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
         "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.win-x86-template-debug]
 platform = "win32"
@@ -60,9 +60,9 @@ args = ["platform=windows", "module_mono_enabled=yes", "target=editor", "arch=x8
         "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
         "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
         "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.win-x64-template-debug-mono]
 platform = "win32"
@@ -84,9 +84,9 @@ args = ["platform=windows", "module_mono_enabled=yes", "target=editor", "arch=x8
         "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=no",
         "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
         "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.win-x86-template-debug-mono]
 platform = "win32"
@@ -113,9 +113,9 @@ args = ["platform=windows", "target=editor", "arch=arm64", "use_llvm=yes", "lto=
         "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=yes",
         "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
         "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.win-arm64-template-debug]
 platform = "win32"
@@ -137,9 +137,9 @@ args = ["platform=windows", "module_mono_enabled=yes", "target=editor", "arch=ar
         "verbose=yes", "warnings=no", "progress=no", "strict_checks=yes", "d3d12=yes", "use_mingw=yes",
         "module_text_server_fb_enabled=yes", "module_xbox_module_enabled=no",
         "debug_symbols=yes", "separate_debug_symbols=yes", "debug_paths_relative=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.win-arm64-template-debug-mono]
 platform = "win32"
@@ -161,16 +161,16 @@ args = ["platform=windows", "module_mono_enabled=yes", "target=template_release"
 [profiles.mac-editor]
 platform = "macos"
 args = ["platform=macos", "target=editor", "arch=arm64", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.mac-editor-mono]
 platform = "macos"
 args = ["platform=macos", "module_mono_enabled=yes", "target=editor", "arch=arm64", "verbose=yes", "warnings=no",
-        "progress=no", "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "progress=no", "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.mac-templates]
 platform = "macos"
@@ -187,9 +187,9 @@ args = ["platform=macos", "module_mono_enabled=yes", "target=template_release", 
 [profiles.linux-x64-editor]
 platform = "linux"
 args = ["platform=linuxbsd", "target=editor", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-x64-template-debug]
 platform = "linux"
@@ -202,9 +202,9 @@ args = ["platform=linuxbsd", "target=template_release", "arch=x86_64", "verbose=
 [profiles.linux-x64-editor-mono]
 platform = "linux"
 args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=editor", "arch=x86_64", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-x64-template-debug-mono]
 platform = "linux"
@@ -222,9 +222,9 @@ args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=template_release
 [profiles.linux-x86-editor]
 platform = "linux"
 args = ["platform=linuxbsd", "target=editor", "arch=x86_32", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-x86-template-debug]
 platform = "linux"
@@ -237,9 +237,9 @@ args = ["platform=linuxbsd", "target=template_release", "arch=x86_32", "verbose=
 [profiles.linux-x86-editor-mono]
 platform = "linux"
 args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=editor", "arch=x86_32", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-x86-template-debug-mono]
 platform = "linux"
@@ -252,9 +252,9 @@ args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=template_release
 [profiles.linux-arm64-editor]
 platform = "linux"
 args = ["platform=linuxbsd", "target=editor", "arch=arm64", "lto=none", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-arm64-template-debug]
 platform = "linux"
@@ -267,9 +267,9 @@ args = ["platform=linuxbsd", "target=template_release", "arch=arm64", "lto=none"
 [profiles.linux-arm64-editor-mono]
 platform = "linux"
 args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=editor", "arch=arm64", "lto=none", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-arm64-template-debug-mono]
 platform = "linux"
@@ -282,9 +282,9 @@ args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=template_release
 [profiles.linux-arm32-editor]
 platform = "linux"
 args = ["platform=linuxbsd", "target=editor", "arch=arm32", "lto=none", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-arm32-template-debug]
 platform = "linux"
@@ -297,9 +297,9 @@ args = ["platform=linuxbsd", "target=template_release", "arch=arm32", "lto=none"
 [profiles.linux-arm32-editor-mono]
 platform = "linux"
 args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=editor", "arch=arm32", "lto=none", "verbose=yes", "warnings=no", "progress=no",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.linux-arm32-template-debug-mono]
 platform = "linux"
@@ -316,9 +316,9 @@ args = ["platform=linuxbsd", "module_mono_enabled=yes", "target=template_release
 [profiles.android-editor]
 platform = "android"
 args = ["platform=android", "target=editor", "arch=arm64", "verbose=yes", "warnings=no", "progress=no", "swappy=yes",
-        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=blazium-editor",
-        "editor_crash_reporter_endpoint=https://crash.blazium.app/v1/reports",
-        "editor_analytics_endpoint=https://crash.blazium.app/v1/events"]
+        "editor_crash_reporter=yes", "editor_analytics=yes", "editor_app_id=5372c6e5-68ec-4251-938b-16b21258f34c",
+        "editor_crash_reporter_endpoint=https://api.blazium.online/api/v1/public/crashes",
+        "editor_analytics_endpoint=https://api.blazium.online/api/v1/public/events"]
 
 [profiles.android-templates]
 platform = "android"
