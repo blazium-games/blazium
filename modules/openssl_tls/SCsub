@@ -267,11 +267,37 @@ def _windows_spec():
         target = "mingwarm64"
     else:
         raise RuntimeError("OpenSSL has no MinGW target for Windows arch %s." % arch)
-    for key in ("CC", "AR", "RANLIB"):
+    rc_set = False
+    for key in ("CC", "AR", "RANLIB", "RC"):
         tool = _tool_path(key)
         base = os.path.basename(tool).lower()
-        if tool and base not in ("gcc", "gcc.exe", "ar", "ar.exe", "ranlib", "ranlib.exe", "cc", "cc.exe"):
+        if tool and base not in (
+            "gcc",
+            "gcc.exe",
+            "ar",
+            "ar.exe",
+            "ranlib",
+            "ranlib.exe",
+            "cc",
+            "cc.exe",
+            "windres",
+            "windres.exe",
+            "rc",
+            "rc.exe",
+        ):
             extra.append(_assignment(key, tool))
+            if key == "RC":
+                rc_set = True
+    if not rc_set:
+        cc = _tool_path("CC")
+        cc_base = os.path.basename(cc).lower()
+        for suffix in ("-gcc", "-clang", "-gcc.exe", "-clang.exe"):
+            if cc_base.endswith(suffix):
+                prefix = cc[: -len(suffix)]
+                candidate = prefix + ("-windres.exe" if suffix.endswith(".exe") else "-windres")
+                if os.path.isfile(candidate) or shutil.which(candidate):
+                    extra.append(_assignment("RC", candidate))
+                break
     return {"target": target, "extra_args": extra, "use_nmake": False}
 
 
@@ -364,9 +390,17 @@ def _spec():
     if platform == "linuxbsd":
         # Same arguments as the merged Linux build. `config` picks the host
         # target, including the assembler, instead of a hardcoded name.
-        # A 32-bit Linux build needs an explicit 32-bit target; otherwise ld
-        # skips the 64-bit libssl.a and fails with "cannot find -lssl".
-        extra = ["linux-x86", "-fPIC"] if env["arch"] == "x86_32" else ["-fPIC"]
+        # Non-host architectures need an explicit target; otherwise ld skips
+        # the host-arch libssl.a and fails with "cannot find -lssl".
+        arch = env["arch"]
+        if arch == "x86_32":
+            extra = ["linux-x86", "-fPIC"]
+        elif arch == "arm64":
+            extra = ["linux-aarch64", "-fPIC"]
+        elif arch == "arm32":
+            extra = ["linux-armv4", "-fPIC"]
+        else:
+            extra = ["-fPIC"]
         return {
             "use_config_script": True,
             "target": None,
@@ -382,10 +416,10 @@ def _spec():
     }[platform]()
     spec["use_config_script"] = False
     spec.setdefault("env_updates", {})
-    # The engine only links the static libraries. Skipping the openssl CLI
-    # avoids a MinGW windres dependency and shortens the single-threaded
-    # Visual C++ build. Linux still builds the same way it did before.
-    spec["extra_args"] = ["no-apps"] + spec["extra_args"]
+    # The engine only links the static libraries. Skipping the openssl CLI and
+    # dynamic provider DSOs (e.g. legacy.rc) avoids MinGW windres dependencies
+    # and shortens the single-threaded Visual C++ build.
+    spec["extra_args"] = ["no-apps", "no-module"] + spec["extra_args"]
     return spec
 
 
