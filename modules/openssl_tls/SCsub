@@ -146,6 +146,10 @@ def _assignment(name, value):
     return "{}={}".format(name, value.replace("\\", "/"))
 
 
+def _ios_simulator():
+    return bool(env.get("simulator") or env.get("ios_simulator"))
+
+
 def _variant():
     platform = env["platform"]
     arch = env["arch"]
@@ -155,7 +159,7 @@ def _variant():
         else:
             tool = "mingw-clang" if env.get("use_llvm") else "mingw"
     elif platform == "ios":
-        tool = "simulator" if env.get("ios_simulator") else "device"
+        tool = "simulator" if _ios_simulator() else "device"
     elif platform == "macos" and env.get("osxcross"):
         tool = "osxcross"
     elif platform == "android":
@@ -321,27 +325,27 @@ def _macos_spec():
 
 def _ios_spec():
     arch = env["arch"]
-    simulator = bool(env.get("ios_simulator", False))
+    simulator = _ios_simulator()
     updates = {}
     if simulator and arch == "arm64":
         target = "iossimulator-arm64-xcrun"
-        extra = ["-mios-simulator-version-min=12.0"]
+        extra = ["-mios-simulator-version-min=16.0"]
     elif simulator and arch == "x86_64":
         target = "iossimulator-x86_64-xcrun"
-        extra = ["-mios-simulator-version-min=12.0"]
+        extra = ["-mios-simulator-version-min=16.0"]
     elif arch == "arm64" and not simulator:
         target = "ios64-xcrun"
-        extra = ["-miphoneos-version-min=12.0"]
+        extra = ["-miphoneos-version-min=16.0"]
     else:
         raise RuntimeError(f"OpenSSL has no iOS target for arch {arch} (simulator={simulator}).")
     extra.append("-fPIC")
     if env.get("osxcross"):
         if simulator:
             raise RuntimeError("The iOS simulator OpenSSL build needs Xcode xcrun.")
-        sdk = env.subst(str(env.get("IOS_SDK_PATH", ""))).strip()
-        toolchain = env.subst(str(env.get("IOS_TOOLCHAIN_PATH", ""))).strip()
+        sdk = env.subst(str(env.get("APPLE_SDK_PATH") or env.get("IOS_SDK_PATH") or "")).strip()
+        toolchain = env.subst(str(env.get("APPLE_TOOLCHAIN_PATH") or env.get("IOS_TOOLCHAIN_PATH") or "")).strip()
         if not sdk or not toolchain:
-            raise RuntimeError("The iOS OpenSSL cross build needs IOS_SDK_PATH and IOS_TOOLCHAIN_PATH.")
+            raise RuntimeError("The iOS OpenSSL cross build needs APPLE_SDK_PATH and APPLE_TOOLCHAIN_PATH.")
         sdk_name = os.path.basename(sdk.rstrip("\\/"))
         sdks_dir = os.path.dirname(sdk)
         cross_top = os.path.dirname(sdks_dir) if os.path.basename(sdks_dir) == "SDKs" else sdks_dir
