@@ -1,0 +1,6 @@
+# Each of these must produce a clear error with line and column,
+# not a crash. The parser should report the FIRST problem.
+good: 1
+bad_indent:
+  - a
+ - b

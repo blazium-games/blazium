@@ -1,0 +1,42 @@
+# Chapter 2: the Gloom Gang moves in. After Maris's Wave Badge, the Gang
+# marches on Riverbend and the player holds the north road (scripts/raid.gd).
+# The Gang's grunts and admin are in text/characters/gloom_gang.yaml.
+
+chapter: 2
+title: "The Gloom Gang"
+
+scenes:
+  riverbend_raid:
+    map: town5
+    trigger: "right after Maris's Wave Badge; later by talking to Maris at the north road"
+    lines:
+      - maris: "...Wait. Do you hear that?"
+      - maris: "Gloom Gang grunts are marching down Route 3 with a whole pack of their monsters!"
+      - maris: "They're after Riverbend. We hold them at the north road, where it comes into town."
+      - maris: "Put your monsters beside the road. They'll attack whatever comes past, with their own moves."
+      - maris: "Give them items from your Bag to hold, if you like: Capsules, Repel Spray, a Wake Bell, berries... You'll get them back."
+      - maris: "Your monsters are safe on the pads. It's the town that's at risk: if too many get through, Riverbend falls."
+      - maris: "Ten waves. Can you help?"
+    again:
+      - maris: "The Gang's regrouping on Route 3. They'll be back any minute."
+      - maris: "Ready to hold the north road with me?"
+    confirm:
+      - maris: "Defend Riverbend now?"
+    not_yet:
+      - maris: "Hurry back. I'll be at the north road."
+    tips:
+      - maris: "Here they come! Pick a monster with 1-6, then a pad beside the road (arrows and Z, or click)."
+      - maris: "Press I to give the monster on a pad an item, P to use a Potion on the town's defences, and Space to send in the first wave."
+    battle: raid_riverbend
+    lost:
+      - maris: "They broke through... but we drove them back to Route 3 in the end."
+      - maris: "They'll try again. Come and find me at the north road when you're ready."
+    # {kos} = raiders knocked out, {caught} = raiders caught
+    won:
+      - maris: "You did it! The Gloom Gang turned tail and ran back up Route 3!"
+      - maris: "{kos} raiders knocked out, {caught} caught in Capsules. Riverbend owes you one."
+    gift: [super_potion x3, capsule_great x3]
+    after_prize:
+      - maris: "The bridge east is open now. Mordant, the Gang's boss, is said to be holed up in Mirage Springs."
+      - maris: "Be careful out there."
+    set_flag: riverbend_saved

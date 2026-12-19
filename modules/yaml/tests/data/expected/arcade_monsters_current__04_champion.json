@@ -1,0 +1,71 @@
+{
+  "chapter": 4,
+  "title": "The Champion",
+  "scenes": {
+    "champion_sol": {
+      "map": "starcrest_hall",
+      "trigger": "talk to Sol, first time (with all seven badges)",
+      "lines": [
+        {
+          "sol": "So you're {player}. I've heard all about you."
+        },
+        {
+          "sol": "Seven badges, the Gloom Gang, and your rival's whole journey..."
+        },
+        {
+          "sol": "I am Sol, Champion of this region. Let's see if you can take my place!"
+        }
+      ],
+      "battle": "champion",
+      "lose": [
+        {
+          "sol": "Incredible. You are the new Champion."
+        }
+      ],
+      "after_win": [
+        {
+          "sol": "You did it. You are the new Champion!"
+        },
+        {
+          "sol": "Come. Let's record your team in the Hall of Fame."
+        }
+      ],
+      "set_flag": "champion",
+      "after_hall_of_fame": [
+        {
+          "sol": "One more thing. With the Gloom Gang gone, the legends of this region are stirring."
+        },
+        {
+          "sol": "They roam the wild grass now, never staying in one place for long."
+        },
+        {
+          "sol": "Keep your eyes open on the routes and in the cave, Champion!"
+        }
+      ]
+    },
+    "champion_rematch": {
+      "map": "starcrest_hall",
+      "trigger": "talk to Sol after becoming Champion",
+      "choose": [
+        {
+          "sol": "Back again, Champion? What'll it be?"
+        }
+      ],
+      "confirm": [
+        {
+          "sol": "Back again, Champion? Want a rematch? My team has grown stronger."
+        }
+      ],
+      "not_now": [
+        {
+          "sol": "Then go and find the legends hiding out there."
+        }
+      ],
+      "after_win": [
+        {
+          "sol": "Still the best. I'll keep training."
+        }
+      ]
+    }
+  }
+}

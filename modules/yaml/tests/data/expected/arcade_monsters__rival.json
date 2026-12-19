@@ -1,0 +1,39 @@
+{
+  "defaults": {
+    "sprite": "rival",
+    "music": "rival_theme",
+    "portrait": "rival_neutral"
+  },
+  "battles": {
+    "rival_2": {
+      "sprite": "rival",
+      "music": "rival_theme",
+      "portrait": "rival_neutral",
+      "level_cap": 14,
+      "before": [
+        "Hey, {player}! Fancy meeting you here.",
+        "Let's see if your team has grown at all!"
+      ],
+      "after": [
+        "Not bad... I'll beat you next time!",
+        "I'm heading to Lakeshire. Try to keep up!"
+      ]
+    },
+    "rival_5": {
+      "sprite": "rival",
+      "music": "final_rival_theme",
+      "portrait": "rival_neutral",
+      "level_cap": 58,
+      "before": [
+        "{player}. I've beaten every trainer on this path.",
+        "Only you stand between me and the Champion!"
+      ],
+      "after": [
+        "I can't believe it...",
+        "Go on. Become Champion. You earned it."
+      ]
+    }
+  },
+  "epilogue_note": "Written after the Hall of Fame.\nThe rival returns during the legend hunt.\n",
+  "summary": "This folded text becomes a single line.\n"
+}
