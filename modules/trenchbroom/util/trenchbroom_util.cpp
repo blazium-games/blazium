@@ -29,13 +29,6 @@
 
 #include "trenchbroom_util.h"
 
-#include "modules/trenchbroom/core/data.h"
-#include "modules/trenchbroom/import/quake_wad_file.h"
-#include "modules/trenchbroom/trenchbroom_defaults.h"
-
-#include "modules/trenchbroom/trenchbroom_map_settings.h"
-#include "scene/resources/image_texture.h"
-
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -45,11 +38,17 @@
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh_data_tool.h"
 #include "scene/resources/surface_tool.h"
 #include "scene/resources/texture.h"
-#include "core/templates/local_vector.h"
+
+#include "modules/trenchbroom/core/data.h"
+#include "modules/trenchbroom/import/quake_wad_file.h"
+#include "modules/trenchbroom/trenchbroom_defaults.h"
+#include "modules/trenchbroom/trenchbroom_map_settings.h"
 
 static const Vector3 _VEC3_UP_ID(0.0, 0.0, 1.0);
 static const Vector3 _VEC3_RIGHT_ID(0.0, 1.0, 0.0);

@@ -501,6 +501,7 @@
 /modules/trenchbroom/tests/                   @blazium-games @godotengine/tests
 /modules/twitchapi/                           @blazium-games
 /modules/warcry/                              @blazium-games
+/modules/warcry/editor/                       @blazium-games @godotengine/editor
 /modules/xbox_module/                         @blazium-games
 /.dsl/                                        @blazium-games
 /.dsl/**/*.py                                 @blazium-games @godotengine/buildsystem
