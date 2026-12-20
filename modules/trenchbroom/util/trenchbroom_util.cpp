@@ -87,9 +87,14 @@ static String _default_texture_path() {
 	return TrenchbroomDefaults::get_default_texture_path();
 }
 
+static Ref<ImageTexture> fallback_texture;
+
+void TrenchbroomUtil::clear_fallback_texture() {
+	fallback_texture.unref();
+}
+
 static Ref<Texture2D> _fallback_texture() {
-	static Ref<ImageTexture> fallback;
-	if (fallback.is_null()) {
+	if (fallback_texture.is_null()) {
 		Ref<Image> image = Image::create_empty(64, 64, false, Image::FORMAT_RGB8);
 		for (int y = 0; y < 64; y++) {
 			for (int x = 0; x < 64; x++) {
@@ -97,9 +102,9 @@ static Ref<Texture2D> _fallback_texture() {
 				image->set_pixel(x, y, checker ? Color(0.8, 0.2, 0.2) : Color(0.4, 0.1, 0.1));
 			}
 		}
-		fallback = ImageTexture::create_from_image(image);
+		fallback_texture = ImageTexture::create_from_image(image);
 	}
-	return fallback;
+	return fallback_texture;
 }
 
 static const BaseMaterial3D::TextureParam _PBR_TEXTURES[] = {

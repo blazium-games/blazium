@@ -151,9 +151,12 @@ BlaziumModuleMenu::BlaziumModuleMenu() {
 }
 
 BlaziumModuleMenu::~BlaziumModuleMenu() {
-	// Submenus are children of the editor menu bar and are freed with the
-	// scene tree before EditorNode deletes this object.
+	// The menu bar owns the submenus. Avoid editing them during shutdown.
 	module_menus.clear();
+	// Plugins retain ownership of their controls after the menu goes away.
+	while (!entries.is_empty()) {
+		_release_entry(entries.size() - 1);
+	}
 	if (singleton == this) {
 		singleton = nullptr;
 	}

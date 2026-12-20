@@ -355,6 +355,8 @@ static func __run_tests__(
 					test_instance.call("set_current_parameter_index", param_index)
 				if (test_instance.has_method("clear_skipped")):
 					test_instance.call("clear_skipped")
+				if (test_instance.has_method("clear_signal_emissions")):
+					test_instance.call("clear_signal_emissions")
 				if (test_instance.has_method("clear_double_state")):
 					test_instance.call("clear_double_state")
 

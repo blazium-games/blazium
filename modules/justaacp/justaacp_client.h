@@ -83,6 +83,7 @@ private:
 	Array test_outbound_messages;
 	bool capture_outbound_for_tests = false;
 
+	void _read_agent_stream(bool p_stderr);
 	static void _stdout_reader_func(void *p_userdata);
 	static void _stderr_reader_func(void *p_userdata);
 
