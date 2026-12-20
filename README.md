@@ -2,8 +2,17 @@
 
 <p align="center">
   <a href="https://blazium.app">
-    <img src="logo_outlined.svg" width="400" alt="Blazium Engine logo">
+    <img src="misc/readme/banner.png" width="100%" alt="Blazium Engine, the Godot 4.3 line: the editor and a module test run">
   </a>
+</p>
+
+<p align="center">
+  <a href="https://blazium.app/download">Download</a> ·
+  <a href="https://docs.blazium.app">Docs</a> ·
+  <a href="https://blazium.app/features">Features</a> ·
+  <a href="#built-in-modules-each-with-its-own-tests">Modules</a> ·
+  <a href="https://blazium.app/news">News</a> ·
+  <a href="https://blazium.app/chat">Discord</a>
 </p>
 
 ## 2D and 3D cross-platform game engine
@@ -12,21 +21,47 @@
 
 There are two engine lines. They are not interchangeable. A project opened on one line is not the same project as on the other.
 
-- [`blazium-dev`](https://github.com/blazium-games/blazium/tree/blazium-dev) is the Godot 4.3+ line. `version.py` is Godot 4.3.2, status `stable`, docs channel `4.3`. Use this for projects that stay on the Godot 4.3 base.
-- [`blazium_4.8`](https://github.com/blazium-games/blazium/tree/blazium_4.8) is the Godot 4.8+ line. `version.py` is Godot 4.8.0, status `dev`, docs channel `latest`. Hub, the crash reporter, and the skills and subagents track this line. The skills API baseline 0.8.x applies here, not on `blazium-dev`.
+**You are on `blazium-dev`, the Godot 4.3 line.** `version.py` is Godot 4.3.2, status `stable`, and the product version is `0.6.0-dev`; releases from this line are numbered 0.6.x (for example 0.6.927). Use it for projects that stay on the Godot 4.3 base.
 
-Both lines still report the external product version `0.6.0-dev`. The last published release write-up is [0.6.725](https://blazium.app/changelog?v=release_0.6.725) (2026-07-01). That page is the notes, not a claim that 0.6.725 is the newest build, and not a claim that it belongs to only one line. Download the current build from the [download page](https://blazium.app/download).
+[`blazium_4.8`](https://github.com/blazium-games/blazium/tree/blazium_4.8) is the Godot 4.8 line, released as 0.9.x. It has everything here plus AI Context, AI Controller, llama.cpp, sherpa-onnx, Anticheat, ColdStorage and Warcry voice. Hub, the crash reporter, and the skills and subagents track that line.
+
+The last published release write-up is [0.6.725](https://blazium.app/changelog?v=release_0.6.725) (2026-07-01). Download current builds from the [download page](https://blazium.app/download), or with the [Blazium CLI](https://blazium.app/download/cli): `blazium-cli install 0.6.927`.
 
 ## What Blazium adds
 
-On top of the Godot editor it is based on, Blazium ships first-party modules and editor tools. Grouped, from the [0.6.725 notes](https://blazium.app/changelog?v=release_0.6.725):
+On top of the Godot editor it is based on, Blazium ships first-party modules and editor tools. Grouped below; the [0.6.725 notes](https://blazium.app/changelog?v=release_0.6.725) cover the earlier ones in detail, and the module table further down lists everything in this branch:
 
 - **Editor and agents:** an MCP server in the editor (JustAMCP), the Autowork testing framework, and real-time multiuser editing.
 - **Stores and platforms:** a first-party Steam module, the Discord Social SDK, and Microsoft GDK export.
 - **Data:** CSV, ENV, and INI, SQLite, JWT, and arbitrary-precision numbers.
 - **Content and gameplay:** a Tiled importer, goal-oriented action planning (GOAP), and experimental Luau.
 - **Live operations:** Twitch, Kick, OBS, IRC, RCON, Socket.IO, and an HTTP server.
-- **Older consoles:** PS1, PS2, N64, and Interactive DVD export, used with the toolchain. `ps3` and `ps4` are reserved and do not ship.
+- **Older consoles:** this branch has a PS2 platform (`platform/ps2`). N64 and PS1 export live on the `feat/console-exports` branch and are built with the [Blazium Toolchain](https://blazium.app/download/toolchain). Interactive DVD, screensaver, live wallpaper and disc autorun are export targets in this branch. `ps3` and `ps4` are reserved and do not ship.
+
+## Built-in modules, each with its own tests
+
+This branch has 44 first-party modules. Each one has a separate test project on GitHub that runs headless with the engine's own Autowork framework, so you can check a module on a real build. [`blazium-cli`](https://blazium.app/download/cli) downloads an editor by version number and prints its path:
+
+```bash
+blazium-cli install 0.6.927
+"$(blazium-cli editors path 0.6.927)" --headless --path <module>_module_tests -s run_tests.gd
+```
+
+Modules that register editor-only classes need `--editor` as well: Agent Client Protocol, Asset Tags, JSON files, Multi-user editor, Navmesh Export, Obfuscation, Semantic Search, TrenchBroom. Each test project's README says so.
+
+| Group | Modules (linked to their test projects) |
+|---|---|
+| Editor and AI agents | [Agent Client Protocol](https://github.com/blazium-games/justaacp_module_tests), [Asset Tags](https://github.com/blazium-games/assettags_module_tests), [MCP server](https://github.com/blazium-games/justamcp_module_tests), [Multi-user editor](https://github.com/blazium-games/multiuser_editor_module_tests), [Remote Control](https://github.com/blazium-games/remote_control_module_tests), [Semantic Search](https://github.com/blazium-games/semanticsearch_module_tests) |
+| AI in games | [GOAP](https://github.com/blazium-games/goap_module_tests) |
+| Data and files | [CSV](https://github.com/blazium-games/dotcsv_module_tests), [DotENV](https://github.com/blazium-games/dotenv_module_tests), [INI files](https://github.com/blazium-games/dotini_module_tests), [JSON files](https://github.com/blazium-games/json_module_tests), [SQLite](https://github.com/blazium-games/sqlite3_module_tests) |
+| Networking and servers | [ENet over WebRTC](https://github.com/blazium-games/games_enet_webrtc_module_tests), [ENet Server](https://github.com/blazium-games/enetserver_module_tests), [HTTP Server](https://github.com/blazium-games/httpserver_module_tests), [OpenSSL TLS](https://github.com/blazium-games/openssl_tls_module_tests), [RCON](https://github.com/blazium-games/rcon_module_tests), [Socket.IO Client](https://github.com/blazium-games/socketio_module_tests) |
+| Streaming and live ops | [Crowd Control](https://github.com/blazium-games/crowdcontrol_module_tests), [IRC Client](https://github.com/blazium-games/irc_module_tests), [Kick API](https://github.com/blazium-games/kickapi_module_tests), [OBS Client](https://github.com/blazium-games/obsclient_module_tests), [Twitch API](https://github.com/blazium-games/twitchapi_module_tests) |
+| Stores, platforms and identity | [Blazium Games SDK](https://github.com/blazium-games/blazium_games_module_tests), [Discord Social SDK](https://github.com/blazium-games/discord_module_tests), [JWT](https://github.com/blazium-games/jwttool_module_tests), [Microsoft GDK](https://github.com/blazium-games/xbox_module_tests), [Social exports](https://github.com/blazium-games/socialexports_module_tests), [Steamworks](https://github.com/blazium-games/steam_module_tests), [Web portals](https://github.com/blazium-games/portals_module_tests) |
+| Content and gameplay | [BigNum](https://github.com/blazium-games/clickertools_module_tests), [GIF](https://github.com/blazium-games/gif_module_tests), [Luau](https://github.com/blazium-games/luau_module_tests), [Navmesh Export](https://github.com/blazium-games/navimesh_export_module_tests), [Tiled Importer](https://github.com/blazium-games/tiled_importer_module_tests), [TrenchBroom](https://github.com/blazium-games/trenchbroom_module_tests) |
+| Export targets | [Device Autorun](https://github.com/blazium-games/device_autorun_module_tests), [Interactive DVD](https://github.com/blazium-games/inter_dvd_module_tests), [Live Wallpaper](https://github.com/blazium-games/livewallpaper_module_tests), [Screensaver](https://github.com/blazium-games/screensaver_module_tests) |
+| Quality, safety and telemetry | [Analytics](https://github.com/blazium-games/analytics_module_tests), [Autowork](https://github.com/blazium-games/autowork_module_tests), [Crash Reporter](https://github.com/blazium-games/crash_reporter_module_tests), [Obfuscation](https://github.com/blazium-games/obfuscation_module_tests) |
+
+Walkthrough videos of each module's tests, recorded on the Godot 4.8 line, are catalogued in [blazium-assets/Marketing/Videos](https://github.com/blazium-games/blazium-assets/tree/main/Marketing/Videos). Some modules are off by default and need a build flag, for example `module_xbox_module_enabled=yes` for the Microsoft GDK and `module_games_enet_webrtc_enabled=yes` for ENet over WebRTC.
 
 ## Godot, Redot, and Blazium
 
