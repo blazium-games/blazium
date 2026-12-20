@@ -49,6 +49,7 @@ struct FaceData;
 
 class TrenchbroomUtil {
 public:
+	static void clear_fallback_texture();
 	static constexpr real_t VERTEX_EPSILON = 0.008;
 
 	static String newline();

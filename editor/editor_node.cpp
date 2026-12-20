@@ -1055,6 +1055,11 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
+			// Detach plugin controls before Node's predelete notification destroys the GUI.
+			if (blazium_module_menu) {
+				memdelete(blazium_module_menu);
+				blazium_module_menu = nullptr;
+			}
 			singleton->active_plugins.clear();
 
 			if (progress_dialog) {
@@ -10160,7 +10165,9 @@ EditorNode::~EditorNode() {
 	memdelete(progress_hb);
 	memdelete(project_upgrade_tool);
 	memdelete(editor_dock_manager);
-	memdelete(blazium_module_menu);
+	if (blazium_module_menu) {
+		memdelete(blazium_module_menu);
+	}
 
 	EditorSettings::destroy();
 	EditorThemeManager::finalize();
