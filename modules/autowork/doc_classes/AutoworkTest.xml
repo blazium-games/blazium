@@ -679,6 +679,12 @@
 				Clears all stored test parameters for the current test context.
 			</description>
 		</method>
+		<method name="clear_signal_emissions">
+			<return type="void" />
+			<description>
+				Clears recorded signal emissions without disconnecting watched signals. Autowork calls this before each test, including each parameterized case.
+			</description>
+		</method>
 		<method name="clear_skipped">
 			<return type="void" />
 			<description>
