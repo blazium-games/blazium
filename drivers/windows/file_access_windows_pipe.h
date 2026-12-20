@@ -63,7 +63,7 @@ public:
 	virtual uint64_t get_position() const override { return 0; }
 	virtual uint64_t get_length() const override;
 
-	virtual bool eof_reached() const override { return false; }
+	virtual bool eof_reached() const override;
 
 	virtual uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const override;
 
