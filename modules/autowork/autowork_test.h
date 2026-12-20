@@ -155,6 +155,7 @@ public:
 	Node *add_child_autoqfree(Node *p_child);
 	void free_all();
 	void clear_double_state();
+	void clear_signal_emissions() { signal_watcher->clear_emissions(); }
 	void mark_skipped();
 	void clear_skipped();
 	bool is_skipped() const { return _skipped; }

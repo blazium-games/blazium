@@ -37,9 +37,10 @@ class AutoworkSignalWatcher;
 class AutoworkSignalHook : public Object {
 	GDCLASS(AutoworkSignalHook, Object);
 
-	Object *target = nullptr;
+	friend class AutoworkSignalWatcher;
+	ObjectID target_id;
 	StringName signal;
-	Ref<AutoworkSignalWatcher> watcher;
+	AutoworkSignalWatcher *watcher = nullptr;
 
 protected:
 	static void _bind_methods();
@@ -48,7 +49,7 @@ public:
 	AutoworkSignalHook();
 	~AutoworkSignalHook();
 
-	void setup(Object *p_target, const StringName &p_signal, Ref<AutoworkSignalWatcher> p_watcher);
+	void setup(Object *p_target, const StringName &p_signal, AutoworkSignalWatcher *p_watcher);
 	Variant _on_emitted(const Variant **p_args, int p_argcount, Callable::CallError &r_error);
 };
 
@@ -76,5 +77,6 @@ public:
 	Array get_emissions(Object *p_object, const StringName &p_signal);
 	int get_emit_count(Object *p_object, const StringName &p_signal);
 	Array get_signal_parameters(Object *p_object, const StringName &p_signal, int p_index = -1);
+	void clear_emissions() { emissions.clear(); }
 	void clear();
 };
