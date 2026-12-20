@@ -875,7 +875,7 @@ PackedStringArray BlaziumGamesPackHost::validate_lobby_dir(const String &p_dir) 
 	}
 	dir->list_dir_begin();
 	for (String name = dir->get_next(); !name.is_empty(); name = dir->get_next()) {
-		if (dir->current_is_dir()) {
+		if (dir->current_is_dir() || name.begins_with(".") || name.ends_with(".uid")) {
 			continue;
 		}
 		if (name.ends_with(".luau") || name.ends_with(".lua")) {
