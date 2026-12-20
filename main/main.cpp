@@ -4263,7 +4263,9 @@ int Main::start() {
 #endif
 
 	MainLoop *main_loop = nullptr;
-	if (editor) {
+	// An editor script instantiates its own main loop. A second SceneTree would
+	// leave the singleton pointing at a tree that never processes or quits.
+	if (editor && script.is_empty()) {
 		main_loop = memnew(SceneTree);
 	}
 	if (main_loop_type.is_empty()) {

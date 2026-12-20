@@ -47,6 +47,7 @@
 #include "trenchbroom_local_config.h"
 #include "trenchbroom_map.h"
 #include "trenchbroom_map_settings.h"
+#include "util/trenchbroom_util.h"
 
 #ifdef TOOLS_ENABLED
 #include "core/config/project_settings.h"
@@ -158,6 +159,8 @@ void initialize_trenchbroom_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_trenchbroom_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		// Release the cached RID while the rendering server is still alive.
+		TrenchbroomUtil::clear_fallback_texture();
 	}
 }
