@@ -41,14 +41,15 @@ AutoworkSignalHook::AutoworkSignalHook() {
 AutoworkSignalHook::~AutoworkSignalHook() {
 }
 
-void AutoworkSignalHook::setup(Object *p_target, const StringName &p_signal, Ref<AutoworkSignalWatcher> p_watcher) {
-	target = p_target;
+void AutoworkSignalHook::setup(Object *p_target, const StringName &p_signal, AutoworkSignalWatcher *p_watcher) {
+	target_id = p_target->get_instance_id();
 	signal = p_signal;
 	watcher = p_watcher;
 }
 
 Variant AutoworkSignalHook::_on_emitted(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
-	if (watcher.is_valid() && target) {
+	Object *target = ObjectDB::get_instance(target_id);
+	if (watcher && target) {
 		Array args;
 		for (int i = 0; i < p_argcount; i++) {
 			args.push_back(*p_args[i]);
@@ -72,10 +73,18 @@ AutoworkSignalWatcher::AutoworkSignalWatcher() {
 }
 
 AutoworkSignalWatcher::~AutoworkSignalWatcher() {
+	clear();
 }
 
 void AutoworkSignalWatcher::watch_signal(Object *p_object, const StringName &p_signal) {
 	ERR_FAIL_NULL_MSG(p_object, "p_object is null.");
+
+	for (int i = 0; i < hooks.size(); i++) {
+		AutoworkSignalHook *existing = Object::cast_to<AutoworkSignalHook>(hooks[i]);
+		if (existing && existing->target_id == p_object->get_instance_id() && existing->signal == p_signal) {
+			return;
+		}
+	}
 
 	AutoworkSignalHook *hook = memnew(AutoworkSignalHook);
 	hook->setup(p_object, p_signal, this);
@@ -159,6 +168,11 @@ void AutoworkSignalWatcher::clear() {
 	for (int i = 0; i < hooks.size(); i++) {
 		AutoworkSignalHook *hook = Object::cast_to<AutoworkSignalHook>(hooks[i]);
 		if (hook) {
+			Object *target = ObjectDB::get_instance(hook->target_id);
+			const Callable callback(hook, "_on_emitted");
+			if (target && target->is_connected(hook->signal, callback)) {
+				target->disconnect(hook->signal, callback);
+			}
 			memdelete(hook);
 		}
 	}

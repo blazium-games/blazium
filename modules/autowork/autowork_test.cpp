@@ -161,6 +161,7 @@ void AutoworkTest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_child_autofree", "child"), &AutoworkTest::add_child_autofree);
 	ClassDB::bind_method(D_METHOD("add_child_autoqfree", "child"), &AutoworkTest::add_child_autoqfree);
 	ClassDB::bind_method(D_METHOD("free_all"), &AutoworkTest::free_all);
+	ClassDB::bind_method(D_METHOD("clear_signal_emissions"), &AutoworkTest::clear_signal_emissions);
 	ClassDB::bind_method(D_METHOD("clear_double_state"), &AutoworkTest::clear_double_state);
 	ClassDB::bind_method(D_METHOD("mark_skipped"), &AutoworkTest::mark_skipped);
 	ClassDB::bind_method(D_METHOD("clear_skipped"), &AutoworkTest::clear_skipped);
