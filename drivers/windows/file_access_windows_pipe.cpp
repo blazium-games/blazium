@@ -104,23 +104,36 @@ String FileAccessWindowsPipe::get_path_absolute() const {
 }
 
 uint64_t FileAccessWindowsPipe::get_length() const {
-	ERR_FAIL_COND_V_MSG(fd[0] == nullptr, -1, "Pipe must be opened before use.");
+	DWORD available = 0;
+	if (!fd[0] || !PeekNamedPipe(fd[0], nullptr, 0, nullptr, &available, nullptr)) {
+		const DWORD error = fd[0] ? GetLastError() : ERROR_INVALID_HANDLE;
+		last_error = (error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED || error == ERROR_INVALID_HANDLE) ? ERR_FILE_EOF : ERR_FILE_CANT_READ;
+		return 0;
+	}
+	last_error = OK;
+	return available;
+}
 
-	DWORD buf_rem = 0;
-	ERR_FAIL_COND_V(!PeekNamedPipe(fd[0], nullptr, 0, nullptr, &buf_rem, nullptr), 0);
-	return buf_rem;
+bool FileAccessWindowsPipe::eof_reached() const {
+	// get_line() checks EOF after reading each byte. Peeking here would discard
+	// the last byte of a final line without a newline.
+	return !fd[0] || last_error == ERR_FILE_EOF;
 }
 
 uint64_t FileAccessWindowsPipe::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
-	ERR_FAIL_COND_V_MSG(fd[0] == nullptr, -1, "Pipe must be opened before use.");
-	ERR_FAIL_COND_V(!p_dst && p_length > 0, -1);
+	if (!fd[0]) {
+		last_error = ERR_FILE_EOF;
+		return 0;
+	}
+	ERR_FAIL_COND_V(!p_dst && p_length > 0, 0);
 
 	DWORD read = 0;
-	if (!ReadFile(fd[0], p_dst, p_length, &read, nullptr) || read != p_length) {
-		last_error = ERR_FILE_CANT_READ;
-	} else {
-		last_error = OK;
+	if (!ReadFile(fd[0], p_dst, p_length, &read, nullptr)) {
+		const DWORD error = GetLastError();
+		last_error = (error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED) ? ERR_FILE_EOF : ERR_FILE_CANT_READ;
+		return 0;
 	}
+	last_error = OK;
 	return read;
 }
 
