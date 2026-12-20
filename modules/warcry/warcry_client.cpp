@@ -63,6 +63,13 @@ WarcryClient::WarcryClient() {
 
 WarcryClient::~WarcryClient() {
 	disconnect_from_server();
+	AudioServer *audio = AudioServer::get_singleton();
+	if (audio && owned_bus_effect.is_valid()) {
+		const int index = audio->get_bus_index(SNAME("WarcryCap"));
+		if (index > 0 && audio->get_bus_effect_count(index) == 1 && audio->get_bus_effect(index, 0).ptr() == owned_bus_effect.ptr()) {
+			audio->remove_bus(index);
+		}
+	}
 	if (singleton == this) {
 		singleton = nullptr;
 	}
@@ -81,6 +88,10 @@ void WarcryClient::_ensure_frame_hook() {
 
 bool WarcryClient::connect_to_server(const String &p_host, int p_port, const String &p_username) {
 	disconnect_from_server();
+	if (p_port < 1 || p_port > 65535) {
+		emit_signal(SNAME("error"), String("Port must be between 1 and 65535"));
+		return false;
+	}
 	host_name = p_host;
 	port = p_port;
 	username = p_username;
@@ -116,7 +127,15 @@ void WarcryClient::_reset_session_state() {
 }
 
 void WarcryClient::disconnect_from_server() {
-	const bool was_connected = is_client_connected() || hello_sent;
+	_disconnect(is_client_connected() || hello_sent);
+}
+
+void WarcryClient::_disconnect(bool p_notify) {
+	SceneTree *tree = SceneTree::get_singleton();
+	const Callable cb = callable_mp(this, &WarcryClient::poll);
+	if (tree && tree->is_connected(SNAME("process_frame"), cb)) {
+		tree->disconnect(SNAME("process_frame"), cb);
+	}
 	if (peer.is_valid()) {
 		peer->peer_disconnect_now();
 		peer.unref();
@@ -126,7 +145,7 @@ void WarcryClient::disconnect_from_server() {
 		host.unref();
 	}
 	_reset_session_state();
-	if (was_connected) {
+	if (p_notify) {
 		print_line("[Warcry] disconnect");
 		emit_signal(SNAME("disconnected"));
 	}
@@ -269,6 +288,7 @@ bool WarcryClient::setup_audio_io(Node *p_parent) {
 		cap.instantiate();
 		cap->set_buffer_length(0.2f);
 		audio->add_bus_effect(idx, cap);
+		owned_bus_effect = cap;
 		capture = cap;
 	} else if (capture.is_null()) {
 		const int idx = audio->get_bus_index(cap_bus);
@@ -354,7 +374,7 @@ void WarcryClient::poll() {
 		return;
 	}
 
-	while (true) {
+	while (host.is_valid()) {
 		ENetConnection::Event event;
 		const ENetConnection::EventType type = host->service(0, event);
 		if (type == ENetConnection::EVENT_NONE || type == ENetConnection::EVENT_ERROR) {
@@ -376,8 +396,8 @@ void WarcryClient::poll() {
 		} else if (type == ENetConnection::EVENT_DISCONNECT) {
 			print_line("[Warcry] disconnect peer");
 			peer.unref();
-			_reset_session_state();
-			emit_signal(SNAME("disconnected"));
+			_disconnect(true);
+			return;
 		} else if (type == ENetConnection::EVENT_RECEIVE && event.packet) {
 			const uint8_t *data = event.packet->data;
 			const int size = (int)event.packet->dataLength;

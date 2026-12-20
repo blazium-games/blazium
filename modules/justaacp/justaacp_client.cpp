@@ -122,49 +122,64 @@ JustAACPClient::~JustAACPClient() {
 }
 
 void JustAACPClient::_stdout_reader_func(void *p_userdata) {
-	JustAACPClient *self = static_cast<JustAACPClient *>(p_userdata);
-	if (!self) {
-		return;
-	}
-	Ref<FileAccess> pipe = self->agent_stdio;
-	while (!self->stop_requested.load() && pipe.is_valid() && pipe->is_open()) {
-		const String line = pipe->get_line();
-		if (line.is_empty() && (pipe->eof_reached() || (self->agent_pid > 0 && !OS::get_singleton()->is_process_running(self->agent_pid)))) {
-			break;
-		}
-		const String trimmed = line.strip_edges();
-		if (trimmed.is_empty()) {
-			OS::get_singleton()->delay_usec(5000);
-			continue;
-		}
-		JSON json;
-		if (json.parse(trimmed) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
-			self->call_deferred(SNAME("_on_json_rpc_message"), json.get_data());
-		} else {
-			self->call_deferred(SNAME("_on_stderr_line"), "[stdout] " + trimmed);
-		}
-	}
-	if (!self->stop_requested.load()) {
-		self->call_deferred(SNAME("_on_process_disconnected"), "ACP agent stream closed.");
-	}
+	static_cast<JustAACPClient *>(p_userdata)->_read_agent_stream(false);
 }
 
 void JustAACPClient::_stderr_reader_func(void *p_userdata) {
-	JustAACPClient *self = static_cast<JustAACPClient *>(p_userdata);
-	if (!self) {
-		return;
-	}
-	Ref<FileAccess> pipe = self->agent_stderr;
-	while (!self->stop_requested.load() && pipe.is_valid() && pipe->is_open()) {
-		const String line = pipe->get_line();
-		if (line.is_empty() && (pipe->eof_reached() || (self->agent_pid > 0 && !OS::get_singleton()->is_process_running(self->agent_pid)))) {
+	static_cast<JustAACPClient *>(p_userdata)->_read_agent_stream(true);
+}
+
+void JustAACPClient::_read_agent_stream(bool p_stderr) {
+	Ref<FileAccess> pipe = p_stderr ? agent_stderr : agent_stdio;
+	Vector<uint8_t> pending;
+	auto dispatch_line = [&]() {
+		if (pending.is_empty()) {
+			return;
+		}
+		const String line = String::utf8((const char *)pending.ptr(), pending.size());
+		pending.clear();
+		const String trimmed = line.strip_edges();
+		if (trimmed.is_empty()) {
+			return;
+		}
+		if (p_stderr) {
+			call_deferred(SNAME("_on_stderr_line"), line);
+			return;
+		}
+		JSON json;
+		if (json.parse(trimmed) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
+			call_deferred(SNAME("_on_json_rpc_message"), json.get_data());
+		} else {
+			call_deferred(SNAME("_on_stderr_line"), "[stdout] " + trimmed);
+		}
+	};
+
+	// A partial JSON line must never block shutdown, even if a grandchild holds the pipe open.
+	uint8_t buffer[4096];
+	while (!stop_requested.load() && pipe.is_valid() && pipe->is_open()) {
+		const uint64_t available = pipe->get_length();
+		if (available == 0) {
+			if (pipe->eof_reached() || (agent_pid > 0 && !OS::get_singleton()->is_process_running(agent_pid))) {
+				dispatch_line();
+				break;
+			}
+			OS::get_singleton()->delay_usec(5000);
+			continue;
+		}
+		const uint64_t count = pipe->get_buffer(buffer, MIN(available, sizeof(buffer)));
+		if (count == 0 || count > sizeof(buffer)) {
 			break;
 		}
-		if (!line.strip_edges().is_empty()) {
-			self->call_deferred(SNAME("_on_stderr_line"), line);
-		} else {
-			OS::get_singleton()->delay_usec(10000);
+		for (uint64_t i = 0; i < count; i++) {
+			if (buffer[i] == '\n') {
+				dispatch_line();
+			} else if (buffer[i] != '\r') {
+				pending.push_back(buffer[i]);
+			}
 		}
+	}
+	if (!p_stderr && !stop_requested.load()) {
+		call_deferred(SNAME("_on_process_disconnected"), "ACP agent stream closed.");
 	}
 }
 
@@ -208,17 +223,17 @@ void JustAACPClient::stop_agent() {
 	if (agent_pid > 0 && OS::get_singleton()) {
 		OS::get_singleton()->kill(agent_pid);
 	}
-	if (agent_stdio.is_valid()) {
-		agent_stdio->close();
-	}
-	if (agent_stderr.is_valid()) {
-		agent_stderr->close();
-	}
 	if (reader_thread.is_started()) {
 		reader_thread.wait_to_finish();
 	}
 	if (stderr_thread.is_started()) {
 		stderr_thread.wait_to_finish();
+	}
+	if (agent_stdio.is_valid()) {
+		agent_stdio->close();
+	}
+	if (agent_stderr.is_valid()) {
+		agent_stderr->close();
 	}
 	agent_stdio.unref();
 	agent_stderr.unref();

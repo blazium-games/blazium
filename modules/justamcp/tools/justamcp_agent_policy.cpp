@@ -2113,6 +2113,22 @@ Dictionary JustAMCPAgentPolicy::commit_knobs(const Dictionary &p_knobs) {
 	Dictionary stored = p_knobs.duplicate();
 	path = String(stored.get("path", ""));
 	stored.erase("path");
+	if (stored.is_empty()) {
+		return _err("No runtime knobs supplied.");
+	}
+	if (!path.is_empty() && !_safe_project_path(path)) {
+		return _err("Expected a project or user path.");
+	}
+	if (stored.has("time_scale")) {
+		const Variant value = stored["time_scale"];
+		if (value.get_type() == Variant::INT) {
+			stored["time_scale"] = CLAMP(int64_t(value), int64_t(0), int64_t(16));
+		} else if (value.get_type() == Variant::FLOAT && Math::is_finite(double(value))) {
+			stored["time_scale"] = CLAMP(double(value), 0.0, 16.0);
+		} else {
+			return _err("Expected a finite numeric time_scale.");
+		}
+	}
 	{
 		MutexLock lock(g_policy_mutex);
 		Array keys = stored.keys();
@@ -2121,7 +2137,7 @@ Dictionary JustAMCPAgentPolicy::commit_knobs(const Dictionary &p_knobs) {
 		}
 		set_scale = stored.has("time_scale");
 		scale = set_scale ? double(stored["time_scale"]) : 1.0;
-		write_file = path.ends_with(".json") && _safe_project_path(path);
+		write_file = path.ends_with(".json");
 	}
 	const String json = write_file ? JSON::stringify(stored) : String();
 	Dictionary result;

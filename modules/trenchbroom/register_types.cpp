@@ -29,7 +29,6 @@
 
 #include "register_types.h"
 
-#include "core/object/class_db.h"
 #include "fgd/blazium_fgd_base_class.h"
 #include "fgd/blazium_fgd_entity_class.h"
 #include "fgd/blazium_fgd_file.h"
@@ -48,17 +47,22 @@
 #include "trenchbroom_local_config.h"
 #include "trenchbroom_map.h"
 #include "trenchbroom_map_settings.h"
+#include "util/trenchbroom_util.h"
+
+#include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
-#include "core/config/project_settings.h"
-#include "core/io/dir_access.h"
-#include "core/io/resource_importer.h"
-#include "editor/editor_node.h"
-#include "modules/trenchbroom/editor/trenchbroom_editor_plugin.h"
 #include "import/resource_importer_map.h"
 #include "import/resource_importer_palette.h"
 #include "import/resource_importer_wad.h"
 #include "import/resource_importer_wal.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/resource_importer.h"
+#include "editor/editor_node.h"
+
+#include "modules/trenchbroom/editor/trenchbroom_editor_plugin.h"
 #endif
 
 #ifdef TESTS_ENABLED
@@ -159,6 +163,8 @@ void initialize_trenchbroom_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_trenchbroom_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		// Release the cached RID while the rendering server is still alive.
+		TrenchbroomUtil::clear_fallback_texture();
 	}
 }

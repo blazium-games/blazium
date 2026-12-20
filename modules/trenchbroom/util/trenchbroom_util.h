@@ -33,12 +33,12 @@
 #include "core/math/transform_2d.h"
 #include "core/math/vector3.h"
 #include "core/os/mutex.h"
+#include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
-#include "core/string/ustring.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
 #include "scene/resources/mesh.h"
-#include "core/templates/local_vector.h"
 
 class Material;
 
@@ -49,6 +49,7 @@ struct FaceData;
 
 class TrenchbroomUtil {
 public:
+	static void clear_fallback_texture();
 	static constexpr real_t VERTEX_EPSILON = 0.008;
 
 	static String newline();

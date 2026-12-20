@@ -123,6 +123,7 @@ private:
 	RemoteUser _user_from_dict(const Dictionary &p_user, int p_fallback_id);
 	RemoteChannel _channel_from_dict(const Dictionary &p_channel, int p_fallback_id);
 	void _ensure_frame_hook();
+	void _disconnect(bool p_notify);
 
 	static WarcryClient *singleton;
 
@@ -147,6 +148,7 @@ private:
 	HashMap<int, RemoteChannel> channels;
 
 	Ref<AudioEffectCapture> capture;
+	Ref<AudioEffectCapture> owned_bus_effect;
 	Ref<AudioStreamGenerator> playback_stream;
 	Ref<AudioStreamGeneratorPlayback> playback;
 };

@@ -29,13 +29,6 @@
 
 #include "trenchbroom_util.h"
 
-#include "modules/trenchbroom/core/data.h"
-#include "modules/trenchbroom/import/quake_wad_file.h"
-#include "modules/trenchbroom/trenchbroom_defaults.h"
-
-#include "modules/trenchbroom/trenchbroom_map_settings.h"
-#include "scene/resources/image_texture.h"
-
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -45,11 +38,17 @@
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh_data_tool.h"
 #include "scene/resources/surface_tool.h"
 #include "scene/resources/texture.h"
-#include "core/templates/local_vector.h"
+
+#include "modules/trenchbroom/core/data.h"
+#include "modules/trenchbroom/import/quake_wad_file.h"
+#include "modules/trenchbroom/trenchbroom_defaults.h"
+#include "modules/trenchbroom/trenchbroom_map_settings.h"
 
 static const Vector3 _VEC3_UP_ID(0.0, 0.0, 1.0);
 static const Vector3 _VEC3_RIGHT_ID(0.0, 1.0, 0.0);
@@ -88,9 +87,14 @@ static String _default_texture_path() {
 	return TrenchbroomDefaults::get_default_texture_path();
 }
 
+static Ref<ImageTexture> fallback_texture;
+
+void TrenchbroomUtil::clear_fallback_texture() {
+	fallback_texture.unref();
+}
+
 static Ref<Texture2D> _fallback_texture() {
-	static Ref<ImageTexture> fallback;
-	if (fallback.is_null()) {
+	if (fallback_texture.is_null()) {
 		Ref<Image> image = Image::create_empty(64, 64, false, Image::FORMAT_RGB8);
 		for (int y = 0; y < 64; y++) {
 			for (int x = 0; x < 64; x++) {
@@ -98,9 +102,9 @@ static Ref<Texture2D> _fallback_texture() {
 				image->set_pixel(x, y, checker ? Color(0.8, 0.2, 0.2) : Color(0.4, 0.1, 0.1));
 			}
 		}
-		fallback = ImageTexture::create_from_image(image);
+		fallback_texture = ImageTexture::create_from_image(image);
 	}
-	return fallback;
+	return fallback_texture;
 }
 
 static const BaseMaterial3D::TextureParam _PBR_TEXTURES[] = {
