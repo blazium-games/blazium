@@ -188,6 +188,9 @@ class EditorHelp : public VBoxContainer {
 	inline static int doc_generation_count = 0;
 	inline static String doc_version_hash;
 	inline static Thread worker_thread;
+	// Set by cleanup_doc(). Doc work queued with call_deferred() from worker
+	// threads can still run during shutdown, after EditorNode is gone.
+	inline static bool doc_cleaned_up = false;
 	inline static Thread loader_thread; // Only load scripts here to avoid deadlocking with main thread.
 
 	inline static SafeFlag _script_docs_loaded = SafeFlag(false);

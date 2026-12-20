@@ -1,0 +1,75 @@
+{
+  "chapter": 0,
+  "title": "A New Game",
+  "scenes": {
+    "new_game": {
+      "trigger": "New Game on the title screen",
+      "lines": [
+        {
+          "professor": "Hello there! Welcome to the world of monsters!"
+        },
+        {
+          "professor": "My name is Willowby, but everyone calls me the Professor."
+        },
+        {
+          "professor": "This region is home to two hundred kinds of monsters. People catch them, raise them and battle alongside them."
+        },
+        {
+          "professor": "But first, tell me a little about yourself."
+        }
+      ],
+      "pick_look": [
+        {
+          "professor": "Which one is you?"
+        }
+      ],
+      "nice_name": [
+        {
+          "professor": "{player}! A fine name."
+        }
+      ],
+      "meet_rival": [
+        {
+          "professor": "This is your neighbour. You two have been rivals since you were little. What was his name again?"
+        }
+      ],
+      "rival_named": [
+        {
+          "professor": "That's right, {rival}!"
+        }
+      ],
+      "send_off": [
+        {
+          "professor": "{player}, your very own adventure is about to begin!"
+        },
+        {
+          "professor": "Come and see me at my lab when you're ready. A world of monsters awaits!"
+        }
+      ],
+      "challenge": [
+        {
+          "professor": "One more thing. Would you like to take on a challenge?"
+        }
+      ],
+      "nuzlocke_rules": [
+        {
+          "professor": "The Nuzlocke challenge! Bold. Here are the rules, once you have your first capsules:"
+        },
+        {
+          "professor": "If one of your monsters faints, it has fallen for good. It can't be healed or used again."
+        },
+        {
+          "professor": "And in each area, only the first wild monster you meet can be caught."
+        },
+        {
+          "professor": "If every monster you have falls, the run is over. Good luck!"
+        }
+      ],
+      "nuzlocke_confirm": [
+        {
+          "professor": "Play with Nuzlocke rules?"
+        }
+      ]
+    }
+  }
+}

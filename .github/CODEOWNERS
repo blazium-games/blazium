@@ -502,6 +502,12 @@
 /modules/twitchapi/                           @blazium-games
 /modules/warcry/                              @blazium-games
 /modules/xbox_module/                         @blazium-games
+/modules/yaml/                                @blazium-games
+/modules/yaml/**/*.py                         @blazium-games @godotengine/buildsystem
+/modules/yaml/**/SCsub                        @blazium-games @godotengine/buildsystem
+/modules/yaml/doc_classes/                    @blazium-games @godotengine/documentation
+/modules/yaml/editor/                         @blazium-games @godotengine/editor
+/modules/yaml/tests/                          @blazium-games @godotengine/tests
 /.dsl/                                        @blazium-games
 /.dsl/**/*.py                                 @blazium-games @godotengine/buildsystem
 

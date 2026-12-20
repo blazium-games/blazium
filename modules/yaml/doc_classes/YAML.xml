@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAML" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Parses and writes YAML 1.2 text.
+	</brief_description>
+	<description>
+		[YAML] reads YAML 1.2 text into ordinary Godot values and writes them back. All methods are static. With the default options it is a standard YAML 1.2 loader (it passes the whole official yaml-test-suite). Mappings become [Dictionary] (keys keep their file order and their type), sequences become [Array], and scalars become [String], [int], [float], [bool] or [code]null[/code] following the YAML 1.2 core schema. Dates like [code]2026-12-19[/code] and words like [code]yes[/code]/[code]no[/code]/[code]on[/code]/[code]off[/code] stay [String]s. Anchors and aliases are resolved to copies. [code]!!binary[/code] becomes a [PackedByteArray], [code]!!set[/code] a [Dictionary] whose values are all [code]null[/code], and [code]!!omap[/code]/[code]!!pairs[/code] an [Array] of one-entry [Dictionary]s.
+		[b]Game profile:[/b] three options add Godot conveniences and are off by default: [code]merge_keys[/code] (YAML 1.1 merge keys such as [code]&lt;&lt;: *defaults[/code]), [code]godot_tags[/code] (engine types, see below) and [code]allow_duplicate_keys: false[/code] (a repeated key is an error). Imported project files can use them through the [code]yaml/import/*[/code] Project Settings (see [ResourceImporterYAML]); [method parse] only uses them when you pass them.
+		[codeblock]
+		const GAME_PROFILE = {"merge_keys": true, "godot_tags": true, "allow_duplicate_keys": false}
+
+		var data = YAML.parse("scene: intro\nlines:\n  - rival: \"Hi, {player}!\"\n")
+		print(data["lines"][0]["rival"]) # Hi, {player}!
+
+		var options := GAME_PROFILE.duplicate()
+		options["source_path"] = "story/04_mordant.yaml"
+		var result := YAML.parse_detailed(text, options)
+		if not result.ok:
+		    print(result.get_error_string()) # story/04_mordant.yaml:7:3: bad indentation: ...
+
+		print(YAML.stringify({"pos": Vector2(17, 8), "tags": ["a", "b"]}))
+		# pos: !Vector2 [17.0, 8.0]
+		# tags:
+		#   - a
+		#   - b
+		[/codeblock]
+		[b]Godot tags:[/b] when the [code]godot_tags[/code] option is on, [code]!Vector2 [17, 8][/code], [code]!Vector2i[/code], [code]!Vector3[/code], [code]!Vector3i[/code], [code]!Vector4[/code], [code]!Vector4i[/code], [code]!Rect2 [x, y, w, h][/code], [code]!Rect2i[/code], [code]!Color "#e8643c"[/code] (or [code]!Color [r, g, b, a][/code], or a colour name), [code]!Res "res://icon.svg"[/code] (loaded with [method ResourceLoader.load]; only [code]res://[/code] and [code]uid://[/code] paths without [code]..[/code] are allowed, so YAML from players or mods can't load files from [code]user://[/code] or elsewhere on disk), [code]!NodePath "UI/Panel"[/code] and [code]!StringName rival[/code] build engine types. [method stringify] writes these types back with the same tags.
+		[b]Parse options[/b] (a [Dictionary], all optional):
+		- [code]"schema"[/code]: [code]"core"[/code] (default, YAML 1.2 core schema), [code]"json"[/code] (only JSON-style [code]null[/code], [code]true[/code]/[code]false[/code] and numbers are allowed unquoted) or [code]"failsafe"[/code] (every scalar is a [String]).
+		- [code]"allow_duplicate_keys"[/code]: [code]true[/code] by default (standard YAML: the last value wins). [code]false[/code] makes a repeated key an error naming the line of the first one.
+		- [code]"merge_keys"[/code]: [code]false[/code] by default (standard YAML 1.2: [code]&lt;&lt;[/code] is an ordinary key). [code]true[/code] applies YAML 1.1 merge keys: the merged keys come first, in merge-list order (on a clash the earlier mapping wins), then the mapping's own keys; an own key that was also merged keeps the merged position but takes the own value.
+		- [code]"godot_tags"[/code]: [code]false[/code] by default; then [code]!Vector2[/code] and the others are unknown tags.
+		- [code]"unknown_tags"[/code]: [code]"ignore"[/code] (default: the value is built as if untagged), [code]"wrap"[/code] (gives [code]{"__tag": "!x", "value": ...}[/code]) or [code]"error"[/code].
+		- [code]"max_depth"[/code]: nesting limit, [code]512[/code] by default.
+		- [code]"max_alias_expansion"[/code]: the most values aliases may expand to, [code]100000[/code] by default. This stops "billion laughs" alias bombs.
+		- [code]"source_path"[/code]: shown at the start of error messages.
+		[b]Stringify options:[/b] [code]"indent"[/code] ([code]2[/code]), [code]"flow_level"[/code] ([code]-1[/code]: always block style; [code]n[/code]: collections nested [code]n[/code] or more levels deep are written inline like [code][1, 2][/code]), [code]"sort_keys"[/code] ([code]false[/code]), [code]"quote_strings"[/code] ([code]"auto"[/code] or [code]"always"[/code]) and [code]"line_width"[/code] ([code]80[/code]: inline collections longer than this are written in block style instead).
+		Control characters (such as U+0007) are not allowed unescaped anywhere in the text, as YAML requires; write them as escapes in a double-quoted string ([code]"\x07"[/code]). [method stringify] always escapes them.
+		Errors never crash the parser. They report a message, a 1-based line and column, and the source path. [method parse], [method parse_all] and [method load_file] also print the error (it shows in the editor's Debugger), and [method get_last_error] returns it.
+		The parser is part of exported games too, so [method parse] also works at runtime, for example for mods or save files. To use YAML files as project resources, see [YAMLResource].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_last_error" qualifiers="static">
+			<return type="String" />
+			<description>
+				Returns the error of the last call to a [YAML] method on this thread, as [code]"path:line:column: message"[/code], or an empty string if it succeeded.
+			</description>
+		</method>
+		<method name="load_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Reads the YAML file at [param path] ([code]res://[/code], [code]user://[/code] or an absolute path) and returns its first document, or [code]null[/code] on error. Works in exported games: for a project file whose YAML text was not exported, the imported [YAMLResource] is used.
+				[codeblock]
+				var save = YAML.load_file("user://save.yaml")
+				[/codeblock]
+			</description>
+		</method>
+		<method name="load_file_detailed" qualifiers="static">
+			<return type="YAMLParseResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Like [method load_file], but returns a [YAMLParseResult] with every document and the error details. [code]source_path[/code] defaults to [param path].
+			</description>
+		</method>
+		<method name="parse" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Parses [param text] and returns its first document, or [code]null[/code] on error. Errors are printed and kept in [method get_last_error]. See the class description for [param options].
+				[codeblock]
+				var data = YAML.parse("a: 1\nb: [x, y]\n") # {"a": 1, "b": ["x", "y"]}
+				[/codeblock]
+			</description>
+		</method>
+		<method name="parse_all" qualifiers="static">
+			<return type="Array" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Parses every document in [param text] (documents are separated by [code]---[/code]) and returns them as an [Array]. Returns an empty [Array] on error.
+				[codeblock]
+				var docs = YAML.parse_all("---\ndoc: 1\n---\ndoc: 2\n") # [{"doc": 1}, {"doc": 2}]
+				[/codeblock]
+			</description>
+		</method>
+		<method name="parse_detailed" qualifiers="static">
+			<return type="YAMLParseResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Parses [param text] and returns a [YAMLParseResult] with every document, or the error message, line and column. Does not print the error.
+				[codeblock]
+				var r := YAML.parse_detailed("a: 1\na: 2\n", {"allow_duplicate_keys": false})
+				print(r.ok, " ", r.error_line, " ", r.error_message)
+				# false 2 duplicate key 'a' (first defined on line 1)
+				[/codeblock]
+			</description>
+		</method>
+		<method name="stringify" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Writes [param value] as YAML text. [Dictionary] keys keep their insertion order unless [code]sort_keys[/code] is set. Text that would be read back as another type (like [code]"42"[/code] or [code]"true"[/code]) is quoted, and multi-line text is written as a [code]|[/code] block. [code]YAML.parse(YAML.stringify(x)) == x[/code] for any value made of the types listed in the class description (pass [code]{"godot_tags": true}[/code] to [method parse] when the value holds engine types such as [Vector2]). Returns an empty string (and prints an error) for values that can't be written, such as a [Resource] that isn't saved to its own file. See the class description for [param options].
+				[codeblock]
+				var text := YAML.stringify({"name": "Emberkit", "moves": ["ember", "scratch"]}, {"flow_level": 1})
+				# name: Emberkit
+				# moves: [ember, scratch]
+				[/codeblock]
+			</description>
+		</method>
+		<method name="stringify_all" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="documents" type="Array" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Writes each element of [param documents] as its own YAML document, separated by [code]---[/code] lines. [method parse_all] reads the result back.
+			</description>
+		</method>
+	</methods>
+</class>

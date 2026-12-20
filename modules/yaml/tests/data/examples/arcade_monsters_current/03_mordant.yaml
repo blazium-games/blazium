@@ -1,0 +1,25 @@
+# Chapter 3: Mordant, the Gloom Gang's boss, blocks Volta's gym in Mirage
+# Springs. Beating him ends the Gang and hints at the legends.
+# His grunts and admin are in text/characters/gloom_gang.yaml.
+
+chapter: 3
+title: "The Gloom Boss"
+
+scenes:
+  mordant_showdown:
+    map: town7
+    trigger: "talk to Mordant at Volta's gym door"
+    lines:
+      - mordant: "So. You're the one who keeps beating my Gloom Gang."
+      - mordant: "Every legend in this region will answer to me."
+      - mordant: "Volta's gym? Closed. Unless you can get past me."
+    battle: gloom_boss_mordant
+    lose:
+      - mordant: "Impossible..."
+    after_win:
+      - mordant: "...Fine. The Gloom Gang is finished."
+      - mordant: "Take this. I won't be needing it any more."
+    gift: capsule_master
+    after_gift:
+      - mordant: "Use it wisely. They say the true legends only appear to a Champion."
+    set_flag: beat_mordant

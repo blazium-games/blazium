@@ -1,0 +1,85 @@
+# Ordinary trainers on the routes, in caves and gyms. Scene ids are the
+# trainer classes (Rpg.CLASSES). intro: one line is picked per trainer.
+# "trainer" is whoever is battling; the game shows their name (e.g. "Hiker Gus").
+# The Gloom Gang's classes are in gloom_gang.yaml.
+scenes:
+  hiker:
+    intro:
+      - trainer: "My legs are strong from climbing. So are my monsters!"
+      - trainer: "Nothing beats a good rock!"
+
+  angler:
+    intro:
+      - trainer: "You scared away all the fish! Battle me!"
+      - trainer: "I've hooked something big. You!"
+
+  ranger:
+    intro:
+      - trainer: "I protect these woods. Let's see your skills!"
+      - trainer: "The wild made my team tough!"
+
+  youngster:
+    intro:
+      - trainer: "I've been training since breakfast! Let's go!"
+      - trainer: "Cap on backward means I'm battle-ready!"
+
+  skier:
+    intro:
+      - trainer: "Fresh powder and a fresh challenger!"
+      - trainer: "I can't feel my toes, but I can still battle!"
+
+  schoolkid:
+    intro:
+      - trainer: "I studied type matchups all week!"
+      - trainer: "My teacher says I'm a natural!"
+
+  scientist:
+    intro:
+      - trainer: "My data says I'll win this."
+      - trainer: "Let's test a theory. Battle me!"
+
+  swimmer:
+    intro:
+      - trainer: "Splash! Time for a battle!"
+      - trainer: "Water monsters are the best, everyone knows that!"
+
+  bugnetter:
+    intro:
+      - trainer: "Look what I caught in my net!"
+      - trainer: "Bugs are cool and I'll prove it!"
+
+  dancer:
+    intro:
+      - trainer: "Dance with me! A battle dance!"
+      - trainer: "Watch my team move!"
+
+  medium:
+    intro:
+      - trainer: "The spirits say... battle!"
+      - trainer: "I see a loss in your future..."
+
+  sailor:
+    intro:
+      - trainer: "Ahoy! My crew's ready for a scrap!"
+      - trainer: "Seven seas, one battle!"
+
+  camper:
+    intro:
+      - trainer: "Nothing like a battle by the campfire!"
+      - trainer: "I've been training out here for weeks!"
+
+  ace:
+    intro:
+      - trainer: "Only the best trainers come this far. Prove you're one of them."
+      - trainer: "I don't lose. Let's go."
+
+  trainer_common:
+    # a trainer you beat says one of these when you talk to them again
+    after:
+      - trainer: "You're really strong!"
+      - trainer: "I need to train more."
+      - trainer: "Good battle! Your team is great."
+      - trainer: "Go get those badges!"
+    # any trainer without an intro of their own
+    intro:
+      - trainer: "Let's battle!"

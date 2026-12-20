@@ -1,0 +1,34 @@
+# Character file: recurring cast. Anchors (&/*) and merge keys (<<) are used
+# so shared defaults are written once. Block scalars hold multi-line text.
+defaults: &rival_defaults
+  sprite: rival
+  music: rival_theme
+  portrait: rival_neutral
+
+battles:
+  rival_2:
+    <<: *rival_defaults
+    level_cap: 14
+    before:
+      - "Hey, {player}! Fancy meeting you here."
+      - "Let's see if your team has grown at all!"
+    after:
+      - "Not bad... I'll beat you next time!"
+      - "I'm heading to Lakeshire. Try to keep up!"
+  rival_5:
+    <<: *rival_defaults
+    music: final_rival_theme
+    level_cap: 58
+    before:
+      - "{player}. I've beaten every trainer on this path."
+      - "Only you stand between me and the Champion!"
+    after:
+      - "I can't believe it..."
+      - "Go on. Become Champion. You earned it."
+
+epilogue_note: |
+  Written after the Hall of Fame.
+  The rival returns during the legend hunt.
+summary: >
+  This folded text becomes
+  a single line.

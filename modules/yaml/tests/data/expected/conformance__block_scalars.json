@@ -1,0 +1,7 @@
+{
+  "literal": "line one\nline two\n",
+  "literal_strip": "no trailing newline",
+  "literal_keep": "keep trailing\n\n",
+  "folded": "folded into one line\nnew paragraph\n",
+  "indented_indicator": "  two extra spaces kept\n"
+}

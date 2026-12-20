@@ -1,0 +1,19 @@
+{
+  "base": {
+    "hp": 10,
+    "atk": 5
+  },
+  "extra": {
+    "spd": 7
+  },
+  "derived": {
+    "hp": 10,
+    "atk": 9
+  },
+  "both": {
+    "hp": 10,
+    "atk": 5,
+    "spd": 7,
+    "name": "two"
+  }
+}

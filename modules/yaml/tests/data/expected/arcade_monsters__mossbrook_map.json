@@ -1,0 +1,59 @@
+{
+  "map": "mossbrook",
+  "region": "meadow",
+  "sign": {
+    "pos": [
+      17,
+      8
+    ],
+    "text": "Mossbrook\nA town grown from the forest floor."
+  },
+  "npcs": [
+    {
+      "id": "gate_guard",
+      "pos": [
+        15,
+        2
+      ],
+      "face": "down",
+      "blocks_until": "badge_leaf",
+      "lines": [
+        "The east road is closed to new trainers.",
+        "Show me Mossbrook's Leaf Badge and I'll let you through!"
+      ]
+    },
+    {
+      "id": "townsfolk_1",
+      "pos": [
+        22,
+        12
+      ],
+      "face": "left",
+      "wander": false,
+      "lines": [
+        "Fern's gym is full of grass monsters.",
+        "Fire beats grass! And rock and water don't like grass at all."
+      ]
+    }
+  ],
+  "encounters": {
+    "rate": {
+      "__float": "0.12"
+    },
+    "night_only": null,
+    "table": [
+      {
+        "monster": "sproutle",
+        "min": 3,
+        "max": 5,
+        "weight": 40
+      },
+      {
+        "monster": "buzzlet",
+        "min": 3,
+        "max": 6,
+        "weight": 35
+      }
+    ]
+  }
+}

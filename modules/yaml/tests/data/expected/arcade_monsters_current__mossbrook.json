@@ -1,0 +1,14 @@
+{
+  "map": "town2",
+  "text": {
+    "sign": "Mossbrook\nA town grown from the forest floor.",
+    "gate": [
+      "The east road is closed to new trainers.",
+      "Show me Mossbrook's Leaf Badge and I'll let you through!"
+    ],
+    "folk": [
+      "Fern's gym is full of grass monsters.",
+      "Fire beats grass! And rock and water don't like grass at all."
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# The game profile (allow_duplicate_keys: false) must reject this with an error on line 5,
+# naming line 4. With default options it loads, and the last value wins: {"scene": "x", "battle": "second"}.
+scene: x
+battle: first
+battle: second

@@ -1,0 +1,30 @@
+{
+  "scene": "mordant_showdown",
+  "map": "mirage_springs",
+  "trigger": "enter_gym_door",
+  "requires": [
+    "badge_ember"
+  ],
+  "lines": [
+    {
+      "mordant": "So. You're the one who keeps beating my Gloom Gang."
+    },
+    {
+      "mordant": "Every legend in this region will answer to me."
+    }
+  ],
+  "battle": "gloom_boss_mordant",
+  "after_win": [
+    {
+      "mordant": "...Fine. The Gloom Gang is finished."
+    },
+    {
+      "mordant": "Take this. I won't be needing it any more."
+    },
+    {
+      "mordant": "Use it wisely. They say the true legends only appear to a Champion."
+    }
+  ],
+  "give": "master_capsule",
+  "set_flag": "gloom_defeated"
+}

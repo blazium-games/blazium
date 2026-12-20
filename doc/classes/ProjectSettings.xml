@@ -6905,6 +6905,22 @@
 		<member name="xr/visionos/upper_limb_visibility" type="int" setter="" getter="" default="0">
 			Initial visibility of the user's upper limbs for the visionOS XR module's immersive scene. Change it at runtime with [member VisionOSXRInterface.upper_limb_visibility]. See [url=https://developer.apple.com/documentation/swiftui/scene/upperlimbvisibility(_:)]upperLimbVisibility(_:)[/url].
 		</member>
+		<member name="yaml/import/allow_duplicate_keys" type="bool" setter="" getter="" default="true">
+			Part of the "game profile" for imported [code].yaml[/code]/[code].yml[/code] files. If [code]true[/code] (standard YAML), a key repeated in the same mapping is accepted and the last value wins. If [code]false[/code], it fails the import with an error naming both lines, so a doubled id in a data file is caught in the editor. A file's [code]allow_duplicate_keys[/code] import option can override this setting. [method YAML.parse] is not affected.
+		</member>
+		<member name="yaml/import/godot_tags" type="bool" setter="" getter="" default="false">
+			Part of the "game profile" for imported [code].yaml[/code]/[code].yml[/code] files. If [code]true[/code], tags such as [code]!Vector2 [17, 8][/code], [code]!Color "#e8643c"[/code] and [code]!Res "res://icon.svg"[/code] build engine types (see [YAML]). A file's [code]godot_tags[/code] import option can override this setting. [method YAML.parse] is not affected.
+		</member>
+		<member name="yaml/import/merge_keys" type="bool" setter="" getter="" default="false">
+			Part of the "game profile" for imported [code].yaml[/code]/[code].yml[/code] files. If [code]true[/code], YAML 1.1 merge keys ([code]&lt;&lt;: *defaults[/code]) are applied. If [code]false[/code] (standard YAML 1.2), [code]&lt;&lt;[/code] is an ordinary key. A file's [code]merge_keys[/code] import option can override this setting. [method YAML.parse] is not affected.
+		</member>
+		<member name="yaml/import/unknown_tags" type="String" setter="" getter="" default="&quot;ignore&quot;">
+			What imported [code].yaml[/code]/[code].yml[/code] files do with tags that are neither YAML nor (enabled) Godot tags: [code]"ignore"[/code] (build the value as if untagged), [code]"wrap"[/code] or [code]"error"[/code] (see [YAML]). A file's [code]unknown_tags[/code] import option can override this setting.
+		</member>
+		<member name="yaml/import/use_binary_resources" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], imported [code].yaml[/code] and [code].yml[/code] files are baked into binary [YAMLResource]s: the exported game contains the parsed values but no YAML text, and never parses YAML when loading them. If [code]false[/code], the YAML text is exported and parsed when each resource loads. [member YAMLResource.data] is the same either way. A file's [code]storage[/code] import option can override this setting. Changing it re-imports the affected files.
+			[b]Note:[/b] Enable [b]Embed PCK[/b] in the export preset to put every resource, in either mode, inside the executable.
+		</member>
 	</members>
 	<signals>
 		<signal name="settings_changed">

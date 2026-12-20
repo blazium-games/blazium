@@ -1,0 +1,53 @@
+{
+  "nested_map": {
+    "a": 1,
+    "b": {
+      "c": [
+        1,
+        2,
+        {
+          "d": 3
+        }
+      ],
+      "e": {
+        "f": [
+          "x",
+          "y"
+        ]
+      }
+    }
+  },
+  "list_of_lists": [
+    [
+      1,
+      2
+    ],
+    [
+      3,
+      4
+    ]
+  ],
+  "empty_list": [],
+  "empty_map": {},
+  "indented_list": [
+    "one",
+    "two"
+  ],
+  "compact_list": [
+    "three",
+    "four"
+  ],
+  "complex_items": [
+    {
+      "name": "a",
+      "tags": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "name": "b",
+      "tags": []
+    }
+  ]
+}
