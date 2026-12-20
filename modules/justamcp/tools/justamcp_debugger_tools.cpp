@@ -33,12 +33,14 @@
 
 #include "../justamcp_editor_plugin.h"
 #include "../justamcp_server.h"
+#include "justamcp_agent_helpers.h"
 #include "justamcp_agent_policy.h"
 #include "justamcp_error_taxonomy.h"
 
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/editor_interface.h"
+#include "servers/display_server.h"
 
 void JustAMCPDebuggerBridge::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_session_started", "id"), &JustAMCPDebuggerBridge::_on_session_started);
@@ -230,12 +232,20 @@ String JustAMCPDebuggerTools::compute_game_status() {
 }
 
 Dictionary JustAMCPDebuggerTools::debug_run(const Dictionary &p_args) {
-	_ensure_bridge_registered();
+	String scene_path = String(p_args.get("scene_path", p_args.get("scene", "")));
+	if (!scene_path.is_empty()) {
+		String error;
+		if (!justamcp_canonical_sandbox_path(scene_path, scene_path, error)) {
+			return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, error);
+		}
+	} else if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless") {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "Provide a scene_path for a headless debug run.");
+	}
 	EditorInterface *ei = EditorInterface::get_singleton();
 	if (!ei) {
 		return justamcp_make_error(JustAMCPErrorPrefix::NOT_READY, "EditorInterface is not available.");
 	}
-	String scene_path = String(p_args.get("scene_path", p_args.get("scene", "")));
+	_ensure_bridge_registered();
 	if (scene_path.is_empty()) {
 		ei->play_main_scene();
 	} else {
