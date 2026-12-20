@@ -472,13 +472,6 @@ void WarcryEditorPlugin::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			_setup_dock();
-			set_process(true);
-		} break;
-		case NOTIFICATION_PROCESS: {
-			WarcryClient *client = WarcryClient::get_singleton();
-			if (client) {
-				client->poll();
-			}
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			_teardown_dock();

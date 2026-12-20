@@ -33,9 +33,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/main/scene_tree.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/plugins/editor_plugin.h"
@@ -43,40 +41,6 @@
 #endif
 
 static WarcryClient *warcry_singleton = nullptr;
-static bool warcry_frame_hook_connected = false;
-
-namespace {
-
-void warcry_frame_callback() {
-	if (warcry_singleton) {
-		warcry_singleton->poll();
-	}
-}
-
-void connect_warcry_frame_hook() {
-	if (warcry_frame_hook_connected) {
-		return;
-	}
-	SceneTree *tree = SceneTree::get_singleton();
-	if (!tree) {
-		return;
-	}
-	tree->connect(SNAME("process_frame"), callable_mp_static(&warcry_frame_callback));
-	warcry_frame_hook_connected = true;
-}
-
-void disconnect_warcry_frame_hook() {
-	if (!warcry_frame_hook_connected) {
-		return;
-	}
-	SceneTree *tree = SceneTree::get_singleton();
-	if (tree) {
-		tree->disconnect(SNAME("process_frame"), callable_mp_static(&warcry_frame_callback));
-	}
-	warcry_frame_hook_connected = false;
-}
-
-} // namespace
 
 void initialize_warcry_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -89,7 +53,6 @@ void initialize_warcry_module(ModuleInitializationLevel p_level) {
 
 		warcry_singleton = memnew(WarcryClient);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("Warcry", WarcryClient::get_singleton()));
-		connect_warcry_frame_hook();
 	}
 
 #ifdef TOOLS_ENABLED
@@ -101,7 +64,6 @@ void initialize_warcry_module(ModuleInitializationLevel p_level) {
 
 void uninitialize_warcry_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		disconnect_warcry_frame_hook();
 		if (warcry_singleton) {
 			Engine::get_singleton()->remove_singleton("Warcry");
 			memdelete(warcry_singleton);
