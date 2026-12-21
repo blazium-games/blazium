@@ -1584,6 +1584,8 @@
 		</member>
 		<member name="Douyin" type="Douyin" setter="" getter="">
 		</member>
+		<member name="DragonBonesFactory" type="DragonBonesFactory" setter="" getter="">
+		</member>
 		<member name="ENV" type="ENV" setter="" getter="">
 		</member>
 		<member name="ENetClient" type="ENetClient" setter="" getter="">

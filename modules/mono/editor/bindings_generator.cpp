@@ -3862,6 +3862,16 @@ struct SortMethodWithHashes {
 	}
 };
 
+// Some classes bind camelCase aliases next to their snake_case names so code
+// ported from other engines keeps working in GDScript (`playAnimation` and
+// `play_animation`). Both names give the same C# name, and C# needs only one.
+static bool _is_camel_case_alias(const String &p_name) {
+	if (p_name.is_empty() || !is_ascii_lower_case(p_name[0]) || p_name == p_name.to_lower()) {
+		return false;
+	}
+	return p_name.to_snake_case() != p_name;
+}
+
 bool BindingsGenerator::_populate_object_type_interfaces() {
 	obj_types.clear();
 
@@ -3947,6 +3957,11 @@ bool BindingsGenerator::_populate_object_type_interfaces() {
 				continue;
 			}
 
+			if (_is_camel_case_alias(property.name) && ClassDB::has_property(type_cname, StringName(String(property.name).to_snake_case()), true)) {
+				itype.ignored_members.insert(property.name);
+				continue;
+			}
+
 			PropertyInterface iprop;
 			iprop.cname = property.name;
 			iprop.setter = ClassDB::get_property_setter(type_cname, iprop.cname);
@@ -4023,6 +4038,11 @@ bool BindingsGenerator::_populate_object_type_interfaces() {
 			String cname = method_info.name;
 
 			if (blacklisted_methods.find(itype.cname) && blacklisted_methods[itype.cname].find(cname)) {
+				continue;
+			}
+
+			if (_is_camel_case_alias(cname) && ClassDB::has_method(type_cname, StringName(cname.to_snake_case()), true)) {
+				itype.ignored_members.insert(cname);
 				continue;
 			}
 

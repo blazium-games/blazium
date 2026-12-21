@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesArmatureDataRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The data of a DragonBones armature (not a live armature).
+	</brief_description>
+	<description>
+		Returned by [method DragonBonesFactory.get_armature_data]; use [member default_skin] with [method DragonBonesFactory.replace_skin].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="getSkin" qualifiers="const">
+			<return type="DragonBonesSkinRef" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Same as [method get_skin]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="get_skin" qualifiers="const">
+			<return type="DragonBonesSkinRef" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the skin [param name], or [code]null[/code] if the armature has none by that name.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animationNames" type="PackedStringArray" setter="" getter="get_animation_names">
+			Same as [member animation_names]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="animation_names" type="PackedStringArray" setter="" getter="get_animation_names">
+			The names of the armature's animations.
+		</member>
+		<member name="defaultSkin" type="DragonBonesSkinRef" setter="" getter="get_default_skin">
+			Same as [member default_skin]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="default_skin" type="DragonBonesSkinRef" setter="" getter="get_default_skin">
+			The skin the armature uses when no other skin is given.
+		</member>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name of the armature.
+		</member>
+	</members>
+</class>

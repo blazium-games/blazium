@@ -1,0 +1,374 @@
+/**************************************************************************/
+/*  dragonbones_resource.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                            BLAZIUM ENGINE                              */
+/*                        https://blazium.app                             */
+/**************************************************************************/
+/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "dragonbones_resource.h"
+
+#include "dragonbones_adapter.h"
+
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/object/class_db.h"
+
+void DragonBonesResource::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_skeleton_file", "path"), &DragonBonesResource::set_skeleton_file);
+	ClassDB::bind_method(D_METHOD("get_skeleton_file"), &DragonBonesResource::get_skeleton_file);
+	ClassDB::bind_method(D_METHOD("set_skeleton_data", "data"), &DragonBonesResource::set_skeleton_data);
+	ClassDB::bind_method(D_METHOD("get_skeleton_data"), &DragonBonesResource::get_skeleton_data);
+	ClassDB::bind_method(D_METHOD("set_atlas_file", "path"), &DragonBonesResource::set_atlas_file);
+	ClassDB::bind_method(D_METHOD("get_atlas_file"), &DragonBonesResource::get_atlas_file);
+	ClassDB::bind_method(D_METHOD("set_atlas_data", "data"), &DragonBonesResource::set_atlas_data);
+	ClassDB::bind_method(D_METHOD("get_atlas_data"), &DragonBonesResource::get_atlas_data);
+	ClassDB::bind_method(D_METHOD("set_texture", "texture"), &DragonBonesResource::set_texture);
+	ClassDB::bind_method(D_METHOD("get_texture"), &DragonBonesResource::get_texture);
+	ClassDB::bind_method(D_METHOD("set_scale", "scale"), &DragonBonesResource::set_scale);
+	ClassDB::bind_method(D_METHOD("get_scale"), &DragonBonesResource::get_scale);
+
+	ClassDB::bind_method(D_METHOD("get_data_name"), &DragonBonesResource::get_data_name);
+	ClassDB::bind_method(D_METHOD("get_armature_names"), &DragonBonesResource::get_armature_names);
+	ClassDB::bind_method(D_METHOD("get_animation_names", "armature"), &DragonBonesResource::get_animation_names, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("get_default_armature"), &DragonBonesResource::get_default_armature);
+
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "skeleton_file", PROPERTY_HINT_FILE, "*_ske.json,*.dbbin,*.json"), "set_skeleton_file", "get_skeleton_file");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "skeleton_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_STORAGE), "set_skeleton_data", "get_skeleton_data");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "atlas_file", PROPERTY_HINT_FILE, "*_tex.json,*.json"), "set_atlas_file", "get_atlas_file");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "atlas_data", PROPERTY_HINT_MULTILINE_TEXT, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_STORAGE), "set_atlas_data", "get_atlas_data");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "texture", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D"), "set_texture", "get_texture");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "scale", PROPERTY_HINT_RANGE, "0.01,10,0.01,or_greater"), "set_scale", "get_scale");
+}
+
+void DragonBonesResource::_reset() {
+	if (loaded || load_failed) {
+		if (!data_name.empty()) {
+			if (dragonBones::BlzFactory *f = dragonBones::BlzFactory::get_singleton()) {
+				f->queue_remove_data(data_name);
+			}
+		}
+		data_name.clear();
+		loaded = false;
+		load_failed = false;
+	}
+	emit_changed();
+}
+
+void DragonBonesResource::set_skeleton_file(const String &p_path) {
+	if (skeleton_file == p_path) {
+		return;
+	}
+	skeleton_file = p_path;
+	_reset();
+}
+
+void DragonBonesResource::set_skeleton_data(const PackedByteArray &p_data) {
+	skeleton_data = p_data;
+	_reset();
+}
+
+void DragonBonesResource::set_atlas_file(const String &p_path) {
+	if (atlas_file == p_path) {
+		return;
+	}
+	atlas_file = p_path;
+	_reset();
+}
+
+void DragonBonesResource::set_atlas_data(const String &p_data) {
+	atlas_data = p_data;
+	_reset();
+}
+
+void DragonBonesResource::set_texture(const Ref<Texture2D> &p_texture) {
+	if (texture == p_texture) {
+		return;
+	}
+	texture = p_texture;
+	_reset();
+}
+
+void DragonBonesResource::set_scale(float p_scale) {
+	if (scale == p_scale) {
+		return;
+	}
+	scale = p_scale;
+	_reset();
+}
+
+static String _sibling_atlas(const String &p_skeleton) {
+	const String dir = p_skeleton.get_base_dir();
+	String stem = p_skeleton.get_file().get_basename();
+	if (stem.ends_with("_ske")) {
+		stem = stem.substr(0, stem.length() - 4);
+	}
+	const String candidates[] = { stem + "_tex.json", stem + "_texture.json", "texture.json" };
+	for (const String &c : candidates) {
+		const String path = dir.path_join(c);
+		if (FileAccess::exists(path)) {
+			return path;
+		}
+	}
+	return String();
+}
+
+static String _atlas_image_path(const String &p_atlas_path, const String &p_atlas_json) {
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(p_atlas_json) == OK && json->get_data().get_type() == Variant::DICTIONARY) {
+		const String image = Dictionary(json->get_data()).get("imagePath", String());
+		if (!image.is_empty()) {
+			const String path = p_atlas_path.get_base_dir().path_join(image);
+			if (FileAccess::exists(path) || FileAccess::exists(path + ".import")) {
+				return path;
+			}
+		}
+	}
+	const String png = p_atlas_path.get_basename() + ".png";
+	if (FileAccess::exists(png) || FileAccess::exists(png + ".import")) {
+		return png;
+	}
+	return String();
+}
+
+void DragonBonesResource::find_siblings() {
+	if (atlas_file.is_empty() && !skeleton_file.is_empty()) {
+		atlas_file = _sibling_atlas(skeleton_file);
+	}
+	if (texture.is_null() && !atlas_file.is_empty()) {
+		const String image = _atlas_image_path(atlas_file, FileAccess::get_file_as_string(atlas_file));
+		if (!image.is_empty()) {
+			texture = ResourceLoader::load(image, "Texture2D");
+		}
+	}
+}
+
+bool DragonBonesResource::ensure_loaded() {
+	if (loaded) {
+		return true;
+	}
+	if (load_failed) {
+		return false;
+	}
+	dragonBones::BlzFactory *factory = dragonBones::BlzFactory::get_singleton();
+	ERR_FAIL_NULL_V(factory, false);
+	load_failed = true;
+
+	// Skeleton: a binary .dbbin keeps its buffer alive in the parsed data,
+	// which frees it with delete, so it gets a heap copy of its own.
+	PackedByteArray raw = skeleton_data;
+	if (raw.is_empty() && !skeleton_file.is_empty()) {
+		raw = FileAccess::get_file_as_bytes(skeleton_file);
+	}
+	ERR_FAIL_COND_V_MSG(raw.size() < 4, false, vformat("DragonBones: no skeleton data in '%s'.", skeleton_file.is_empty() ? get_path() : skeleton_file));
+
+	String atlas_json = atlas_data;
+	if (atlas_json.is_empty() && !atlas_file.is_empty()) {
+		atlas_json = FileAccess::get_file_as_string(atlas_file);
+	}
+	ERR_FAIL_COND_V_MSG(atlas_json.is_empty(), false, vformat("DragonBones: no texture atlas data for '%s'.", skeleton_file.is_empty() ? get_path() : skeleton_file));
+	Ref<Texture2D> tex = texture;
+	if (tex.is_null() && !atlas_file.is_empty()) {
+		const String image = _atlas_image_path(atlas_file, atlas_json);
+		if (!image.is_empty()) {
+			tex = ResourceLoader::load(image, "Texture2D");
+		}
+	}
+	ERR_FAIL_COND_V_MSG(tex.is_null(), false, vformat("DragonBones: no atlas texture for '%s'.", atlas_file));
+	texture = tex;
+
+	data_name = (String("db_") + itos(get_instance_id()) + "_" + itos(++load_count)).utf8().get_data();
+
+	const bool binary = raw[0] == 'D' && raw[1] == 'B' && raw[2] == 'D' && raw[3] == 'T';
+	dragonBones::DragonBonesData *data = nullptr;
+	if (binary) {
+		char *buffer = new char[raw.size()];
+		memcpy(buffer, raw.ptr(), raw.size());
+		data = factory->parse_skeleton(buffer, data_name, scale);
+		if (!data) {
+			delete[] buffer;
+		}
+	} else {
+		raw.push_back(0);
+		data = factory->parse_skeleton((const char *)raw.ptr(), data_name, scale);
+	}
+	ERR_FAIL_NULL_V_MSG(data, false, vformat("DragonBones: could not parse skeleton '%s'.", skeleton_file));
+
+	const CharString atlas_utf8 = atlas_json.utf8();
+	dragonBones::TextureAtlasData *atlas = factory->parse_atlas(atlas_utf8.get_data(), texture.ptr(), data_name, 1.0f);
+	if (!atlas) {
+		factory->queue_remove_data(data_name);
+		ERR_FAIL_V_MSG(false, vformat("DragonBones: could not parse texture atlas '%s'.", atlas_file));
+	}
+
+	loaded = true;
+	load_failed = false;
+	return true;
+}
+
+String DragonBonesResource::get_data_name() {
+	ensure_loaded();
+	return String::utf8(data_name.c_str());
+}
+
+PackedStringArray DragonBonesResource::get_armature_names() {
+	PackedStringArray names;
+	if (!ensure_loaded()) {
+		return names;
+	}
+	if (dragonBones::DragonBonesData *data = dragonBones::BlzFactory::get_singleton()->getDragonBonesData(data_name)) {
+		for (const std::string &n : data->armatureNames) {
+			names.push_back(String::utf8(n.c_str()));
+		}
+	}
+	return names;
+}
+
+PackedStringArray DragonBonesResource::get_animation_names(const String &p_armature) {
+	PackedStringArray names;
+	if (!ensure_loaded()) {
+		return names;
+	}
+	const String armature = p_armature.is_empty() ? get_default_armature() : p_armature;
+	dragonBones::ArmatureData *ad = dragonBones::BlzFactory::get_singleton()->getArmatureData(armature.utf8().get_data(), data_name);
+	if (ad) {
+		for (const std::string &n : ad->animationNames) {
+			names.push_back(String::utf8(n.c_str()));
+		}
+	}
+	return names;
+}
+
+String DragonBonesResource::get_default_armature() {
+	if (!ensure_loaded()) {
+		return String();
+	}
+	dragonBones::DragonBonesData *data = dragonBones::BlzFactory::get_singleton()->getDragonBonesData(data_name);
+	if (!data || data->armatureNames.empty()) {
+		return String();
+	}
+	// Exports often hold helper armatures (weapons, effects) next to the
+	// main one, which is usually named after the export or its file.
+	String stem = skeleton_file.get_file().get_basename();
+	if (stem.ends_with("_ske")) {
+		stem = stem.substr(0, stem.length() - 4);
+	}
+	const String preferred[] = { String::utf8(data->name.c_str()), stem };
+	for (const String &p : preferred) {
+		for (const std::string &n : data->armatureNames) {
+			if (!p.is_empty() && String::utf8(n.c_str()).nocasecmp_to(p) == 0) {
+				return p.is_empty() ? String() : String::utf8(n.c_str());
+			}
+		}
+	}
+	return String::utf8(data->armatureNames[0].c_str());
+}
+
+bool DragonBonesResource::is_skeleton_file(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "dbbin") {
+		return true;
+	}
+	if (ext != "json") {
+		return false;
+	}
+	const String file = p_path.get_file().to_lower();
+	if (file.ends_with("_ske.json")) {
+		return true;
+	}
+	if (file.ends_with("_tex.json")) {
+		return false;
+	}
+	// Other names: look for the keys a DragonBones skeleton starts with.
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	if (f.is_null()) {
+		return false;
+	}
+	const uint64_t len = MIN(f->get_length(), (uint64_t)1024);
+	PackedByteArray head = f->get_buffer(len);
+	head.push_back(0);
+	const String text = String::utf8((const char *)head.ptr());
+	return text.contains("\"armature\"") && text.contains("\"frameRate\"");
+}
+
+DragonBonesResource::~DragonBonesResource() {
+	if (!data_name.empty()) {
+		if (dragonBones::BlzFactory *f = dragonBones::BlzFactory::get_singleton()) {
+			f->queue_remove_data(data_name);
+		}
+	}
+}
+
+// Loader
+
+Ref<Resource> ResourceFormatLoaderDragonBones::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
+	if (r_error) {
+		*r_error = ERR_FILE_CANT_OPEN;
+	}
+	if (!FileAccess::exists(p_path)) {
+		return Ref<Resource>();
+	}
+	Ref<DragonBonesResource> res;
+	res.instantiate();
+	res->set_skeleton_file(p_path);
+	res->find_siblings();
+	if (r_error) {
+		*r_error = OK;
+	}
+	return res;
+}
+
+void ResourceFormatLoaderDragonBones::get_recognized_extensions(List<String> *p_extensions) const {
+	p_extensions->push_back("dbbin");
+}
+
+bool ResourceFormatLoaderDragonBones::recognize_path(const String &p_path, const String &p_for_type) const {
+	if (!p_for_type.is_empty() && p_for_type != "DragonBonesResource" && p_for_type != "Resource") {
+		return false;
+	}
+	return DragonBonesResource::is_skeleton_file(p_path);
+}
+
+bool ResourceFormatLoaderDragonBones::handles_type(const String &p_type) const {
+	return p_type == "DragonBonesResource";
+}
+
+String ResourceFormatLoaderDragonBones::get_resource_type(const String &p_path) const {
+	return DragonBonesResource::is_skeleton_file(p_path) ? "DragonBonesResource" : "";
+}
+
+void ResourceFormatLoaderDragonBones::get_dependencies(const String &p_path, List<String> *p_dependencies, bool p_add_types) {
+	const String atlas = _sibling_atlas(p_path);
+	if (atlas.is_empty()) {
+		return;
+	}
+	p_dependencies->push_back(p_add_types ? atlas + "::JSON" : atlas);
+	const String image = _atlas_image_path(atlas, FileAccess::get_file_as_string(atlas));
+	if (!image.is_empty()) {
+		p_dependencies->push_back(p_add_types ? image + "::Texture2D" : image);
+	}
+}

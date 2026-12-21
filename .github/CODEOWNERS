@@ -420,6 +420,9 @@
 /modules/autowork/doc_classes/                @blazium-games @godotengine/documentation
 /modules/autowork/tests/                      @blazium-games @godotengine/tests
 /modules/clickertools/                        @blazium-games
+/modules/cocos_importer/                      @blazium-games
+/modules/cocos_importer/**/*.py               @blazium-games @godotengine/buildsystem
+/modules/cocos_importer/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/coldstorage/                         @blazium-games
 /modules/crash_reporter/                      @blazium-games
 /modules/crowdcontrol/                        @blazium-games
@@ -435,6 +438,10 @@
 /modules/dotcsv/                              @blazium-games
 /modules/dotenv/                              @blazium-games
 /modules/dotini/                              @blazium-games
+/modules/dragonbones/                         @blazium-games
+/modules/dragonbones/**/*.py                  @blazium-games @godotengine/buildsystem
+/modules/dragonbones/**/SCsub                 @blazium-games @godotengine/buildsystem
+/modules/dragonbones/doc_classes/             @blazium-games @godotengine/documentation
 /modules/enet_server/                         @blazium-games
 /modules/games_enet_webrtc/                   @blazium-games
 /modules/gif/                                 @blazium-games
@@ -471,6 +478,7 @@
 /modules/navimesh_export/                     @blazium-games
 /modules/obsclient/                           @blazium-games
 /modules/obfuscation/                         @blazium-games
+/modules/obfuscation/tests/                   @blazium-games @godotengine/tests
 /modules/portals/                             @blazium-games
 /modules/portals/**/*.py                      @blazium-games @godotengine/buildsystem
 /modules/portals/**/SCsub                     @blazium-games @godotengine/buildsystem
