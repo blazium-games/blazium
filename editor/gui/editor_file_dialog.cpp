@@ -83,7 +83,8 @@ void EditorFileDialog::_native_popup() {
 void EditorFileDialog::popup(const Rect2i &p_rect) {
 	_update_option_controls();
 
-	bool use_native = DisplayServer::get_singleton()->has_feature(DisplayServer::FEATURE_NATIVE_DIALOG_FILE) && (bool(EDITOR_GET("interface/editor/use_native_file_dialogs")) || OS::get_singleton()->is_sandboxed());
+	// A selectable-directory callback has to see each folder. Native dialogs cannot do that.
+	bool use_native = !has_selectable_directory_callback() && DisplayServer::get_singleton()->has_feature(DisplayServer::FEATURE_NATIVE_DIALOG_FILE) && (bool(EDITOR_GET("interface/editor/use_native_file_dialogs")) || OS::get_singleton()->is_sandboxed());
 	if (!side_vbox && use_native) {
 		_native_popup();
 	} else {
@@ -95,7 +96,7 @@ void EditorFileDialog::popup(const Rect2i &p_rect) {
 
 void EditorFileDialog::set_visible(bool p_visible) {
 	if (p_visible) {
-		bool use_native = DisplayServer::get_singleton()->has_feature(DisplayServer::FEATURE_NATIVE_DIALOG_FILE) && (bool(EDITOR_GET("interface/editor/use_native_file_dialogs")) || OS::get_singleton()->is_sandboxed());
+		bool use_native = !has_selectable_directory_callback() && DisplayServer::get_singleton()->has_feature(DisplayServer::FEATURE_NATIVE_DIALOG_FILE) && (bool(EDITOR_GET("interface/editor/use_native_file_dialogs")) || OS::get_singleton()->is_sandboxed());
 		_update_option_controls();
 		if (!side_vbox && use_native) {
 			_native_popup();
@@ -561,7 +562,7 @@ void EditorFileDialog::_request_single_thumbnail(const String &p_path) {
 
 void EditorFileDialog::_action_pressed() {
 	// Accept side menu properties and show native dialog.
-	if (side_vbox && DisplayServer::get_singleton()->has_feature(DisplayServer::FEATURE_NATIVE_DIALOG_FILE) && (bool(EDITOR_GET("interface/editor/use_native_file_dialogs")) || OS::get_singleton()->is_sandboxed())) {
+	if (side_vbox && !has_selectable_directory_callback() && DisplayServer::get_singleton()->has_feature(DisplayServer::FEATURE_NATIVE_DIALOG_FILE) && (bool(EDITOR_GET("interface/editor/use_native_file_dialogs")) || OS::get_singleton()->is_sandboxed())) {
 		hide();
 		_native_popup();
 
@@ -703,6 +704,26 @@ void EditorFileDialog::_cancel_pressed() {
 	hide();
 }
 
+void EditorFileDialog::set_selectable_directory_callback(const Callable &p_callback) {
+	selectable_directory_callback = p_callback;
+}
+
+bool EditorFileDialog::has_selectable_directory_callback() const {
+	return selectable_directory_callback.is_valid();
+}
+
+bool EditorFileDialog::_directory_is_selectable(const String &p_path) const {
+	if (!selectable_directory_callback.is_valid()) {
+		return false;
+	}
+	Variant path = p_path;
+	const Variant *args[1] = { &path };
+	Variant ret;
+	Callable::CallError ce;
+	selectable_directory_callback.callp(args, 1, ret, ce);
+	return ce.error == Callable::CallError::CALL_OK && bool(ret);
+}
+
 void EditorFileDialog::_item_selected(int p_item) {
 	int current = p_item;
 	if (current < 0 || current >= item_list->get_item_count()) {
@@ -721,7 +742,12 @@ void EditorFileDialog::_item_selected(int p_item) {
 		}
 	} else if (mode == FILE_MODE_OPEN_DIR || mode == FILE_MODE_OPEN_ANY) {
 		file->set_text("");
-		set_ok_button_text(TTR("Select This Folder"));
+		String path = dir_access->get_current_dir().path_join(d["name"]);
+		if (d["name"] != ".." && _directory_is_selectable(path)) {
+			set_ok_button_text(TTR("Open"));
+		} else {
+			set_ok_button_text(TTR("Select This Folder"));
+		}
 	}
 
 	get_ok_button()->set_disabled(_is_open_should_be_disabled());
@@ -791,6 +817,13 @@ void EditorFileDialog::_item_dc_selected(int p_item) {
 	Dictionary d = item_list->get_item_metadata(current);
 
 	if (d["dir"]) {
+		String path = dir_access->get_current_dir().path_join(d["name"]);
+		if (d["name"] != ".." && _directory_is_selectable(path)) {
+			_save_to_recent();
+			hide();
+			emit_signal(SNAME("dir_selected"), path);
+			return;
+		}
 		dir_access->change_dir(d["name"]);
 		callable_mp(this, &EditorFileDialog::update_file_list).call_deferred();
 		callable_mp(this, &EditorFileDialog::update_dir).call_deferred();
