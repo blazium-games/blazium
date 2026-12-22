@@ -32,8 +32,8 @@
 
 #include <windows.h>
 
-// Crash handler exception only enabled with MSVC
-#if defined(DEBUG_ENABLED)
+// Release templates also need an exception entry point for Breakpad.
+#if defined(DEBUG_ENABLED) || defined(CRASH_REPORTER_ENABLED)
 #define CRASH_HANDLER_EXCEPTION 1
 
 #ifdef _MSC_VER

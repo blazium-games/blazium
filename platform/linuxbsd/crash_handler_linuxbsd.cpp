@@ -37,6 +37,10 @@
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/version.h"
+
+#ifdef USE_BREAKPAD
+#include "modules/crash_reporter/breakpad_linuxbsd_windows.h"
+#endif
 #include "main/main.h"
 
 #ifndef DEBUG_ENABLED
@@ -224,6 +228,10 @@ static void handle_crash(int sig) {
 		std::_Exit(0);
 	}
 
+#ifdef USE_BREAKPAD
+	breakpad_handle_signal(sig);
+#endif
+
 	void *bt_buffer[256];
 	size_t size = backtrace(bt_buffer, 256);
 	String exec_path = find_debugsymbols(OS::get_singleton()->get_executable_path());
@@ -396,6 +404,9 @@ void CrashHandler::disable() {
 	signal(SIGILL, SIG_DFL);
 #endif
 
+#ifdef USE_BREAKPAD
+	disable_breakpad();
+#endif
 	disabled = true;
 }
 

@@ -38,6 +38,10 @@
 #include "core/string/print_string.h"
 #include "core/version.h"
 
+#ifdef USE_BREAKPAD
+#include "modules/crash_reporter/breakpad_linuxbsd_windows.h"
+#endif
+
 #ifdef CRASH_HANDLER_EXCEPTION
 
 #include <thirdparty/libbacktrace/backtrace.h>
@@ -347,6 +351,10 @@ extern void CrashHandlerException(int signal) {
 		std::_Exit(0);
 	}
 
+#ifdef USE_BREAKPAD
+	breakpad_write_minidump();
+#endif
+
 	String msg;
 	if (ProjectSettings::get_singleton()) {
 		msg = GLOBAL_GET("debug/settings/crash_handler/message");
@@ -439,6 +447,9 @@ void CrashHandler::disable() {
 	signal(SIGILL, nullptr);
 #endif
 
+#ifdef USE_BREAKPAD
+	disable_breakpad();
+#endif
 	disabled = true;
 }
 
