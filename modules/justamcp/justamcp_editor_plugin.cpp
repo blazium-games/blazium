@@ -110,11 +110,12 @@ void JustAMCPConfigUI::_profile_changed(int p_index) {
 	}
 	const Dictionary info = profiles[p_index];
 	const String id = info["id"];
-	String hint = vformat("%s  •  %s", info["name"], info["path"]);
+	String hint = vformat("%s  -  %s", info["name"], info["path"]);
 	if (id == "grok" || id == "codex") {
-		hint += "  •  Set BLAZIUM_MCP_TOKEN in the client environment.";
+		hint += "  -  Set BLAZIUM_MCP_TOKEN in the client environment.";
 	}
 	profile_label->set_text(hint);
+	profile_label->set_tooltip_text(hint);
 }
 
 void JustAMCPConfigUI::_on_settings_changed() {
@@ -146,8 +147,11 @@ JustAMCPConfigUI::JustAMCPConfigUI() {
 	add_child(vbox);
 
 	Label *info_label = memnew(Label);
+	// Keep the initial dialog bounded before the container assigns a wrap width.
+	info_label->set_max_lines_visible(2);
 	info_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	info_label->set_text("Merge the blazium entry into your private settings. Never commit your editor token.");
+	info_label->set_tooltip_text(info_label->get_text());
 	vbox->add_child(info_label);
 
 	GridContainer *stats_grid = memnew(GridContainer);
@@ -168,6 +172,7 @@ JustAMCPConfigUI::JustAMCPConfigUI() {
 	stats_grid->add_child(stats_prompts_label);
 
 	profile_label = memnew(Label);
+	profile_label->set_max_lines_visible(2);
 	profile_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	vbox->add_child(profile_label);
 
