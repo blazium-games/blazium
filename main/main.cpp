@@ -2580,6 +2580,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			max_files = GLOBAL_GET("debug/file_logging/max_log_files");
 		}
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		if (CrashReporter::get_singleton()) {
+			CrashReporter::get_singleton()->set_log_path(base_path);
+		}
+#endif
 	}
 
 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
@@ -5367,6 +5372,11 @@ bool Main::iteration() {
 	GodotProfileZone("Main::iteration");
 	GodotProfileZoneGroupedFirst(_profile_zone, "prepare");
 	iterating++;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->process_frame();
+	}
+#endif
 
 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
 	Engine::get_singleton()->_frame_ticks = ticks;
@@ -5670,6 +5680,11 @@ void Main::cleanup(bool p_force) {
 	if (!p_force) {
 		ERR_FAIL_COND(!_start_success);
 	}
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->shutdown();
+	}
+#endif
 
 	// Printing in the usual way can become problematic during/after cleanup.
 	CoreGlobals::print_ready = false;

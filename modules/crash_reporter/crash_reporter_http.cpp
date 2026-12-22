@@ -35,7 +35,7 @@
 
 #if defined(CRASH_REPORTER_ENABLED) && !defined(TOOLS_ENABLED)
 
-static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, const String &p_content_type, int p_timeout_sec, bool p_verify_tls, bool *r_cancel) {
+static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, const String &p_content_type, int p_timeout_sec, bool p_verify_tls, const SafeFlag *r_cancel) {
 	CrashReporterHTTPResult result;
 	String scheme;
 	String host;
@@ -74,7 +74,7 @@ static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const Stri
 	const uint64_t start = OS::get_singleton()->get_ticks_msec();
 	const uint64_t timeout_ms = (uint64_t)MAX(p_timeout_sec, 1) * 1000;
 	while (client->get_status() == HTTPClient::STATUS_RESOLVING || client->get_status() == HTTPClient::STATUS_CONNECTING) {
-		if (r_cancel && *r_cancel) {
+		if (r_cancel && r_cancel->is_set()) {
 			result.error = ERR_SKIP;
 			result.message = "Cancelled.";
 			return result;
@@ -112,7 +112,7 @@ static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const Stri
 	}
 
 	while (client->get_status() == HTTPClient::STATUS_REQUESTING) {
-		if (r_cancel && *r_cancel) {
+		if (r_cancel && r_cancel->is_set()) {
 			result.error = ERR_SKIP;
 			result.message = "Cancelled.";
 			return result;
@@ -137,11 +137,11 @@ static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const Stri
 	return result;
 }
 
-CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, const String &p_content_type, int p_timeout_sec, bool p_verify_tls, int p_retry_count, int p_retry_backoff_sec, bool *r_cancel) {
+CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, const String &p_content_type, int p_timeout_sec, bool p_verify_tls, int p_retry_count, int p_retry_backoff_sec, const SafeFlag *r_cancel) {
 	CrashReporterHTTPResult last;
 	const int attempts = MAX(p_retry_count, 0) + 1;
 	for (int i = 0; i < attempts; i++) {
-		if (r_cancel && *r_cancel) {
+		if (r_cancel && r_cancel->is_set()) {
 			last.error = ERR_SKIP;
 			last.message = "Cancelled.";
 			return last;
@@ -151,7 +151,12 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &p_endpoin
 			return last;
 		}
 		if (i + 1 < attempts) {
-			OS::get_singleton()->delay_usec((uint64_t)MAX(p_retry_backoff_sec, 1) * 1000000);
+			for (int tick = 0; tick < MAX(p_retry_backoff_sec, 1) * 100; tick++) {
+				if (r_cancel && r_cancel->is_set()) {
+					break;
+				}
+				OS::get_singleton()->delay_usec(10000);
+			}
 		}
 	}
 	return last;
@@ -159,7 +164,7 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &p_endpoin
 
 #else
 
-CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &, const String &, const String &, const String &, const Vector<uint8_t> &, const String &, int, bool, int, int, bool *) {
+CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &, const String &, const String &, const String &, const Vector<uint8_t> &, const String &, int, bool, int, int, const SafeFlag *) {
 	CrashReporterHTTPResult result;
 	result.error = ERR_UNAVAILABLE;
 	result.message = "In-engine HTTP upload is only available in crash_reporter templates.";

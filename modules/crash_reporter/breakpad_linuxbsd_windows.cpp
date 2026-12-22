@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <atomic>
 #include <string>
 
 #ifdef WINDOWS_ENABLED
@@ -43,6 +44,9 @@
 #else
 #include "client/linux/handler/exception_handler.h"
 #include "client/linux/handler/minidump_descriptor.h"
+
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 static google_breakpad::ExceptionHandler *g_handler = nullptr;
@@ -73,24 +77,195 @@ static void _copy_cstr(char *p_dst, size_t p_dst_size, const char *p_src) {
 	p_dst[p_dst_size - 1] = 0;
 }
 
-// The crash handler cannot construct Godot Strings or Dictionaries. The keys
-// are constants and the values are taken from the preallocated identity cache.
-static void _json_field(FILE *p_file, const char *p_key, const char *p_value, bool p_comma = true) {
-	fprintf(p_file, "\t\"%s\": \"", p_key);
-	for (const char *c = p_value; *c; ++c) {
-		if (*c == '"' || *c == '\\') {
-			fputc('\\', p_file);
-		}
-		if (static_cast<unsigned char>(*c) < 0x20) {
-			fprintf(p_file, "\\u%04x", static_cast<unsigned int>(*c));
-		} else {
-			fputc(*c, p_file);
-		}
+// The main thread publishes complete JSON into one of three fixed slots.
+// A crash or watchdog can read a finished snapshot while a new one is built.
+// No scene access, locks or engine allocation from a Breakpad callback.
+static char g_snapshot[3][65536] = {};
+static char g_hang_extra[3][16384] = {};
+static std::atomic<int> g_ready{ 0 };
+static std::atomic<int> g_reading{ -1 };
+static google_breakpad::ExceptionHandler *g_watchdog_handler = nullptr;
+static char g_log_path[2048] = {};
+static int g_log_bytes = 0;
+
+void breakpad_cache_context(const char *p_json, const char *p_hang) {
+	if (!p_json || strlen(p_json) >= sizeof(g_snapshot[0])) {
+		return;
 	}
-	fputs(p_comma ? "\",\n" : "\"\n", p_file);
+	int index = 0;
+	while (index == g_ready.load() || index == g_reading.load()) {
+		index++;
+	}
+	_copy_cstr(g_snapshot[index], sizeof(g_snapshot[index]), p_json);
+	_copy_cstr(g_hang_extra[index], sizeof(g_hang_extra[index]), p_hang && strlen(p_hang) < sizeof(g_hang_extra[index]) ? p_hang : "");
+	g_ready.store(index);
 }
 
-static void _write_sidecar(const char *p_dump_path) {
+void breakpad_set_log(const char *p_path, int p_bytes) {
+	if (p_path && strlen(p_path) < sizeof(g_log_path)) {
+		_copy_cstr(g_log_path, sizeof(g_log_path), p_path);
+		g_log_bytes = p_bytes;
+	}
+}
+
+// Preserve the crashed run before another process rotates the active log.
+// Only the matching report can use this copy, never a log found by name.
+static void _preserve_log(const char *p_dump_path) {
+	if (!g_log_path[0] || g_log_bytes <= 0) {
+		return;
+	}
+	char path[2048];
+	_copy_cstr(path, sizeof(path), p_dump_path);
+	const size_t len = strlen(path);
+	if (len < 5 || len >= sizeof(path) - 1) {
+		return;
+	}
+	memcpy(path + len - 4, ".log", 5);
+	char chunk[2048];
+#ifdef WINDOWS_ENABLED
+	wchar_t source[2048];
+	wchar_t target[2048];
+	if (!MultiByteToWideChar(CP_UTF8, 0, g_log_path, -1, source, 2048) || !MultiByteToWideChar(CP_UTF8, 0, path, -1, target, 2048)) {
+		return;
+	}
+	HANDLE input = CreateFileW(source, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (input == INVALID_HANDLE_VALUE) {
+		return;
+	}
+	HANDLE output = CreateFileW(target, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (output != INVALID_HANDLE_VALUE) {
+		LARGE_INTEGER bytes;
+		if (GetFileSizeEx(input, &bytes)) {
+			if (bytes.QuadPart > g_log_bytes) {
+				LARGE_INTEGER offset;
+				offset.QuadPart = -g_log_bytes;
+				SetFilePointerEx(input, offset, nullptr, FILE_END);
+			}
+			int remaining = g_log_bytes;
+			while (remaining > 0) {
+				DWORD count = 0;
+				DWORD written = 0;
+				if (!ReadFile(input, chunk, remaining < int(sizeof(chunk)) ? remaining : sizeof(chunk), &count, nullptr) || count == 0 || !WriteFile(output, chunk, count, &written, nullptr) || written != count) {
+					break;
+				}
+				remaining -= count;
+			}
+		}
+		CloseHandle(output);
+	}
+	CloseHandle(input);
+#else
+	const int input = open(g_log_path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+	if (input < 0) {
+		return;
+	}
+	const int output = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if (output >= 0) {
+		const off_t size = lseek(input, 0, SEEK_END);
+		if (size > 0 && lseek(input, size > g_log_bytes ? size - g_log_bytes : 0, SEEK_SET) >= 0) {
+			int remaining = g_log_bytes;
+			while (remaining > 0) {
+				const ssize_t count = read(input, chunk, remaining < int(sizeof(chunk)) ? remaining : sizeof(chunk));
+				if (count <= 0 || write(output, chunk, count) != count) {
+					break;
+				}
+				remaining -= count;
+			}
+		}
+		close(output);
+	}
+	close(input);
+#endif
+}
+
+// A native dump callback must not allocate a FILE buffer or acquire a
+// global stream lock. Write the immutable snapshot with bounded stack space.
+struct SidecarWriter {
+#ifdef WINDOWS_ENABLED
+	HANDLE file = INVALID_HANDLE_VALUE;
+#else
+	int file = -1;
+#endif
+	char buffer[1024];
+	size_t used = 0;
+
+	bool open_new(const char *p_path) {
+#ifdef WINDOWS_ENABLED
+		wchar_t path[2048];
+		if (!MultiByteToWideChar(CP_UTF8, 0, p_path, -1, path, 2048)) {
+			return false;
+		}
+		file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+		return file != INVALID_HANDLE_VALUE;
+#else
+		file = open(p_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+		return file >= 0;
+#endif
+	}
+
+	void flush() {
+		size_t sent = 0;
+		while (sent < used) {
+#ifdef WINDOWS_ENABLED
+			DWORD count = 0;
+			if (!WriteFile(file, buffer + sent, DWORD(used - sent), &count, nullptr) || !count) {
+				break;
+			}
+#else
+			const ssize_t count = write(file, buffer + sent, used - sent);
+			if (count <= 0) {
+				break;
+			}
+#endif
+			sent += count;
+		}
+		used = 0;
+	}
+
+	void finish() {
+		flush();
+#ifdef WINDOWS_ENABLED
+		CloseHandle(file);
+#else
+		close(file);
+#endif
+	}
+
+	void put(char p_value) {
+		if (used == sizeof(buffer)) {
+			flush();
+		}
+		buffer[used++] = p_value;
+	}
+
+	void append(const char *p_text) {
+		for (const char *c = p_text; *c; ++c) {
+			put(*c);
+		}
+	}
+
+	void field(const char *p_key, const char *p_value) {
+		append("\t\"");
+		append(p_key);
+		append("\": \"");
+		for (const char *c = p_value; *c; ++c) {
+			if (*c == '"' || *c == '\\') {
+				put('\\');
+			}
+			const unsigned char byte = static_cast<unsigned char>(*c);
+			if (byte < 0x20) {
+				append("\\u00");
+				put("0123456789abcdef"[byte >> 4]);
+				put("0123456789abcdef"[byte & 15]);
+			} else {
+				put(*c);
+			}
+		}
+		append("\",\n");
+	}
+};
+
+static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	if (!p_dump_path || !p_dump_path[0]) {
 		return;
 	}
@@ -117,26 +292,43 @@ static void _write_sidecar(const char *p_dump_path) {
 		id[n - 4] = 0;
 	}
 
-	FILE *f = fopen(json_path, "wb");
-	if (!f) {
+	SidecarWriter f;
+	if (!f.open_new(json_path)) {
 		return;
 	}
-	fputs("{\n", f);
-	_json_field(f, "id", id);
-	_json_field(f, "engine_version", g_engine_version);
-	_json_field(f, "engine_hash", g_engine_hash);
-	_json_field(f, "app_id", g_app_id);
-	_json_field(f, "app_name", g_app_name);
-	_json_field(f, "app_version", g_app_version);
-	_json_field(f, "build_id", g_build_id);
-	_json_field(f, "build_channel", g_build_channel);
-	_json_field(f, "contact_url", g_contact_url);
-	_json_field(f, "os", g_os);
-	_json_field(f, "arch", g_arch, false);
+	f.append("{\n");
+	f.field("id", id);
+	f.field("engine_version", g_engine_version);
+	f.field("engine_hash", g_engine_hash);
+	f.field("app_id", g_app_id);
+	f.field("app_name", g_app_name);
+	f.field("app_version", g_app_version);
+	f.field("build_id", g_build_id);
+	f.field("build_channel", g_build_channel);
+	f.field("contact_url", g_contact_url);
+	f.field("os", g_os);
+	f.field("arch", g_arch);
+	f.append("\t\"metadata\": {\"kind\": ");
+	f.append(p_hang ? "\"hang\"" : "\"crash\"");
+	const int active = g_ready.load();
+	int idle = -1;
+	if (g_reading.compare_exchange_strong(idle, active)) {
+		if (active == g_ready.load() && g_snapshot[active][0]) {
+			f.append(", \"context\": ");
+			f.append(g_snapshot[active]);
+			if (p_hang && g_hang_extra[active][0]) {
+				f.append(", ");
+				f.append(g_hang_extra[active]);
+			}
+		}
+		g_reading.store(-1);
+	}
+	f.append("}\n");
+	_preserve_log(p_dump_path);
 	// The scanner already knows the local dump path. Including it in a
 	// network payload exposes usernames and previously broke Windows JSON.
-	fputs("}\n", f);
-	fclose(f);
+	f.append("}\n");
+	f.finish();
 }
 
 #ifdef WINDOWS_ENABLED
@@ -173,7 +365,7 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 	}
 }
 
-static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump_id, void *, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded) {
+static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump_id, void *p_context, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded) {
 	if (!succeeded || !dump_path || !minidump_id) {
 		return succeeded;
 	}
@@ -181,20 +373,30 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 	char id_utf8[256];
 	WideCharToMultiByte(CP_UTF8, 0, dump_path, -1, path_utf8, sizeof(path_utf8), nullptr, nullptr);
 	WideCharToMultiByte(CP_UTF8, 0, minidump_id, -1, id_utf8, sizeof(id_utf8), nullptr, nullptr);
+	if (p_context) {
+		char hang[2048];
+		snprintf(hang, sizeof(hang), "%s\\%s.dmp", path_utf8, id_utf8);
+		_write_sidecar(hang, true);
+		return succeeded;
+	}
 	snprintf(g_last_dump, sizeof(g_last_dump), "%s\\%s.dmp", path_utf8, id_utf8);
-	_write_sidecar(g_last_dump);
+	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
 	fflush(stderr);
 	_spawn_reporter_win(g_last_dump);
 	return succeeded;
 }
 #else
-static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &descriptor, void *, bool succeeded) {
+static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &descriptor, void *p_context, bool succeeded) {
 	if (!succeeded) {
 		return succeeded;
 	}
+	if (p_context) {
+		_write_sidecar(descriptor.path(), true);
+		return succeeded;
+	}
 	_copy_cstr(g_last_dump, sizeof(g_last_dump), descriptor.path());
-	_write_sidecar(g_last_dump);
+	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
 	fflush(stderr);
 	return succeeded;
@@ -287,6 +489,34 @@ void breakpad_handle_exception_pointers(void *p_exinfo) {
 #else
 	(void)p_exinfo;
 #endif
+}
+
+// Use a distinct callback context, never a process-wide "currently
+// hanging" flag. A simultaneous native crash must still be reported as one.
+void breakpad_watchdog_enable(bool p_enable) {
+	if (!p_enable) {
+		delete g_watchdog_handler;
+		g_watchdog_handler = nullptr;
+		return;
+	}
+	if (!g_handler || g_watchdog_handler) {
+		return;
+	}
+#ifdef WINDOWS_ENABLED
+	wchar_t path[1024];
+	if (MultiByteToWideChar(CP_UTF8, 0, g_dump_dir, -1, path, 1024)) {
+		g_watchdog_handler = new google_breakpad::ExceptionHandler(std::wstring(path), nullptr, _win_dump_callback, &g_watchdog_handler, google_breakpad::ExceptionHandler::HANDLER_NONE);
+	}
+#else
+	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
+	g_watchdog_handler = new google_breakpad::ExceptionHandler(descriptor, nullptr, _linux_dump_callback, &g_watchdog_handler, false, -1);
+#endif
+}
+
+void breakpad_write_hang() {
+	if (g_watchdog_handler) {
+		g_watchdog_handler->WriteMinidump();
+	}
 }
 
 void breakpad_write_minidump() {

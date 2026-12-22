@@ -31,6 +31,7 @@
 
 #include "core/error/error_list.h"
 #include "core/string/ustring.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/vector.h"
 
 struct CrashReporterHTTPResult {
@@ -52,5 +53,5 @@ public:
 			bool p_verify_tls,
 			int p_retry_count,
 			int p_retry_backoff_sec,
-			bool *r_cancel = nullptr);
+			const SafeFlag *r_cancel = nullptr);
 };
