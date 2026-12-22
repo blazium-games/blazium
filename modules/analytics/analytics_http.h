@@ -29,25 +29,38 @@
 
 #pragma once
 
-#include "core/error/error_list.h"
-#include "core/string/ustring.h"
-#include "core/templates/vector.h"
-
-struct AnalyticsHTTPResult {
-	Error error = FAILED;
-	int response_code = 0;
-	String message;
-};
+#include "core/io/http_client.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 
 class AnalyticsHTTP {
+	Ref<HTTPClient> client;
+	Thread worker;
+	SafeFlag cancelled;
+	SafeFlag done;
+	String url;
+	String app;
+	String build;
+	String path;
+	Vector<uint8_t> body;
+	Vector<uint8_t> reply;
+	uint64_t expires = 0;
+	bool verify_tls = true;
+	bool sent = false;
+	int count = 0;
+	int accepted = -1;
+	String message;
+
+	bool advance();
+	static void run(void *p_arg);
+
 public:
 	static String normalize_endpoint(const String &p_endpoint);
-	static AnalyticsHTTPResult post_events(
-			const String &p_endpoint,
-			const String &p_app_id,
-			const String &p_build_id,
-			const String &p_user_agent,
-			const Vector<uint8_t> &p_body,
-			int p_timeout_sec,
-			bool p_verify_tls);
+	static int accepted_count(const String &p_json, int p_count);
+
+	void start(const String &p_endpoint, const String &p_app, const String &p_build, const Vector<uint8_t> &p_body, int p_count, int p_timeout, bool p_verify_tls);
+	bool poll();
+	int get_accepted() const { return accepted; }
+	String get_error() const { return message; }
+	~AnalyticsHTTP();
 };

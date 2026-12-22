@@ -5626,6 +5626,11 @@ bool Main::iteration() {
 	}
 #endif
 
+#ifdef MODULE_ANALYTICS_ENABLED
+	if (!exit && Analytics::get_singleton()) {
+		Analytics::get_singleton()->process_frame();
+	}
+#endif
 	if (fixed_fps != -1) {
 		return exit;
 	}
@@ -5680,6 +5685,11 @@ void Main::cleanup(bool p_force) {
 	if (!p_force) {
 		ERR_FAIL_COND(!_start_success);
 	}
+#ifdef MODULE_ANALYTICS_ENABLED
+	if (Analytics::get_singleton()) {
+		Analytics::get_singleton()->notify_shutdown();
+	}
+#endif
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
 		CrashReporter::get_singleton()->shutdown();
