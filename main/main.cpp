@@ -2325,6 +2325,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			max_files = GLOBAL_GET("debug/file_logging/max_log_files");
 		}
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		if (CrashReporter::get_singleton()) {
+			CrashReporter::get_singleton()->set_log_path(base_path);
+		}
+#endif
 	}
 
 	if (main_args.size() == 0 && String(GLOBAL_GET("application/run/main_scene")) == "") {
@@ -4775,6 +4780,11 @@ static uint64_t navigation_process_max = 0;
 // to be set explicitly here (defaults to EXIT_SUCCESS).
 bool Main::iteration() {
 	iterating++;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->process_frame();
+	}
+#endif
 
 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
 	Engine::get_singleton()->_frame_ticks = ticks;
@@ -5019,6 +5029,11 @@ void Main::cleanup(bool p_force) {
 	if (!p_force) {
 		ERR_FAIL_COND(!_start_success);
 	}
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->shutdown();
+	}
+#endif
 
 #ifdef DEBUG_ENABLED
 	if (input) {

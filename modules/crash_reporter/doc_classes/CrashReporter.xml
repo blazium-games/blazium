@@ -6,10 +6,19 @@
 	<description>
 		[CrashReporter] records native crashes as Breakpad minidumps when the engine is built with [code]crash_reporter=yes[/code] (export templates) or [code]editor_crash_reporter=yes[/code] (editor). Identity is [method get_app_id] plus [method get_build_id] (shared with [Analytics]). Ingest POSTs send [code]X-App-Id[/code] and [code]X-Build-Id[/code].
 		Editor identity is baked at compile time ([code]editor_app_id[/code], [code]editor_build_id[/code]) and cannot be set from CLI, environment, or Editor Settings. If [code]editor_app_id[/code] is omitted, the editor uses [code]custom_blazium_engine[/code]. If [code]editor_build_id[/code] is omitted, the editor uses the engine git hash. Export templates may optionally bake [code]template_app_id[/code], [code]template_build_id[/code], and [code]template_crash_reporter_endpoint[/code]; a non-empty bake locks that field (Project Settings show it read-only). Empty template bakes stay writable and use Project Settings. The editor prints dump paths to the console. Pass [code]--crash-reporter &lt;path&gt;[/code] when launching the editor to spawn a sidecar (the sidecar still receives the already-resolved ids). Exported games look next to the executable for [member ProjectSettings.application/crash_reporter/reporter_filename] (or [member ProjectSettings.application/crash_reporter/reporter_path]) when [code]upload_mode[/code] is Sidecar or Both. Optional [member ProjectSettings.application/crash_reporter/reporter_sha256] is checked at startup. See [method get_resolved_config].
+		The optional settings under [code]application/crash_reporter/[/code] are off by default. [code]capture_context[/code] records scene changes, focus, size, multiplayer connectivity, error counts, a session identifier, and a half-second metrics window. [code]detect_hangs[/code] records one local dump when a frame stalls for five seconds. [code]capture_script_errors[/code] records at most one script error per session, without a memory dump, when context and consent are enabled. Native crashes never capture images or a scene outline.
+		[code]include_logs[/code] preserves only the configured tail of the matching log. The in-engine client redacts common keys, tokens, cookies, identifiers, and email addresses before uploading. Templates without regular expression support omit logs. Never put personal data or credentials into custom metadata, actions, or tags.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="add_breadcrumb">
+			<return type="void" />
+			<param index="0" name="message" type="String" />
+			<description>
+				Records a short action when [code]application/crash_reporter/capture_context[/code] is enabled. Call on the main thread. The last 50 actions are kept. Use non-sensitive labels, e.g. [code]"Inventory opened"[/code].
+			</description>
+		</method>
 		<method name="cancel_upload">
 			<return type="void" />
 			<description>
@@ -163,17 +172,32 @@
 				Marks [param id] as submitted so it is no longer pending.
 			</description>
 		</method>
+		<method name="set_preview_consent">
+			<return type="void" />
+			<param index="0" name="accepted" type="bool" />
+			<description>
+				After the player opts in, permits a small game viewport preview and a limited scene outline for script errors and freezes only. Disabled on every launch. Enable [code]capture_context[/code] and the relevant [code]include_scene_tree[/code] and [code]include_screenshot[/code] settings under [code]application/crash_reporter[/code]. Use [code]false[/code] to stop capturing. An upload on a subsequent launch requires consent again.
+			</description>
+		</method>
+		<method name="set_tag">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Records a non-sensitive tag when context capture is enabled. An empty [param value] removes the tag. Call on the main thread. Supports up to 24 tags.
+			</description>
+		</method>
 		<method name="upload_pending">
 			<return type="int" enum="Error" />
 			<description>
-				Uploads all pending reports using the in-engine HTTP client. Call this after the player consents when [member ProjectSettings.application/crash_reporter/require_user_consent] is [code]true[/code].
+				Schedules pending uploads on a background thread. Returns [constant OK] when the queue starts. Observe [signal upload_succeeded] or [signal upload_failed] for completion. Call this after the player consents when [member ProjectSettings.application/crash_reporter/require_user_consent] is [code]true[/code].
 			</description>
 		</method>
 		<method name="upload_report">
 			<return type="int" enum="Error" />
 			<param index="0" name="id" type="String" />
 			<description>
-				Uploads a single pending report by [param id].
+				Schedules a single report by [param id]. Returns [constant ERR_BUSY] when an upload is running. Wait for [signal upload_succeeded] or [signal upload_failed] to learn the outcome.
 			</description>
 		</method>
 		<method name="write_minidump">
