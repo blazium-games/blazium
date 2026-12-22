@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ProjectImportService" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Runs a registered project importer from the editor.
+	</brief_description>
+	<description>
+		Editor-only class for the project manager's Import menu and for editor tests. Importer modules register themselves when the editor starts. With no importer registered, the project manager keeps the original Import dialog.
+		[method import_project] returns an empty [String] on success. Otherwise it returns the importer's error text.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_plugin_ids" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the ids of the project importers currently registered.
+			</description>
+		</method>
+		<method name="import_project">
+			<return type="String" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="source" type="String" />
+			<param index="2" name="destination" type="String" />
+			<description>
+				Imports the project at [param source] into [param destination] using the importer [param id]. [param source] may be a project folder or a zip. Returns an empty [String] on success, or the importer's error text.
+			</description>
+		</method>
+		<method name="recognizes_path" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="path" type="String" />
+			<description>
+				Returns [code]true[/code] if importer [param id] recognizes the folder or zip at [param path].
+			</description>
+		</method>
+	</methods>
+</class>

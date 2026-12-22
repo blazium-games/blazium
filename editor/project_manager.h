@@ -147,6 +147,7 @@ class ProjectManager : public Control {
 
 	Button *create_btn = nullptr;
 	Button *import_btn = nullptr;
+	PopupMenu *import_menu = nullptr;
 	Button *scan_btn = nullptr;
 	Button *open_btn = nullptr;
 	Button *open_options_btn = nullptr;
@@ -182,7 +183,8 @@ class ProjectManager : public Control {
 	void _open_selected_projects_check_recovery_mode();
 
 	void _install_project(const String &p_zip_path, const String &p_title);
-	void _import_project();
+	void _import_project(Button *p_from);
+	void _import_type_pressed(int p_id);
 	void _new_project();
 	void _rename_project();
 	void _erase_project();

@@ -39,6 +39,7 @@ class CheckButton;
 class EditorFileDialog;
 class LineEdit;
 class OptionButton;
+class ProjectImportPlugin;
 class TextureRect;
 class VBoxContainer;
 
@@ -101,6 +102,14 @@ private:
 	String zip_path;
 	String zip_title;
 
+	// Type chosen from the Import menu. Null is a Blazium/Godot project.
+	ProjectImportPlugin *chosen_importer = nullptr;
+	// Set when the selected path is a project chosen_importer can convert.
+	ProjectImportPlugin *foreign_importer = nullptr;
+	String foreign_source;
+	bool _import_directory_is_project(const String &p_path);
+	void _adjust_foreign_install_dir();
+
 	void _set_message(const String &p_msg, MessageType p_type, InputType input_type = PROJECT_PATH);
 	void _validate_path();
 
@@ -141,6 +150,7 @@ protected:
 
 public:
 	void set_mode(Mode p_mode);
+	void set_import_plugin(ProjectImportPlugin *p_plugin);
 	void set_project_name(const String &p_name);
 	void set_project_path(const String &p_path);
 	void set_zip_path(const String &p_path);
