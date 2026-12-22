@@ -242,7 +242,7 @@
 			If [code]true[/code], [AnimationMixer] prints the warning of no matching object of the track path in the scene.
 		</member>
 		<member name="application/analytics/anonymous" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], game analytics events omit [code]device_uid[/code]. Identity fields such as [code]app_id[/code] are still sent.
+			If [code]true[/code], game analytics omit identified player properties. Both modes exclude hardware identifiers.
 		</member>
 		<member name="application/analytics/app_id" type="String" setter="" getter="" default="&quot;&quot;">
 			Stable product id sent on every event and as [code]X-App-Id[/code] from exported games. Shared with [member application/crash_reporter/app_id] (crash reporter setting wins if both are set). Falls back to [member application/config/name] if empty. Read-only when the export template was built with a non-empty [code]template_app_id[/code]. The editor App ID is baked at compile time and is not this setting.
@@ -261,6 +261,12 @@
 		</member>
 		<member name="application/analytics/endpoint" type="String" setter="" getter="" default="&quot;&quot;">
 			POST URL for game analytics ingest, e.g. [code]https://analytics.example.com/v1/events[/code]. Empty keeps events queued only. Read-only when the export template was built with a non-empty [code]template_analytics_endpoint[/code]. The editor ingest URL is baked with [code]editor_analytics_endpoint[/code]; an empty editor URL disables collection and sending.
+		</member>
+		<member name="application/analytics/install_health" type="bool" setter="" getter="" default="false">
+			Allows launch events to count installations after the player explicitly accepts analytics. A random identifier is stored in [code]user://analytics/install_id[/code]. Call [method Analytics.reset_install_id] to reset it.
+		</member>
+		<member name="application/analytics/record_crash_events" type="bool" setter="" getter="" default="false">
+			After separate consent, record a confirmed native crash for the failed session on the next analytics flush. Requires [member application/analytics/install_health] and matching app and build identities for [Analytics] and [CrashReporter].
 		</member>
 		<member name="application/analytics/require_user_consent" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [method Analytics.set_consent] must accept before events are queued.
