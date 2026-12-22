@@ -74,7 +74,8 @@ public:
 	static bool can_read_agent_resource(const String &p_canonical);
 	static Dictionary read_agent_resource(const String &p_uri, const String &p_canonical);
 
-	static String client_config(const String &p_client);
+	static Array client_profiles();
+	static String client_config(const String &p_client, bool p_editor_preview = false);
 	static Dictionary write_client_config(const String &p_client, const String &p_path);
 
 	static int probe_value();

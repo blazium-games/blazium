@@ -48,9 +48,8 @@ class JustAMCPConfigUI : public MarginContainer {
 	GDCLASS(JustAMCPConfigUI, MarginContainer);
 
 	TabContainer *tab_container = nullptr;
-	TextEdit *text_edit_antigravity = nullptr;
-	TextEdit *text_edit_cursor = nullptr;
-	TextEdit *text_edit_opencode = nullptr;
+	Label *profile_label = nullptr;
+	void _profile_changed(int p_index);
 	Button *copy_button = nullptr;
 
 	Label *stats_tools_label = nullptr;
@@ -115,8 +114,18 @@ public:
 		MCP_CONFIG_VSCODE = 4,
 		MCP_CONFIG_GEMINI = 5,
 		MCP_CONFIG_GROK = 6,
-		MCP_CONFIG_WINDSURF = 7,
+		MCP_CONFIG_DEVIN = 7,
+		MCP_CONFIG_WINDSURF = MCP_CONFIG_DEVIN,
 		MCP_CONFIG_CODEX = 8,
+		MCP_CONFIG_OPENCODE_V1,
+		MCP_CONFIG_COPILOT,
+		MCP_CONFIG_KIRO,
+		MCP_CONFIG_ZED,
+		MCP_CONFIG_AMP,
+		MCP_CONFIG_CLINE,
+		MCP_CONFIG_ROO,
+		MCP_CONFIG_OPENCLAW,
+		MCP_CONFIG_COUNT,
 	};
 	static String get_mcp_config_json(MCPConfigClient p_client = MCP_CONFIG_ANTIGRAVITY);
 

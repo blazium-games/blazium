@@ -39,7 +39,7 @@ static const uint8_t CURSOR_VERSION = 1;
 static const int CURSOR_PAYLOAD_SIZE = 7;
 
 int justamcp_pagination_page_size() {
-	return MAX(1, JustAMCPSettingsResolver::resolve_int("blazium/justamcp/list_page_size", 50));
+	return MAX(1, JustAMCPSettingsResolver::resolve_int("blazium/justamcp/list_page_size", 2048));
 }
 
 int justamcp_mcp_log_buffer_size() {
