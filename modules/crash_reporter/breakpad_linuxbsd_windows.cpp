@@ -33,10 +33,12 @@
 
 #include <stdio.h>
 #include <string.h>
+
 #include <string>
 
 #ifdef WINDOWS_ENABLED
 #include "client/windows/handler/exception_handler.h"
+
 #include <windows.h>
 #else
 #include "client/linux/handler/exception_handler.h"
