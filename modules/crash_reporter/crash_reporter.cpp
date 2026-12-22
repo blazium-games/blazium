@@ -485,7 +485,7 @@ void CrashReporter::_cache_breakpad_identity() {
 	const CharString channel = get_build_channel().utf8();
 	const CharString contact = get_contact_url().utf8();
 	const CharString build_id = get_build_id().utf8();
-	breakpad_cache_identity(app_id.get_data(), app_name.get_data(), app_version.get_data(), engine_version.get_data(), engine_hash.get_data(), os_name.get_data(), arch.get_data(), channel.get_data(), contact.get_data(), build_id.get_data());
+	breakpad_cache_identity(app_id.get_data(), app_name.get_data(), app_version.get_data(), engine_version.get_data(), engine_hash.get_data(), os_name.get_data(), arch.get_data(), channel.get_data(), contact.get_data(), build_id.get_data(), get_endpoint() == "https://api.blazium.online/api/v1/public/crashes");
 
 	const int mode = get_upload_mode();
 	const bool spawn = is_enabled() && _setting_bool("application/crash_reporter/spawn_on_crash", true) && (mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH);
