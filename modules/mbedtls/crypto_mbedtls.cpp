@@ -485,6 +485,10 @@ Ref<X509Certificate> CryptoMbedTLS::generate_self_signed_certificate(Ref<CryptoK
 	uint8_t rand_serial[20] = {};
 	int ret = psa_generate_random(rand_serial, sizeof(rand_serial));
 	ERR_FAIL_COND_V(ret, nullptr);
+	// The serial is written as is, so its first byte must not be zero (a redundant
+	// leading zero is invalid DER, which OpenSSL rejects), nor have the high bit
+	// set (which would take it past the 20 bytes allowed by RFC 5280).
+	rand_serial[0] = (rand_serial[0] & 0x7F) | 0x40;
 
 	mbedtls_pk_context ctx;
 	mbedtls_pk_init(&ctx);
