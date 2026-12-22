@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[Analytics] queues JSON events and optionally POSTs them to an ingest endpoint. Editor builds compiled with [code]editor_analytics=yes[/code] record demographic/usage events after consent. Export templates compiled with [code]analytics=yes[/code] expose a small game SDK ([method track], session start/end).
-		Editor [method get_app_id], [method get_build_id], and ingest URL are baked at compile time ([code]editor_app_id[/code], [code]editor_build_id[/code], [code]editor_analytics_endpoint[/code]) and cannot be changed from CLI, environment, or Editor Settings. If [code]editor_app_id[/code] is omitted, the editor uses [code]custom_blazium_engine[/code]. If [code]editor_build_id[/code] is omitted, the editor uses the engine git hash. An empty editor ingest URL disables collection and sending (no queue growth). Export templates may optionally bake [code]template_app_id[/code], [code]template_build_id[/code], and [code]template_analytics_endpoint[/code]; a non-empty bake locks that field. An empty template analytics URL still means "use Project Settings", not "disable". Consent priority is CLI [code]--analytics=[/code], then [code]BLAZIUM_ANALYTICS_CONSENT[/code], then Editor Settings or [method set_consent]. Anonymous mode (default) omits [code]device_uid[/code]; identified mode sends [method OS.get_unique_id]. See [method get_resolved_config].
+		Editor [method get_app_id], [method get_build_id], and ingest URL are baked at compile time ([code]editor_app_id[/code], [code]editor_build_id[/code], [code]editor_analytics_endpoint[/code]) and cannot be changed from CLI, environment, or Editor Settings. If [code]editor_app_id[/code] is omitted, the editor uses [code]custom_blazium_engine[/code]. If [code]editor_build_id[/code] is omitted, the editor uses the engine git hash. An empty editor ingest URL disables collection and sending (no queue growth). Export templates may optionally bake [code]template_app_id[/code], [code]template_build_id[/code], and [code]template_analytics_endpoint[/code]; a non-empty bake locks that field. An empty template analytics URL still means "use Project Settings", not "disable". Consent priority is CLI [code]--analytics=[/code], then [code]BLAZIUM_ANALYTICS_CONSENT[/code], then Editor Settings or [method set_consent]. Both modes omit hardware identifiers. The setting [code]application/analytics/install_health[/code] defaults to off. When enabled with explicit analytics consent, the client saves a random identifier in [code]user://analytics/install_id[/code] and adds it when sending events. Blazium Games keeps a game-specific keyed hash. The separate [code]application/analytics/record_crash_events[/code] setting queues a crash event from the failed session for the next [method flush] when consent is still active. See [method get_resolved_config].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -49,7 +49,7 @@
 		<method name="get_device_uid" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns [method OS.get_unique_id] when identified, or an empty string when anonymous.
+				Returns an empty string for compatibility. Analytics never asks the operating system for a hardware identifier.
 			</description>
 		</method>
 		<method name="get_queue_size" qualifiers="const">
@@ -74,7 +74,7 @@
 		<method name="is_anonymous" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] when events omit [code]device_uid[/code].
+				Returns [code]true[/code] when events omit identified user properties.
 			</description>
 		</method>
 		<method name="is_available" qualifiers="const">
@@ -89,11 +89,17 @@
 				Returns [code]true[/code] when events may be queued (feature flag plus consent).
 			</description>
 		</method>
+		<method name="reset_install_id">
+			<return type="int" enum="Error" />
+			<description>
+				Deletes the local install identifier, pending analytics events and native crash event marker. Returns [constant OK] on success. No previous server reports are changed. With the player's continued consent, a later event starts a fresh installation.
+			</description>
+		</method>
 		<method name="set_anonymous">
 			<return type="void" />
 			<param index="0" name="anonymous" type="bool" />
 			<description>
-				Sets anonymous mode for this process. New events omit or include [code]device_uid[/code] accordingly; already queued events keep the mode they were created with.
+				Sets anonymous mode for this process. Anonymous requests omit identified user properties. Changing to anonymous mode also excludes older identified events from the next flush.
 			</description>
 		</method>
 		<method name="set_consent">

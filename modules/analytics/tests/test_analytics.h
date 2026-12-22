@@ -34,7 +34,7 @@
 void test_analytics_queue_roundtrip();
 void test_analytics_consent_and_identity();
 void test_analytics_anonymous_omits_device_uid();
-void test_analytics_identified_includes_device_uid();
+void test_analytics_identified_install_privacy();
 void test_analytics_payload_shape();
 void test_analytics_shared_identity();
 
@@ -50,8 +50,8 @@ TEST_CASE("[Modules][Analytics] anonymous omits device_uid") {
 	test_analytics_anonymous_omits_device_uid();
 }
 
-TEST_CASE("[Modules][Analytics] identified includes OS unique id") {
-	test_analytics_identified_includes_device_uid();
+TEST_CASE("[Modules][Analytics] install privacy, consent and reset") {
+	test_analytics_identified_install_privacy();
 }
 
 TEST_CASE("[Modules][Analytics] payload identity envelope") {
