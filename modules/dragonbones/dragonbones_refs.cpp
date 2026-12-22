@@ -465,13 +465,19 @@ void DragonBonesAnimationRef::_bind_methods() {
 
 // Animation state
 
+void DragonBonesAnimationStateRef::setup(const Ref<DragonBonesArmatureRef> &p_owner, AnimationState *p_state) {
+	owner = p_owner;
+	state = p_state;
+	generation = p_state ? p_state->generation : 0;
+}
+
 AnimationState *DragonBonesAnimationStateRef::_resolve() const {
 	if (!state || owner.is_null() || !owner->get_armature()) {
 		return nullptr;
 	}
 	for (AnimationState *s : owner->get_armature()->getAnimation()->getStates()) {
 		if (s == state) {
-			return state;
+			return state->generation == generation ? state : nullptr;
 		}
 	}
 	return nullptr;
@@ -945,11 +951,15 @@ void DragonBonesSlotRef::set_child_armature(const Ref<DragonBonesArmatureRef> &p
 	if (child) {
 		BlzArmatureProxy *proxy = p_armature->get_proxy();
 		ERR_FAIL_COND_MSG(proxy && proxy->node_id.is_valid(), "DragonBones: the armature of a DragonBonesArmature node can't become a child armature.");
-		ERR_FAIL_COND_MSG(child->getParent() != nullptr, "DragonBones: this armature is already the child of a slot.");
+		ERR_FAIL_COND_MSG(child->getParent() != nullptr && child != s->getChildArmature(), "DragonBones: this armature is already the child of a slot.");
+		for (Armature *a = s->getArmature(); a; a = a->getParent() ? a->getParent()->getArmature() : nullptr) {
+			ERR_FAIL_COND_MSG(a == child, "DragonBones: an armature can't be put into one of its own slots.");
+		}
 	}
-	// Like the other runtimes, the previous child armature is not disposed
-	// here: its handle (or the slot's next display change) owns it.
-	s->setChildArmature(child);
+	// As in the TypeScript and C# runtimes (the C++ one disposes it), the
+	// previous child armature stays alive while a script has a handle to
+	// it, so it can be shown again; otherwise it is disposed.
+	static_cast<BlzSlot *>(s)->replace_child_armature(child);
 }
 
 Ref<DragonBonesArmatureRef> DragonBonesSlotRef::get_child_armature() const {
@@ -1182,6 +1192,7 @@ bool DragonBonesFactory::replace_slot_display(const String &p_dragon_bones_name,
 		return false;
 	}
 	Slot *slot = p_slot->get_slot();
+	DragonBonesArmatureRef::from(slot->getArmature())->get_proxy()->use_data(f->find_data_name(ad->parent));
 	f->replaceDisplay(slot, display, p_display_index < 0 ? slot->getDisplayIndex() : p_display_index);
 	return true;
 }
@@ -1198,6 +1209,7 @@ bool DragonBonesFactory::replace_skin(const Ref<DragonBonesArmatureRef> &p_armat
 	for (const String &e : p_exclude) {
 		exclude.push_back(_std(e));
 	}
+	p_armature->get_proxy()->use_data(f->find_data_name(ad->parent));
 	return f->replaceSkin(p_armature->get_armature(), skin, p_is_override, exclude.empty() ? nullptr : &exclude);
 }
 
@@ -1207,6 +1219,7 @@ bool DragonBonesFactory::replace_animation(const Ref<DragonBonesArmatureRef> &p_
 	ERR_FAIL_COND_V(p_armature.is_null() || !p_armature->get_armature() || p_data.is_null(), false);
 	ArmatureData *ad = _armature_data(p_data->armature_name, p_data->dragon_bones_name);
 	ERR_FAIL_NULL_V(ad, false);
+	p_armature->get_proxy()->use_data_recursive(f->find_data_name(ad->parent));
 	return f->replaceAnimation(p_armature->get_armature(), ad, p_is_replace_all);
 }
 

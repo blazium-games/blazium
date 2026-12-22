@@ -1,0 +1,20 @@
+--- a/dragonBones/core/BaseObject.cpp
++++ b/dragonBones/core/BaseObject.cpp
+@@ -114,6 +114,7 @@ void BaseObject::clearPool(std::size_t classType)
+ 
+ void BaseObject::returnToPool()
+ {
++    ++generation;
+     _onClear();
+     BaseObject::_returnObject(this);
+ }
+--- a/dragonBones/core/BaseObject.h
++++ b/dragonBones/core/BaseObject.h
+@@ -122,6 +122,7 @@ public:
+      * @language zh_CN
+      */
+     const unsigned hashCode;
++    unsigned generation = 0; // Blazium: how many times this object went back to its pool.
+ 
+ private:
+     bool _isInPool;

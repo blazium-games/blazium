@@ -49,7 +49,7 @@
 			Same as [member child_armature]; the name used by the DragonBones runtimes and Cocos Creator.
 		</member>
 		<member name="child_armature" type="DragonBonesArmatureRef" setter="set_child_armature" getter="get_child_armature">
-			The armature shown by the slot, if its display is an armature.
+			The armature shown by the slot, if its display is an armature. When another one is set, the previous armature stays valid as long as a script holds a handle to it, and can be set again.
 		</member>
 		<member name="displayIndex" type="int" setter="set_display_index" getter="get_display_index">
 			Same as [member display_index]; the name used by the DragonBones runtimes and Cocos Creator.

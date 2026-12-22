@@ -245,6 +245,8 @@ Patches:
 
 - `0001-no-rtti-type-index.patch` (Blazium-specific; type indices without `typeid`)
 - `0002-rapidjson-stringref-assignment.patch` (Backport of the RapidJSON master fix; Clang 19+ and GCC 15+ reject the old `GenericStringRef::operator=`)
+- `0003-free-arrays-with-delete-array.patch` (Blazium-specific; the arrays are allocated with `new[]`)
+- `0004-object-generation.patch` (Blazium-specific; tells pooled objects apart from earlier ones at the same address)
 
 
 ## embree

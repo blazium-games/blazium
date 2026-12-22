@@ -90,12 +90,12 @@ Cocos Creator converter (`modules/cocos_importer`) relies on this.
   order, modulate = slot colour, material = blend mode): images are textured
   rectangles, meshes are triangle arrays.
 - `dragonbones_resource.*`: `DragonBonesResource` and its loader. Data is parsed
-  once into the shared factory and released when the resource goes.
+  once into the shared factory and released when the resource goes and no
+  armature uses it anymore.
 - `dragonbones_armature.*`: the node. Each node advances its own clock; events
   and pooled objects are flushed once per frame.
 - `dragonbones_refs.*`: the script handles and the `DragonBonesFactory`
   singleton.
 
-The runtime is vendored unchanged except for one patch
-(`thirdparty/dragonbones/patches`), which replaces `typeid` (RTTI is off in
-Blazium builds) with a per-class static address as the type index.
+The runtime is vendored unchanged except for the small patches in
+`thirdparty/dragonbones/patches`, described in `thirdparty/README.md`.

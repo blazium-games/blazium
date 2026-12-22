@@ -442,6 +442,7 @@
 /modules/dragonbones/**/*.py                  @blazium-games @godotengine/buildsystem
 /modules/dragonbones/**/SCsub                 @blazium-games @godotengine/buildsystem
 /modules/dragonbones/doc_classes/             @blazium-games @godotengine/documentation
+/modules/dragonbones/tests/                   @blazium-games @godotengine/tests
 /modules/enet_server/                         @blazium-games
 /modules/games_enet_webrtc/                   @blazium-games
 /modules/gif/                                 @blazium-games

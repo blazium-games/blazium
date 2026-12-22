@@ -75,6 +75,14 @@ void BlzNode::set_material(RID p_material) {
 	RS::get_singleton()->canvas_item_set_material(canvas_item, p_material);
 }
 
+void BlzNode::set_texture_filter(RSE::CanvasItemTextureFilter p_filter) {
+	RS::get_singleton()->canvas_item_set_default_texture_filter(canvas_item, p_filter);
+}
+
+void BlzNode::set_texture_repeat(RSE::CanvasItemTextureRepeat p_repeat) {
+	RS::get_singleton()->canvas_item_set_default_texture_repeat(canvas_item, p_repeat);
+}
+
 void BlzNode::set_transform(const Transform2D &p_xform) {
 	xform = p_xform;
 	RS::get_singleton()->canvas_item_set_transform(canvas_item, p_xform);
@@ -114,11 +122,11 @@ TextureData *BlzTextureAtlasData::createTexture() const {
 }
 
 void BlzTextureAtlasData::set_render_texture(Texture2D *p_texture) {
-	if (render_texture == p_texture) {
+	if (render_texture.ptr() == p_texture) {
 		return;
 	}
-	render_texture = p_texture;
-	if (!render_texture) {
+	render_texture = Ref<Texture2D>(p_texture);
+	if (render_texture.is_null()) {
 		return;
 	}
 	if (width == 0 || height == 0) {
@@ -135,7 +143,7 @@ void BlzTextureAtlasData::set_render_texture(Texture2D *p_texture) {
 			region.y = td->region.y;
 			region.width = td->rotated ? td->region.height : td->region.width;
 			region.height = td->rotated ? td->region.width : td->region.height;
-			td->texture = render_texture;
+			td->texture = render_texture.ptr();
 			td->region = region;
 		}
 	}
@@ -182,6 +190,11 @@ void BlzArmatureProxy::dbClear() {
 		ref->armature = nullptr;
 	}
 	armature = nullptr;
+	if (BlzFactory *factory = BlzFactory::get_singleton()) {
+		for (const std::string &name : used_data) {
+			factory->release_data(name);
+		}
+	}
 	// Armature::_onClear drops its pointer to the proxy right after this.
 	delete this;
 }
@@ -190,6 +203,45 @@ void BlzArmatureProxy::dispose(bool p_dispose_proxy) {
 	if (armature) {
 		armature->dispose();
 	}
+}
+
+void BlzArmatureProxy::use_data(const std::string &p_name) {
+	if (!p_name.empty() && used_data.insert(p_name).second) {
+		BlzFactory::get_singleton()->retain_data(p_name);
+	}
+}
+
+static BlzArmatureProxy *_proxy_of(Armature *p_armature) {
+	return static_cast<BlzArmatureProxy *>(static_cast<BlzNode *>(p_armature->getDisplay()));
+}
+
+void BlzArmatureProxy::use_data_recursive(const std::string &p_name) {
+	use_data(p_name);
+	for (Slot *slot : armature->getSlots()) {
+		for (const auto &display : slot->getDisplayList()) {
+			if (display.first != nullptr && display.second == DisplayType::Armature) {
+				_proxy_of(static_cast<Armature *>(display.first))->use_data_recursive(p_name);
+			}
+		}
+	}
+}
+
+void BlzArmatureProxy::apply_texture_settings(RSE::CanvasItemTextureFilter p_filter, RSE::CanvasItemTextureRepeat p_repeat) {
+	texture_filter = p_filter;
+	texture_repeat = p_repeat;
+	for (Slot *slot : armature->getSlots()) {
+		BlzNode *display = static_cast<BlzSlot *>(slot)->get_own_display();
+		display->set_texture_filter(p_filter);
+		display->set_texture_repeat(p_repeat);
+		// Armatures that aren't shown now get the settings when they are.
+		if (Armature *child = slot->getChildArmature()) {
+			_proxy_of(child)->apply_texture_settings(p_filter, p_repeat);
+		}
+	}
+}
+
+bool BlzArmatureProxy::has_ref() const {
+	return ref_id.is_valid() && ObjectDB::get_instance(ref_id) != nullptr;
 }
 
 Ref<DragonBonesArmatureRef> BlzArmatureProxy::get_ref() {
@@ -217,10 +269,6 @@ void BlzSlot::_disposeDisplay(void *p_value, bool p_is_release) {
 	}
 }
 
-static BlzArmatureProxy *_proxy_of(Armature *p_armature) {
-	return static_cast<BlzArmatureProxy *>(static_cast<BlzNode *>(p_armature->getDisplay()));
-}
-
 void BlzSlot::_onUpdateDisplay() {
 	render_display = static_cast<BlzNode *>(_display != nullptr ? _display : _rawDisplay);
 }
@@ -235,9 +283,48 @@ void BlzSlot::_replaceDisplay(void *p_value, bool p_is_armature_display) {
 	if (prev) {
 		prev->set_parent(RID());
 	}
-	render_display->set_parent(_proxy_of(_armature)->canvas_item);
+	const BlzArmatureProxy *proxy = _proxy_of(_armature);
+	render_display->set_parent(proxy->canvas_item);
 	render_display->set_draw_index(_zOrder);
+	if (_childArmature) {
+		_proxy_of(_childArmature)->apply_texture_settings(proxy->texture_filter, proxy->texture_repeat);
+	}
 	texture_scale = 1.0f;
+}
+
+void BlzSlot::replace_child_armature(Armature *p_armature) {
+	if (_childArmature == p_armature) {
+		return;
+	}
+	if (_displayIndex < 0) {
+		if (!_displayList.empty()) {
+			return; // The slot is hidden, as in Slot::setDisplay().
+		}
+		_displayIndex = 0;
+	}
+
+	Armature *previous = nullptr;
+	std::vector<std::pair<void *, DisplayType>> list = _displayList;
+	if (list.size() <= (std::size_t)_displayIndex) {
+		list.resize(_displayIndex + 1, std::make_pair(nullptr, DisplayType::Image));
+	} else if (list[_displayIndex].second == DisplayType::Armature) {
+		previous = static_cast<Armature *>(list[_displayIndex].first);
+	}
+	list[_displayIndex] = std::make_pair(static_cast<void *>(p_armature), DisplayType::Armature);
+	if (_setDisplayList(list)) {
+		update(-1);
+	}
+
+	if (!previous || std::find(_displayList.cbegin(), _displayList.cend(), std::make_pair(static_cast<void *>(previous), DisplayType::Armature)) != _displayList.cend()) {
+		return;
+	}
+	BlzArmatureProxy *proxy = _proxy_of(previous);
+	if (proxy->has_ref()) {
+		proxy->orphan = true; // Now it goes with its last handle.
+	} else {
+		previous->dispose();
+		BlzFactory::get_singleton()->queue_flush();
+	}
 }
 
 void BlzSlot::_removeDisplay() {
@@ -456,6 +543,7 @@ void BlzFactory::destroy() {
 		delete singleton;
 		singleton = nullptr;
 	}
+	BaseObject::clearPool();
 	free_blend_materials();
 }
 
@@ -491,18 +579,53 @@ void BlzFactory::flush() {
 	if (!pending_data_removal.empty()) {
 		// Once more, so armatures disposed by event listeners are gone too.
 		dragon_bones_instance->advanceTime(0.0f);
-		const std::vector<std::string> names = pending_data_removal;
-		pending_data_removal.clear();
+		const std::set<std::string> names = pending_data_removal;
 		for (const std::string &name : names) {
+			if (data_users.find(name) != data_users.end()) {
+				continue; // Removed when its last user goes, see release_data().
+			}
+			pending_data_removal.erase(name);
 			removeDragonBonesData(name, true);
 			removeTextureAtlasData(name, true);
+			const auto atlases = data_atlases.find(name);
+			if (atlases != data_atlases.end()) {
+				const std::set<std::string> atlas_names = atlases->second;
+				data_atlases.erase(atlases);
+				for (const std::string &atlas : atlas_names) {
+					release_data(atlas);
+				}
+			}
 		}
 	}
 }
 
 void BlzFactory::queue_remove_data(const std::string &p_name) {
-	pending_data_removal.push_back(p_name);
+	pending_data_removal.insert(p_name);
 	queue_flush();
+}
+
+void BlzFactory::retain_data(const std::string &p_name) {
+	data_users[p_name]++;
+}
+
+void BlzFactory::release_data(const std::string &p_name) {
+	const auto users = data_users.find(p_name);
+	if (users == data_users.end() || --users->second > 0) {
+		return;
+	}
+	data_users.erase(users);
+	if (pending_data_removal.find(p_name) != pending_data_removal.end()) {
+		queue_flush();
+	}
+}
+
+std::string BlzFactory::find_data_name(const DragonBonesData *p_data) const {
+	for (const auto &pair : _dragonBonesDataMap) {
+		if (pair.second == p_data) {
+			return pair.first;
+		}
+	}
+	return std::string();
 }
 
 DragonBonesData *BlzFactory::parse_skeleton(const char *p_data, const std::string &p_name, float p_scale) {
@@ -563,6 +686,15 @@ Armature *BlzFactory::_buildArmature(const BuildArmaturePackage &p_package) cons
 	BlzArmatureProxy *proxy = new BlzArmatureProxy();
 	// The display pointer must be the BlzNode base: slots cast it back.
 	armature->init(p_package.armature, proxy, static_cast<BlzNode *>(proxy), _dragonBones);
+	proxy->use_data(p_package.dataName);
+	const std::string &atlas = p_package.textureAtlasName;
+	if (!atlas.empty() && atlas != p_package.dataName) {
+		// The displays of the data keep pointing into that atlas afterwards.
+		BlzFactory *factory = get_singleton();
+		if (factory->data_atlases[p_package.dataName].insert(atlas).second) {
+			factory->retain_data(atlas);
+		}
+	}
 	return armature;
 }
 

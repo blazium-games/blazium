@@ -293,6 +293,7 @@ void DragonBonesArmature::_build() {
 	proxy->node_id = get_instance_id();
 	proxy->set_parent(get_canvas_item());
 	proxy->set_draw_index(0);
+	proxy->apply_texture_settings(RSE::CanvasItemTextureFilter(get_texture_filter_in_tree()), RSE::CanvasItemTextureRepeat(get_texture_repeat_in_tree()));
 
 	clock = new WorldClock();
 	armature->setClock(clock);
@@ -402,6 +403,22 @@ void DragonBonesArmature::_draw_debug() {
 		const Vector2 to = from + dir * MAX(length, 4.0f);
 		rs->canvas_item_add_line(debug_canvas_item, from, to, Color(0.0, 1.0, 1.0, 0.8), 2.0);
 		rs->canvas_item_add_circle(debug_canvas_item, from, 3.0, Color(1.0, 0.6, 0.0, 0.9));
+	}
+}
+
+// The slots draw on canvas items of their own, which don't inherit these.
+
+void DragonBonesArmature::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) {
+	Node2D::_update_self_texture_filter(p_texture_filter);
+	if (BlzArmatureProxy *proxy = _proxy(armature)) {
+		proxy->apply_texture_settings(p_texture_filter, proxy->texture_repeat);
+	}
+}
+
+void DragonBonesArmature::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) {
+	Node2D::_update_self_texture_repeat(p_texture_repeat);
+	if (BlzArmatureProxy *proxy = _proxy(armature)) {
+		proxy->apply_texture_settings(proxy->texture_filter, p_texture_repeat);
 	}
 }
 

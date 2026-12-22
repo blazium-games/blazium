@@ -114,6 +114,7 @@ void BaseObject::clearPool(std::size_t classType)
 
 void BaseObject::returnToPool()
 {
+    ++generation;
     _onClear();
     BaseObject::_returnObject(this);
 }

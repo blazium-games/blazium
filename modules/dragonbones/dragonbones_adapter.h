@@ -45,11 +45,16 @@
 #include "core/templates/rid.h"
 #include "core/templates/vector.h"
 #include "core/variant/callable.h"
+#include "scene/resources/texture.h"
+#include "servers/rendering/rendering_server_enums.h"
+
+#include <set>
 
 // The DragonBones runtime and its bundled RapidJSON aren't warning-clean
 // with `warnings=extra`, so silence them for the thirdparty headers only.
 GODOT_GCC_WARNING_PUSH
 GODOT_GCC_WARNING_IGNORE("-Wpragmas")
+GODOT_GCC_WARNING_IGNORE("-Wclass-memaccess")
 GODOT_GCC_WARNING_IGNORE("-Wdeprecated-declarations")
 GODOT_GCC_WARNING_IGNORE("-Wnon-virtual-dtor")
 GODOT_GCC_WARNING_IGNORE("-Wreorder")
@@ -60,6 +65,7 @@ GODOT_CLANG_WARNING_PUSH
 GODOT_CLANG_WARNING_IGNORE("-Wunknown-warning-option")
 GODOT_CLANG_WARNING_IGNORE("-Wdeprecated-declarations")
 GODOT_CLANG_WARNING_IGNORE("-Wnon-virtual-dtor")
+GODOT_CLANG_WARNING_IGNORE("-Wnontrivial-memaccess")
 GODOT_CLANG_WARNING_IGNORE("-Wreorder-ctor")
 GODOT_CLANG_WARNING_IGNORE("-Wshadow-field-in-constructor")
 GODOT_CLANG_WARNING_IGNORE("-Wunused-local-typedef") // RapidJSON's static asserts under clang-cl.
@@ -70,7 +76,6 @@ GODOT_MSVC_WARNING_POP
 GODOT_CLANG_WARNING_POP
 GODOT_GCC_WARNING_POP
 
-class Texture2D;
 class CanvasItemMaterial;
 class DragonBonesArmatureRef;
 
@@ -92,6 +97,8 @@ public:
 	void set_modulate(const Color &p_color);
 	void set_draw_index(int p_index);
 	void set_material(RID p_material);
+	void set_texture_filter(RSE::CanvasItemTextureFilter p_filter);
+	void set_texture_repeat(RSE::CanvasItemTextureRepeat p_repeat);
 	void set_transform(const Transform2D &p_xform);
 };
 
@@ -129,26 +136,29 @@ protected:
 class BlzTextureAtlasData : public TextureAtlasData {
 	BIND_CLASS_TYPE_B(BlzTextureAtlasData);
 
-	Texture2D *render_texture = nullptr;
+	// Keeps the texture alive as long as the atlas, which can outlive the
+	// resource it was loaded from (see BlzFactory::retain_data).
+	Ref<Texture2D> render_texture;
 
 public:
 	BlzTextureAtlasData() { _onClear(); }
 	~BlzTextureAtlasData() { _onClear(); }
 
 	TextureData *createTexture() const override;
-	Texture2D *get_render_texture() const { return render_texture; }
 	void set_render_texture(Texture2D *p_texture);
 
 protected:
 	void _onClear() override {
 		TextureAtlasData::_onClear();
-		render_texture = nullptr;
+		render_texture.unref();
 	}
 };
 
 class BlzArmatureProxy : public BlzNode, public IArmatureProxy {
 	Armature *armature = nullptr;
 	std::map<std::string, std::vector<std::function<void(EventObject *)>>> native_listeners;
+	// The parsed data this armature points into.
+	std::set<std::string> used_data;
 
 public:
 	// The DragonBonesArmature node that owns this armature (root armatures only).
@@ -157,6 +167,9 @@ public:
 	ObjectID ref_id;
 	// Built by the script factory without a node; disposed with its last handle.
 	bool orphan = false;
+	// Canvas item settings of the node, applied to every slot.
+	RSE::CanvasItemTextureFilter texture_filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
+	RSE::CanvasItemTextureRepeat texture_repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
 	// Listeners added from scripts (addEventListener / add_event_listener).
 	HashMap<String, LocalVector<Callable>> script_listeners;
 
@@ -175,6 +188,14 @@ public:
 	Armature *getArmature() const override { return armature; }
 	Animation *getAnimation() const override { return armature ? armature->getAnimation() : nullptr; }
 
+	// Keeps the data registered as p_name loaded while this armature lives.
+	void use_data(const std::string &p_name);
+	// The same for this armature and every armature in its slots.
+	void use_data_recursive(const std::string &p_name);
+	// Sets the texture filter and repeat of this armature and its children.
+	void apply_texture_settings(RSE::CanvasItemTextureFilter p_filter, RSE::CanvasItemTextureRepeat p_repeat);
+
+	bool has_ref() const;
 	// Returns (creating if needed) the scripting handle of this armature.
 	Ref<DragonBonesArmatureRef> get_ref();
 };
@@ -191,6 +212,11 @@ public:
 	void _updateColor() override;
 
 	BlzNode *get_render_display() const { return render_display; }
+	BlzNode *get_own_display() const { return static_cast<BlzNode *>(_rawDisplay); }
+
+	// Like Slot::setChildArmature(), but an armature that scripts still have a
+	// handle to is detached instead of disposed, so it can be shown again.
+	void replace_child_armature(Armature *p_armature);
 
 protected:
 	void _onClear() override;
@@ -211,7 +237,11 @@ class BlzFactory : public BaseFactory, public IEventDispatcher {
 	static BlzFactory *singleton;
 	DragonBones *dragon_bones_instance = nullptr;
 	bool flush_queued = false;
-	std::vector<std::string> pending_data_removal;
+	std::set<std::string> pending_data_removal;
+	// How many armatures (and other data sets) point into each data set.
+	std::map<std::string, int> data_users;
+	// Atlases that a data set's displays point into, besides its own.
+	std::map<std::string, std::set<std::string>> data_atlases;
 
 public:
 	static BlzFactory *get_singleton() { return singleton; }
@@ -234,8 +264,12 @@ public:
 	// node clocks, so this runs once per frame (deferred) to do that work.
 	void queue_flush();
 	void flush();
-	// Removes parsed data after the armatures using it are gone.
+	// Removes parsed data once no armature uses it anymore.
 	void queue_remove_data(const std::string &p_name);
+	void retain_data(const std::string &p_name);
+	void release_data(const std::string &p_name);
+	// The name p_data is registered under, or an empty string.
+	std::string find_data_name(const DragonBonesData *p_data) const;
 
 	DragonBonesData *parse_skeleton(const char *p_data, const std::string &p_name, float p_scale);
 	TextureAtlasData *parse_atlas(const char *p_json, Texture2D *p_texture, const std::string &p_name, float p_scale);

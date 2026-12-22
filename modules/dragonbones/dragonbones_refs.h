@@ -147,6 +147,8 @@ class DragonBonesAnimationStateRef : public RefCounted {
 
 	Ref<DragonBonesArmatureRef> owner;
 	dragonBones::AnimationState *state = nullptr;
+	// States are pooled: this tells the state from a later one at its address.
+	unsigned generation = 0;
 
 	dragonBones::AnimationState *_resolve() const;
 
@@ -154,10 +156,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	void setup(const Ref<DragonBonesArmatureRef> &p_owner, dragonBones::AnimationState *p_state) {
-		owner = p_owner;
-		state = p_state;
-	}
+	void setup(const Ref<DragonBonesArmatureRef> &p_owner, dragonBones::AnimationState *p_state);
 	bool is_valid() const { return _resolve() != nullptr; }
 
 	String get_name() const;

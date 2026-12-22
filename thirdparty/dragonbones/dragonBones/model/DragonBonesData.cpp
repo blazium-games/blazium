@@ -14,7 +14,7 @@ void DragonBonesData::_onClear()
 
     if (binary != nullptr)
     {
-        delete binary;
+        delete[] binary; // Blazium: allocated with new[].
     }
 
     if (userData != nullptr)

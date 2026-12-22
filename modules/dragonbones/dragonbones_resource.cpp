@@ -35,7 +35,10 @@
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/marshalls.h"
 #include "core/object/class_db.h"
+
+#include <iterator>
 
 void DragonBonesResource::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_skeleton_file", "path"), &DragonBonesResource::set_skeleton_file);
@@ -167,6 +170,74 @@ void DragonBonesResource::find_siblings() {
 	}
 }
 
+// The DragonBones parsers expect well-formed input: they don't check for
+// syntax errors, and read binary files without knowing their size. These check
+// the structure of the file before handing it over.
+
+static bool _check_skeleton_json(const rapidjson::Document &p_document, String &r_error) {
+	if (p_document.HasParseError()) {
+		r_error = vformat("JSON syntax error at offset %d", (int64_t)p_document.GetErrorOffset());
+		return false;
+	}
+	if (!p_document.IsObject() || !p_document.HasMember("armature") || !p_document["armature"].IsArray()) {
+		r_error = "not a DragonBones skeleton";
+		return false;
+	}
+	return true;
+}
+
+static bool _check_atlas_json(const char *p_json, String &r_error) {
+	rapidjson::Document document;
+	document.Parse(p_json);
+	if (document.HasParseError()) {
+		r_error = vformat("JSON syntax error at offset %d", (int64_t)document.GetErrorOffset());
+		return false;
+	}
+	if (!document.IsObject() || (document.HasMember("SubTexture") && !document["SubTexture"].IsArray())) {
+		r_error = "not a DragonBones texture atlas";
+		return false;
+	}
+	return true;
+}
+
+// Layout: "DBDT", 4 bytes of version, header length, JSON header, data. The
+// header's "offset" holds the offset and length of each section of the data.
+static bool _check_skeleton_binary(const PackedByteArray &p_data, String &r_error) {
+	const uint64_t size = p_data.size();
+	const uint64_t prefix = 12;
+	if (size < prefix) {
+		r_error = "the file is truncated";
+		return false;
+	}
+	const uint64_t header_length = decode_uint32(p_data.ptr() + 8);
+	if (header_length > size - prefix) {
+		r_error = "the file is truncated";
+		return false;
+	}
+	rapidjson::Document document;
+	document.Parse((const char *)p_data.ptr() + prefix, header_length);
+	if (!_check_skeleton_json(document, r_error)) {
+		return false;
+	}
+
+	const uint64_t data_size = size - prefix - header_length;
+	static const uint32_t element_sizes[] = { 2, 4, 2, 4, 2, 2 }; // int, float, frame int, frame float, frame, timeline.
+	if (!document.HasMember("offset") || !document["offset"].IsArray() || document["offset"].Size() < std::size(element_sizes) * 2) {
+		r_error = "the header has no section offsets";
+		return false;
+	}
+	const rapidjson::Value &offsets = document["offset"];
+	for (uint32_t i = 0; i < std::size(element_sizes); i++) {
+		const rapidjson::Value &offset = offsets[i * 2];
+		const rapidjson::Value &length = offsets[i * 2 + 1];
+		if (!offset.IsUint() || !length.IsUint() || (uint64_t)offset.GetUint() + length.GetUint() > data_size) {
+			r_error = "a data section is outside the file";
+			return false;
+		}
+	}
+	return true;
+}
+
 bool DragonBonesResource::ensure_loaded() {
 	if (loaded) {
 		return true;
@@ -179,12 +250,13 @@ bool DragonBonesResource::ensure_loaded() {
 	load_failed = true;
 
 	// Skeleton: a binary .dbbin keeps its buffer alive in the parsed data,
-	// which frees it with delete, so it gets a heap copy of its own.
+	// which frees it with delete[], so it gets a heap copy of its own.
 	PackedByteArray raw = skeleton_data;
 	if (raw.is_empty() && !skeleton_file.is_empty()) {
 		raw = FileAccess::get_file_as_bytes(skeleton_file);
 	}
-	ERR_FAIL_COND_V_MSG(raw.size() < 4, false, vformat("DragonBones: no skeleton data in '%s'.", skeleton_file.is_empty() ? get_path() : skeleton_file));
+	const int64_t raw_size = raw.size();
+	ERR_FAIL_COND_V_MSG(raw_size < 4, false, vformat("DragonBones: no skeleton data in '%s'.", skeleton_file.is_empty() ? get_path() : skeleton_file));
 
 	String atlas_json = atlas_data;
 	if (atlas_json.is_empty() && !atlas_file.is_empty()) {
@@ -204,21 +276,32 @@ bool DragonBonesResource::ensure_loaded() {
 	data_name = (String("db_") + itos(get_instance_id()) + "_" + itos(++load_count)).utf8().get_data();
 
 	const bool binary = raw[0] == 'D' && raw[1] == 'B' && raw[2] == 'D' && raw[3] == 'T';
+	String error;
+	if (binary) {
+		_check_skeleton_binary(raw, error);
+	} else {
+		raw.push_back(0);
+		rapidjson::Document document;
+		document.Parse((const char *)raw.ptr());
+		_check_skeleton_json(document, error);
+	}
+	ERR_FAIL_COND_V_MSG(!error.is_empty(), false, vformat("DragonBones: could not parse skeleton '%s': %s.", skeleton_file, error));
+	const CharString atlas_utf8 = atlas_json.utf8();
+	ERR_FAIL_COND_V_MSG(!_check_atlas_json(atlas_utf8.get_data(), error), false, vformat("DragonBones: could not parse texture atlas '%s': %s.", atlas_file, error));
+
 	dragonBones::DragonBonesData *data = nullptr;
 	if (binary) {
-		char *buffer = new char[raw.size()];
-		memcpy(buffer, raw.ptr(), raw.size());
+		char *buffer = new char[raw_size];
+		memcpy(buffer, raw.ptr(), raw_size);
 		data = factory->parse_skeleton(buffer, data_name, scale);
 		if (!data) {
 			delete[] buffer;
 		}
 	} else {
-		raw.push_back(0);
 		data = factory->parse_skeleton((const char *)raw.ptr(), data_name, scale);
 	}
-	ERR_FAIL_NULL_V_MSG(data, false, vformat("DragonBones: could not parse skeleton '%s'.", skeleton_file));
+	ERR_FAIL_NULL_V_MSG(data, false, vformat("DragonBones: could not parse skeleton '%s': unsupported version.", skeleton_file));
 
-	const CharString atlas_utf8 = atlas_json.utf8();
 	dragonBones::TextureAtlasData *atlas = factory->parse_atlas(atlas_utf8.get_data(), texture.ptr(), data_name, 1.0f);
 	if (!atlas) {
 		factory->queue_remove_data(data_name);

@@ -122,6 +122,7 @@ public:
      * @language zh_CN
      */
     const unsigned hashCode;
+    unsigned generation = 0; // Blazium: how many times this object went back to its pool.
 
 private:
     bool _isInPool;
