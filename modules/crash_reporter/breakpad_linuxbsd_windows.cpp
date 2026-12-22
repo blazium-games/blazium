@@ -71,6 +71,23 @@ static void _copy_cstr(char *p_dst, size_t p_dst_size, const char *p_src) {
 	p_dst[p_dst_size - 1] = 0;
 }
 
+// The crash handler cannot construct Godot Strings or Dictionaries. The keys
+// are constants and the values are taken from the preallocated identity cache.
+static void _json_field(FILE *p_file, const char *p_key, const char *p_value, bool p_comma = true) {
+	fprintf(p_file, "\t\"%s\": \"", p_key);
+	for (const char *c = p_value; *c; ++c) {
+		if (*c == '"' || *c == '\\') {
+			fputc('\\', p_file);
+		}
+		if (static_cast<unsigned char>(*c) < 0x20) {
+			fprintf(p_file, "\\u%04x", static_cast<unsigned int>(*c));
+		} else {
+			fputc(*c, p_file);
+		}
+	}
+	fputs(p_comma ? "\",\n" : "\"\n", p_file);
+}
+
 static void _write_sidecar(const char *p_dump_path) {
 	if (!p_dump_path || !p_dump_path[0]) {
 		return;
@@ -102,22 +119,21 @@ static void _write_sidecar(const char *p_dump_path) {
 	if (!f) {
 		return;
 	}
-	fprintf(f,
-			"{\n"
-			"\t\"id\": \"%s\",\n"
-			"\t\"engine_version\": \"%s\",\n"
-			"\t\"engine_hash\": \"%s\",\n"
-			"\t\"app_id\": \"%s\",\n"
-			"\t\"app_name\": \"%s\",\n"
-			"\t\"app_version\": \"%s\",\n"
-			"\t\"build_id\": \"%s\",\n"
-			"\t\"build_channel\": \"%s\",\n"
-			"\t\"contact_url\": \"%s\",\n"
-			"\t\"os\": \"%s\",\n"
-			"\t\"arch\": \"%s\",\n"
-			"\t\"dump_path\": \"%s\"\n"
-			"}\n",
-			id, g_engine_version, g_engine_hash, g_app_id, g_app_name, g_app_version, g_build_id, g_build_channel, g_contact_url, g_os, g_arch, p_dump_path);
+	fputs("{\n", f);
+	_json_field(f, "id", id);
+	_json_field(f, "engine_version", g_engine_version);
+	_json_field(f, "engine_hash", g_engine_hash);
+	_json_field(f, "app_id", g_app_id);
+	_json_field(f, "app_name", g_app_name);
+	_json_field(f, "app_version", g_app_version);
+	_json_field(f, "build_id", g_build_id);
+	_json_field(f, "build_channel", g_build_channel);
+	_json_field(f, "contact_url", g_contact_url);
+	_json_field(f, "os", g_os);
+	_json_field(f, "arch", g_arch, false);
+	// The scanner already knows the local dump path. Including it in a
+	// network payload exposes usernames and previously broke Windows JSON.
+	fputs("}\n", f);
 	fclose(f);
 }
 
