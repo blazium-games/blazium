@@ -449,9 +449,19 @@ void test_justamcp_mcp_config_client_field_shapes() {
 	CHECK(!bool(JustAMCPAgentPolicy::write_client_config("cursor", "../outside")["ok"]));
 
 	const String path = "user://justamcp-test-config-" + itos(Time::get_singleton()->get_ticks_usec());
+	// Filtered test runs start without a user folder. Exercise first-install
+	// creation before opening the existing-file fixtures.
+	const Dictionary created = JustAMCPAgentPolicy::write_client_config("cursor", path);
+	CHECK(bool(created["written"]));
+	if (!bool(created["written"])) {
+		return;
+	}
 	auto verify_merge = [&path](const String &p_id, const String &p_original, bool p_valid) {
 		Ref<FileAccess> fixture = FileAccess::open(path, FileAccess::WRITE);
-		TEST_FAIL_COND(fixture.is_null(), "Cannot create test configuration.");
+		CHECK(fixture.is_valid());
+		if (fixture.is_null()) {
+			return;
+		}
 		fixture->store_string(p_original);
 		fixture.unref();
 		const Dictionary updated = JustAMCPAgentPolicy::write_client_config(p_id, path);
