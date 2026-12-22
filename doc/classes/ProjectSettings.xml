@@ -470,6 +470,12 @@
 		<member name="application/crash_reporter/build_id" type="String" setter="" getter="" default="&quot;&quot;">
 			Build identifier sent with crash metadata and [code]X-Build-Id[/code] from exported games. Shared with [member application/analytics/build_id]. Falls back to [member application/config/version] if empty. Read-only when the export template was built with a non-empty [code]template_build_id[/code]. The editor Build ID is baked at compile time and is not this setting.
 		</member>
+		<member name="application/crash_reporter/capture_context" type="bool" setter="" getter="" default="false">
+			Keeps a bounded snapshot of the current scene, session, recent actions, frame metrics, memory use and tags for crash diagnostics. Enable this only with the player’s consent.
+		</member>
+		<member name="application/crash_reporter/capture_script_errors" type="bool" setter="" getter="" default="false">
+			Records at most one script error per session when [member application/crash_reporter/capture_context] and [member application/crash_reporter/require_user_consent] are enabled. No memory dump is taken.
+		</member>
 		<member name="application/crash_reporter/console_message" type="String" setter="" getter="" default="&quot;Crash dump created at: {path} Please attach this file when reporting issues.&quot;">
 			Printed after a dump is written. [code]{path}[/code] is replaced with the dump path.
 		</member>
@@ -485,6 +491,9 @@
 		<member name="application/crash_reporter/delete_after_upload" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], dump and sidecar files are removed after an HTTP 2xx upload.
 		</member>
+		<member name="application/crash_reporter/detect_hangs" type="bool" setter="" getter="" default="false">
+			Saves a local freeze report when a frame stalls for five seconds. Requires [member application/crash_reporter/require_user_consent].
+		</member>
 		<member name="application/crash_reporter/enabled" type="bool" setter="" getter="" default="false">
 			Master switch after a template is compiled with [code]crash_reporter=yes[/code]. When [code]false[/code], dumps may still be written but spawn and upload are skipped.
 		</member>
@@ -492,13 +501,19 @@
 			POST URL for crash ingest, e.g. [code]https://crashes.example.com/v1/reports[/code]. Empty disables HTTP upload. Read-only when the export template was built with a non-empty [code]template_crash_reporter_endpoint[/code].
 		</member>
 		<member name="application/crash_reporter/include_logs" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], a tail of the engine log is attached to uploads.
+			If [code]true[/code], a tail of the original session log is saved locally with its report. The in-engine uploader redacts the tail before sending and omits it when redaction is unavailable.
 		</member>
 		<member name="application/crash_reporter/include_project_settings_dump" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], a sanitized subset of project settings (name, version) is added to metadata. Tokens and secrets are never included.
 		</member>
+		<member name="application/crash_reporter/include_scene_tree" type="bool" setter="" getter="" default="false">
+			Allows an outline of up to 20 scene nodes for script errors and freezes after [method CrashReporter.set_preview_consent]. Only names, types, and script file names are included.
+		</member>
+		<member name="application/crash_reporter/include_screenshot" type="bool" setter="" getter="" default="false">
+			Allows a small cached game viewport image for script errors and freezes after [method CrashReporter.set_preview_consent]. Native crashes never include an image.
+		</member>
 		<member name="application/crash_reporter/include_system_info" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], OS, architecture, locale, CPU, and video adapter are added on the next launch.
+			If [code]true[/code], system details are captured from the session that produced the report.
 		</member>
 		<member name="application/crash_reporter/log_tail_kb" type="int" setter="" getter="" default="64">
 			Maximum log tail size in kibibytes attached to a report.
@@ -555,7 +570,7 @@
 			[code]0[/code] Disabled, [code]1[/code] InEngine, [code]2[/code] Sidecar, [code]3[/code] Both. In-engine upload is compiled out of the editor.
 		</member>
 		<member name="application/crash_reporter/upload_on_startup" type="bool" setter="" getter="" default="true">
-			If [code]true[/code] and consent is not required, start in-engine upload after the pending-dump scan.
+			If [code]true[/code] and consent is not required, queue pending crash uploads on a worker thread after the first frame.
 		</member>
 		<member name="application/crash_reporter/user_message" type="String" setter="" getter="" default="&quot;&quot;">
 			Extra text shown in a custom reporter UI.
