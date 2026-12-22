@@ -76,6 +76,7 @@ void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retai
 Error discard_report_files(const String &p_dump_path);
 
 Vector<uint8_t> read_file_capped(const String &p_path, int64_t p_max_bytes, Error *r_err = nullptr);
+Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data);
 Vector<uint8_t> read_log_tail(const String &p_path, int p_tail_kb);
 
 // Empty expected hash means no check. Expected is compared as lowercase hex.

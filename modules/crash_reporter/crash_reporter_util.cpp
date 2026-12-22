@@ -33,6 +33,10 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/time.h"
+#include "modules/modules_enabled.gen.h"
+#ifdef MODULE_REGEX_ENABLED
+#include "modules/regex/regex.h"
+#endif
 #include <cstring>
 
 namespace CrashReporterUtil {
@@ -140,17 +144,17 @@ MultipartBody build_multipart(const Vector<uint8_t> &p_dump, const String &p_dum
 	_append_ascii(body.data, p_metadata_json);
 	_append_ascii(body.data, "\r\n");
 
-	_append_ascii(body.data, "--" + p_boundary + "\r\n");
-	_append_ascii(body.data, "Content-Disposition: form-data; name=\"dump\"; filename=\"" + p_dump_filename + "\"\r\n");
-	_append_ascii(body.data, "Content-Type: application/octet-stream\r\n\r\n");
-	{
-		const int64_t start = body.data.size();
-		body.data.resize(start + p_dump.size());
-		if (p_dump.size()) {
+	if (!p_dump.is_empty()) {
+		_append_ascii(body.data, "--" + p_boundary + "\r\n");
+		_append_ascii(body.data, "Content-Disposition: form-data; name=\"dump\"; filename=\"" + p_dump_filename + "\"\r\n");
+		_append_ascii(body.data, "Content-Type: application/octet-stream\r\n\r\n");
+		{
+			const int64_t start = body.data.size();
+			body.data.resize(start + p_dump.size());
 			memcpy(body.data.ptrw() + start, p_dump.ptr(), p_dump.size());
 		}
+		_append_ascii(body.data, "\r\n");
 	}
-	_append_ascii(body.data, "\r\n");
 
 	if (!p_log.is_empty()) {
 		_append_ascii(body.data, "--" + p_boundary + "\r\n");
@@ -186,7 +190,7 @@ TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max
 	String fname = dir->get_next();
 	Vector<String> dumps;
 	while (!fname.is_empty()) {
-		if (!dir->current_is_dir() && fname.get_extension().to_lower() == "dmp") {
+		if (!dir->current_is_dir() && (fname.get_extension().to_lower() == "dmp" || (fname.begins_with("script-") && fname.get_extension() == "script"))) {
 			dumps.push_back(p_crash_dir.path_join(fname));
 		}
 		fname = dir->get_next();
@@ -235,7 +239,7 @@ void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retai
 	Vector<String> dumps;
 	String fname = dir->get_next();
 	while (!fname.is_empty()) {
-		if (!dir->current_is_dir() && fname.get_extension().to_lower() == "dmp") {
+		if (!dir->current_is_dir() && (fname.get_extension().to_lower() == "dmp" || (fname.begins_with("script-") && fname.get_extension() == "script"))) {
 			dumps.push_back(p_crash_dir.path_join(fname));
 		}
 		fname = dir->get_next();
@@ -277,6 +281,7 @@ Error discard_report_files(const String &p_dump_path) {
 	dir->remove(p_dump_path.get_file());
 	dir->remove(sidecar_path_for_dump(p_dump_path).get_file());
 	dir->remove(state_path_for_dump(p_dump_path).get_file());
+	dir->remove(p_dump_path.get_file().get_basename() + ".log");
 	return err;
 }
 
@@ -296,6 +301,38 @@ Vector<uint8_t> read_file_capped(const String &p_path, int64_t p_max_bytes, Erro
 		f->get_buffer(data.ptrw(), len);
 	}
 	return data;
+}
+
+Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data) {
+#ifdef MODULE_REGEX_ENABLED
+	if (p_data.is_empty()) {
+		return {};
+	}
+	String text = String::utf8(reinterpret_cast<const char *>(p_data.ptr()), p_data.size());
+	// Match games_service redactBugLog and the standalone report preview.
+	const char *patterns[] = {
+		R"(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)?)",
+		R"(\bbgames_[A-Za-z0-9_\-]+)",
+		R"((?i)[?&](?:t|s|token)=[^&\s]+)",
+		R"(\b7656119\d{10}\b)",
+		R"re((?i)"?discord_id"?\s*[:=]\s*"?[^"\s,&]+)re",
+		R"((?i)bearer\s+[A-Za-z0-9._\-+/=]{8,})",
+		R"((?i)(?:api[_-]?key|x-api-key|x-crash-authorization|x-ingest-secret)\s*[:=]\s*\S+)",
+		R"((?i)(?:session|connect\.sid|auth_token|jwt)=[^;\s]+)",
+		R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})",
+	};
+	for (const char *pattern : patterns) {
+		Ref<RegEx> regex = RegEx::create_from_string(pattern);
+		if (regex.is_null() || !regex->is_valid()) {
+			return {};
+		}
+		text = regex->sub(text, "<redacted>", true);
+	}
+	return text.to_utf8_buffer();
+#else
+	// Never upload unfiltered content on a stripped template.
+	return {};
+#endif
 }
 
 Vector<uint8_t> read_log_tail(const String &p_path, int p_tail_kb) {

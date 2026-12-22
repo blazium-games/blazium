@@ -37,12 +37,24 @@
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
+#include "core/debugger/engine_debugger.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/image.h"
+#include "core/io/json.h"
+#include "core/object/script_language.h"
+#include "core/os/memory.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/version.h"
+#include "scene/main/multiplayer_api.h"
+#include "scene/main/multiplayer_peer.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "servers/display_server.h"
+#include "servers/rendering_server.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_paths.h"
@@ -60,12 +72,37 @@ CrashReporter::CrashReporter() {
 }
 
 CrashReporter::~CrashReporter() {
+	shutdown();
 	if (singleton == this) {
 		singleton = nullptr;
 	}
 }
 
+void CrashReporter::shutdown() {
+	if (watch_stop.is_set()) {
+		return;
+	}
+	watch_stop.set();
+	if (watchdog.is_started()) {
+		watchdog.wait_to_finish();
+	}
+#ifdef USE_BREAKPAD
+	breakpad_watchdog_enable(false);
+#endif
+	if (capture_context) {
+		remove_error_handler(&problem_handler);
+	}
+	cancel_upload();
+	if (upload_thread.is_started()) {
+		upload_thread.wait_to_finish();
+	}
+	uploading = false;
+}
+
 void CrashReporter::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("add_breadcrumb", "message"), &CrashReporter::add_breadcrumb);
+	ClassDB::bind_method(D_METHOD("set_preview_consent", "accepted"), &CrashReporter::set_preview_consent);
+	ClassDB::bind_method(D_METHOD("set_tag", "name", "value"), &CrashReporter::set_tag);
 	ClassDB::bind_method(D_METHOD("is_available"), &CrashReporter::is_available);
 	ClassDB::bind_method(D_METHOD("is_breakpad_enabled"), &CrashReporter::is_breakpad_enabled);
 	ClassDB::bind_method(D_METHOD("is_http_upload_available"), &CrashReporter::is_http_upload_available);
@@ -470,46 +507,6 @@ void CrashReporter::_print_console_dump(const String &p_path) {
 	}
 }
 
-void CrashReporter::_enrich_pending_metadata() {
-	if (!_setting_bool("application/crash_reporter/include_system_info", true)) {
-		return;
-	}
-	const TypedArray<Dictionary> pending = get_pending_reports();
-	for (int i = 0; i < pending.size(); i++) {
-		const Dictionary row = pending[i];
-		const String meta_path = row.get("metadata_path", String());
-		Dictionary meta = row.get("metadata", Dictionary());
-		if (String(meta.get("app_id", String())).is_empty()) {
-			meta["app_id"] = get_app_id();
-		}
-		if (String(meta.get("build_id", String())).is_empty()) {
-			meta["build_id"] = get_build_id();
-		}
-		meta["os"] = OS::get_singleton()->get_name();
-		meta["arch"] = Engine::get_singleton()->get_architecture_name();
-		meta["locale"] = OS::get_singleton()->get_locale();
-		meta["cpu"] = OS::get_singleton()->get_processor_name();
-		const Vector<String> driver_info = OS::get_singleton()->get_video_adapter_driver_info();
-		if (!driver_info.is_empty()) {
-			meta["video_adapter"] = driver_info[0];
-		}
-		if (DisplayServer::get_singleton()) {
-			meta["window_size"] = DisplayServer::get_singleton()->window_get_size();
-		}
-		if (_setting_bool("application/crash_reporter/include_project_settings_dump", false) && ProjectSettings::get_singleton()) {
-			Dictionary sanitized;
-			sanitized["name"] = ProjectSettings::get_singleton()->get_setting_with_override("application/config/name");
-			sanitized["version"] = ProjectSettings::get_singleton()->get_setting_with_override("application/config/version");
-			meta["project_settings"] = sanitized;
-		}
-		const Dictionary custom = ProjectSettings::get_singleton() ? Dictionary(ProjectSettings::get_singleton()->get_setting_with_override("application/crash_reporter/custom_metadata")) : Dictionary();
-		if (!custom.is_empty()) {
-			meta["custom"] = custom;
-		}
-		CrashReporterUtil::write_text_file(meta_path, CrashReporterUtil::metadata_to_json(meta));
-	}
-}
-
 Error CrashReporter::_launch_reporter_internal(const String &p_report_id) {
 	const String path = _resolve_reporter_path();
 	if (path.is_empty() || !FileAccess::exists(path)) {
@@ -556,137 +553,563 @@ Error CrashReporter::launch_reporter(const String &p_report_id) {
 	return _launch_reporter_internal(p_report_id);
 }
 
+// Capture only small, explicitly opted-in previews on the main thread.
+// A native crash never requests a render or a scene traversal.
+static void _collect_scene(Node *p_node, Array &r_nodes) {
+	if (!p_node || r_nodes.size() >= 20) {
+		return;
+	}
+	Dictionary entry;
+	entry["name"] = String(p_node->get_name()).left(40);
+	entry["type"] = p_node->get_class().left(40);
+	const Ref<Script> script = p_node->get_script();
+	if (script.is_valid()) {
+		entry["script"] = script->get_path().get_file().left(48);
+	}
+	r_nodes.push_back(entry);
+	for (int i = 0; i < p_node->get_child_count() && r_nodes.size() < 20; i++) {
+		_collect_scene(p_node->get_child(i), r_nodes);
+	}
+}
+
+void CrashReporter::set_preview_consent(bool p_accepted) {
+	ERR_FAIL_COND(!Thread::is_main_thread());
+	preview_consent = p_accepted;
+	if (!p_accepted) {
+		extra_context.clear();
+		preview_ms = 0;
+		_publish_context();
+		if (uploading && job.allow_preview) {
+			cancel_upload();
+		}
+		// Only serialize file access, never network waits or the crash callback.
+		MutexLock lock(sidecar_mutex);
+		// Revocation also removes optional previews from unsent sidecars.
+		const TypedArray<Dictionary> pending = get_pending_reports();
+		for (int i = 0; i < pending.size(); i++) {
+			const Dictionary row = pending[i];
+			Dictionary meta = row.get("metadata", Dictionary());
+			Dictionary details = meta.get("metadata", Dictionary());
+			if (details.has("preview_jpeg") || details.has("scene_tree")) {
+				details.erase("preview_jpeg");
+				details.erase("scene_tree");
+				const String path = row.get("metadata_path", String());
+				CrashReporterUtil::write_text_file(path, CrashReporterUtil::metadata_to_json(meta));
+			}
+		}
+	}
+}
+
+void CrashReporter::_capture_preview() {
+	extra_context.clear();
+	SceneTree *tree = SceneTree::get_singleton();
+	if (!tree || !preview_consent || !_setting_bool("application/crash_reporter/require_user_consent", true)) {
+		return;
+	}
+	if (_setting_bool("application/crash_reporter/include_scene_tree", false)) {
+		Array entries;
+		_collect_scene(tree->get_current_scene(), entries);
+		extra_context["scene_tree"] = entries;
+	}
+	if (!_setting_bool("application/crash_reporter/include_screenshot", false) ||
+			!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless" ||
+			DisplayServer::get_singleton()->window_get_mode() == DisplayServer::WINDOW_MODE_MINIMIZED ||
+			!tree->get_root() || !tree->get_root()->get_texture().is_valid() || !Image::save_jpg_buffer_func) {
+		return;
+	}
+	Ref<Image> image = tree->get_root()->get_texture()->get_image();
+	if (image.is_null() || image->is_empty()) {
+		return;
+	}
+	// Fit a single small game viewport preview in a bounded metadata field.
+	const double scale = MIN(1.0, 144.0 / MAX(image->get_width(), image->get_height()));
+	image->resize(MAX(1, int(image->get_width() * scale)), MAX(1, int(image->get_height() * scale)));
+	image->convert(Image::FORMAT_RGB8);
+	const Vector<uint8_t> jpeg = image->save_jpg_to_buffer(0.55);
+	if (!jpeg.is_empty() && jpeg.size() <= 3000) {
+		extra_context["preview_jpeg"] = CryptoCore::b64_encode_str(jpeg.ptr(), jpeg.size());
+	}
+}
+
+void CrashReporter::_save_script_report() {
+	// A script error needs no process minidump. A zero-byte marker identifies
+	// the local report type and lets it use the same retention/consent queue.
+	const String id = "script-" + String(context_data.get("session_id", String()));
+	if (id.length() <= 7) {
+		return;
+	}
+	Dictionary details = extra_context.duplicate(true);
+	details["kind"] = "script_error";
+	details["context"] = context_data;
+	Dictionary data;
+	data["id"] = id;
+	data["metadata"] = details;
+	data["app_id"] = get_app_id();
+	data["app_name"] = get_app_name();
+	data["app_version"] = get_app_version();
+	data["build_id"] = get_build_id();
+	data["build_channel"] = get_build_channel();
+	data["os"] = OS::get_singleton()->get_name();
+	data["arch"] = Engine::get_singleton()->get_architecture_name();
+	const String base = get_crash_directory().path_join(id);
+	if (CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK) {
+		CrashReporterUtil::write_text_file(base + ".script", String());
+	}
+}
+
+static String _report_path(const String &p_dir, const String &p_id) {
+	if (p_id.is_empty() || p_id != p_id.get_file() || p_id.contains(":")) {
+		return String();
+	}
+	const String path = p_dir.path_join(p_id);
+	if (p_id.begins_with("script-") && FileAccess::exists(path + ".script")) {
+		return path + ".script";
+	}
+	return path + ".dmp";
+}
+
 Error CrashReporter::mark_report_submitted(const String &p_id) {
-	const String dump = get_crash_directory().path_join(p_id + ".dmp");
-	if (!FileAccess::exists(dump)) {
+	const String dump = _report_path(get_crash_directory(), p_id);
+	if (dump.is_empty() || !FileAccess::exists(dump)) {
 		return ERR_FILE_NOT_FOUND;
 	}
 	return CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_SUBMITTED);
 }
 
 Error CrashReporter::discard_report(const String &p_id) {
-	const String dump = get_crash_directory().path_join(p_id + ".dmp");
-	if (!FileAccess::exists(dump)) {
+	const String dump = _report_path(get_crash_directory(), p_id);
+	if (dump.is_empty() || !FileAccess::exists(dump)) {
 		return ERR_FILE_NOT_FOUND;
 	}
 	return CrashReporterUtil::discard_report_files(dump);
 }
 
 Error CrashReporter::upload_report(const String &p_id) {
-	if (!is_http_upload_available()) {
+	if (watch_stop.is_set() || !is_http_upload_available()) {
 		return ERR_UNAVAILABLE;
 	}
 	if (get_endpoint().is_empty()) {
 		return ERR_UNCONFIGURED;
 	}
-	const String dump = get_crash_directory().path_join(p_id + ".dmp");
-	if (!FileAccess::exists(dump)) {
+	if (p_id.is_empty() || p_id != p_id.get_file() || p_id.contains(":")) {
+		return ERR_INVALID_PARAMETER;
+	}
+	if (uploading) {
+		return ERR_BUSY;
+	}
+	startup_frames = 0;
+	const String dump = _report_path(get_crash_directory(), p_id);
+	if (dump.is_empty() || !FileAccess::exists(dump)) {
 		return ERR_FILE_NOT_FOUND;
 	}
 	if (CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_SUBMITTED) {
 		return ERR_ALREADY_EXISTS;
 	}
-	const int64_t max_bytes = (int64_t)_setting_int("application/crash_reporter/max_upload_mb", 32) * 1024 * 1024;
-	Error err = OK;
-	const Vector<uint8_t> dump_bytes = CrashReporterUtil::read_file_capped(dump, max_bytes, &err);
-	if (err != OK) {
-		return err;
-	}
-	if (FileAccess::get_file_as_bytes(dump).size() > max_bytes) {
-		return ERR_OUT_OF_MEMORY;
-	}
-
-	CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_UPLOADING);
+	// Resolve configuration on the main thread. The worker only handles files
+	// and HTTP, and never touches the scene tree, project settings or signals.
+	job.id = p_id;
+	job.dump = dump;
+	job.app = get_app_id();
+	job.build = get_build_id();
+	job.endpoint = get_endpoint();
+	job.max_bytes = int64_t(_setting_int("application/crash_reporter/max_upload_mb", 32)) * 1024 * 1024;
+	job.log_kb = _setting_bool("application/crash_reporter/include_logs", true) ? _setting_int("application/crash_reporter/log_tail_kb", 64) : 0;
+	job.timeout = _setting_int("application/crash_reporter/timeout_sec", 30);
+	job.verify_tls = _setting_bool("application/crash_reporter/verify_tls", true);
+	job.retries = _setting_int("application/crash_reporter/retry_count", 3);
+	job.backoff = _setting_int("application/crash_reporter/retry_backoff_sec", 5);
+	job.discard = _setting_bool("application/crash_reporter/delete_after_upload", true);
+	job.total = 0;
+	job.allow_preview = preview_consent && _setting_bool("application/crash_reporter/require_user_consent", true);
+	upload_cancel.clear();
+	upload_done.clear();
 	uploading = true;
-	upload_cancel = false;
-	uploading_id = p_id;
+	upload_thread.start(_upload_worker, this);
+	if (!upload_thread.is_started()) {
+		uploading = false;
+		return ERR_UNAVAILABLE;
+	}
 	emit_signal(SNAME("upload_started"), p_id);
+	return OK;
+}
 
-	String meta_json = CrashReporterUtil::read_text_file(CrashReporterUtil::sidecar_path_for_dump(dump));
-	if (meta_json.is_empty()) {
-		Dictionary meta;
-		meta["id"] = p_id;
-		meta["app_id"] = get_app_id();
-		meta["build_id"] = get_build_id();
-		meta_json = CrashReporterUtil::metadata_to_json(meta);
-	}
-
-	Vector<uint8_t> log_bytes;
-	if (_setting_bool("application/crash_reporter/include_logs", true)) {
-		const String log_path = OS::get_singleton()->get_user_data_dir().path_join("logs").path_join("godot.log");
-		if (FileAccess::exists(log_path)) {
-			log_bytes = CrashReporterUtil::read_log_tail(log_path, _setting_int("application/crash_reporter/log_tail_kb", 64));
+void CrashReporter::_upload_worker(void *p_data) {
+	CrashReporter *self = static_cast<CrashReporter *>(p_data);
+	UploadJob &task = self->job;
+	CrashReporterUtil::write_state(task.dump, CrashReporterUtil::STATE_UPLOADING);
+	task.result = self->_send_report();
+	if (task.result.error == OK) {
+		CrashReporterUtil::write_state(task.dump, CrashReporterUtil::STATE_SUBMITTED);
+		if (task.discard) {
+			CrashReporterUtil::discard_report_files(task.dump);
 		}
-	}
-
-	const String endpoint = get_endpoint();
-	const String ua = vformat("BlaziumCrashReporter/%s", VERSION_FULL_NAME);
-	const int timeout_sec = _setting_int("application/crash_reporter/timeout_sec", 30);
-	const bool verify_tls = _setting_bool("application/crash_reporter/verify_tls", true);
-	const int retry_count = _setting_int("application/crash_reporter/retry_count", 3);
-	const int retry_backoff = _setting_int("application/crash_reporter/retry_backoff_sec", 5);
-
-	CrashReporterHTTPResult result;
-	if (CrashReporterHTTP::is_blazium_games_endpoint(endpoint)) {
-		const CharString meta_utf8 = meta_json.utf8();
-		Vector<uint8_t> meta_bytes;
-		meta_bytes.resize(meta_utf8.length());
-		if (meta_utf8.length() > 0) {
-			memcpy(meta_bytes.ptrw(), meta_utf8.get_data(), meta_utf8.length());
-		}
-		emit_signal(SNAME("upload_progress"), p_id, (int64_t)0, (int64_t)(meta_bytes.size() + dump_bytes.size() + log_bytes.size()));
-		result = CrashReporterHTTP::upload_report_two_step(endpoint, get_app_id(), get_build_id(), ua, meta_bytes, dump_bytes, log_bytes, timeout_sec, verify_tls, retry_count, retry_backoff, &upload_cancel);
 	} else {
-		const CrashReporterUtil::MultipartBody body = CrashReporterUtil::build_multipart(dump_bytes, p_id + ".dmp", meta_json, log_bytes, p_id + ".log", "----BlaziumCrashBoundary");
-		emit_signal(SNAME("upload_progress"), p_id, (int64_t)0, (int64_t)body.data.size());
-		result = CrashReporterHTTP::upload_report(endpoint, get_app_id(), get_build_id(), ua, body.data, body.content_type, timeout_sec, verify_tls, retry_count, retry_backoff, &upload_cancel);
+		CrashReporterUtil::write_state(task.dump, CrashReporterUtil::STATE_FAILED);
 	}
+	self->upload_done.set();
+}
 
-	uploading = false;
-	if (result.error == OK) {
-		CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_SUBMITTED);
-		if (_setting_bool("application/crash_reporter/delete_after_upload", true)) {
-			CrashReporterUtil::discard_report_files(dump);
-		}
-		emit_signal(SNAME("upload_succeeded"), p_id, result.response_code);
-		return OK;
+CrashReporterHTTPResult CrashReporter::_send_report() {
+	CrashReporterHTTPResult failure;
+	Ref<FileAccess> f = FileAccess::open(job.dump, FileAccess::READ);
+	if (f.is_null() || int64_t(f->get_length()) > job.max_bytes) {
+		failure.error = f.is_null() ? ERR_FILE_CANT_READ : ERR_OUT_OF_MEMORY;
+		failure.message = "The dump is missing or exceeds the upload limit.";
+		return failure;
 	}
-	CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_FAILED);
-	emit_signal(SNAME("upload_failed"), p_id, result.message, result.response_code);
-	return result.error;
+	const Vector<uint8_t> dump_bytes = f->get_length() ? f->get_buffer(f->get_length()) : Vector<uint8_t>();
+	if (int64_t(dump_bytes.size()) != int64_t(f->get_length())) {
+		failure.error = ERR_FILE_CANT_READ;
+		failure.message = "Could not read the complete dump.";
+		return failure;
+	}
+	f.unref();
+	const String meta_path = CrashReporterUtil::sidecar_path_for_dump(job.dump);
+	Dictionary meta;
+	{
+		MutexLock lock(sidecar_mutex);
+		meta = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(meta_path));
+	}
+	meta.erase("dump_path");
+	if (meta.has("metadata")) {
+		Dictionary info = meta["metadata"];
+		const String kind = info.get("kind", String());
+		if (!job.allow_preview || (kind != "hang" && kind != "script_error")) {
+			info.erase("scene_tree");
+			info.erase("preview_jpeg");
+		}
+	}
+	meta["id"] = job.id;
+	const String original_app = meta.get("app_id", String());
+	if (!original_app.is_empty() && original_app != job.app) {
+		failure.error = ERR_INVALID_DATA;
+		failure.message = "This report belongs to a different application.";
+		return failure;
+	}
+	meta["app_id"] = job.app;
+	const String original_build = meta.get("build_id", String());
+	if (!original_build.is_empty()) {
+		job.build = original_build;
+	}
+	meta["build_id"] = job.build;
+	Vector<uint8_t> log_bytes;
+	const String log_path = job.dump.get_basename() + ".log";
+	if (job.log_kb > 0 && FileAccess::exists(log_path)) {
+		log_bytes = CrashReporterUtil::redact_log(CrashReporterUtil::read_log_tail(log_path, job.log_kb));
+	}
+	meta["has_log"] = !log_bytes.is_empty();
+	meta["has_dump"] = !dump_bytes.is_empty();
+	const String report_json = CrashReporterUtil::metadata_to_json(meta);
+	const String ua = vformat("BlaziumCrashReporter/%s", VERSION_FULL_NAME);
+	if (CrashReporterHTTP::is_blazium_games_endpoint(job.endpoint)) {
+		const Vector<uint8_t> bytes = report_json.to_utf8_buffer();
+		job.total = bytes.size() + dump_bytes.size() + log_bytes.size();
+		return CrashReporterHTTP::upload_report_two_step(job.endpoint, job.app, job.build, ua, bytes, dump_bytes, log_bytes, job.timeout, job.verify_tls, job.retries, job.backoff, &upload_cancel);
+	}
+	const CrashReporterUtil::MultipartBody body = CrashReporterUtil::build_multipart(dump_bytes, job.id + ".dmp", report_json, log_bytes, job.id + ".log", "----BlaziumCrashBoundary");
+	job.total = body.data.size();
+	return CrashReporterHTTP::upload_report(job.endpoint, job.app, job.build, ua, body.data, body.content_type, job.timeout, job.verify_tls, job.retries, job.backoff, &upload_cancel);
 }
 
 Error CrashReporter::upload_pending() {
+	return _queue_pending(false);
+}
+
+Error CrashReporter::_queue_pending(bool p_automatic) {
 	if (!is_http_upload_available()) {
 		return ERR_UNAVAILABLE;
 	}
+	if (uploading) {
+		return ERR_BUSY;
+	}
 	const TypedArray<Dictionary> pending = get_pending_reports();
-	Error last = ERR_DOES_NOT_EXIST;
 	for (int i = 0; i < pending.size(); i++) {
 		const Dictionary row = pending[i];
-		last = upload_report(row.get("id", String()));
+		if (p_automatic) {
+			const Dictionary meta = row.get("metadata", Dictionary());
+			const Dictionary details = meta.get("metadata", Dictionary());
+			const String kind = details.get("kind", String());
+			if (kind == "script_error" || kind == "hang") {
+				continue;
+			}
+		}
+		queued.push_back(row.get("id", String()));
 	}
-	return last;
+	return _start_next();
+}
+
+Error CrashReporter::_start_next() {
+	Error result = ERR_DOES_NOT_EXIST;
+	while (!queued.is_empty()) {
+		const String id = queued[0];
+		queued.remove_at(0);
+		result = upload_report(id);
+		if (result == OK) {
+			break;
+		}
+	}
+	return result;
 }
 
 void CrashReporter::cancel_upload() {
-	upload_cancel = true;
+	startup_frames = 0;
+	upload_cancel.set();
+	queued.clear();
 }
 
 bool CrashReporter::is_uploading() const {
 	return uploading;
 }
 
-void CrashReporter::_schedule_poll() {
-	if (poll_scheduled.is_set()) {
+void CrashReporter::_poll_upload() {
+	if (!uploading || !upload_done.is_set()) {
 		return;
 	}
-	poll_scheduled.set();
-	callable_mp(this, &CrashReporter::_poll_upload).call_deferred();
+	upload_thread.wait_to_finish();
+	const CrashReporterHTTPResult result = job.result;
+	const String id = job.id;
+	const int64_t total = job.total;
+	uploading = false;
+	if (result.error == OK) {
+		emit_signal(SNAME("upload_progress"), id, total, total);
+		emit_signal(SNAME("upload_succeeded"), id, result.response_code);
+	} else {
+		emit_signal(SNAME("upload_failed"), id, result.message, result.response_code);
+	}
+	if (!uploading) {
+		_start_next();
+	}
 }
 
-void CrashReporter::_poll_upload() {
-	poll_scheduled.clear();
+void CrashReporter::_on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type) {
+	// Errors can originate on foreign threads. Keep descriptions, paths,
+	// player text, server addresses and stack contents out of breadcrumbs.
+	CrashReporter *self = static_cast<CrashReporter *>(p_userdata);
+	if (p_type == ERR_HANDLER_WARNING) {
+		self->warning_count.increment();
+	} else {
+		self->error_count.increment();
+		if (p_type == ERR_HANDLER_SCRIPT) {
+			self->script_pending.set();
+		}
+	}
+}
+
+void CrashReporter::add_breadcrumb(const String &p_message) {
+	if (!capture_context || p_message.is_empty() || !Thread::is_main_thread()) {
+		return;
+	}
+	Dictionary entry;
+	entry["at_ms"] = OS::get_singleton()->get_ticks_msec();
+	entry["message"] = p_message.left(120);
+	if (breadcrumbs.size() == 50) {
+		breadcrumbs.pop_front();
+	}
+	breadcrumbs.push_back(entry);
+	_publish_context();
+}
+
+void CrashReporter::set_tag(const String &p_name, const String &p_value) {
+	if (!capture_context || !Thread::is_main_thread() || p_name.is_empty() || p_name.length() > 48) {
+		return;
+	}
+	if (p_value.is_empty()) {
+		tags.erase(p_name);
+	} else if (tags.size() < 24 || tags.has(p_name)) {
+		tags[p_name] = p_value.left(128);
+	}
+	_publish_context();
+}
+
+void CrashReporter::_publish_context() {
+#ifdef USE_BREAKPAD
+	if (capture_context) {
+		context_data["breadcrumbs"] = breadcrumbs;
+		context_data["tags"] = tags;
+	}
+	const String json = JSON::stringify(context_data);
+	const String extra = extra_context.is_empty() ? String() : JSON::stringify(extra_context);
+	const String fields = extra.is_empty() ? String() : extra.substr(1, extra.length() - 2);
+	breakpad_cache_context(json.utf8().get_data(), fields.utf8().get_data());
+#endif
+}
+
+void CrashReporter::_begin_context() {
+#ifdef USE_BREAKPAD
+	if (!is_enabled()) {
+		return;
+	}
+	capture_context = _setting_bool("application/crash_reporter/capture_context", false);
+	include_system = _setting_bool("application/crash_reporter/include_system_info", true);
+	watch_hangs = _setting_bool("application/crash_reporter/detect_hangs", false) &&
+			_setting_bool("application/crash_reporter/require_user_consent", true);
+	capture_script_errors = capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
+	if (include_system) {
+		context_data["locale"] = OS::get_singleton()->get_locale();
+		context_data["cpu"] = OS::get_singleton()->get_processor_name();
+	}
+	if (include_system && _setting_bool("application/crash_reporter/include_project_settings_dump", false)) {
+		Dictionary settings;
+		settings["name"] = _setting_string("application/config/name", "");
+		settings["version"] = _setting_string("application/config/version", "");
+		context_data["project_settings"] = settings;
+	}
+	if (include_system && ProjectSettings::get_singleton()) {
+		const Dictionary custom = GLOBAL_GET("application/crash_reporter/custom_metadata");
+		if (!custom.is_empty()) {
+			context_data["custom"] = custom;
+		}
+	}
+	if (capture_context) {
+		CryptoCore::RandomGenerator rng;
+		uint8_t session[16];
+		if (rng.init() == OK && rng.get_random_bytes(session, sizeof(session)) == OK) {
+			context_data["session_id"] = String::hex_encode_buffer(session, sizeof(session));
+		}
+		problem_handler.errfunc = _on_problem;
+		problem_handler.userdata = this;
+		add_error_handler(&problem_handler);
+	}
+	_publish_context();
+#endif
+}
+
+void CrashReporter::_watchdog(void *p_data) {
+#ifdef USE_BREAKPAD
+	CrashReporter *self = static_cast<CrashReporter *>(p_data);
+	uint64_t last_report = 0;
+	while (!self->watch_stop.is_set()) {
+		OS::get_singleton()->delay_usec(100000);
+		const uint64_t heartbeat = self->last_frame_ms.get();
+		const uint64_t now = OS::get_singleton()->get_ticks_msec();
+		if (heartbeat && heartbeat != last_report && now > heartbeat + 5000 && !self->watch_stop.is_set()) {
+			// Never call the renderer, SceneTree or a script on this thread.
+			last_report = heartbeat;
+			breakpad_write_hang();
+		}
+	}
+#endif
+}
+
+void CrashReporter::_sample_context(uint64_t p_now) {
+#ifdef USE_BREAKPAD
+	DisplayServer *display = DisplayServer::get_singleton();
+	if (include_system && !context_data.has("gpu") && RenderingServer::get_singleton()) {
+		context_data["gpu"] = RenderingServer::get_singleton()->get_video_adapter_name();
+		context_data["driver"] = OS::get_singleton()->get_video_adapter_driver_info();
+	}
+	if (display && display->get_window_list().size() > 0 && include_system) {
+		const Size2i size = display->window_get_size();
+		const bool focused = display->window_is_focused();
+		const String resolution = vformat("%dx%d", size.x, size.y);
+		if (context_data.has("window_size") && String(context_data["window_size"]) != resolution) {
+			add_breadcrumb("Window resized");
+		}
+		if (context_data.has("focused") && bool(context_data["focused"]) != focused) {
+			add_breadcrumb(focused ? "Window focused" : "Window unfocused");
+		}
+		context_data["window_size"] = resolution;
+		context_data["focused"] = focused;
+	}
+	if (!capture_context) {
+		_publish_context();
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *scene = tree ? tree->get_current_scene() : nullptr;
+	const String name = scene ? String(scene->get_name()).left(100) : String();
+	if (String(context_data.get("scene", "")) != name) {
+		context_data["scene"] = name;
+		preview_ms = 0;
+		add_breadcrumb("Scene: " + name);
+	}
+	if (tree) {
+		const Ref<MultiplayerAPI> multiplayer = tree->get_multiplayer();
+		const Ref<MultiplayerPeer> peer = multiplayer.is_valid() ? multiplayer->get_multiplayer_peer() : Ref<MultiplayerPeer>();
+		const int status = peer.is_valid() ? int(peer->get_connection_status()) : int(MultiplayerPeer::CONNECTION_DISCONNECTED);
+		if (status != network_status) {
+			if (network_status >= 0) {
+				add_breadcrumb(status == MultiplayerPeer::CONNECTION_CONNECTED ? "Network connected" : (status == MultiplayerPeer::CONNECTION_CONNECTING ? "Network connecting" : "Network disconnected"));
+			}
+			network_status = status;
+		}
+	}
+	if (warning_count.get() != last_warnings) {
+		last_warnings = warning_count.get();
+		add_breadcrumb("Warning");
+	}
+	if (error_count.get() != last_errors) {
+		last_errors = error_count.get();
+		add_breadcrumb("Error");
+	}
+	context_data["uptime_ms"] = p_now;
+	Dictionary metrics;
+	metrics["window_ms"] = p_now - last_sample_ms;
+	metrics["frames"] = sample_frames;
+	metrics["fps"] = Engine::get_singleton()->get_frames_per_second();
+	metrics["memory_bytes"] = Memory::get_mem_usage();
+	metrics["warnings"] = last_warnings;
+	metrics["errors"] = last_errors;
+	context_data["metrics"] = metrics;
+	const bool report_script = capture_script_errors && script_pending.is_set();
+	// A viewport readback can stall rendering. Only refresh the cached
+	// preview on a scene change or once every ten seconds.
+	if (preview_consent && (report_script || (watch_hangs && (preview_ms == 0 || p_now - preview_ms >= 10000)))) {
+		preview_ms = p_now;
+		_capture_preview();
+	}
+	_publish_context();
+	if (report_script) {
+		// At most one script error per process. Avoid storms in a failing loop.
+		capture_script_errors = false;
+		_save_script_report();
+	}
+#endif
+}
+
+void CrashReporter::process_frame() {
+	if (watch_stop.is_set()) {
+		return;
+	}
+	_poll_upload();
+	// Let the game finish its first frame before touching a pending queue.
+	if (startup_frames > 0 && --startup_frames == 0 && !uploading) {
+		_queue_pending(true);
+	}
+#ifdef USE_BREAKPAD
+	if (!capture_context && !watch_hangs && !include_system) {
+		return;
+	}
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	if (watch_hangs) {
+		DisplayServer *display = DisplayServer::get_singleton();
+		const bool background = display && display->get_name() != "headless" && display->window_get_mode() == DisplayServer::WINDOW_MODE_MINIMIZED;
+		// A debugger stop is intentional, not a frozen game.
+		last_frame_ms.set(background || EngineDebugger::is_active() ? 0 : now);
+		if (!watchdog.is_started()) {
+			breakpad_watchdog_enable(true);
+			watchdog.start(_watchdog, this);
+		}
+	}
+	sample_frames++;
+	if (last_sample_ms == 0 || (capture_context && now - last_sample_ms >= 500)) {
+		_sample_context(now);
+		last_sample_ms = now;
+		sample_frames = 0;
+	}
+#endif
+}
+
+void CrashReporter::set_log_path(const String &p_path) {
+#ifdef USE_BREAKPAD
+	if (is_enabled() && _setting_bool("application/crash_reporter/include_logs", true)) {
+		const String full_path = ProjectSettings::get_singleton()->globalize_path(p_path);
+		const int limit = CLAMP(_setting_int("application/crash_reporter/log_tail_kb", 64), 1, 1024);
+		breakpad_set_log(full_path.utf8().get_data(), limit * 1024);
+		context_data["log_filename"] = full_path.get_file();
+		_publish_context();
+	}
+#endif
 }
 
 void CrashReporter::_startup_actions() {
@@ -702,7 +1125,6 @@ void CrashReporter::_startup_actions() {
 
 #ifdef TOOLS_ENABLED
 	if (!_resolve_reporter_path().is_empty() && is_enabled()) {
-		_enrich_pending_metadata();
 		if (has_pending_reports() && _setting_bool("application/crash_reporter/spawn_on_next_launch", true)) {
 			_launch_reporter_internal(String());
 		}
@@ -712,19 +1134,18 @@ void CrashReporter::_startup_actions() {
 	if (!is_enabled()) {
 		return;
 	}
-	_enrich_pending_metadata();
 	const int mode = get_upload_mode();
-	const bool has_pending = has_pending_reports();
-	if (has_pending && (mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true)) {
+	if ((mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true) && has_pending_reports()) {
 		_launch_reporter_internal(String());
 	}
-	if (has_pending && (mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && !_setting_bool("application/crash_reporter/require_user_consent", true)) {
-		upload_pending();
+	if ((mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && !_setting_bool("application/crash_reporter/require_user_consent", true)) {
+		startup_frames = 2;
 	}
 #endif
 }
 
 void CrashReporter::report_user_data_dir_ready() {
+	_begin_context();
 	_startup_actions();
 }
 
@@ -740,7 +1161,6 @@ String CrashReporter::write_minidump() {
 	initialize_breakpad(false);
 	breakpad_set_dump_path(get_crash_directory().utf8().get_data());
 	breakpad_write_minidump();
-	_enrich_pending_metadata();
 	const String path = get_last_dump_path();
 	if (!path.is_empty()) {
 		_print_console_dump(path);
@@ -761,6 +1181,9 @@ String CrashReporter::get_last_dump_path() const {
 
 void CrashReporter::induce_crash() {
 #ifdef USE_BREAKPAD
+	if (capture_context && Thread::is_main_thread()) {
+		_sample_context(OS::get_singleton()->get_ticks_msec());
+	}
 	volatile int *crash_ptr = nullptr;
 	*crash_ptr = 0xDEAD;
 #else

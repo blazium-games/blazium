@@ -29,8 +29,13 @@
 
 #pragma once
 
+#include "crash_reporter_http.h"
+
+#include "core/error/error_macros.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
+#include "core/os/mutex.h"
+#include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
 
@@ -48,12 +53,60 @@ public:
 private:
 	static CrashReporter *singleton;
 
-	bool uploading = false;
-	bool upload_cancel = false;
-	String uploading_id;
-	SafeFlag poll_scheduled;
+	bool capture_context = false;
+	bool capture_script_errors = false;
+	bool preview_consent = false;
+	Dictionary extra_context;
+	void _capture_preview();
+	void _save_script_report();
+	bool include_system = false;
+	bool watch_hangs = false;
+	Thread watchdog;
+	SafeFlag watch_stop;
+	SafeFlag script_pending;
+	SafeNumeric<uint64_t> last_frame_ms;
+	SafeNumeric<uint32_t> warning_count;
+	SafeNumeric<uint32_t> error_count;
+	uint32_t last_warnings = 0;
+	uint32_t last_errors = 0;
+	uint64_t last_sample_ms = 0;
+	uint64_t preview_ms = 0;
+	int sample_frames = 0;
+	int network_status = -1;
+	ErrorHandlerList problem_handler;
+	Dictionary context_data;
+	Dictionary tags;
+	Array breadcrumbs;
+	void _begin_context();
+	void _publish_context();
+	void _sample_context(uint64_t p_now);
+	static void _watchdog(void *p_data);
+	static void _on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type);
 
-	void _schedule_poll();
+	struct UploadJob {
+		String id, dump, app, build, endpoint;
+		int64_t max_bytes = 0;
+		int64_t total = 0;
+		int log_kb = 0;
+		int timeout = 0;
+		int retries = 0;
+		int backoff = 0;
+		bool verify_tls = true;
+		bool discard = true;
+		bool allow_preview = false;
+		CrashReporterHTTPResult result;
+	} job;
+	Mutex sidecar_mutex;
+	bool uploading = false;
+	int startup_frames = 0;
+	Vector<String> queued;
+	Thread upload_thread;
+	SafeFlag upload_cancel;
+	SafeFlag upload_done;
+	static void _upload_worker(void *p_data);
+	CrashReporterHTTPResult _send_report();
+	Error _start_next();
+	Error _queue_pending(bool p_automatic);
 	void _poll_upload();
 	void _startup_actions();
 	void _print_console_dump(const String &p_path);
@@ -67,7 +120,6 @@ private:
 	String _resolve_reporter_path() const;
 	String _compute_reporter_path() const;
 	void _cache_breakpad_identity();
-	void _enrich_pending_metadata();
 	Error _launch_reporter_internal(const String &p_report_id);
 
 protected:
@@ -77,6 +129,12 @@ public:
 	static CrashReporter *get_singleton();
 
 	void report_user_data_dir_ready();
+	void set_log_path(const String &p_path);
+	void process_frame();
+	void shutdown();
+	void add_breadcrumb(const String &p_message);
+	void set_preview_consent(bool p_accepted);
+	void set_tag(const String &p_name, const String &p_value);
 
 	bool is_available() const;
 	bool is_breakpad_enabled() const;
