@@ -265,6 +265,47 @@ struct SidecarWriter {
 	}
 };
 
+// Only a fatal native dump may record this marker. Hang, script, manual
+// dumps and refused analytics never create a launch-health event.
+struct HealthMarker {
+	char path[2048] = {};
+	char event[2048] = {};
+};
+static HealthMarker g_health[3];
+static std::atomic<int> g_health_ready{ -1 };
+static std::atomic<int> g_health_reading{ -1 };
+static char g_manual_context;
+
+void breakpad_cache_health(const char *p_path, const char *p_event) {
+	if (!p_path || !p_event || strlen(p_path) >= sizeof(g_health[0].path) || strlen(p_event) >= sizeof(g_health[0].event)) {
+		g_health_ready.store(-1);
+		return;
+	}
+	int index = 0;
+	while (index == g_health_ready.load() || index == g_health_reading.load()) {
+		index++;
+	}
+	_copy_cstr(g_health[index].path, sizeof(g_health[index].path), p_path);
+	_copy_cstr(g_health[index].event, sizeof(g_health[index].event), p_event);
+	g_health_ready.store(index);
+}
+
+static void _write_crash_marker() {
+	const int active = g_health_ready.load();
+	int idle = -1;
+	if (active < 0 || !g_health_reading.compare_exchange_strong(idle, active)) {
+		return;
+	}
+	if (active == g_health_ready.load()) {
+		SidecarWriter marker;
+		if (marker.open_new(g_health[active].path)) {
+			marker.append(g_health[active].event);
+			marker.finish();
+		}
+	}
+	g_health_reading.store(-1);
+}
+
 static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	if (!p_dump_path || !p_dump_path[0]) {
 		return;
@@ -373,13 +414,16 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 	char id_utf8[256];
 	WideCharToMultiByte(CP_UTF8, 0, dump_path, -1, path_utf8, sizeof(path_utf8), nullptr, nullptr);
 	WideCharToMultiByte(CP_UTF8, 0, minidump_id, -1, id_utf8, sizeof(id_utf8), nullptr, nullptr);
-	if (p_context) {
+	if (p_context == &g_watchdog_handler) {
 		char hang[2048];
 		snprintf(hang, sizeof(hang), "%s\\%s.dmp", path_utf8, id_utf8);
 		_write_sidecar(hang, true);
 		return succeeded;
 	}
 	snprintf(g_last_dump, sizeof(g_last_dump), "%s\\%s.dmp", path_utf8, id_utf8);
+	if (!p_context) {
+		_write_crash_marker();
+	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
 	fflush(stderr);
@@ -391,11 +435,14 @@ static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &desc
 	if (!succeeded) {
 		return succeeded;
 	}
-	if (p_context) {
+	if (p_context == &g_watchdog_handler) {
 		_write_sidecar(descriptor.path(), true);
 		return succeeded;
 	}
 	_copy_cstr(g_last_dump, sizeof(g_last_dump), descriptor.path());
+	if (!p_context) {
+		_write_crash_marker();
+	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
 	fflush(stderr);
@@ -520,9 +567,21 @@ void breakpad_write_hang() {
 }
 
 void breakpad_write_minidump() {
-	if (g_handler) {
-		g_handler->WriteMinidump();
+	if (!g_handler) {
+		return;
 	}
+	// Use a distinct callback context for explicit diagnostic dumps.
+#ifdef WINDOWS_ENABLED
+	wchar_t path[1024];
+	if (MultiByteToWideChar(CP_UTF8, 0, g_dump_dir, -1, path, 1024)) {
+		google_breakpad::ExceptionHandler manual(std::wstring(path), nullptr, _win_dump_callback, &g_manual_context, google_breakpad::ExceptionHandler::HANDLER_NONE);
+		manual.WriteMinidump();
+	}
+#else
+	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
+	google_breakpad::ExceptionHandler manual(descriptor, nullptr, _linux_dump_callback, &g_manual_context, false, -1);
+	manual.WriteMinidump();
+#endif
 }
 
 const char *breakpad_last_dump_path() {

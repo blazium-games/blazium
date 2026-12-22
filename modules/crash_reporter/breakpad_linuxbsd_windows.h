@@ -39,6 +39,7 @@ void breakpad_cache_spawn(const char *p_reporter_utf8, bool p_spawn_on_crash);
 void breakpad_handle_signal(int p_sig);
 void breakpad_handle_exception_pointers(void *p_exinfo);
 void breakpad_write_minidump();
+void breakpad_cache_health(const char *p_path, const char *p_event);
 void breakpad_watchdog_enable(bool p_enable);
 void breakpad_write_hang();
 void breakpad_cache_context(const char *p_json, const char *p_hang);

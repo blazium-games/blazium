@@ -35,6 +35,9 @@
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -42,7 +45,14 @@
 #include "core/version.h"
 #include "servers/display/display_server.h"
 
+#include "modules/modules_enabled.gen.h"
+
 #include <cstring>
+
+#if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
+#include "modules/crash_reporter/breakpad_linuxbsd_windows.h"
+#include "modules/crash_reporter/crash_reporter.h"
+#endif
 
 #ifdef TOOLS_ENABLED
 #include "editor/file_system/editor_paths.h"
@@ -78,16 +88,11 @@ Analytics *Analytics::get_singleton() {
 }
 
 static String _make_session_id() {
-	const uint64_t now = OS::get_singleton() ? OS::get_singleton()->get_unix_time() : 0;
-	const uint64_t ticks = OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0;
-	const uint64_t pid = OS::get_singleton() ? (uint64_t)OS::get_singleton()->get_process_id() : 0;
-	const uint64_t tail = ticks & ((uint64_t)0x0000ffffffffffff);
-	return vformat("%08x-%04x-%04x-%04x-%012x",
-			(uint32_t)now,
-			(uint16_t)((ticks >> 32) & 0xffff),
-			(uint16_t)(((ticks >> 16) & 0x0fff) | 0x4000),
-			(uint16_t)((pid ^ (ticks >> 8)) & 0xffff),
-			tail);
+	uint8_t bytes[16];
+	if (CryptoCore::generate_random(bytes, sizeof(bytes)) != OK) {
+		return String();
+	}
+	return String::hex_encode_buffer(bytes, sizeof(bytes));
 }
 
 Analytics::Analytics() {
@@ -177,7 +182,7 @@ bool Analytics::_can_queue() const {
 	if (!_setting_bool("application/analytics/enabled", false)) {
 		return false;
 	}
-	if (_setting_bool("application/analytics/require_user_consent", false) && get_consent() != "accepted") {
+	if (get_consent() == "declined" || (_setting_bool("application/analytics/require_user_consent", false) && get_consent() != "accepted")) {
 		return false;
 	}
 	return true;
@@ -263,8 +268,19 @@ Dictionary Analytics::_build_event(const String &p_event, const Dictionary &p_pr
 	ev["session_id"] = session_id;
 	const bool anonymous = is_anonymous();
 	ev["anonymous"] = anonymous;
-	if (!anonymous) {
-		ev["device_uid"] = get_device_uid();
+	if (_install_health_enabled()) {
+		// The raw install ID is added only to the outgoing request, never
+		// stored in the queue or included in a crash report.
+		ev["_install_health"] = true;
+		ev["os"] = OS::get_singleton()->get_name();
+		ev["arch"] = Engine::get_singleton()->get_architecture_name();
+		const String channel = get_build_channel();
+		ev["channel"] = channel == "release" ? "stable" : (channel == "prerelease" ? "beta" : channel);
+	}
+	if (p_event == "session_end") {
+		ev["seconds"] = CLAMP(int(p_properties.get("seconds", p_properties.get("session_sec", 0))), 0, 86400);
+	} else if ((p_event == "boot_ok" || p_event == "first_input") && p_properties.has("ms")) {
+		ev["ms"] = CLAMP(int(p_properties["ms"]), 0, 600000);
 	}
 	ev["event"] = p_event;
 	ev["timestamp"] = _iso_timestamp();
@@ -281,6 +297,8 @@ Dictionary Analytics::_build_event(const String &p_event, const Dictionary &p_pr
 		props.erase("user_id");
 		props.erase("device_uid");
 	}
+	props.erase("install_id");
+	props.erase("device_uid");
 	ev["properties"] = props;
 	return ev;
 }
@@ -295,6 +313,9 @@ void Analytics::_enqueue(const String &p_event, const Dictionary &p_properties, 
 	} else {
 		_attach_game_context(props);
 	}
+	if (_install_health_enabled() && _install_id().is_empty()) {
+		return;
+	}
 	const Error err = AnalyticsQueue::append(get_queue_directory(), _build_event(p_event, props));
 	if (err != OK) {
 		WARN_PRINT(vformat("Analytics: failed to queue event '%s' (%d).", p_event, err));
@@ -305,6 +326,7 @@ void Analytics::report_user_data_dir_ready() {
 	if (shutdown_notified || session_start_sent || _is_editor_context()) {
 		return;
 	}
+	_prepare_crash_event();
 	if (_can_queue()) {
 		_enqueue("session_start", Dictionary(), false);
 		session_start_sent = true;
@@ -381,6 +403,11 @@ String Analytics::get_consent() const {
 void Analytics::set_consent(bool p_accepted) {
 	has_consent_override = true;
 	consent_override = p_accepted ? CONSENT_ACCEPTED : CONSENT_DECLINED;
+	if (!p_accepted) {
+		reset_install_id();
+	} else {
+		_prepare_crash_event();
+	}
 #ifdef TOOLS_ENABLED
 	if (_is_editor_context() && EditorSettings::get_singleton()) {
 		EditorSettings::get_singleton()->set_setting("blazium/analytics/consent", p_accepted ? "accepted" : "declined");
@@ -414,6 +441,7 @@ bool Analytics::is_anonymous() const {
 void Analytics::set_anonymous(bool p_anonymous) {
 	has_anonymous_override = true;
 	anonymous_override = p_anonymous;
+	_prepare_crash_event();
 #ifdef TOOLS_ENABLED
 	if (_is_editor_context() && EditorSettings::get_singleton()) {
 		EditorSettings::get_singleton()->set_setting("blazium/analytics/anonymous", p_anonymous);
@@ -465,10 +493,143 @@ String Analytics::get_build_channel() const {
 }
 
 String Analytics::get_device_uid() const {
-	if (is_anonymous() || !OS::get_singleton()) {
+	// Compatibility accessor. Analytics never requests a hardware identifier.
+	return String();
+}
+
+bool Analytics::_install_health_enabled() const {
+	return _can_queue() && get_consent() == "accepted" && !_is_editor_context() &&
+			_setting_bool("application/analytics/install_health", false);
+}
+
+String Analytics::_install_id() const {
+	if (!_install_health_enabled()) {
 		return String();
 	}
-	return OS::get_singleton()->get_unique_id();
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return String();
+	}
+	const String path = dir.path_join("install_id");
+	if (FileAccess::exists(path)) {
+		const String id = FileAccess::get_file_as_string(path).strip_edges();
+		if (id.length() == 32 && id.is_valid_hex_number(false) && id.to_lower() == id && id != String("0").repeat(32)) {
+			return id;
+		}
+	}
+	// Deleted or damaged identity. Never attach the next install to the
+	// previous install's queue or to a crash marker from a different run.
+	const TypedArray<Dictionary> pending = AnalyticsQueue::load(dir);
+	TypedArray<Dictionary> keep;
+	for (int i = 0; i < pending.size(); i++) {
+		const Dictionary event = pending[i];
+		if (!event.has("_install_health") && !event.has("install_id") && !event.has("device_uid")) {
+			keep.push_back(event);
+		}
+	}
+	if (keep.size() != pending.size() && AnalyticsQueue::replace(dir, keep) != OK) {
+		return String();
+	}
+	const String marker = dir.path_join("pending_crash.json");
+	if (FileAccess::exists(marker) && DirAccess::remove_absolute(marker) != OK) {
+		return String();
+	}
+	const Error made = DirAccess::make_dir_recursive_absolute(dir);
+	if (made != OK && made != ERR_ALREADY_EXISTS) {
+		return String();
+	}
+	const String id = _make_session_id();
+	if (id.is_empty()) {
+		return String();
+	}
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	if (file.is_null()) {
+		return String();
+	}
+	file->store_string(id);
+	file->close();
+	return FileAccess::get_file_as_string(path) == id ? id : String();
+}
+
+Error Analytics::reset_install_id() {
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return ERR_UNCONFIGURED;
+	}
+#if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
+	breakpad_cache_health(nullptr, nullptr);
+#endif
+	const Error cleared = AnalyticsQueue::clear(dir);
+	if (cleared != OK) {
+		return cleared;
+	}
+	for (const char *name : { "pending_crash.json", "install_id" }) {
+		const String path = dir.path_join(name);
+		if (FileAccess::exists(path)) {
+			const Error removed = DirAccess::remove_absolute(path);
+			if (removed != OK) {
+				return removed;
+			}
+		}
+	}
+	session_id = _make_session_id();
+	session_start_sent = false;
+	return OK;
+}
+
+void Analytics::_prepare_crash_event() {
+#if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
+	breakpad_cache_health(nullptr, nullptr);
+	CrashReporter *cr = CrashReporter::get_singleton();
+	if (!_install_health_enabled() || !_setting_bool("application/analytics/record_crash_events", false) ||
+			!cr || !cr->is_enabled() || cr->get_app_id() != get_app_id() || cr->get_build_id() != get_build_id() ||
+			session_id.is_empty() || _install_id().is_empty()) {
+		return;
+	}
+	const String dir = get_queue_directory();
+	const String path = dir.path_join("pending_crash.json");
+	if (FileAccess::exists(path)) {
+		const Variant previous = JSON::parse_string(FileAccess::get_file_as_string(path));
+		if (previous.get_type() == Variant::DICTIONARY) {
+			const Dictionary prior = previous;
+			const String before = prior.get("session_id", String());
+			const String build = prior.get("build_id", String());
+			if (before.length() == 32 && before.is_valid_hex_number(false) && before != session_id &&
+					String(prior.get("app_id", String())) == get_app_id() && !build.is_empty() && build.length() <= 64 &&
+					!build.contains("\r") && !build.contains("\n") && prior.has("anonymous") && bool(prior["anonymous"]) == is_anonymous()) {
+				Dictionary event = _build_event("crash", Dictionary());
+				event["session_id"] = before;
+				event["build_id"] = build;
+				event["properties"] = Dictionary();
+				for (const char *key : { "os", "arch", "channel", "app_version", "build_channel", "engine_version" }) {
+					if (prior.has(key)) {
+						event[key] = String(prior[key]).left(128);
+					}
+				}
+				bool queued = false;
+				const TypedArray<Dictionary> pending = AnalyticsQueue::load(dir);
+				for (int i = 0; i < pending.size(); i++) {
+					const Dictionary row = pending[i];
+					if (String(row.get("session_id", String())) == before && String(row.get("event", String())) == "crash") {
+						queued = true;
+						break;
+					}
+				}
+				if (!queued && AnalyticsQueue::append(dir, event) != OK) {
+					return;
+				}
+			}
+		}
+		if (DirAccess::remove_absolute(path) != OK) {
+			return;
+		}
+	}
+	// Write only the failed session and release identity from the native
+	// callback. Neither the install ID nor any user properties go in a dump.
+	Dictionary marker = _build_event("crash", Dictionary());
+	marker.erase("properties");
+	breakpad_cache_health(path.utf8().get_data(), JSON::stringify(marker).utf8().get_data());
+#endif
 }
 
 String Analytics::get_endpoint() const {
@@ -531,32 +692,64 @@ void Analytics::flush() {
 		emit_signal(SNAME("flush_failed"), "Empty endpoint.");
 		return;
 	}
-	const TypedArray<Dictionary> events = AnalyticsQueue::load(get_queue_directory());
-	if (events.is_empty()) {
-		emit_signal(SNAME("flush_succeeded"), 0);
-		return;
+	_prepare_crash_event();
+	const String dir = get_queue_directory();
+	const String install = _install_id();
+	TypedArray<Dictionary> events = AnalyticsQueue::load(dir);
+	int sent = 0;
+	while (!events.is_empty()) {
+		const Dictionary first = events[0];
+		const String build = first.get("build_id", get_build_id());
+		TypedArray<Dictionary> batch;
+		int consumed = 0;
+		while (consumed < events.size() && batch.size() < 100) {
+			const Dictionary row = events[consumed];
+			if (String(row.get("build_id", get_build_id())) != build) {
+				break;
+			}
+			consumed++;
+			// Skip a foreign app, a previously identified queue when now
+			// anonymous, or a pre-upgrade queue containing a hardware ID.
+			if (String(row.get("app_id", get_app_id())) != get_app_id() || row.has("device_uid") ||
+					(is_anonymous() && !bool(row.get("anonymous", false)))) {
+				continue;
+			}
+			Dictionary event = row.duplicate(true);
+			const bool health = event.get("_install_health", false);
+			event.erase("_install_health");
+			event.erase("install_id");
+			if (health) {
+				if (install.is_empty() || (String(event.get("event", String())) == "crash" && !_setting_bool("application/analytics/record_crash_events", false))) {
+					continue;
+				}
+				event["install_id"] = install;
+			}
+			batch.push_back(event);
+		}
+		if (!batch.is_empty()) {
+			Dictionary body;
+			body["events"] = batch;
+			const Vector<uint8_t> bytes = JSON::stringify(body, "", false).to_utf8_buffer();
+			const String ua = vformat("BlaziumAnalytics/%s", GODOT_VERSION_FULL_NAME);
+			int timeout_sec = 15;
+			if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/analytics/timeout_sec")) {
+				timeout_sec = MAX((int)GLOBAL_GET("application/analytics/timeout_sec"), 1);
+			}
+			const bool verify_tls = _setting_bool("application/analytics/verify_tls", true);
+			const AnalyticsHTTPResult result = AnalyticsHTTP::post_events(endpoint, get_app_id(), build, ua, bytes, timeout_sec, verify_tls);
+			if (result.error != OK) {
+				emit_signal(SNAME("flush_failed"), result.message);
+				return;
+			}
+			sent += batch.size();
+		}
+		events = events.slice(consumed);
+		if (AnalyticsQueue::replace(dir, events) != OK) {
+			emit_signal(SNAME("flush_failed"), "Could not update the local analytics queue.");
+			return;
+		}
 	}
-	Dictionary body;
-	body["events"] = events;
-	const String json = JSON::stringify(body, "", false);
-	const CharString utf8 = json.utf8();
-	Vector<uint8_t> bytes;
-	bytes.resize(utf8.length());
-	memcpy(bytes.ptrw(), utf8.get_data(), utf8.length());
-
-	const String ua = vformat("BlaziumAnalytics/%s", GODOT_VERSION_FULL_NAME);
-	int timeout_sec = 15;
-	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/analytics/timeout_sec")) {
-		timeout_sec = MAX((int)GLOBAL_GET("application/analytics/timeout_sec"), 1);
-	}
-	const bool verify_tls = _setting_bool("application/analytics/verify_tls", true);
-	const AnalyticsHTTPResult result = AnalyticsHTTP::post_events(endpoint, get_app_id(), get_build_id(), ua, bytes, timeout_sec, verify_tls);
-	if (result.error == OK) {
-		AnalyticsQueue::clear(get_queue_directory());
-		emit_signal(SNAME("flush_succeeded"), events.size());
-	} else {
-		emit_signal(SNAME("flush_failed"), result.message);
-	}
+	emit_signal(SNAME("flush_succeeded"), sent);
 }
 
 int Analytics::get_queue_size() const {
@@ -595,6 +788,7 @@ void Analytics::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_app_version"), &Analytics::get_app_version);
 	ClassDB::bind_method(D_METHOD("get_build_channel"), &Analytics::get_build_channel);
 	ClassDB::bind_method(D_METHOD("get_device_uid"), &Analytics::get_device_uid);
+	ClassDB::bind_method(D_METHOD("reset_install_id"), &Analytics::reset_install_id);
 	ClassDB::bind_method(D_METHOD("track", "event", "properties"), &Analytics::track, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("identify", "user_id"), &Analytics::identify);
 	ClassDB::bind_method(D_METHOD("set_user_properties", "properties"), &Analytics::set_user_properties);

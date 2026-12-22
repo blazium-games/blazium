@@ -412,6 +412,8 @@
 /modules/ai_controller/doc_classes/            @blazium-games @godotengine/documentation
 /modules/ai_controller/tests/                  @blazium-games @godotengine/tests
 /modules/analytics/                           @blazium-games
+/modules/analytics/doc_classes/               @blazium-games @godotengine/documentation
+/modules/analytics/tests/                     @blazium-games @godotengine/tests
 /modules/anticheat/                           @blazium-games
 /modules/assettags/                           @blazium-games
 /modules/autowork/                            @blazium-games
