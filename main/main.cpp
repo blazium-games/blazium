@@ -746,7 +746,7 @@ void Main::print_help(const char *p_binary) {
 #ifdef MODULE_ANALYTICS_ENABLED
 	print_help_title("Analytics Options");
 	print_help_option("--analytics=<accepted|declined>", "Set analytics consent for this process (overrides settings).\n");
-	print_help_option("--analytics-mode=<anonymous|identified>", "Anonymous omits device_uid; identified sends OS.get_unique_id().\n");
+	print_help_option("--analytics-mode=<anonymous|identified>", "Anonymous omits player properties. Neither mode sends a hardware ID.\n");
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -5626,6 +5626,11 @@ bool Main::iteration() {
 	}
 #endif
 
+#ifdef MODULE_ANALYTICS_ENABLED
+	if (!exit && Analytics::get_singleton()) {
+		Analytics::get_singleton()->process_frame();
+	}
+#endif
 	if (fixed_fps != -1) {
 		return exit;
 	}
@@ -5680,6 +5685,11 @@ void Main::cleanup(bool p_force) {
 	if (!p_force) {
 		ERR_FAIL_COND(!_start_success);
 	}
+#ifdef MODULE_ANALYTICS_ENABLED
+	if (Analytics::get_singleton()) {
+		Analytics::get_singleton()->notify_shutdown();
+	}
+#endif
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
 		CrashReporter::get_singleton()->shutdown();
