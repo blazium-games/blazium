@@ -174,6 +174,13 @@ void test_crash_reporter_dump_apis() {
 	CHECK(cr->get_last_dump_path() == path);
 	const String meta = path.get_basename() + ".json";
 	CHECK(FileAccess::exists(meta));
+	// A Windows dump path used to invalidate the entire sidecar. Preserve
+	// the original identity and keep the local user directory private.
+	const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(meta));
+	CHECK(!fields.has("dump_path"));
+	CHECK(String(fields.get("id", String())) == path.get_file().get_basename());
+	CHECK(String(fields.get("app_id", String())) == cr->get_app_id());
+	CHECK(String(fields.get("build_id", String())) == cr->get_build_id());
 #else
 	CHECK(!cr->is_breakpad_enabled());
 	CHECK(cr->write_minidump().is_empty());
