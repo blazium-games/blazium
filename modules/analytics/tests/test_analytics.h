@@ -34,7 +34,7 @@
 void test_analytics_queue_roundtrip();
 void test_analytics_queue_delivery();
 
-TEST_CASE("[Modules][Analytics] bounded queue and batch acknowledgements") {
+TEST_CASE("[Modules][Analytics] bounded queue and batch acknowledgments") {
 	test_analytics_queue_delivery();
 }
 void test_analytics_consent_and_identity();

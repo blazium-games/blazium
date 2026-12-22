@@ -167,7 +167,7 @@ bool AnalyticsHTTP::advance() {
 	}
 	accepted = accepted_count(String::utf8((const char *)reply.ptr(), reply.size()), count);
 	if (accepted < 0) {
-		message = "Analytics acknowledgement is incomplete.";
+		message = "Analytics acknowledgment is incomplete.";
 	}
 	return true;
 }
