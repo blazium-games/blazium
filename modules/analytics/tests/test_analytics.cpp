@@ -30,6 +30,7 @@
 #include "test_analytics.h"
 
 #include "modules/analytics/analytics.h"
+#include "modules/analytics/analytics_http.h"
 #include "modules/analytics/analytics_queue.h"
 
 #ifdef MODULE_CRASH_REPORTER_ENABLED
@@ -41,6 +42,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "core/version.h"
 
 static String _analytics_test_dir(const String &p_suffix) {
@@ -84,6 +86,52 @@ void test_analytics_queue_roundtrip() {
 	CHECK(String(row.get("event", String())) == "ping");
 	CHECK(AnalyticsQueue::clear(dir) == OK);
 	CHECK(AnalyticsQueue::size(dir) == 0);
+}
+
+void test_analytics_queue_delivery() {
+	const String dir = _analytics_test_dir("delivery");
+	_reset_queue_dir(dir);
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	Dictionary row;
+	row["event"] = "quit";
+	row["event_id"] = "expired";
+	row["client_time"] = now - 8 * 86400;
+	CHECK(AnalyticsQueue::append(dir, row) == OK);
+	CHECK(AnalyticsQueue::size(dir) == 0);
+	row["client_time"] = now;
+	row["event_id"] = "sent";
+	CHECK(AnalyticsQueue::append(dir, row) == OK);
+	Dictionary completed;
+	completed["sent"] = true;
+	row["event_id"] = "later";
+	CHECK(AnalyticsQueue::append(dir, row) == OK);
+	CHECK(AnalyticsQueue::acknowledge(dir, completed) == OK);
+	const TypedArray<Dictionary> kept = AnalyticsQueue::load(dir);
+	REQUIRE(kept.size() == 1);
+	CHECK(String(Dictionary(kept[0]).get("event_id", String())) == "later");
+	CHECK(AnalyticsQueue::clear(dir) == OK);
+
+	// The queue evicts whole oldest rows, including during an outstanding send.
+	row["data"] = String("x").repeat(210000);
+	for (int i = 0; i < 26; i++) {
+		row["event_id"] = itos(i);
+		REQUIRE(AnalyticsQueue::append(dir, row) == OK);
+	}
+	CHECK(FileAccess::get_file_as_bytes(AnalyticsQueue::events_path(dir)).size() <= AnalyticsQueue::MAX_BYTES);
+	CHECK(AnalyticsQueue::acknowledge(dir, completed) == OK);
+	const TypedArray<Dictionary> full = AnalyticsQueue::load(dir);
+	REQUIRE(full.size() == 24);
+	CHECK(String(Dictionary(full[0]).get("event_id", String())) == "2");
+	CHECK(String(Dictionary(full[23]).get("event_id", String())) == "25");
+	CHECK(AnalyticsQueue::clear(dir) == OK);
+
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":1,"rejected":[{"index":1,"code":4158,"message":"invalid"}]})", 2) == 1);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":2,"rejected":[]})", 2) == 2);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":1,"rejected":[]})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":1,"rejected":[{"index":2,"code":4158,"message":"invalid"}]})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":0,"rejected":[{"index":1,"code":4158,"message":"invalid"},{"index":1,"code":4158,"message":"duplicate"}]})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":0})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count("{", 2) < 0);
 }
 
 void test_analytics_consent_and_identity() {
@@ -202,6 +250,9 @@ void test_analytics_payload_shape() {
 	CHECK(row.has("anonymous"));
 	CHECK(String(row.get("event", String())) == "level_complete");
 	CHECK(row.has("timestamp"));
+	CHECK(int64_t(row.get("client_time", 0)) > 0);
+	CHECK(String(row.get("event_id", String())).length() == 32);
+	CHECK(row["event_id"] != row["session_id"]);
 	CHECK(row.has("properties"));
 	CHECK(!row.has("device_uid"));
 	const Dictionary props = row.get("properties", Dictionary());

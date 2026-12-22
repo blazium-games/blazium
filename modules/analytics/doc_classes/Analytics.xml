@@ -13,7 +13,7 @@
 		<method name="flush">
 			<return type="void" />
 			<description>
-				POSTs queued events to the resolved endpoint. Emits [signal flush_succeeded] or [signal flush_failed]. An empty endpoint leaves the queue on disk and logs that the flush was dropped.
+				Starts an asynchronous upload. The sender automatically checks the previous run at startup, then every 30 seconds or at 50 queued events. Each request carries at most 100 events and 256 KiB. Network errors back off with jitter. The queue retains up to 5 MiB or seven days, dropping oldest entries first. Normal exit writes the final events for the next run. Listen for [signal flush_succeeded] or [signal flush_failed].
 			</description>
 		</method>
 		<method name="get_app_id" qualifiers="const">
@@ -135,7 +135,7 @@
 		<signal name="flush_succeeded">
 			<param index="0" name="count" type="int" />
 			<description>
-				Emitted after a successful flush. [param count] is the number of events sent.
+				Emitted after a successful flush. [param count] is the number of events accepted. An explicitly rejected event is removed without blocking the remaining queue.
 			</description>
 		</signal>
 	</signals>

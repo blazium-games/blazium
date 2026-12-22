@@ -32,9 +32,18 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/os/time.h"
 
 String AnalyticsQueue::events_path(const String &p_dir) {
 	return p_dir.path_join("events.jsonl");
+}
+
+static bool _expired(const Dictionary &p_event, int64_t p_now) {
+	int64_t when = p_event.get("client_time", 0);
+	if (!when && p_event.has("timestamp")) {
+		when = Time::get_singleton()->get_unix_time_from_datetime_string(p_event["timestamp"]);
+	}
+	return when > 0 && when < p_now - 7 * 86400;
 }
 
 Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event) {
@@ -46,46 +55,52 @@ Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event) {
 		return err;
 	}
 	const String path = events_path(p_dir);
-	Ref<FileAccess> f;
-	if (FileAccess::exists(path)) {
-		f = FileAccess::open(path, FileAccess::READ_WRITE, &err);
-		if (f.is_valid()) {
-			f->seek_end();
-		}
-	} else {
-		f = FileAccess::open(path, FileAccess::WRITE, &err);
+	const String line = JSON::stringify(p_event, "", false);
+	const int bytes = line.utf8().length() + 1;
+	if (bytes > MAX_BATCH_BYTES) {
+		return ERR_PARAMETER_RANGE_ERROR;
 	}
-	if (f.is_null()) {
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::exists(path) ? FileAccess::READ_WRITE : FileAccess::WRITE, &err);
+	if (file.is_null()) {
 		return err != OK ? err : ERR_CANT_CREATE;
 	}
-	f->store_line(JSON::stringify(p_event, "", false));
-	return OK;
+	file->seek_end();
+	if (file->get_position() + bytes > MAX_BYTES) {
+		file->close();
+		TypedArray<Dictionary> events = load(p_dir);
+		events.push_back(p_event);
+		return replace(p_dir, events);
+	}
+	file->store_line(line);
+	file->flush();
+	return file->get_error();
 }
 
-TypedArray<Dictionary> AnalyticsQueue::load(const String &p_dir) {
+TypedArray<Dictionary> AnalyticsQueue::load(const String &p_dir, int p_limit) {
 	TypedArray<Dictionary> out;
 	const String path = events_path(p_dir);
 	if (!FileAccess::exists(path)) {
 		return out;
 	}
-	Error err = OK;
-	Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ, &err);
-	if (f.is_null()) {
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+	if (file.is_null()) {
 		return out;
 	}
-	while (!f->eof_reached()) {
-		const String line = f->get_line().strip_edges();
-		if (line.is_empty()) {
-			continue;
-		}
-		Ref<JSON> json;
-		json.instantiate();
-		if (json->parse(line) != OK) {
-			continue;
-		}
-		const Variant data = json->get_data();
-		if (data.get_type() == Variant::DICTIONARY) {
-			out.push_back(data);
+	// A queue left by an older build may be unbounded. Read only its tail.
+	if (file->get_length() > MAX_BYTES) {
+		file->seek(file->get_length() - MAX_BYTES - 1);
+		(void)file->get_line();
+	}
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	Ref<JSON> json;
+	json.instantiate();
+	while (!file->eof_reached() && (p_limit <= 0 || out.size() < p_limit)) {
+		const String line = file->get_line();
+		if (!line.is_empty() && json->parse(line) == OK && json->get_data().get_type() == Variant::DICTIONARY) {
+			const Dictionary row = json->get_data();
+			if (!_expired(row, now)) {
+				out.push_back(row);
+			}
 		}
 	}
 	return out;
@@ -103,25 +118,85 @@ Error AnalyticsQueue::clear(const String &p_dir) {
 	return DirAccess::remove_absolute(path);
 }
 
+static Error _commit_queue(Ref<FileAccess> p_file, const String &p_path) {
+	p_file->flush();
+	const Error status = p_file->get_error();
+	p_file->close();
+	if (status != OK || DirAccess::rename_absolute(p_path + ".new", p_path) != OK) {
+		DirAccess::remove_absolute(p_path + ".new");
+		return ERR_FILE_CANT_WRITE;
+	}
+	return OK;
+}
+
 Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> &p_events) {
 	if (p_events.is_empty()) {
 		return clear(p_dir);
 	}
 	const String path = events_path(p_dir);
-	const String tmp = path + ".new";
-	Ref<FileAccess> file = FileAccess::open(tmp, FileAccess::WRITE);
+	Ref<FileAccess> file = FileAccess::open(path + ".new", FileAccess::WRITE);
 	if (file.is_null()) {
 		return ERR_CANT_CREATE;
 	}
-	for (int i = 0; i < p_events.size(); i++) {
-		file->store_line(JSON::stringify(p_events[i], "", false));
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	int bytes = 0;
+	Vector<String> lines;
+	for (int i = p_events.size() - 1; i >= 0; i--) {
+		if (_expired(p_events[i], now)) {
+			continue;
+		}
+		const String line = JSON::stringify(p_events[i], "", false);
+		bytes += line.utf8().length() + 1;
+		if (bytes > MAX_BYTES) {
+			break;
+		}
+		lines.push_back(line);
 	}
-	file->flush();
-	const Error status = file->get_error();
-	file->close();
-	if (status != OK || DirAccess::rename_absolute(tmp, path) != OK) {
-		DirAccess::remove_absolute(tmp);
-		return ERR_FILE_CANT_WRITE;
+	for (int i = lines.size() - 1; i >= 0; i--) {
+		file->store_line(lines[i]);
 	}
-	return OK;
+	return _commit_queue(file, path);
+}
+
+// Match the IDs at the head of the current file. A capacity eviction can
+// remove older rows during a send. Never delete a row by its old offset.
+Error AnalyticsQueue::acknowledge(const String &p_dir, const Dictionary &p_ids) {
+	const String path = events_path(p_dir);
+	if (p_ids.is_empty() || !FileAccess::exists(path)) {
+		return OK;
+	}
+	Ref<FileAccess> src = FileAccess::open(path, FileAccess::READ);
+	Ref<FileAccess> dst = FileAccess::open(path + ".new", FileAccess::WRITE);
+	if (src.is_null() || dst.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	Ref<JSON> json;
+	json.instantiate();
+	while (src->get_position() < src->get_length()) {
+		const uint64_t start = src->get_position();
+		const String line = src->get_line();
+		if (json->parse(line) != OK || json->get_data().get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary event = json->get_data();
+		if (!_expired(event, now) && !p_ids.has(event.get("event_id", String()))) {
+			src->seek(start);
+			break;
+		}
+	}
+	const uint64_t remaining = src->get_length() - src->get_position();
+	if (remaining > MAX_BYTES) {
+		return ERR_FILE_CORRUPT;
+	}
+	if (remaining != 0) {
+		Vector<uint8_t> tail;
+		tail.resize(remaining);
+		if (src->get_buffer(tail.ptrw(), remaining) != remaining) {
+			return ERR_FILE_CANT_READ;
+		}
+		dst->store_buffer(tail.ptr(), remaining);
+	}
+	src->close();
+	return _commit_queue(dst, path);
 }
