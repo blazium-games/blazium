@@ -37,6 +37,10 @@
 #include "core/string/print_string.h"
 #include "core/version.h"
 
+#ifdef USE_BREAKPAD
+#include "modules/crash_reporter/breakpad_linuxbsd_windows.h"
+#endif
+
 #ifdef CRASH_HANDLER_EXCEPTION
 
 // Backtrace code based on: https://stackoverflow.com/questions/6205981/windows-c-stack-trace-from-a-running-app
@@ -130,6 +134,10 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 	if (OS::get_singleton()->is_crash_handler_silent()) {
 		std::_Exit(0);
 	}
+
+#ifdef USE_BREAKPAD
+	breakpad_handle_exception_pointers(ep);
+#endif
 
 	String msg;
 	if (ProjectSettings::get_singleton()) {
@@ -272,6 +280,9 @@ void CrashHandler::disable() {
 		return;
 	}
 
+#ifdef USE_BREAKPAD
+	disable_breakpad();
+#endif
 	disabled = true;
 }
 

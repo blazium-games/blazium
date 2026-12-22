@@ -682,7 +682,17 @@ void CrashReporter::_startup_actions() {
 	CrashReporterUtil::prune_old_reports(get_crash_directory(), _setting_int("application/crash_reporter/max_pending", 10), _setting_int("application/crash_reporter/retain_days", 30));
 	_cache_breakpad_identity();
 #ifdef USE_BREAKPAD
-	breakpad_set_dump_path(get_crash_directory().utf8().get_data());
+	// Install only after project settings, explicit opt-in and the report
+	// directory are known. A disabled handler must stay disabled.
+	if (is_enabled() && !OS::get_singleton()->is_disable_crash_handler()) {
+		breakpad_set_dump_path(get_crash_directory().utf8().get_data());
+#if !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
+		// Linux release templates omit the engine's debug signal handler.
+		initialize_breakpad(true);
+#else
+		initialize_breakpad(false);
+#endif
+	}
 #endif
 
 #ifdef TOOLS_ENABLED
