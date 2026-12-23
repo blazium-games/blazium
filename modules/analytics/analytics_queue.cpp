@@ -102,3 +102,26 @@ Error AnalyticsQueue::clear(const String &p_dir) {
 	}
 	return DirAccess::remove_absolute(path);
 }
+
+Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> &p_events) {
+	if (p_events.is_empty()) {
+		return clear(p_dir);
+	}
+	const String path = events_path(p_dir);
+	const String tmp = path + ".new";
+	Ref<FileAccess> file = FileAccess::open(tmp, FileAccess::WRITE);
+	if (file.is_null()) {
+		return ERR_CANT_CREATE;
+	}
+	for (int i = 0; i < p_events.size(); i++) {
+		file->store_line(JSON::stringify(p_events[i], "", false));
+	}
+	file->flush();
+	const Error status = file->get_error();
+	file->close();
+	if (status != OK || DirAccess::rename_absolute(tmp, path) != OK) {
+		DirAccess::remove_absolute(tmp);
+		return ERR_FILE_CANT_WRITE;
+	}
+	return OK;
+}

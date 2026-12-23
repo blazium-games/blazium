@@ -41,4 +41,5 @@ public:
 	static TypedArray<Dictionary> load(const String &p_dir);
 	static int size(const String &p_dir);
 	static Error clear(const String &p_dir);
+	static Error replace(const String &p_dir, const TypedArray<Dictionary> &p_events);
 };

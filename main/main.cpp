@@ -729,7 +729,7 @@ void Main::print_help(const char *p_binary) {
 #ifdef MODULE_ANALYTICS_ENABLED
 	print_help_title("Analytics Options");
 	print_help_option("--analytics=<accepted|declined>", "Set analytics consent for this process (overrides settings).\n");
-	print_help_option("--analytics-mode=<anonymous|identified>", "Anonymous omits device_uid; identified sends OS.get_unique_id().\n");
+	print_help_option("--analytics-mode=<anonymous|identified>", "Anonymous omits player properties. Neither mode sends a hardware ID.\n");
 #endif
 
 #ifdef MODULE_OBFUSCATION_ENABLED
