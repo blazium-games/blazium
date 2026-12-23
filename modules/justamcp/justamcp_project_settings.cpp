@@ -66,7 +66,7 @@ void JustAMCPProjectSettings::register_project_settings() {
 	GLOBAL_DEF_BASIC("blazium/justamcp/z_mcp_config", String());
 	GLOBAL_DEF_BASIC("blazium/justamcp/enable_debug_logging", false);
 	GLOBAL_DEF_BASIC("blazium/justamcp/forward_engine_logs", true);
-	GLOBAL_DEF_BASIC("blazium/justamcp/list_page_size", 50);
+	GLOBAL_DEF_BASIC("blazium/justamcp/list_page_size", 2048);
 	GLOBAL_DEF_BASIC("blazium/justamcp/mcp_log_buffer_size", 500);
 	GLOBAL_DEF_BASIC("blazium/justamcp/task_default_ttl_ms", 600000);
 	GLOBAL_DEF_BASIC("blazium/justamcp/task_poll_interval_ms", 1000);
@@ -168,8 +168,8 @@ void JustAMCPProjectSettings::register_editor_settings() {
 	EDITOR_DEF_BASIC("blazium/justamcp/forward_engine_logs", true);
 	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::BOOL, "blazium/justamcp/forward_engine_logs"));
 
-	EDITOR_DEF_BASIC("blazium/justamcp/list_page_size", 50);
-	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::INT, "blazium/justamcp/list_page_size", PROPERTY_HINT_RANGE, "1,500,1"));
+	EDITOR_DEF_BASIC("blazium/justamcp/list_page_size", 2048);
+	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::INT, "blazium/justamcp/list_page_size", PROPERTY_HINT_RANGE, "1,4096,1"));
 
 	EDITOR_DEF_BASIC("blazium/justamcp/mcp_log_buffer_size", 500);
 	EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::INT, "blazium/justamcp/mcp_log_buffer_size", PROPERTY_HINT_RANGE, "1,5000,1"));

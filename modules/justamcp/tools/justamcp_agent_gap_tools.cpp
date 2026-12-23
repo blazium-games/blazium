@@ -1170,8 +1170,13 @@ Dictionary JustAMCPAgentGapTools::execute(const String &p_tool_name, const Dicti
 	}
 	if (p_tool_name == "client_config") {
 		Dictionary result;
-		result["ok"] = true;
-		result["config"] = JustAMCPAgentPolicy::client_config(String(p_args.get("client", "cursor")));
+		const String config = JustAMCPAgentPolicy::client_config(String(p_args.get("client", "cursor")));
+		result["ok"] = !config.is_empty();
+		if (config.is_empty()) {
+			result["error"] = "unknown client, see blazium://mcp/clients";
+		} else {
+			result["config"] = config;
+		}
 		return result;
 	}
 	if (p_tool_name == "write_client_config") {

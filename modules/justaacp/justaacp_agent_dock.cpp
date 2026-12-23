@@ -35,6 +35,18 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/separator.h"
 
+static constexpr const char *acp_presets[] = {
+	"claude-agent-acp",
+	"codex-acp",
+	"opencode acp",
+	"gemini --acp",
+	"agy acp",
+	"grok agent stdio",
+	"copilot --acp --stdio",
+	"kiro-cli acp",
+	"hermes acp",
+};
+
 void JustAACPAgentDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_client"), &JustAACPAgentDock::get_client);
 }
@@ -67,11 +79,10 @@ JustAACPAgentDock::JustAACPAgentDock() {
 	add_child(top);
 
 	preset_option = memnew(OptionButton);
-	preset_option->add_item("blazium-cli acp proxy (claude-agent-acp)", 0);
-	preset_option->add_item("blazium-cli acp proxy (codex-acp)", 1);
-	preset_option->add_item("blazium-cli acp proxy (opencode acp)", 2);
-	preset_option->add_item("blazium-cli acp proxy (gemini --acp)", 3);
-	preset_option->add_item("Custom ACP command...", 4);
+	for (const char *command : acp_presets) {
+		preset_option->add_item(vformat("blazium-cli acp proxy (%s)", command));
+	}
+	preset_option->add_item("Custom ACP command...");
 	preset_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	preset_option->connect("item_selected", callable_mp(this, &JustAACPAgentDock::_on_preset_changed));
 	top->add_child(preset_option);
@@ -181,7 +192,7 @@ void JustAACPAgentDock::_append_transcript(const String &p_bbcode) {
 
 void JustAACPAgentDock::_on_preset_changed(int p_index) {
 	if (custom_cmd_edit) {
-		custom_cmd_edit->set_visible(p_index == 4);
+		custom_cmd_edit->set_visible(p_index == preset_option->get_item_count() - 1);
 	}
 }
 
@@ -208,32 +219,12 @@ void JustAACPAgentDock::_on_connect_pressed() {
 #else
 	const String cli_bin = "blazium-cli";
 #endif
-	if (preset == 0) {
+	if (preset >= 0 && preset < preset_option->get_item_count() - 1) {
 		cmd = cli_bin;
 		args.push_back("acp");
 		args.push_back("proxy");
 		args.push_back("--");
-		args.push_back("claude-agent-acp");
-	} else if (preset == 1) {
-		cmd = cli_bin;
-		args.push_back("acp");
-		args.push_back("proxy");
-		args.push_back("--");
-		args.push_back("codex-acp");
-	} else if (preset == 2) {
-		cmd = cli_bin;
-		args.push_back("acp");
-		args.push_back("proxy");
-		args.push_back("--");
-		args.push_back("opencode");
-		args.push_back("acp");
-	} else if (preset == 3) {
-		cmd = cli_bin;
-		args.push_back("acp");
-		args.push_back("proxy");
-		args.push_back("--");
-		args.push_back("gemini");
-		args.push_back("--acp");
+		args.append_array(String(acp_presets[preset]).split(" ", false));
 	} else {
 		Vector<String> parts = custom_cmd_edit->get_text().strip_edges().split(" ", false);
 		if (parts.is_empty()) {

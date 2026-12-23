@@ -675,7 +675,7 @@
 		<member name="blazium/justamcp/in_flight_cancel_deadline_ms" type="int" setter="" getter="" default="5000">
 			Grace period in milliseconds given to an in-flight MCP tool call to unwind cleanly after a cancellation request before forcing completion.
 		</member>
-		<member name="blazium/justamcp/list_page_size" type="int" setter="" getter="" default="50">
+		<member name="blazium/justamcp/list_page_size" type="int" setter="" getter="" default="2048">
 			Maximum items per page for MCP list operations and paginated log reads ([code]tools/list[/code], [code]resources/list[/code], [code]blazium://logs/...[/code], etc.).
 		</member>
 		<member name="blazium/justamcp/max_enqueue_per_sec_per_session" type="int" setter="" getter="" default="10">
