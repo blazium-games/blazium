@@ -274,7 +274,8 @@ void test_justamcp_mcp_config_json_uses_streamable_mcp_path() {
 	CHECK(opencode_cfg.contains("\"$schema\": \"https://opencode.ai/config.json\""));
 	CHECK(opencode_cfg.contains("\"type\": \"remote\""));
 	CHECK(opencode_cfg.contains("/mcp"));
-	CHECK(opencode_cfg.contains("\"enabled\": true"));
+	CHECK(opencode_cfg.contains("\"disabled\": false"));
+	CHECK(!opencode_cfg.contains("\"enabled\""));
 #else
 	SUCCEED();
 #endif
@@ -437,6 +438,13 @@ void test_justamcp_mcp_config_client_field_shapes() {
 		if (id == "cline") {
 			server = server["transport"];
 		}
+		if (id == "opencode") {
+			CHECK(!server.has("enabled"));
+			CHECK(!bool(server.get("disabled", true)));
+		} else if (id == "opencode-v1") {
+			CHECK(!server.has("disabled"));
+			CHECK(bool(server.get("enabled", false)));
+		}
 		CHECK(String(server[example.url_key]).begins_with("http://127.0.0.1:"));
 		CHECK(String(server[example.url_key]).ends_with("/mcp"));
 		CHECK(String(server.get(id == "openclaw" ? "transport" : "type", "")) == example.type);
@@ -481,6 +489,38 @@ void test_justamcp_mcp_config_client_field_shapes() {
 	};
 	verify_merge("claude", R"({"theme":"light","mcpServers":{"other":{"command":"untouched"}}})", true);
 	verify_merge("opencode", R"({"mcp":{"servers":{"other":{"url":"untouched"}}}})", true);
+	verify_merge("opencode", R"({"mcp":{"servers":{"blazium":{"type":"remote","url":"http://127.0.0.1:1234/mcp","disabled":true},"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}}})", true);
+	CHECK(FileAccess::get_file_as_string(path).contains("\"disabled\": true"));
+	verify_merge("opencode", R"({"mcp":{"servers":{"blazium":{"type":"remote","url":"http://127.0.0.1:1234/mcp","enabled":false},"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}}})", true);
+	CHECK(FileAccess::get_file_as_string(path).contains("\"disabled\": true"));
+	CHECK(!FileAccess::get_file_as_string(path).contains("\"enabled\""));
+	verify_merge("opencode", R"({"mcp":{"servers":{"blazium":{"type":"remote","url":"http://127.0.0.1:1234/mcp","enabled":true},"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}}})", true);
+	CHECK(FileAccess::get_file_as_string(path).contains("\"disabled\": false"));
+	verify_merge("opencode-v1", R"({"mcp":{"blazium":{"type":"remote","url":"http://127.0.0.1:1234/mcp","enabled":false},"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}})", true);
+	CHECK(FileAccess::get_file_as_string(path).contains("\"enabled\": false"));
+	verify_merge("opencode", R"({"mcp":{"servers":{"blazium":{"enabled":true,"disabled":true}}}})", false);
+	verify_merge("opencode", R"({"mcp":{"servers":{"blazium":{"disabled":"false"}}}})", false);
+	verify_merge("opencode", R"({"mcp":{"servers":{"blazium":{"command":["other"]}}}})", false);
+	verify_merge("opencode", R"({"mcp":{"blazium":{"enabled":true}}})", false);
+	verify_merge("opencode-v1", R"({"mcp":{"blazium":{"enabled":null}}})", false);
+	verify_merge("opencode", R"({"mcp":{"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}})", false);
+	verify_merge("opencode", R"({"mcp":{"servers":{},"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}})", false);
+	verify_merge("opencode", R"({"mcp":{"servers":{"type":"remote","url":"http://untouched.invalid/mcp"}}})", false);
+	verify_merge("opencode", R"({"mcp":{"timeout":{"type":"remote","url":"http://untouched.invalid/mcp"}}})", false);
+	verify_merge("opencode", R"({"mcp":{"timeout":{"catalog":0}}})", false);
+	verify_merge("opencode-v1", R"({"mcp":{"timeout":{"startup":30000}}})", false);
+	verify_merge("opencode-v1", R"({"mcp":{"timeout":{"execution":45000},"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}})", false);
+	verify_merge("opencode", R"({"mcp":{"timeout":{"startup":30000,"catalog":10000,"execution":45000},"servers":{"other":{"type":"remote","url":"http://untouched.invalid/mcp"}}}})", true);
+	const Dictionary refreshed = JSON::parse_string(FileAccess::get_file_as_string(path));
+	const Dictionary mcp = refreshed["mcp"];
+	const Dictionary timeout = mcp["timeout"];
+	CHECK(int(timeout["startup"]) == 30000);
+	CHECK(int(timeout["catalog"]) == 10000);
+	CHECK(int(timeout["execution"]) == 45000);
+	const Dictionary peers = mcp["servers"];
+	const Dictionary other = peers["other"];
+	CHECK(String(other["url"]) == "http://untouched.invalid/mcp");
+	CHECK(peers.has("blazium"));
 	verify_merge("grok", "[mcp_servers.other]\nurl = \"untouched\"\n", true);
 	verify_merge("codex", "[mcp_servers.blazium]\nurl = \"old\"\n[mcp_servers.other]\nurl = \"untouched\"\n", true);
 	verify_merge("vscode", "{broken", false);

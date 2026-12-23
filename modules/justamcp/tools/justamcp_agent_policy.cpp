@@ -1704,7 +1704,11 @@ static Dictionary _http_profile(const String &p_client, int p_port, const String
 		entry["type"] = "http";
 	} else if (p_client == "opencode" || p_client == "opencode-v1") {
 		entry["type"] = "remote";
-		entry["enabled"] = true;
+		if (p_client == "opencode") {
+			entry["disabled"] = false;
+		} else {
+			entry["enabled"] = true;
+		}
 	} else if (p_client == "openclaw") {
 		entry["transport"] = "streamable-http";
 	} else if (p_client == "cline") {
@@ -1822,6 +1826,68 @@ static bool _merge_client_toml(const String &p_previous, const String &p_entry, 
 	return true;
 }
 
+// Refresh the editor connection without re-enabling a server the user disabled.
+// Earlier V2 snippets used the V1 "enabled" field under mcp.servers.
+static bool _opencode_keep_connection_choice(const Dictionary &p_servers, Dictionary &r_entry, bool p_v2) {
+	const Variant previous = p_servers.get("blazium", Dictionary());
+	if (previous.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary saved = previous;
+	if (saved.has("command") || String(saved.get("type", "remote")) != "remote") {
+		return false;
+	}
+	const bool enabled_key = saved.has("enabled");
+	const bool disabled_key = saved.has("disabled");
+	if (disabled_key && (!p_v2 || enabled_key)) {
+		return false;
+	}
+	if (enabled_key || disabled_key) {
+		const Variant value = saved[enabled_key ? "enabled" : "disabled"];
+		if (value.get_type() != Variant::BOOL) {
+			return false;
+		}
+		r_entry[p_v2 ? "disabled" : "enabled"] = p_v2 && enabled_key ? !bool(value) : bool(value);
+	}
+	return true;
+}
+
+// OpenCode tolerates deprecated direct entries, but mixing layouts would leave
+// the same file ambiguous to a V1 client. Never migrate another server by guess.
+static bool _opencode_v2_layout(const Dictionary &p_root, const Dictionary &p_servers) {
+	if (p_root.size() != int(p_root.has("servers")) + int(p_root.has("timeout"))) {
+		return false;
+	}
+	// A V1 server may itself be named "servers" or "timeout".
+	const Array targets = p_servers.values();
+	for (int i = 0; i < targets.size(); i++) {
+		if (targets[i].get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+	}
+	const Variant timeout_value = p_root.get("timeout", Dictionary());
+	if (timeout_value.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary timeout = timeout_value;
+	const Array fields = timeout.keys();
+	for (int i = 0; i < fields.size(); i++) {
+		const String key = fields[i];
+		if (key != "startup" && key != "catalog" && key != "execution") {
+			return false;
+		}
+		const Variant value = timeout[key];
+		if (value.get_type() != Variant::INT && value.get_type() != Variant::FLOAT) {
+			return false;
+		}
+		const double ms = double(value);
+		if (!Math::is_finite(ms) || ms < 1 || ms > 9007199254740991.0 || ms != Math::floor(ms)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool _merge_client_json(const String &p_client, const String &p_previous, const String &p_entry, String &r_output) {
 	Ref<JSON> document;
 	document.instantiate();
@@ -1839,18 +1905,23 @@ static bool _merge_client_json(const String &p_client, const String &p_previous,
 	Dictionary update = generated[key];
 	if (p_client == "opencode" || p_client == "openclaw") {
 		const Variant servers_value = root.get("servers", Dictionary());
-		if (servers_value.get_type() != Variant::DICTIONARY || (p_client == "opencode" && root.has("blazium"))) {
+		if (servers_value.get_type() != Variant::DICTIONARY) {
 			return false;
 		}
 		Dictionary servers = servers_value;
 		const Dictionary additions = update["servers"];
-		servers["blazium"] = additions["blazium"];
-		root["servers"] = servers;
-	} else {
-		if (p_client == "opencode-v1" && root.has("servers")) {
+		Dictionary entry = additions["blazium"];
+		if (p_client == "opencode" && (!_opencode_v2_layout(root, servers) || !_opencode_keep_connection_choice(servers, entry, true))) {
 			return false;
 		}
-		root["blazium"] = update["blazium"];
+		servers["blazium"] = entry;
+		root["servers"] = servers;
+	} else {
+		Dictionary entry = update["blazium"];
+		if (p_client == "opencode-v1" && (root.has("servers") || root.has("timeout") || !_opencode_keep_connection_choice(root, entry, false))) {
+			return false;
+		}
+		root["blazium"] = entry;
 	}
 	existing[key] = root;
 	r_output = JSON::stringify(existing, "  ", false, true) + "\n";
