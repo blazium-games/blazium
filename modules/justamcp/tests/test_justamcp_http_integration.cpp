@@ -28,6 +28,7 @@
 /**************************************************************************/
 
 #include "test_justamcp_http_integration.h"
+
 #include "test_justamcp_fixture.h"
 
 #ifdef TESTS_ENABLED
@@ -40,13 +41,18 @@
 #ifdef TOOLS_ENABLED
 #include "../justamcp_cli_args.h"
 #include "../justamcp_editor_plugin.h"
+#include "../tools/justamcp_agent_policy.h"
 #endif
 
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/os/time.h"
+#include "tests/test_macros.h"
+
 #include "modules/httpserver/http_request_context.h"
 #include "modules/httpserver/http_response.h"
-#include "tests/test_macros.h"
 
 static Ref<HTTPRequestContext> _make_test_context(const String &p_method, const Dictionary &p_headers, const String &p_body = String()) {
 	Ref<HTTPRequestContext> context;
@@ -379,15 +385,111 @@ void test_justamcp_http_dual_accept_tools_call_uses_sse() {
 
 void test_justamcp_mcp_config_client_field_shapes() {
 #ifdef TOOLS_ENABLED
-	const String cursor_cfg = JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_CURSOR);
-	const String ag_cfg = JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_ANTIGRAVITY);
-	const String opencode_cfg = JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_OPENCODE);
-	CHECK(cursor_cfg.contains("\"url\":"));
-	CHECK(!cursor_cfg.contains("\"serverUrl\":"));
-	CHECK(ag_cfg.contains("\"serverUrl\":"));
-	CHECK(!ag_cfg.contains("\"url\": \"http://"));
-	CHECK(opencode_cfg.contains("\"mcp\":"));
-	CHECK(opencode_cfg.contains("\"blazium-mcp\":"));
+	struct Case {
+		const char *client;
+		const char *root;
+		const char *url_key;
+		const char *type;
+	};
+	const Case examples[] = {
+		{ "antigravity", "mcpServers", "serverUrl", "" },
+		{ "cursor", "mcpServers", "url", "" },
+		{ "opencode", "mcp", "url", "remote" },
+		{ "claude", "mcpServers", "url", "http" },
+		{ "vscode", "servers", "url", "http" },
+		{ "gemini", "mcpServers", "httpUrl", "" },
+		{ "grok", "mcp_servers", "url", "" },
+		{ "devin", "mcpServers", "url", "" },
+		{ "codex", "mcp_servers", "url", "" },
+		{ "opencode-v1", "mcp", "url", "remote" },
+		{ "copilot", "mcpServers", "url", "http" },
+		{ "kiro", "mcpServers", "url", "" },
+		{ "zed", "context_servers", "url", "" },
+		{ "amp", "amp.mcpServers", "url", "" },
+		{ "cline", "mcpServers", "url", "streamableHttp" },
+		{ "roo", "mcpServers", "url", "streamable-http" },
+		{ "openclaw", "mcp", "url", "streamable-http" },
+	};
+	const Array profiles = JustAMCPAgentPolicy::client_profiles();
+	CHECK(profiles.size() == JustAMCPEditorPlugin::MCP_CONFIG_COUNT);
+	CHECK(profiles.size() == int(sizeof(examples) / sizeof(Case)));
+	int slot = 0;
+	for (const Case &example : examples) {
+		const String id = example.client;
+		const Dictionary profile = profiles[slot];
+		CHECK(String(profile["id"]) == id);
+		CHECK(!String(profile["path"]).is_empty());
+		const String snippet = JustAMCPAgentPolicy::client_config(id);
+		const String preview = JustAMCPEditorPlugin::get_mcp_config_json(static_cast<JustAMCPEditorPlugin::MCPConfigClient>(slot++));
+		CHECK(preview.contains("/mcp"));
+		CHECK(!snippet.contains("blazium-mcp"));
+		if (id == "codex" || id == "grok") {
+			CHECK(snippet.begins_with("[mcp_servers.blazium]\nurl = \"http://127.0.0.1:"));
+			CHECK(snippet.contains(id == "codex" ? "bearer_token_env_var = \"BLAZIUM_MCP_TOKEN\"" : "Bearer ${BLAZIUM_MCP_TOKEN}"));
+			CHECK(!snippet.contains("bearer_token ="));
+			CHECK(!snippet.contains(JustAMCPAgentPolicy::instance_bearer()));
+			continue;
+		}
+		const Dictionary config = JSON::parse_string(snippet);
+		Dictionary servers = config[example.root];
+		if (id == "opencode" || id == "openclaw") {
+			servers = servers["servers"];
+		}
+		Dictionary server = servers["blazium"];
+		if (id == "cline") {
+			server = server["transport"];
+		}
+		CHECK(String(server[example.url_key]).begins_with("http://127.0.0.1:"));
+		CHECK(String(server[example.url_key]).ends_with("/mcp"));
+		CHECK(String(server.get(id == "openclaw" ? "transport" : "type", "")) == example.type);
+		const Dictionary headers = server["headers"];
+		CHECK(JustAMCPAgentPolicy::bearer_authorizes(headers["Authorization"]));
+	}
+	CHECK(JustAMCPAgentPolicy::client_config("windsurf") == JustAMCPAgentPolicy::client_config("devin"));
+	CHECK(JustAMCPAgentPolicy::client_config("unknown").is_empty());
+	CHECK(!bool(JustAMCPAgentPolicy::write_client_config("unknown", "")["ok"]));
+	CHECK(!bool(JustAMCPAgentPolicy::write_client_config("cursor", "../outside")["ok"]));
+
+	const String path = "user://justamcp-test-config-" + itos(Time::get_singleton()->get_ticks_usec());
+	// Filtered test runs start without a user folder. Exercise first-install
+	// creation before opening the existing-file fixtures.
+	const Dictionary created = JustAMCPAgentPolicy::write_client_config("cursor", path);
+	CHECK(bool(created["written"]));
+	if (!bool(created["written"])) {
+		return;
+	}
+	auto verify_merge = [&path](const String &p_id, const String &p_original, bool p_valid) {
+		Ref<FileAccess> fixture = FileAccess::open(path, FileAccess::WRITE);
+		CHECK(fixture.is_valid());
+		if (fixture.is_null()) {
+			return;
+		}
+		fixture->store_string(p_original);
+		fixture.unref();
+		const Dictionary updated = JustAMCPAgentPolicy::write_client_config(p_id, path);
+		CHECK(bool(updated["ok"]) == p_valid);
+		CHECK(bool(updated["written"]) == p_valid);
+		CHECK(!String(updated.get("config", "")).contains("untouched"));
+		const String merged = FileAccess::get_file_as_string(path);
+		if (p_valid) {
+			CHECK(merged.contains("untouched"));
+			CHECK(merged.contains("blazium"));
+			CHECK(merged.contains("/mcp"));
+			CHECK(bool(JustAMCPAgentPolicy::write_client_config(p_id, path)["ok"]));
+			CHECK(FileAccess::get_file_as_string(path) == merged);
+		} else {
+			CHECK(merged == p_original);
+		}
+	};
+	verify_merge("claude", R"({"theme":"light","mcpServers":{"other":{"command":"untouched"}}})", true);
+	verify_merge("opencode", R"({"mcp":{"servers":{"other":{"url":"untouched"}}}})", true);
+	verify_merge("grok", "[mcp_servers.other]\nurl = \"untouched\"\n", true);
+	verify_merge("codex", "[mcp_servers.blazium]\nurl = \"old\"\n[mcp_servers.other]\nurl = \"untouched\"\n", true);
+	verify_merge("vscode", "{broken", false);
+	verify_merge("cursor", R"({"mcpServers":[]})", false);
+	verify_merge("opencode-v1", R"({"mcp":{"servers":{"other":{}}}})", false);
+	verify_merge("codex", "[mcp_servers.blazium.headers]\nextra=\"untouched\"", false);
+	DirAccess::remove_absolute(ProjectSettings::get_singleton()->globalize_path(path));
 #else
 	SUCCEED();
 #endif

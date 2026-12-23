@@ -918,9 +918,9 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{}, Vector<String>{});
 	add_schema("recipe_add_player_controller", "Small-model recipe that describes, and optionally adds, a player controller.",
 			Vector<String>{ "apply", "boolean" }, Vector<String>{});
-	add_schema("client_config", "Returns a client MCP config containing the local URL and bearer token.",
+	add_schema("client_config", "Returns a private editor config for a profile from blazium://mcp/clients. Codex and Grok use BLAZIUM_MCP_TOKEN.",
 			Vector<String>{ "client", "string" }, Vector<String>{});
-	add_schema("write_client_config", "Writes a client MCP config and pings initialize in-process.",
+	add_schema("write_client_config", "Merges the blazium entry into the client config under res:// or user:// and pings initialize in-process. Never commit this file.",
 			Vector<String>{ "client", "string", "path", "string" }, Vector<String>{});
 	add_schema("agent_probe_increment", "Test probe that increments a process counter and records an undo snapshot.",
 			Vector<String>{ "path", "string", "idempotency_key", "string", "expected_revision", "number", "dry_run", "boolean" }, Vector<String>{});

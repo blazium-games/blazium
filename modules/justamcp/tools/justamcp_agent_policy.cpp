@@ -1529,7 +1529,7 @@ bool JustAMCPAgentPolicy::read_extra_guide(const String &p_slug, String &r_title
 		r_body = "Read the project file and the live EditorHelp page before rewriting a call. Keep edits in the project files that already exist.";
 	} else if (p_slug == "client-setup") {
 		r_title = "Client Setup";
-		r_body = "Write a client config with blazium_write_client_config. Configs include the local /mcp URL and the instance bearer token. server_enabled stays off until the editor is started with MCP enabled.";
+		r_body = "Write a client config with blazium_write_client_config. Keep the local /mcp URL private and never commit your editor token. For Codex and Grok set BLAZIUM_MCP_TOKEN in your client environment. server_enabled stays off until the editor is started with MCP enabled.";
 	} else if (p_slug == "self-hosted") {
 		r_title = "Self Hosted";
 		r_body = "JustAMCP binds to localhost by default. Agents share one URL and one bearer. clientInfo.name is the agent label.";
@@ -1569,8 +1569,16 @@ Dictionary JustAMCPAgentPolicy::read_agent_resource(const String &p_uri, const S
 	}
 	if (p_canonical == "blazium://mcp/clients") {
 		Dictionary payload;
-		payload["clients"] = client_config("cursor");
-		payload["matrix"] = "cursor, claude, vscode, gemini, grok, windsurf, opencode, codex";
+		const Array profiles = client_profiles();
+		PackedStringArray ids;
+		for (int i = 0; i < profiles.size(); i++) {
+			const Dictionary profile = profiles[i];
+			ids.push_back(profile["id"]);
+		}
+		payload["clients"] = profiles;
+		payload["matrix"] = String(", ").join(ids);
+		payload["cli_only"] = "goose, hermes";
+		payload["status"] = "Local configuration examples. Set BLAZIUM_MCP_TOKEN for Grok and Codex. Verify access in your client.";
 		return JustAMCPResourceJson::make_json_contents(p_uri, payload);
 	}
 	if (p_canonical == "blazium://mcp/compatibility") {
@@ -1622,28 +1630,244 @@ Dictionary JustAMCPAgentPolicy::read_agent_resource(const String &p_uri, const S
 	return JustAMCPResourceJson::make_text_contents(p_uri, summary, "text/plain");
 }
 
-String JustAMCPAgentPolicy::client_config(const String &p_client) {
-	const int port = JustAMCPSettingsResolver::resolve_server_port();
-	const String url = "http://127.0.0.1:" + itos(port) + "/mcp";
-	const String token = instance_bearer();
-	const String client = p_client.to_lower();
-	if (client == "codex") {
-		return "[mcp_servers.blazium]\nurl = \"" + url + "\"\nbearer_token = \"" + token + "\"\n";
+// Keep the first nine slots in MCPConfigClient order for existing editor integrations.
+struct EditorClientProfile {
+	const char *id;
+	const char *label;
+	const char *path;
+};
+
+static constexpr EditorClientProfile editor_profiles[] = {
+	{ "antigravity", "Antigravity", ".agents/mcp_config.json" },
+	{ "cursor", "Cursor", ".cursor/mcp.json" },
+	{ "opencode", "OpenCode V2", "opencode.jsonc" },
+	{ "claude", "Claude Code", ".mcp.json" },
+	{ "vscode", "VS Code", ".vscode/mcp.json" },
+	{ "gemini", "Gemini CLI", ".gemini/settings.json" },
+	{ "grok", "Grok", ".grok/config.toml" },
+	{ "devin", "Devin", ".devin/mcp_config.json" },
+	{ "codex", "Codex", ".codex/config.toml" },
+	{ "opencode-v1", "OpenCode V1", "opencode.jsonc" },
+	{ "copilot", "Copilot CLI", ".mcp.json" },
+	{ "kiro", "Kiro", ".kiro/settings/mcp.json" },
+	{ "zed", "Zed", ".zed/settings.json" },
+	{ "amp", "Amp", ".amp/settings.json" },
+	{ "cline", "Cline CLI", "~/.cline/data/settings/cline_mcp_settings.json" },
+	{ "roo", "Roo Code", ".roo/mcp.json" },
+	{ "openclaw", "OpenClaw", "~/.openclaw/openclaw.json" },
+};
+
+Array JustAMCPAgentPolicy::client_profiles() {
+	Array clients;
+	for (const EditorClientProfile &profile : editor_profiles) {
+		Dictionary info;
+		info["id"] = profile.id;
+		info["name"] = profile.label;
+		info["path"] = profile.path;
+		clients.push_back(info);
 	}
-	if (client == "opencode") {
-		return "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"mcp\": {\n    \"blazium-mcp\": {\n      \"type\": \"remote\",\n      \"url\": \"" + url + "\",\n      \"headers\": {\"Authorization\": \"Bearer " + token + "\"},\n      \"enabled\": true\n    }\n  }\n}\n";
+	return clients;
+}
+
+static String _editor_client_id(const String &p_client) {
+	const String id = p_client.strip_edges().to_lower();
+	if (id == "windsurf") {
+		return "devin";
 	}
-	const bool cursor = client == "cursor";
-	String json = "{\n  \"mcpServers\": {\n    \"blazium-mcp\": {\n";
-	json += cursor ? "      \"url\": \"" + url + "\",\n" : "      \"serverUrl\": \"" + url + "\",\n";
-	json += "      \"headers\": {\"Authorization\": \"Bearer " + token + "\"}\n";
-	json += "    }\n  }\n}\n";
-	return json;
+	for (const EditorClientProfile &profile : editor_profiles) {
+		if (id == profile.id) {
+			return id;
+		}
+	}
+	return String();
+}
+
+static String _client_root(const String &p_client) {
+	if (p_client == "vscode") {
+		return "servers";
+	}
+	if (p_client == "opencode" || p_client == "opencode-v1" || p_client == "openclaw") {
+		return "mcp";
+	}
+	if (p_client == "zed") {
+		return "context_servers";
+	}
+	if (p_client == "amp") {
+		return "amp.mcpServers";
+	}
+	return "mcpServers";
+}
+
+static Dictionary _http_profile(const String &p_client, int p_port, const String &p_token) {
+	Dictionary entry;
+	const String key = p_client == "gemini" ? "httpUrl" : (p_client == "antigravity" ? "serverUrl" : "url");
+	entry[key] = "http://127.0.0.1:" + itos(p_port) + "/mcp";
+	if (p_client == "claude" || p_client == "vscode" || p_client == "copilot") {
+		entry["type"] = "http";
+	} else if (p_client == "opencode" || p_client == "opencode-v1") {
+		entry["type"] = "remote";
+		entry["enabled"] = true;
+	} else if (p_client == "openclaw") {
+		entry["transport"] = "streamable-http";
+	} else if (p_client == "cline") {
+		entry["type"] = "streamableHttp";
+	} else if (p_client == "roo") {
+		entry["type"] = "streamable-http";
+	}
+	if (!p_token.is_empty()) {
+		Dictionary headers;
+		headers["Authorization"] = "Bearer " + p_token;
+		entry["headers"] = headers;
+	}
+	if (p_client == "cline") {
+		Dictionary wrapper;
+		wrapper["transport"] = entry;
+		return wrapper;
+	}
+	return entry;
+}
+
+String JustAMCPAgentPolicy::client_config(const String &p_client, bool p_editor_preview) {
+	const String client = _editor_client_id(p_client);
+	if (client.is_empty()) {
+		return String();
+	}
+	int port = JustAMCPSettingsResolver::resolve_server_port();
+	JustAMCPServer *server = JustAMCPServer::get_singleton();
+	if (server && !server->is_runtime_host() && server->get_listening_port() > 0) {
+		port = server->get_listening_port();
+	}
+	if (client == "codex" || client == "grok") {
+		const String url = "http://127.0.0.1:" + itos(port) + "/mcp";
+		const String auth = client == "codex" ? "bearer_token_env_var = \"BLAZIUM_MCP_TOKEN\"" : "headers = { Authorization = \"Bearer ${BLAZIUM_MCP_TOKEN}\" }";
+		return "[mcp_servers.blazium]\nurl = \"" + url + "\"\n" + auth + "\n";
+	}
+	Dictionary entry = _http_profile(client, port, instance_bearer());
+	const bool original_json = client == "cursor" || client == "antigravity";
+	if (p_editor_preview && original_json && JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/oauth_enabled", false)) {
+		Dictionary oauth;
+		oauth["clientId"] = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_id");
+		oauth["clientSecret"] = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_secret");
+		if (!String(oauth["clientId"]).is_empty() || !String(oauth["clientSecret"]).is_empty()) {
+			entry["oauth"] = oauth;
+		}
+	}
+	Dictionary servers;
+	servers["blazium"] = entry;
+	if (p_editor_preview && (original_json || client.begins_with("opencode")) && JustAMCPSettingsResolver::resolve_runtime_enabled()) {
+		const int runtime_port = JustAMCPSettingsResolver::resolve_runtime_port();
+		servers["blazium-game"] = _http_profile(client, runtime_port == port ? port + 1 : runtime_port, String());
+	}
+	Dictionary config;
+	if (client.begins_with("opencode")) {
+		config["$schema"] = "https://opencode.ai/config.json";
+	}
+	if (client == "opencode" || client == "openclaw") {
+		Dictionary mcp;
+		mcp["servers"] = servers;
+		config["mcp"] = mcp;
+	} else {
+		config[_client_root(client)] = servers;
+	}
+	return JSON::stringify(config, "  ", false) + "\n";
+}
+
+// TOML does not have a built-in parser in the editor. Edit only our exact
+// table and decline ambiguous forms instead of discarding unrelated settings.
+static bool _merge_client_toml(const String &p_previous, const String &p_entry, String &r_output) {
+	if (p_previous.contains("\"\"\"") || p_previous.contains("'''")) {
+		return false;
+	}
+	const String section = "[mcp_servers.blazium]";
+	const PackedStringArray lines = p_previous.split("\n");
+	bool replaced = false;
+	bool inside = false;
+	String merged;
+	for (int i = 0; i < lines.size(); i++) {
+		const String line = lines[i];
+		const String code = line.get_slice("#", 0).strip_edges();
+		if (code.begins_with("[")) {
+			inside = code == section;
+			if (inside) {
+				if (replaced) {
+					return false;
+				}
+				merged += p_entry;
+				replaced = true;
+				continue;
+			}
+			if (code.contains("mcp_servers") && (code.contains("blazium.") || code.contains("\"blazium\"") || code.contains("'blazium'"))) {
+				return false;
+			}
+		}
+		if (!inside && (code.begins_with("mcp_servers.") || code.begins_with("mcp_servers ") || code.begins_with("mcp_servers=") || code.begins_with("blazium ="))) {
+			return false;
+		}
+		if (inside && !code.is_empty()) {
+			const String key = code.get_slice("=", 0).strip_edges();
+			if (!code.contains("=")) {
+				return false;
+			}
+			if (key == "url" || key == "bearer_token" || key == "bearer_token_env_var" || key == "http_headers" || key == "headers" || key == "command" || key == "args") {
+				continue;
+			}
+		}
+		merged += line;
+		if (i + 1 < lines.size()) {
+			merged += "\n";
+		}
+	}
+	if (!replaced) {
+		merged += (p_previous.ends_with("\n") ? "\n" : "\n\n") + p_entry;
+	}
+	r_output = merged;
+	return true;
+}
+
+static bool _merge_client_json(const String &p_client, const String &p_previous, const String &p_entry, String &r_output) {
+	Ref<JSON> document;
+	document.instantiate();
+	if (document->parse(p_previous) != OK || document->get_data().get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	Dictionary existing = document->get_data();
+	const Dictionary generated = JSON::parse_string(p_entry);
+	const String key = _client_root(p_client);
+	const Variant root_value = existing.get(key, Dictionary());
+	if (root_value.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	Dictionary root = root_value;
+	Dictionary update = generated[key];
+	if (p_client == "opencode" || p_client == "openclaw") {
+		const Variant servers_value = root.get("servers", Dictionary());
+		if (servers_value.get_type() != Variant::DICTIONARY || (p_client == "opencode" && root.has("blazium"))) {
+			return false;
+		}
+		Dictionary servers = servers_value;
+		const Dictionary additions = update["servers"];
+		servers["blazium"] = additions["blazium"];
+		root["servers"] = servers;
+	} else {
+		if (p_client == "opencode-v1" && root.has("servers")) {
+			return false;
+		}
+		root["blazium"] = update["blazium"];
+	}
+	existing[key] = root;
+	r_output = JSON::stringify(existing, "  ", false, true) + "\n";
+	return true;
 }
 
 Dictionary JustAMCPAgentPolicy::write_client_config(const String &p_client, const String &p_path) {
 	Dictionary result;
 	const String config = client_config(p_client);
+	result["ok"] = false;
+	result["written"] = false;
+	if (config.is_empty()) {
+		result["error"] = "unknown client, see blazium://mcp/clients";
+		return result;
+	}
 	result["config"] = config;
 	result["client"] = p_client;
 	bool ping_ok = justamcp_server_instructions().contains("EditorHelp");
@@ -1671,14 +1895,84 @@ Dictionary JustAMCPAgentPolicy::write_client_config(const String &p_client, cons
 		result["ping_ok"] = ping_ok;
 		return result;
 	}
-	note_file_undo(p_path);
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
-	if (file.is_null()) {
-		result["ok"] = false;
-		result["error"] = "cannot write client config";
+	static Mutex write_mutex;
+	MutexLock lock(write_mutex);
+	const String client = _editor_client_id(p_client);
+	const bool existing = FileAccess::exists(p_path);
+	String output = config;
+	if (existing) {
+		Ref<FileAccess> reader = FileAccess::open(p_path, FileAccess::READ);
+		if (reader.is_null() || reader->get_length() > uint64_t(JUSTAMCP_MAX_SYNC_READ_BYTES)) {
+			result["error"] = "cannot safely read the existing configuration";
+			return result;
+		}
+		const int64_t length = reader->get_length();
+		const PackedByteArray bytes = reader->get_buffer(length);
+		if (bytes.size() != length || !_bytes_are_text(bytes)) {
+			result["error"] = "expected a complete UTF-8 configuration";
+			return result;
+		}
+		const String previous = bytes.is_empty() ? String() : String::utf8((const char *)bytes.ptr(), bytes.size());
+		if (!previous.strip_edges().is_empty()) {
+			const bool toml = client == "grok" || client == "codex";
+			const bool merged = toml ? _merge_client_toml(previous, config, output) : _merge_client_json(client, previous, config, output);
+			if (!merged) {
+				result["error"] = "existing config is unsupported or invalid; merge the snippet manually";
+				return result;
+			}
+		}
+	}
+	const String target = ProjectSettings::get_singleton()->globalize_path(p_path);
+	if (DirAccess::make_dir_recursive_absolute(target.get_base_dir()) != OK) {
+		result["error"] = "cannot create the client configuration directory";
 		return result;
 	}
-	file->store_string(config);
+	const String suffix = "." + itos(Time::get_singleton()->get_ticks_usec());
+	const String stage = target + suffix + ".tmp";
+	const String backup = target + suffix + ".bak";
+	if (FileAccess::exists(stage) || FileAccess::exists(backup)) {
+		result["error"] = "client configuration is already being updated";
+		return result;
+	}
+	Ref<FileAccess> file = FileAccess::open(stage, FileAccess::WRITE);
+	if (file.is_null()) {
+		result["error"] = "cannot stage the client configuration";
+		return result;
+	}
+#ifdef UNIX_ENABLED
+	if (FileAccess::set_unix_permissions(stage, FileAccess::UNIX_READ_OWNER | FileAccess::UNIX_WRITE_OWNER) != OK) {
+		file.unref();
+		DirAccess::remove_absolute(stage);
+		result["error"] = "cannot make the client configuration private";
+		return result;
+	}
+#endif
+	file->store_string(output);
+	file->flush();
+	const bool stored = file->get_error() == OK && file->get_length() == uint64_t(output.utf8().length());
+	file.unref();
+	if (!stored) {
+		DirAccess::remove_absolute(stage);
+		result["error"] = "incomplete client configuration write";
+		return result;
+	}
+	note_file_undo(p_path);
+	if (existing && DirAccess::rename_absolute(target, backup) != OK) {
+		DirAccess::remove_absolute(stage);
+		result["error"] = "cannot back up the existing client configuration";
+		return result;
+	}
+	if (DirAccess::rename_absolute(stage, target) != OK) {
+		if (existing && DirAccess::rename_absolute(backup, target) != OK) {
+			result["recovery_path"] = backup;
+		}
+		DirAccess::remove_absolute(stage);
+		result["error"] = "cannot install the new client configuration";
+		return result;
+	}
+	if (existing && DirAccess::remove_absolute(backup) != OK) {
+		result["recovery_path"] = backup;
+	}
 	result["ok"] = true;
 	result["written"] = true;
 	result["path"] = p_path;
