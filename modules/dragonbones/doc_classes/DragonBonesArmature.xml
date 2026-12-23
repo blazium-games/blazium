@@ -6,6 +6,8 @@
 	<description>
 		Draws and animates one armature of a [DragonBonesResource]: bones, image and mesh slots (with skinning and free-form deformation), nested armatures, blend modes, tints, animation blending by layer and group, and events.
 		Set [member resource] and [member armature_name], then [member animation] to play one in the editor and at runtime. From code, use [method play] or [method fade_in], or [method get_armature] for the full DragonBones runtime API.
+		Every armature shares the state of the DragonBones runtime. Use this node, its handles and [DragonBonesFactory] only from the main thread, not from a [Thread] or in a node with a sub-thread [member Node.process_thread_group]. Loading and instantiating a scene on a thread is fine, as the skeleton is only parsed when the node enters the tree.
+		[b]Note:[/b] The slots draw on canvas items of their own. [member CanvasItem.modulate], [member CanvasItem.texture_filter] and [member CanvasItem.texture_repeat] apply to them, but [member CanvasItem.self_modulate], [member CanvasItem.material] and [member CanvasItem.light_mask] don't.
 		[codeblock]
 		var armature = $DragonBonesArmature
 		armature.play("walk")
@@ -39,7 +41,7 @@
 			<return type="void" />
 			<param index="0" name="delta" type="float" />
 			<description>
-				Advances the armature by [param delta] seconds.
+				Advances the armature by [param delta] seconds. If several loops pass at once, [signal animation_looped] and the events in the loop are sent only once.
 			</description>
 		</method>
 		<method name="armature">
@@ -141,7 +143,7 @@
 		<method name="get_current_animation" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the name of the last animation played.
+				Returns the name of the last animation played, or an empty string once it has faded out.
 			</description>
 		</method>
 		<method name="get_slot">
@@ -177,7 +179,7 @@
 			<param index="0" name="name" type="String" default="&quot;&quot;" />
 			<param index="1" name="play_times" type="int" default="-1" />
 			<description>
-				Plays an animation ([member animation] when [param name] is empty) and returns its state. [param play_times] as in [member play_times].
+				Plays an animation ([member animation] when [param name] is empty) and returns its state. [param play_times] as in [member play_times], which it changes. Returns [code]null[/code] if there is no such animation.
 			</description>
 		</method>
 		<method name="playAnimation">

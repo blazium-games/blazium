@@ -60,7 +60,7 @@
 		<method name="dispose_armature">
 			<return type="void" />
 			<description>
-				Frees an armature built with [method DragonBonesFactory.build_armature] that is not in a slot. This is [code skip-lint]dispose()[/code] in the DragonBones runtimes; the name differs so it doesn't clash with [code skip-lint]Dispose()[/code] in C#.
+				Frees an armature built with [method DragonBonesFactory.build_armature] that is not in a slot. This is [code skip-lint]dispose()[/code] in the DragonBones runtimes; the name differs so it doesn't clash with [code skip-lint]Dispose()[/code] in C#. An event listener that uses the handle of its own armature keeps it alive, so call this when done with it.
 			</description>
 		</method>
 		<method name="getAnimation">
@@ -181,7 +181,7 @@
 			The animation player of the armature.
 		</member>
 		<member name="display" type="Node" setter="" getter="get_display">
-			The node that draws the armature.
+			The [DragonBonesArmature] node that the armature belongs to, or [code]null[/code] for armatures in slots and those built by [DragonBonesFactory].
 		</member>
 		<member name="flipX" type="bool" setter="set_flip_x" getter="get_flip_x">
 			Same as [member flip_x]; the name used by the DragonBones runtimes and Cocos Creator.

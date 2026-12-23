@@ -193,13 +193,13 @@
 			<param index="0" name="name" type="String" default="&quot;&quot;" />
 			<param index="1" name="play_times" type="int" default="-1" />
 			<description>
-				Plays the animation [param name] [param play_times] times and returns its state. An empty [param name] resumes the last animation, or plays the default one. A negative [param play_times] uses the play count from the data, and [code]0[/code] loops forever.
+				Plays the animation [param name] [param play_times] times and returns its state. An empty [param name] resumes the last animation, or plays the default one. A negative [param play_times] uses the play count from the data, and [code]0[/code] loops forever. Returns [code]null[/code] if there is no such animation.
 			</description>
 		</method>
 		<method name="reset">
 			<return type="void" />
 			<description>
-				Stops and removes every animation state, returning the armature to its setup pose on the next update.
+				Stops and removes every animation state. The armature keeps its current pose until another animation plays.
 			</description>
 		</method>
 		<method name="stop">
@@ -224,7 +224,7 @@
 			Same as [member last_animation_state]; the name used by the DragonBones runtimes and Cocos Creator.
 		</member>
 		<member name="last_animation_name" type="String" setter="" getter="get_last_animation_name">
-			The name of the animation that was played last.
+			The name of the animation that was played last, or an empty string once it has faded out.
 		</member>
 		<member name="last_animation_state" type="DragonBonesAnimationStateRef" setter="" getter="get_last_animation_state">
 			The state of the animation that was played last.

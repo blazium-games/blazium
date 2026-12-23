@@ -32,12 +32,14 @@
 #include "dragonbones_resource.h"
 
 #include "dragonbones_adapter.h"
+#include "dragonbones_data_check.h"
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/marshalls.h"
 #include "core/object/class_db.h"
 
+#include <algorithm>
 #include <iterator>
 
 void DragonBonesResource::_bind_methods() {
@@ -174,7 +176,149 @@ void DragonBonesResource::find_siblings() {
 // syntax errors, and read binary files without knowing their size. These check
 // the structure of the file before handing it over.
 
-static bool _check_skeleton_json(const rapidjson::Document &p_document, String &r_error) {
+static String _json_string(const rapidjson::Value &p_object, const char *p_key) {
+	if (!p_object.HasMember(p_key)) {
+		return String();
+	}
+	const rapidjson::Value &value = p_object[p_key];
+	return String::utf8(value.IsNumber() ? dragonBones::to_string(value.GetDouble()).c_str() : value.GetString()); // As the runtime does.
+}
+
+static bool _check_mesh_json(const rapidjson::Value &p_mesh, uint32_t p_bone_count, String &r_error) {
+	const uint32_t vertex_count = p_mesh["vertices"].Size() / 2;
+	const rapidjson::Value &triangles = p_mesh["triangles"];
+	if (vertex_count > INT16_MAX || triangles.Size() / 3 > INT16_MAX) {
+		r_error = "a mesh is too large";
+		return false;
+	}
+	if (p_mesh["uvs"].Size() < vertex_count * 2) {
+		r_error = "a mesh has fewer UVs than vertices";
+		return false;
+	}
+	for (uint32_t i = 0; i < triangles.Size(); i++) {
+		if (triangles[i].GetUint() >= vertex_count) {
+			r_error = "a mesh has a triangle with an unknown vertex";
+			return false;
+		}
+	}
+	if (!p_mesh.HasMember("weights")) {
+		return true;
+	}
+
+	HashSet<uint32_t> bones;
+	const rapidjson::Value &bone_pose = p_mesh["bonePose"];
+	for (uint32_t i = 0; i + 6 < bone_pose.Size(); i += 7) {
+		bones.insert(bone_pose[i].GetUint());
+	}
+	for (uint32_t bone : bones) {
+		if (bone >= p_bone_count) {
+			r_error = "a mesh is bound to an unknown bone";
+			return false;
+		}
+	}
+	const rapidjson::Value &weights = p_mesh["weights"]; // Per vertex: bone count, then bone and weight of each.
+	uint64_t offset = 0;
+	for (uint32_t i = 0; i < vertex_count; i++) {
+		const uint64_t end = offset + 1 + uint64_t(weights[offset].GetUint()) * 2;
+		if (end > weights.Size()) {
+			r_error = "a mesh has too few weights";
+			return false;
+		}
+		for (uint64_t j = offset + 1; j < end; j += 2) {
+			if (!bones.has(weights[j].GetUint())) {
+				r_error = "a mesh has a weight for a bone it isn't bound to";
+				return false;
+			}
+		}
+		offset = end;
+	}
+	if (offset != weights.Size()) {
+		r_error = "a mesh has more weights than vertices";
+		return false;
+	}
+	return true;
+}
+
+// The runtime follows these references without checking them.
+static bool _check_armature_json(const rapidjson::Value &p_armature, bool p_binary, HashSet<String> &r_nested, String &r_error) {
+	HashMap<String, String> bones; // And their parents.
+	if (p_armature.HasMember("bone")) {
+		const rapidjson::Value &list = p_armature["bone"];
+		for (uint32_t i = 0; i < list.Size(); i++) {
+			bones[_json_string(list[i], "name")] = _json_string(list[i], "parent");
+		}
+	}
+	for (const KeyValue<String, String> &kv : bones) {
+		String parent = kv.value;
+		for (uint32_t i = 0; !parent.is_empty(); i++) {
+			if (i > bones.size()) {
+				r_error = vformat("bone '%s' is its own ancestor", kv.key);
+				return false;
+			}
+			const String *next = bones.getptr(parent);
+			parent = next ? *next : String();
+		}
+	}
+	if (p_armature.HasMember("slot")) {
+		const rapidjson::Value &list = p_armature["slot"];
+		for (uint32_t i = 0; i < list.Size(); i++) {
+			const String parent = _json_string(list[i], "parent");
+			if (!bones.has(parent)) {
+				r_error = vformat("slot '%s' is on an unknown bone '%s'", _json_string(list[i], "name"), parent);
+				return false;
+			}
+		}
+	}
+	if (p_armature.HasMember("animation")) {
+		// The runtime keeps the index of the keyframe of every frame.
+		const double max_duration = 1000000;
+		const rapidjson::Value &list = p_armature["animation"];
+		for (uint32_t i = 0; i < list.Size(); i++) {
+			if (list[i].HasMember("duration") && !(list[i]["duration"].GetDouble() <= max_duration)) {
+				r_error = vformat("animation '%s' is too long", _json_string(list[i], "name"));
+				return false;
+			}
+		}
+	}
+	if (!p_armature.HasMember("skin")) {
+		return true;
+	}
+	const rapidjson::Value &skins = p_armature["skin"];
+	for (uint32_t i = 0; i < skins.Size(); i++) {
+		if (!skins[i].HasMember("slot")) {
+			continue;
+		}
+		const rapidjson::Value &slots = skins[i]["slot"];
+		for (uint32_t j = 0; j < slots.Size(); j++) {
+			if (!slots[j].HasMember("display")) {
+				continue;
+			}
+			const rapidjson::Value &displays = slots[j]["display"];
+			for (uint32_t k = 0; k < displays.Size(); k++) {
+				const rapidjson::Value &display = displays[k];
+				if (!display.HasMember("type")) {
+					continue;
+				}
+				// A name, or its number in old data.
+				const String type = _json_string(display, "type").to_lower();
+				const int type_number = display["type"].GetInt();
+				if (type == "armature" || type_number == (int)dragonBones::DisplayType::Armature) {
+					const String path = _json_string(display, "path");
+					r_nested.insert(path.is_empty() ? _json_string(display, "name") : path);
+				} else if ((type == "mesh" || type_number == (int)dragonBones::DisplayType::Mesh) && !display.HasMember("share") && !p_binary) {
+					// Binary files keep the mesh in their data.
+					if (!_check_mesh_json(display, p_armature["bone"].Size(), r_error)) {
+						r_error = vformat("slot '%s': %s", _json_string(slots[j], "name"), r_error);
+						return false;
+					}
+				}
+			}
+		}
+	}
+	return true;
+}
+
+static bool _check_skeleton_json(const rapidjson::Document &p_document, bool p_binary, String &r_error) {
 	if (p_document.HasParseError()) {
 		r_error = vformat("JSON syntax error at offset %d", (int64_t)p_document.GetErrorOffset());
 		return false;
@@ -182,6 +326,40 @@ static bool _check_skeleton_json(const rapidjson::Document &p_document, String &
 	if (!p_document.IsObject() || !p_document.HasMember("armature") || !p_document["armature"].IsArray()) {
 		r_error = "not a DragonBones skeleton";
 		return false;
+	}
+
+	const rapidjson::Value &armatures = p_document["armature"];
+	HashMap<String, HashSet<String>> nested; // The armatures shown in the slots of each armature.
+	for (uint32_t i = 0; i < armatures.Size(); i++) {
+		const String name = _json_string(armatures[i], "name");
+		if (!_check_armature_json(armatures[i], p_binary, nested[name], r_error)) {
+			r_error = vformat("armature '%s': %s", name, r_error);
+			return false;
+		}
+	}
+	// Armatures that contain each other would be built forever.
+	for (const KeyValue<String, HashSet<String>> &kv : nested) {
+		HashSet<String> visited;
+		LocalVector<String> to_visit;
+		to_visit.push_back(kv.key);
+		while (!to_visit.is_empty()) {
+			const String name = to_visit[to_visit.size() - 1];
+			to_visit.remove_at(to_visit.size() - 1);
+			const HashSet<String> *children = nested.getptr(name);
+			if (!children) {
+				continue;
+			}
+			for (const String &child : *children) {
+				if (child == kv.key) {
+					r_error = vformat("armature '%s' contains itself", child);
+					return false;
+				}
+				if (!visited.has(child)) {
+					visited.insert(child);
+					to_visit.push_back(child);
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -216,7 +394,7 @@ static bool _check_skeleton_binary(const PackedByteArray &p_data, String &r_erro
 	}
 	rapidjson::Document document;
 	document.Parse((const char *)p_data.ptr() + prefix, header_length);
-	if (!_check_skeleton_json(document, r_error)) {
+	if (!_check_skeleton_json(document, true, r_error)) {
 		return false;
 	}
 
@@ -271,7 +449,6 @@ bool DragonBonesResource::ensure_loaded() {
 		}
 	}
 	ERR_FAIL_COND_V_MSG(tex.is_null(), false, vformat("DragonBones: no atlas texture for '%s'.", atlas_file));
-	texture = tex;
 
 	data_name = (String("db_") + itos(get_instance_id()) + "_" + itos(++load_count)).utf8().get_data();
 
@@ -280,10 +457,13 @@ bool DragonBonesResource::ensure_loaded() {
 	if (binary) {
 		_check_skeleton_binary(raw, error);
 	} else {
+		if (raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) {
+			raw = raw.slice(3); // The byte order mark that some editors add.
+		}
 		raw.push_back(0);
 		rapidjson::Document document;
 		document.Parse((const char *)raw.ptr());
-		_check_skeleton_json(document, error);
+		_check_skeleton_json(document, false, error);
 	}
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), false, vformat("DragonBones: could not parse skeleton '%s': %s.", skeleton_file, error));
 	const CharString atlas_utf8 = atlas_json.utf8();
@@ -301,8 +481,12 @@ bool DragonBonesResource::ensure_loaded() {
 		data = factory->parse_skeleton((const char *)raw.ptr(), data_name, scale);
 	}
 	ERR_FAIL_NULL_V_MSG(data, false, vformat("DragonBones: could not parse skeleton '%s': unsupported version.", skeleton_file));
+	if (!dragonbones_check_data(data, error)) {
+		factory->queue_remove_data(data_name);
+		ERR_FAIL_V_MSG(false, vformat("DragonBones: could not parse skeleton '%s': %s.", skeleton_file, error));
+	}
 
-	dragonBones::TextureAtlasData *atlas = factory->parse_atlas(atlas_utf8.get_data(), texture.ptr(), data_name, 1.0f);
+	dragonBones::TextureAtlasData *atlas = factory->parse_atlas(atlas_utf8.get_data(), tex.ptr(), data_name, 1.0f);
 	if (!atlas) {
 		factory->queue_remove_data(data_name);
 		ERR_FAIL_V_MSG(false, vformat("DragonBones: could not parse texture atlas '%s'.", atlas_file));
@@ -371,6 +555,11 @@ String DragonBonesResource::get_default_armature() {
 	return String::utf8(data->armatureNames[0].c_str());
 }
 
+static bool _contains(const PackedByteArray &p_bytes, const char *p_text) {
+	const uint8_t *end = p_bytes.ptr() + p_bytes.size();
+	return std::search(p_bytes.ptr(), end, p_text, p_text + strlen(p_text)) != end;
+}
+
 bool DragonBonesResource::is_skeleton_file(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
 	if (ext == "dbbin") {
@@ -386,16 +575,21 @@ bool DragonBonesResource::is_skeleton_file(const String &p_path) {
 	if (file.ends_with("_tex.json")) {
 		return false;
 	}
-	// Other names: look for the keys a DragonBones skeleton starts with.
+	// Other names: look for the keys of a DragonBones skeleton. One of them is
+	// near the start.
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
 	if (f.is_null()) {
 		return false;
 	}
-	const uint64_t len = MIN(f->get_length(), (uint64_t)1024);
-	PackedByteArray head = f->get_buffer(len);
-	head.push_back(0);
-	const String text = String::utf8((const char *)head.ptr());
-	return text.contains("\"armature\"") && text.contains("\"frameRate\"");
+	const uint64_t head_length = MIN(f->get_length(), (uint64_t)1024);
+	PackedByteArray bytes = f->get_buffer(head_length);
+	const bool has_armature = _contains(bytes, "\"armature\"");
+	const bool has_frame_rate = _contains(bytes, "\"frameRate\"");
+	if (has_armature == has_frame_rate) {
+		return has_armature;
+	}
+	bytes.append_array(f->get_buffer(f->get_length() - head_length));
+	return _contains(bytes, has_armature ? "\"frameRate\"" : "\"armature\"");
 }
 
 DragonBonesResource::~DragonBonesResource() {

@@ -91,6 +91,16 @@ void Animation::init(Armature* armature)
     _animationConfig = BaseObject::borrowObject<AnimationConfig>();
 }
 
+float Animation::getInheritTimeScale() const
+{
+    if (_armature->inheritAnimation && _armature->_parent != nullptr) // Inherit parent animation timeScale.
+    {
+        return _armature->_parent->_armature->getAnimation()->getInheritTimeScale() * timeScale;
+    }
+
+    return timeScale;
+}
+
 void Animation::advanceTime(float passedTime)
 {
     if (passedTime < 0.0f)
@@ -98,14 +108,7 @@ void Animation::advanceTime(float passedTime)
         passedTime = -passedTime;
     }
 
-    if (_armature->inheritAnimation && _armature->_parent != nullptr) // Inherit parent animation timeScale.
-    { 
-        _inheritTimeScale = _armature->_parent->_armature->getAnimation()->_inheritTimeScale * timeScale;
-    }
-    else 
-    {
-        _inheritTimeScale = timeScale;
-    }
+    _inheritTimeScale = getInheritTimeScale(); // Blazium: the parent may not have advanced since its time scale changed.
 
     if (_inheritTimeScale != 1.0f) 
     {
@@ -205,7 +208,7 @@ void Animation::reset()
 {
     for (const auto animationState : _animationStates)
     {
-        animationState->returnToPool();
+        _armature->_dragonBones->bufferObject(animationState); // Blazium: pending events may refer to it.
     }
 
     _animationDirty = false;

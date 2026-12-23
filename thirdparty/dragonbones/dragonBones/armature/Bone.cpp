@@ -360,10 +360,9 @@ void Bone::updateByConstraint()
     {
         _localDirty = false;
 
-        if (_transformDirty || (_parent != nullptr && _parent->_childrenTransformDirty)) 
-        {
-            _updateGlobalTransformMatrix(true);
-        }
+        // Blazium: always start from the pose. The transform still has the
+        // constraint of the last update, which would be applied on top.
+        _updateGlobalTransformMatrix(true);
 
         _transformDirty = true;
     }

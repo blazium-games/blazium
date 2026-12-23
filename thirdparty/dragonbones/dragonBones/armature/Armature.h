@@ -122,7 +122,8 @@ public:
         _animation(nullptr),
         _proxy(nullptr),
         _clock(nullptr),
-        _replaceTextureAtlasData(nullptr)
+        _replaceTextureAtlasData(nullptr),
+        _dragonBones(nullptr) // Blazium: read by _onClear().
     {
         _onClear();
     }
@@ -141,7 +142,7 @@ public:
     /**
      * @internal
      */
-    void _sortZOrder(const int16_t* slotIndices, unsigned offset);
+    void _sortZOrder(const int16_t* slotIndices, unsigned offset, unsigned count = 0);
     /**
      * @internal
      */

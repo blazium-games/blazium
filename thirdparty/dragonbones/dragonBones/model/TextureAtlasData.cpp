@@ -49,6 +49,7 @@ void TextureAtlasData::addTexture(TextureData* value)
     if (textures.find(value->name) != textures.cend()) 
     {
         DRAGONBONES_ASSERT(false, "Same texture: " + value->name);
+        value->returnToPool(); // Blazium.
         return;
     }
 

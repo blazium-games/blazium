@@ -18,6 +18,11 @@ bool Armature::_onSortSlots(Slot* a, Slot* b)
 
 void Armature::_onClear()
 {
+    if (_dragonBones != nullptr) // Blazium.
+    {
+        _dragonBones->cancelEvents(this);
+    }
+
     if (_clock != nullptr) // Remove clock before slots clear.
     {
         _clock->remove(this);
@@ -83,17 +88,18 @@ void Armature::_onClear()
     _parent = nullptr;
 }
 
-void Armature::_sortZOrder(const int16_t* slotIndices, unsigned offset)
+void Armature::_sortZOrder(const int16_t* slotIndices, unsigned offset, unsigned count)
 {
     const auto& slotDatas = _armatureData->sortedSlots;
     const auto isOriginal = slotIndices == nullptr;
 
     if (_zOrderDirty || !isOriginal) 
     {
-        for (std::size_t i = 0, l = slotDatas.size(); i < l; ++i) 
+        // Blazium: an animation of another armature may have fewer slots.
+        for (std::size_t i = 0, l = isOriginal ? slotDatas.size() : std::min(slotDatas.size(), (std::size_t)count); i < l; ++i) 
         {
             const auto slotIndex = isOriginal ? i : (std::size_t)slotIndices[offset + i];
-            if (slotIndex < 0 || slotIndex >= l)
+            if (slotIndex < 0 || slotIndex >= slotDatas.size())
             {
                 continue;
             }

@@ -45,6 +45,7 @@ private:
     const uint16_t* _timelineArray;
 
     TimelineData* _parseBinaryTimeline(TimelineType type, unsigned offset, TimelineData* timelineData = nullptr);
+    bool _isWeightValid(unsigned offset, unsigned vertexCount) const; // Blazium.
     void _parseVertices(const rapidjson::Value& rawData, VerticesData& vertices);
 
 protected:

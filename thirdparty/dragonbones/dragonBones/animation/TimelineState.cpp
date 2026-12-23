@@ -37,7 +37,7 @@ void ActionTimelineState::_onCrossFrame(unsigned frameIndex) const
             {
                 const auto eventObject = BaseObject::borrowObject<EventObject>();
                 // eventObject->time = _frameArray[frameOffset] * _frameRateR; // Precision problem
-                eventObject->time = _frameArray[frameOffset] / _frameRate;
+                eventObject->time = _frameArray[frameOffset] / (float)_frameRate; // Blazium: not an integer division.
                 eventObject->animationState = _animationState;
                 EventObject::actionDataToInstance(action, eventObject, _armature);
                 _armature->_bufferAction(eventObject, true);
@@ -49,7 +49,7 @@ void ActionTimelineState::_onCrossFrame(unsigned frameIndex) const
                 {
                     const auto eventObject = BaseObject::borrowObject<EventObject>();
                     // eventObject->time = _frameArray[frameOffset] * _frameRateR; // Precision problem
-                    eventObject->time = _frameArray[frameOffset] / _frameRate;
+                    eventObject->time = _frameArray[frameOffset] / (float)_frameRate; // Blazium: not an integer division.
                     eventObject->animationState = _animationState;
                     EventObject::actionDataToInstance(action, eventObject, _armature);
                     _armature->_dragonBones->bufferEvent(eventObject);
@@ -94,7 +94,7 @@ void ActionTimelineState::update(float passedTime)
             }
         }
 
-        const auto isReverse = _animationState->timeScale < 0.0f;
+        const auto isReverse = _animationState->timeScale * _armature->getAnimation()->getInheritTimeScale() < 0.0f; // Blazium: the time scales of the animation and of parent armatures count too.
         EventObject* loopCompleteEvent = nullptr;
         EventObject* completeEvent = nullptr;
 
@@ -305,7 +305,7 @@ void ZOrderTimelineState::_onArriveAtFrame()
         const auto count = _frameArray[_frameOffset + 1];
         if (count > 0) 
         {
-            _armature->_sortZOrder(_frameArray, _frameOffset + 2);
+            _armature->_sortZOrder(_frameArray, _frameOffset + 2, count);
         }
         else {
             _armature->_sortZOrder(nullptr, 0);
@@ -667,10 +667,10 @@ void SlotColorTimelineState::_onArriveAtFrame()
     {
         const auto color = slot->_slotData->color;
 
-        _current[0] = color->alphaMultiplier * 100.0f;
-        _current[1] = color->redMultiplier * 100.0f;
-        _current[2] = color->greenMultiplier * 100.0f;
-        _current[3] = color->blueMultiplier * 100.0f;
+        _current[0] = std::lround(color->alphaMultiplier * 100.0f); // Blazium: not truncated.
+        _current[1] = std::lround(color->redMultiplier * 100.0f);
+        _current[2] = std::lround(color->greenMultiplier * 100.0f);
+        _current[3] = std::lround(color->blueMultiplier * 100.0f);
         _current[4] = color->alphaOffset;
         _current[5] = color->redOffset;
         _current[6] = color->greenOffset;
@@ -858,7 +858,13 @@ void DeformTimelineState::init(Armature* armature, AnimationState* animationStat
         _deformCount = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformCount];
         _valueCount = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformValueCount];
         _valueOffset = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformValueOffset];
-        _frameFloatOffset = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformFloatOffset] + _animationData->frameFloatOffset;
+        int frameFloatOffset = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformFloatOffset];
+        if (frameFloatOffset < 0)
+        {
+            frameFloatOffset += 65536; // Blazium: as for the vertex offset.
+        }
+
+        _frameFloatOffset = frameFloatOffset + _animationData->frameFloatOffset;
     }
     else 
     {
@@ -887,7 +893,7 @@ void DeformTimelineState::update(float passedTime)
     {
         return;
     }
-    else if (_timelineData != nullptr && _dragonBonesData != deformVertices->verticesData->data) 
+    else if (_timelineData != nullptr && (_dragonBonesData != deformVertices->verticesData->data || deformVertices->vertices.size() < _deformCount)) // Blazium: the size.
     {
         return;
     }

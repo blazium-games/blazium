@@ -76,7 +76,7 @@ GODOT_MSVC_WARNING_POP
 GODOT_CLANG_WARNING_POP
 GODOT_GCC_WARNING_POP
 
-class CanvasItemMaterial;
+class Material;
 class DragonBonesArmatureRef;
 
 namespace dragonBones {
@@ -99,6 +99,7 @@ public:
 	void set_material(RID p_material);
 	void set_texture_filter(RSE::CanvasItemTextureFilter p_filter);
 	void set_texture_repeat(RSE::CanvasItemTextureRepeat p_repeat);
+	void set_interpolated(bool p_interpolated);
 	void set_transform(const Transform2D &p_xform);
 };
 
@@ -167,9 +168,15 @@ public:
 	ObjectID ref_id;
 	// Built by the script factory without a node; disposed with its last handle.
 	bool orphan = false;
+	// Waiting to return to its pool.
+	bool disposed = false;
+	// The slot whose display list holds this armature. Unlike
+	// Armature::getParent(), also set while the slot shows another display.
+	Slot *holder = nullptr;
 	// Canvas item settings of the node, applied to every slot.
 	RSE::CanvasItemTextureFilter texture_filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
 	RSE::CanvasItemTextureRepeat texture_repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
+	bool interpolated = true;
 	// Listeners added from scripts (addEventListener / add_event_listener).
 	HashMap<String, LocalVector<Callable>> script_listeners;
 
@@ -192,8 +199,16 @@ public:
 	void use_data(const std::string &p_name);
 	// The same for this armature and every armature in its slots.
 	void use_data_recursive(const std::string &p_name);
-	// Sets the texture filter and repeat of this armature and its children.
-	void apply_texture_settings(RSE::CanvasItemTextureFilter p_filter, RSE::CanvasItemTextureRepeat p_repeat);
+	// Applies the canvas item settings to this armature and its children.
+	void apply_canvas_settings();
+	void inherit_canvas_settings(const BlzArmatureProxy *p_parent);
+
+	// Disposes the armature (once) and empties its script handle.
+	void dispose_armature();
+	// Whether this armature or one that contains it was disposed.
+	bool is_disposed() const;
+	// Whether a slot of p_armature, at any depth, holds this armature.
+	bool is_inside(const Armature *p_armature) const;
 
 	bool has_ref() const;
 	// Returns (creating if needed) the scripting handle of this armature.
@@ -207,6 +222,9 @@ class BlzSlot : public Slot {
 	BlzNode *render_display = nullptr;
 
 public:
+	// Guards against display lists of an absurd size.
+	static constexpr int MAX_DISPLAYS = 65536;
+
 	void _updateVisible() override;
 	void _updateBlendMode() override;
 	void _updateColor() override;
@@ -217,6 +235,9 @@ public:
 	// Like Slot::setChildArmature(), but an armature that scripts still have a
 	// handle to is detached instead of disposed, so it can be shown again.
 	void replace_child_armature(Armature *p_armature);
+	// Brings globalTransformMatrix up to date for slots that the runtime skips
+	// because they show nothing or a skinned mesh.
+	void update_hidden_transform();
 
 protected:
 	void _onClear() override;
@@ -238,7 +259,7 @@ class BlzFactory : public BaseFactory, public IEventDispatcher {
 	DragonBones *dragon_bones_instance = nullptr;
 	bool flush_queued = false;
 	std::set<std::string> pending_data_removal;
-	// How many armatures (and other data sets) point into each data set.
+	// How many armatures point into each data set.
 	std::map<std::string, int> data_users;
 	// Atlases that a data set's displays point into, besides its own.
 	std::map<std::string, std::set<std::string>> data_atlases;
@@ -274,12 +295,17 @@ public:
 	DragonBonesData *parse_skeleton(const char *p_data, const std::string &p_name, float p_scale);
 	TextureAtlasData *parse_atlas(const char *p_json, Texture2D *p_texture, const std::string &p_name, float p_scale);
 
-	static Ref<CanvasItemMaterial> get_blend_material(BlendMode p_mode);
+	// Like BaseFactory::replaceAnimation(), but finds the data of nested
+	// armatures by the name it is registered under.
+	void replace_animation(Armature *p_armature, ArmatureData *p_data, bool p_replace_all);
+
+	static Ref<Material> get_blend_material(BlendMode p_mode);
 	static void free_blend_materials();
 
 protected:
 	TextureAtlasData *_buildTextureAtlasData(TextureAtlasData *p_data, void *p_texture) const override;
 	Armature *_buildArmature(const BuildArmaturePackage &p_package) const override;
+	Armature *_buildChildArmature(const BuildArmaturePackage *p_package, Slot *p_slot, DisplayData *p_display) const override;
 	Slot *_buildSlot(const BuildArmaturePackage &p_package, const SlotData *p_slot_data, Armature *p_armature) const override;
 };
 

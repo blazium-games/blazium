@@ -10,8 +10,19 @@ TimelineData* BinaryDataParser::_parseBinaryTimeline(TimelineType type, unsigned
 
     _timeline = timeline;
 
-    const auto keyFrameCount = (unsigned)_timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount];
-    if (keyFrameCount == 1) 
+    // Blazium: the data may be damaged. What is skipped here is reported once
+    // everything is parsed, by the check of the whole data.
+    const auto frameArraySize = _data->arraySizes[4];
+    const auto timelineArraySize = _data->arraySizes[5];
+    const auto framesOffset = (std::size_t)offset + (unsigned)BinaryOffset::TimelineFrameOffset;
+    const auto keyFrameCount = framesOffset <= timelineArraySize ? (unsigned)_timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount] : 0;
+    auto isValid = keyFrameCount > 0 && framesOffset + keyFrameCount <= timelineArraySize;
+    for (std::size_t i = 0; isValid && i < keyFrameCount; ++i)
+    {
+        isValid = (std::size_t)_animation->frameOffset + _timelineArray[framesOffset + i] < frameArraySize;
+    }
+
+    if (keyFrameCount == 1 || !isValid) 
     {
         timeline->frameIndicesOffset = -1;
     }
@@ -55,15 +66,65 @@ TimelineData* BinaryDataParser::_parseBinaryTimeline(TimelineType type, unsigned
     return timeline;
 }
 
+bool BinaryDataParser::_isWeightValid(unsigned offset, unsigned vertexCount) const
+{
+    const auto intArraySize = _data->arraySizes[0];
+    auto end = (std::size_t)offset + (unsigned)BinaryOffset::WeigthBoneIndices;
+    if (end > intArraySize)
+    {
+        return false;
+    }
+
+    const auto boneCount = _intArray[offset + (unsigned)BinaryOffset::WeigthBoneCount];
+    if (boneCount < 0 || end + boneCount > intArraySize)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < boneCount; ++i)
+    {
+        const auto boneIndex = _intArray[end + i];
+        if (boneIndex < 0 || (std::size_t)boneIndex >= _rawBones.size())
+        {
+            return false;
+        }
+    }
+
+    end += boneCount;
+    for (unsigned i = 0; i < vertexCount; ++i)
+    {
+        if (end >= intArraySize || _intArray[end] < 0)
+        {
+            return false;
+        }
+
+        end += 1 + _intArray[end];
+    }
+
+    return end <= intArraySize;
+}
+
 void BinaryDataParser::_parseVertices(const rapidjson::Value& rawData, VerticesData& vertices)
 {
-    vertices.offset = rawData[OFFSET].GetUint();
+    // Blazium: the data may be damaged.
+    const auto offset = rawData[OFFSET].GetUint();
+    const auto intArraySize = _data->arraySizes[0];
+    vertices.offset = VerticesData::INVALID_OFFSET;
+    if ((std::size_t)offset + (unsigned)BinaryOffset::MeshVertexIndices > intArraySize)
+    {
+        return;
+    }
 
-    const auto weightOffset = _intArray[vertices.offset + (unsigned)BinaryOffset::MeshWeightOffset];
+    const auto weightOffset = _intArray[offset + (unsigned)BinaryOffset::MeshWeightOffset];
     if (weightOffset >= 0)
     {
+        const auto vertexCount = _intArray[offset + (unsigned)BinaryOffset::MeshVertexCount];
+        if (vertexCount < 0 || !_isWeightValid(weightOffset, vertexCount))
+        {
+            return;
+        }
+
         const auto weight = BaseObject::borrowObject<WeightData>();
-        const auto vertexCount = _intArray[vertices.offset + (unsigned)BinaryOffset::MeshVertexCount];
         const auto boneCount = (unsigned)_intArray[weightOffset + (unsigned)BinaryOffset::WeigthBoneCount];
         weight->offset = weightOffset;
 
@@ -85,6 +146,8 @@ void BinaryDataParser::_parseVertices(const rapidjson::Value& rawData, VerticesD
         weight->count = weightCount;
         vertices.weight = weight;
     }
+
+    vertices.offset = offset;
 }
 
 void BinaryDataParser::_parseMesh(const rapidjson::Value& rawData, MeshDisplayData& mesh)
@@ -206,6 +269,13 @@ void BinaryDataParser::_parseArray(const rapidjson::Value& rawData)
     _data->frameFloatArray = _frameFloatArray = (float*)(_binary + _binaryOffset + offsets[6].GetUint());
     _data->frameArray = _frameArray = (int16_t*)(_binary + _binaryOffset + offsets[8].GetUint());
     _data->timelineArray = _timelineArray = (uint16_t*)(_binary + _binaryOffset + offsets[10].GetUint());
+
+    // Blazium: the lengths are in bytes.
+    const std::size_t elementSizes[] = { 2, 4, 2, 4, 2, 2 };
+    for (std::size_t i = 0; i < 6; ++i)
+    {
+        _data->arraySizes[i] = offsets[i * 2 + 1].GetUint() / elementSizes[i];
+    }
 }
 
 DragonBonesData* BinaryDataParser::parseDragonBonesData(const char* rawData, float scale)

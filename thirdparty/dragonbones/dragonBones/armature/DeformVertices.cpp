@@ -43,10 +43,7 @@ void DeformVertices::init(const VerticesData* verticesDataValue, Armature* armat
             for (std::size_t i = 0, l = verticesData->weight->bones.size(); i < l; ++i)
             {
                 const auto bone = armature->getBone(verticesData->weight->bones[i]->name);
-                if (bone != nullptr)
-                {
-                    bones.push_back(bone);
-                }
+                bones.push_back(bone); // Blazium: null too, the weights refer to their positions.
             }
         }
     }

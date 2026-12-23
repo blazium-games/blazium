@@ -145,6 +145,31 @@ unsigned JSONDataParser::_parseCacheActionFrame(ActionFrame& frame)
     return frameOffset;
 }
 
+static MeshDisplayData* _findShareMesh(const SkinData* skin, const std::string& meshName)
+{
+    if (skin == nullptr)
+    {
+        return nullptr;
+    }
+
+    for (const auto& pair : skin->displays)
+    {
+        for (const auto display : pair.second)
+        {
+            if (display != nullptr && display->type == DisplayType::Mesh && display->name == meshName)
+            {
+                const auto mesh = static_cast<MeshDisplayData*>(display);
+                if (mesh->vertices.offset != VerticesData::INVALID_OFFSET)
+                {
+                    return mesh;
+                }
+            }
+        }
+    }
+
+    return nullptr;
+}
+
 ArmatureData* JSONDataParser::_parseArmature(const rapidjson::Value& rawData, float scale)
 {
     const auto armature = BaseObject::borrowObject<ArmatureData>();
@@ -278,12 +303,17 @@ ArmatureData* JSONDataParser::_parseArmature(const rapidjson::Value& rawData, fl
             skinName = DEFAULT_NAME;
         }
 
-        const auto shareMesh = armature->getMesh(skinName, "", shareName); // TODO slot;
+        // Blazium: the slot isn't known, so search in all of them.
+        const auto mesh = _cacheMeshes[i];
+        auto shareMesh = _findShareMesh(armature->getSkin(skinName), shareName);
+        if (shareMesh == nullptr) {
+            shareMesh = _findShareMesh(mesh->parent, shareName);
+        }
+
         if (shareMesh == nullptr) {
             continue; // Error.
         }
 
-        const auto mesh = _cacheMeshes[i];
         mesh->vertices.shareFrom(shareMesh->vertices);
     }
 
@@ -553,6 +583,7 @@ DisplayData* JSONDataParser::_parseDisplay(const rapidjson::Value& rawData)
             {
                 _cacheRawMeshes.push_back(&rawData);
                 _cacheMeshes.push_back(meshDisplay);
+                meshDisplay->vertices.offset = VerticesData::INVALID_OFFSET; // Blazium: until it is linked.
             }
             else
             {
@@ -612,7 +643,7 @@ void JSONDataParser::_parseMesh(const rapidjson::Value& rawData, MeshDisplayData
     const auto vertexOffset = _floatArray.size();
     const auto uvOffset = vertexOffset + vertexCount * 2;
     const auto meshOffset = _intArray.size();
-    const auto meshName = _skin->name + "_" + _slot->name + "_" + mesh.name;  // Cache pose data.
+    const auto meshName = std::to_string(meshOffset); // Cache pose data. Blazium: by offset, which meshes that share it have too.
 
     mesh.vertices.offset = meshOffset;
     _intArray.resize(_intArray.size() + 1 + 1 + 1 + 1 + triangleCount * 3);
@@ -763,9 +794,10 @@ PolygonBoundingBoxData* JSONDataParser::_parsePolygonBoundingBox(const rapidjson
         const auto& rawVertices = rawData[VERTICES];
         auto& vertices = polygonBoundingBox->vertices;
 
-        polygonBoundingBox->vertices.resize(rawVertices.Size());
+        const std::size_t vertexValueCount = rawVertices.Size() / 2 * 2; // Blazium: in pairs.
+        polygonBoundingBox->vertices.resize(vertexValueCount);
 
-        for (std::size_t i = 0, l = rawVertices.Size(); i < l; i += 2)
+        for (std::size_t i = 0, l = vertexValueCount; i < l; i += 2)
         {
             const auto x = rawVertices[i].GetDouble();
             const auto y = rawVertices[i + 1].GetDouble();
@@ -893,7 +925,7 @@ AnimationData* JSONDataParser::_parseAnimation(const rapidjson::Value& rawData)
 
             _slot = _armature->getSlot(slotName);
             _mesh = _armature->getMesh(skinName, slotName, displayName);
-            if (_slot == nullptr || _mesh == nullptr)
+            if (_slot == nullptr || _mesh == nullptr || _mesh->vertices.offset == VerticesData::INVALID_OFFSET) // Blazium.
             {
                 continue;
             }
@@ -966,6 +998,7 @@ AnimationData* JSONDataParser::_parseAnimation(const rapidjson::Value& rawData)
             auto& frameIndices = _data->frameIndices;
             timeline->frameIndicesOffset = frameIndices.size();
             frameIndices.resize(frameIndices.size() + totalFrameCount);
+            std::size_t reachedCount = 0;
 
             for (
                 std::size_t i = 0, iK = 0, frameStart = 0, frameCount = 0;
@@ -990,7 +1023,11 @@ AnimationData* JSONDataParser::_parseAnimation(const rapidjson::Value& rawData)
                 }
 
                 frameIndices[timeline->frameIndicesOffset + i] = iK - 1;
+                reachedCount = iK;
             }
+
+            // Blazium: frames that start after the end aren't parsed.
+            _timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount] = reachedCount;
         }
 
         _timeline = nullptr;
@@ -1055,6 +1092,7 @@ TimelineData* JSONDataParser::_parseTimeline(
         frameIndicesOffset = frameIndices.size();
         frameIndices.resize(frameIndicesOffset + totalFrameCount);
         timeline->frameIndicesOffset = frameIndicesOffset;
+        std::size_t reachedCount = 0;
 
         for (
             std::size_t i = 0, iK = 0, frameStart = 0, frameCount = 0;
@@ -1067,7 +1105,7 @@ TimelineData* JSONDataParser::_parseTimeline(
                 const auto&  rawFrame = rawFrames[iK];
                 frameStart = i;
                 frameCount = _getNumber(rawFrame, DURATION, (unsigned)1);
-                if (iK == keyFrameCount - 1) 
+                if (iK == keyFrameCount - 1 || frameCount > _animation->frameCount - frameStart) // Blazium: not past the end.
                 {
                     frameCount = _animation->frameCount - frameStart;
                 }
@@ -1077,7 +1115,11 @@ TimelineData* JSONDataParser::_parseTimeline(
             }
 
             frameIndices[frameIndicesOffset + i] = iK - 1;
+            reachedCount = iK;
         }
+
+        // Blazium: frames that start after the end aren't parsed.
+        _timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount] = reachedCount;
     }
 
     _timeline = nullptr;
@@ -1226,7 +1268,7 @@ unsigned JSONDataParser::_parseTweenFrame(const rapidjson::Value& rawData, unsig
 
     if (frameCount > 0) 
     {
-        if (rawData.HasMember(CURVE))
+        if (rawData.HasMember(CURVE) && rawData[CURVE].Size() >= 4) // Blazium: not empty.
         {
             const auto sampleCount = frameCount + 1;
             _helpArray.resize(sampleCount);
@@ -1303,6 +1345,32 @@ unsigned JSONDataParser::_parseActionFrame(const ActionFrame& frame, unsigned fr
     return frameOffset;
 }
 
+// Blazium: slots must be in order and stay in range.
+static bool _isZOrderValid(const rapidjson::Value& rawZOrder, std::size_t slotCount)
+{
+    if (rawZOrder.Size() % 2 != 0)
+    {
+        return false;
+    }
+
+    std::vector<bool> used(slotCount, false);
+    std::int64_t previous = -1;
+    for (unsigned i = 0; i < rawZOrder.Size(); i += 2)
+    {
+        const std::int64_t slotIndex = rawZOrder[i].GetInt();
+        const std::int64_t index = slotIndex + rawZOrder[i + 1].GetInt();
+        if (slotIndex <= previous || slotIndex >= (std::int64_t)slotCount || index < 0 || index >= (std::int64_t)slotCount || used[index])
+        {
+            return false;
+        }
+
+        used[index] = true;
+        previous = slotIndex;
+    }
+
+    return true;
+}
+
 unsigned JSONDataParser::_parseZOrderFrame(const rapidjson::Value& rawData, unsigned frameStart, unsigned frameCount)
 {
     const auto frameOffset = _parseFrame(rawData, frameStart, frameCount);
@@ -1310,7 +1378,7 @@ unsigned JSONDataParser::_parseZOrderFrame(const rapidjson::Value& rawData, unsi
     if (rawData.HasMember(Z_ORDER))
     {
         const auto& rawZOrder = rawData[Z_ORDER];
-        if (!rawZOrder.Empty()) 
+        if (!rawZOrder.Empty() && _isZOrderValid(rawZOrder, _armature->sortedSlots.size())) // Blazium.
         {
             const auto slotCount = _armature->sortedSlots.size();
             std::vector<int> unchanged;
@@ -1515,10 +1583,10 @@ unsigned JSONDataParser::_parseSlotColorFrame(const rapidjson::Value& rawData, u
             _parseColorTransform(rawColor, _helpColorTransform);
             colorOffset = _intArray.size();
             _intArray.resize(_intArray.size() + 8);
-            _intArray[colorOffset++] = _helpColorTransform.alphaMultiplier * 100;
-            _intArray[colorOffset++] = _helpColorTransform.redMultiplier * 100;
-            _intArray[colorOffset++] = _helpColorTransform.greenMultiplier * 100;
-            _intArray[colorOffset++] = _helpColorTransform.blueMultiplier * 100;
+            _intArray[colorOffset++] = std::lround(_helpColorTransform.alphaMultiplier * 100); // Blazium: not truncated.
+            _intArray[colorOffset++] = std::lround(_helpColorTransform.redMultiplier * 100);
+            _intArray[colorOffset++] = std::lround(_helpColorTransform.greenMultiplier * 100);
+            _intArray[colorOffset++] = std::lround(_helpColorTransform.blueMultiplier * 100);
             _intArray[colorOffset++] = _helpColorTransform.alphaOffset;
             _intArray[colorOffset++] = _helpColorTransform.redOffset;
             _intArray[colorOffset++] = _helpColorTransform.greenOffset;
@@ -1559,7 +1627,7 @@ unsigned JSONDataParser::_parseSlotFFDFrame(const rapidjson::Value& rawData, uns
     const auto frameOffset = _parseTweenFrame(rawData, frameStart, frameCount);
     const auto offset = _getNumber(rawData, OFFSET, (unsigned)0);
     const auto vertexCount = (unsigned)_intArray[_mesh->vertices.offset + (unsigned)BinaryOffset::MeshVertexCount];
-    const auto meshName = _mesh->parent->name + "_" + _slot->name + "_" + _mesh->name;
+    const auto meshName = std::to_string(_mesh->vertices.offset); // Blazium.
     const auto weight = _mesh->vertices.weight;
 
     auto x = 0.0f;
@@ -1932,6 +2000,14 @@ DragonBonesData* JSONDataParser::_parseDragonBonesData(const rapidjson::Value& r
                 data->frameFloatArray = frameFloatArray;
                 data->frameArray = frameArray;
                 data->timelineArray = timelineArray;
+
+                // Blazium.
+                data->arraySizes[0] = _intArray.size();
+                data->arraySizes[1] = _floatArray.size();
+                data->arraySizes[2] = _frameIntArray.size();
+                data->arraySizes[3] = _frameFloatArray.size();
+                data->arraySizes[4] = _frameArray.size();
+                data->arraySizes[5] = _timelineArray.size();
             }
 
             _defaultColorOffset = -1;

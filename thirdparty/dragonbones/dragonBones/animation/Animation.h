@@ -443,6 +443,8 @@ public:
         return _animations;
     }
     void setAnimations(const std::map<std::string, AnimationData*>& value);
+    // Blazium: the time scale including those of the parent armatures.
+    float getInheritTimeScale() const;
     /**
      * - An AnimationConfig instance that can be used quickly.
      * @see dragonBones.AnimationConfig

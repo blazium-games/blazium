@@ -90,6 +90,7 @@ void ArmatureData::sortBones()
     const auto sortHelper = sortedBones; // Copy.
     unsigned index = 0;
     unsigned count = 0;
+    std::size_t skipped = 0; // Blazium: bones in a row that had to wait for another.
     sortedBones.clear();
     while (count < total)
     {
@@ -115,17 +116,22 @@ void ArmatureData::sortBones()
             }
         }
 
-        if(flag)
+        // Blazium: bones that wait for each other would loop forever. Ignore the
+        // constraints then, and parents too if that isn't enough.
+        if(flag && skipped <= total)
         {
+            skipped++;
             continue;
         }
 
-        if (bone->parent != nullptr && std::find(sortedBones.cbegin(), sortedBones.cend(), bone->parent) == sortedBones.cend())
+        if (bone->parent != nullptr && skipped <= total * 2 && std::find(sortedBones.cbegin(), sortedBones.cend(), bone->parent) == sortedBones.cend())
         {
+            skipped++;
             continue;
         }
 
         sortedBones.push_back(bone);
+        skipped = 0;
         count++;
     }
 }
@@ -198,6 +204,7 @@ void ArmatureData::addSlot(SlotData* value)
     if (slots.find(value->name) != slots.cend())
     {
         DRAGONBONES_ASSERT(false, "Same slot: " + value->name);
+        value->returnToPool(); // Blazium.
         return;
     }
 
@@ -210,6 +217,7 @@ void ArmatureData::addConstraint(ConstraintData * value)
     if (constraints.find(value->name) != constraints.cend())
     {
         DRAGONBONES_ASSERT(false, "Same constaint: " + value->name);
+        value->returnToPool(); // Blazium.
         return;
     }
 
@@ -238,6 +246,7 @@ void ArmatureData::addAnimation(AnimationData* value)
     if (animations.find(value->name) != animations.cend())
     {
         DRAGONBONES_ASSERT(false, "Same animation: " + value->name);
+        value->returnToPool(); // Blazium.
         return;
     }
 
@@ -269,7 +278,9 @@ MeshDisplayData* ArmatureData::getMesh(const std::string& skinName, const std::s
         return nullptr;
     }
 
-    return static_cast<MeshDisplayData*>(skin->getDisplay(slotName, meshName));
+    // Blazium: another kind of display can have that name.
+    const auto display = skin->getDisplay(slotName, meshName);
+    return display != nullptr && display->type == DisplayType::Mesh ? static_cast<MeshDisplayData*>(display) : nullptr;
 }
 
 void BoneData::_onClear()

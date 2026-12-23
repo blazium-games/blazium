@@ -215,6 +215,7 @@ void DragonBonesArmature::set_play_times(int p_times) {
 }
 
 void DragonBonesArmature::set_time_scale(float p_scale) {
+	ERR_FAIL_COND(!Math::is_finite(p_scale));
 	time_scale = p_scale;
 	if (armature) {
 		armature->getAnimation()->timeScale = time_scale;
@@ -225,7 +226,7 @@ void DragonBonesArmature::set_flip_x(bool p_flip) {
 	flip_x = p_flip;
 	if (armature) {
 		armature->setFlipX(flip_x);
-		armature->advanceTime(0);
+		_pose_changed();
 	}
 }
 
@@ -233,7 +234,7 @@ void DragonBonesArmature::set_flip_y(bool p_flip) {
 	flip_y = p_flip;
 	if (armature) {
 		armature->setFlipY(flip_y);
-		armature->advanceTime(0);
+		_pose_changed();
 	}
 }
 
@@ -283,7 +284,9 @@ void DragonBonesArmature::_build() {
 	}
 	const std::string data_name = resource->get_data_name_std();
 	const String name = armature_name.is_empty() ? resource->get_default_armature() : armature_name;
-	armature = factory->buildArmature(_std(name), data_name, _std(skin_name), data_name);
+	if (factory->getArmatureData(_std(name), data_name)) {
+		armature = factory->buildArmature(_std(name), data_name, _std(skin_name), data_name);
+	}
 	if (!armature) {
 		ERR_PRINT(vformat("DragonBones: no armature named '%s' in '%s'.", name, resource->get_skeleton_file()));
 		_update_process();
@@ -292,8 +295,12 @@ void DragonBonesArmature::_build() {
 	BlzArmatureProxy *proxy = _proxy(armature);
 	proxy->node_id = get_instance_id();
 	proxy->set_parent(get_canvas_item());
-	proxy->set_draw_index(0);
-	proxy->apply_texture_settings(RSE::CanvasItemTextureFilter(get_texture_filter_in_tree()), RSE::CanvasItemTextureRepeat(get_texture_repeat_in_tree()));
+	// Below the children of the node, whose draw indices start at 0.
+	proxy->set_draw_index(-1);
+	proxy->texture_filter = RSE::CanvasItemTextureFilter(get_texture_filter_in_tree());
+	proxy->texture_repeat = RSE::CanvasItemTextureRepeat(get_texture_repeat_in_tree());
+	proxy->interpolated = is_physics_interpolated();
+	proxy->apply_canvas_settings();
 
 	clock = new WorldClock();
 	armature->setClock(clock);
@@ -319,7 +326,15 @@ void DragonBonesArmature::_apply_animation() {
 	} else if (animation.is_empty()) {
 		anim->stop("");
 	}
+	_pose_changed();
+}
+
+void DragonBonesArmature::_pose_changed() {
 	armature->advanceTime(0);
+	BlzFactory::get_singleton()->queue_flush(); // It may have sent events.
+	if (debug_bones) {
+		_draw_debug();
+	}
 }
 
 void DragonBonesArmature::_free_armature() {
@@ -329,18 +344,11 @@ void DragonBonesArmature::_free_armature() {
 	BlzArmatureProxy *proxy = _proxy(armature);
 	proxy->node_id = ObjectID();
 	proxy->set_parent(RID());
-	if (DragonBonesArmatureRef *ref = Object::cast_to<DragonBonesArmatureRef>(ObjectDB::get_instance(proxy->ref_id))) {
-		ref->armature = nullptr;
-	}
-	proxy->ref_id = ObjectID();
 	armature->setClock(nullptr);
-	armature->dispose();
+	proxy->dispose_armature();
 	armature = nullptr;
 	delete clock;
 	clock = nullptr;
-	if (BlzFactory *factory = BlzFactory::get_singleton()) {
-		factory->queue_flush();
-	}
 	_draw_debug();
 }
 
@@ -351,6 +359,7 @@ void DragonBonesArmature::_update_process() {
 }
 
 void DragonBonesArmature::advance(float p_delta) {
+	ERR_FAIL_COND_MSG(!Math::is_finite(p_delta), "DragonBones: the time must be a finite number.");
 	get_runtime_armature();
 	if (!armature || !clock) {
 		return;
@@ -411,14 +420,24 @@ void DragonBonesArmature::_draw_debug() {
 void DragonBonesArmature::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) {
 	Node2D::_update_self_texture_filter(p_texture_filter);
 	if (BlzArmatureProxy *proxy = _proxy(armature)) {
-		proxy->apply_texture_settings(p_texture_filter, proxy->texture_repeat);
+		proxy->texture_filter = p_texture_filter;
+		proxy->apply_canvas_settings();
 	}
 }
 
 void DragonBonesArmature::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) {
 	Node2D::_update_self_texture_repeat(p_texture_repeat);
 	if (BlzArmatureProxy *proxy = _proxy(armature)) {
-		proxy->apply_texture_settings(proxy->texture_filter, p_texture_repeat);
+		proxy->texture_repeat = p_texture_repeat;
+		proxy->apply_canvas_settings();
+	}
+}
+
+void DragonBonesArmature::_physics_interpolated_changed() {
+	Node2D::_physics_interpolated_changed();
+	if (BlzArmatureProxy *proxy = _proxy(armature)) {
+		proxy->interpolated = is_physics_interpolated();
+		proxy->apply_canvas_settings();
 	}
 }
 
@@ -428,15 +447,15 @@ Ref<DragonBonesAnimationStateRef> DragonBonesArmature::play(const String &p_name
 	if (!get_runtime_armature()) {
 		return Ref<DragonBonesAnimationStateRef>();
 	}
+	AnimationState *state = dragonbones_play(armature->getAnimation(), p_name.is_empty() ? animation : p_name, p_play_times);
+	if (!state) {
+		return Ref<DragonBonesAnimationStateRef>();
+	}
 	if (!p_name.is_empty()) {
 		animation = p_name;
 	}
 	play_times = p_play_times;
-	AnimationState *state = armature->getAnimation()->play(_std(p_name.is_empty() ? animation : p_name), p_play_times);
-	armature->advanceTime(0);
-	if (!state) {
-		return Ref<DragonBonesAnimationStateRef>();
-	}
+	_pose_changed();
 	Ref<DragonBonesAnimationStateRef> ref;
 	ref.instantiate();
 	ref->setup(get_armature(), state);
@@ -448,8 +467,11 @@ Ref<DragonBonesAnimationStateRef> DragonBonesArmature::fade_in(const String &p_n
 	if (arm.is_null()) {
 		return Ref<DragonBonesAnimationStateRef>();
 	}
-	animation = p_name;
-	return arm->get_animation()->fade_in(p_name, p_fade_in_time, p_play_times, p_layer, p_group, p_fade_out_mode);
+	Ref<DragonBonesAnimationStateRef> state = arm->get_animation()->fade_in(p_name, p_fade_in_time, p_play_times, p_layer, p_group, p_fade_out_mode);
+	if (state.is_valid()) {
+		animation = p_name;
+	}
+	return state;
 }
 
 void DragonBonesArmature::stop(const String &p_name) {
@@ -517,7 +539,7 @@ void DragonBonesArmature::set_slot_display_index(const String &p_slot, int p_ind
 	if (get_runtime_armature()) {
 		if (Slot *slot = armature->getSlot(_std(p_slot))) {
 			slot->setDisplayIndex(p_index);
-			armature->advanceTime(0);
+			_pose_changed();
 		}
 	}
 }
@@ -561,7 +583,11 @@ bool DragonBonesArmature::has_event_listener(const String &p_type) {
 
 void DragonBonesArmature::_dispatch_event(const String &p_type, const Ref<DragonBonesEvent> &p_event) {
 	if (const LocalVector<Callable> *list = listeners.getptr(p_type)) {
+		const ObjectID id = get_instance_id();
 		dragonbones_call_listeners(*list, p_event);
+		if (!ObjectDB::get_instance(id)) {
+			return; // Freed by a listener.
+		}
 	}
 	static const char *map[][2] = {
 		{ "start", "animation_started" },

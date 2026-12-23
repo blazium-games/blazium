@@ -37,7 +37,7 @@
 			The first string value of a frame event's user data, or an empty string.
 		</member>
 		<member name="time" type="float" setter="" getter="get_time">
-			The time in seconds, in its animation, at which the event happened.
+			The time in seconds, in its animation, at which the event happened. Only set for frame and sound events.
 		</member>
 		<member name="type" type="String" setter="" getter="get_event_type">
 			The event type, for example [code]"start"[/code], [code]"loopComplete"[/code], [code]"complete"[/code], [code]"fadeIn"[/code], [code]"fadeOut"[/code], [code]"frameEvent"[/code] or [code]"soundEvent"[/code].

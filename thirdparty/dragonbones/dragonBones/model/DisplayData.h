@@ -34,6 +34,8 @@ DRAGONBONES_NAMESPACE_BEGIN
 class VerticesData
 {
 public:
+    static constexpr unsigned INVALID_OFFSET = 0xFFFFFFFF; // Blazium: the vertices are missing or damaged.
+
     bool isShared;
     bool inheritDeform;
     unsigned offset;

@@ -1,4 +1,6 @@
 #include "DragonBonesData.h"
+#include <algorithm>
+#include <iterator>
 #include "UserData.h"
 #include "ArmatureData.h"
 
@@ -37,6 +39,7 @@ void DragonBonesData::_onClear()
     frameFloatArray = nullptr;
     frameArray = nullptr;
     timelineArray = nullptr;
+    std::fill(std::begin(arraySizes), std::end(arraySizes), 0);
     userData = nullptr;
 }
 
@@ -45,6 +48,7 @@ void DragonBonesData::addArmature(ArmatureData* value)
     if (armatures.find(value->name) != armatures.end()) 
     {
         DRAGONBONES_ASSERT(false, "Same armature: " + value->name);
+        value->returnToPool(); // Blazium.
         return;
     }
 

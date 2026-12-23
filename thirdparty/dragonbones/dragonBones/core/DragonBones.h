@@ -34,10 +34,17 @@
 #include <sstream>
 #include <assert.h>
 // dragonBones assert
+// Blazium: these also fire for mistakes in the data or in scripts, so report
+// them instead of ending the program.
+void dragonBonesAssertFailed(const char* condition, const char* file, int line);
+#ifdef NDEBUG
+#define DRAGONBONES_ASSERT(cond, msg) do {} while (0)
+#else
 #define DRAGONBONES_ASSERT(cond, msg) \
 do { \
-    assert(cond); \
+    if (!(cond)) dragonBonesAssertFailed(#cond, __FILE__, __LINE__); \
 } while (0)
+#endif
 
 // namespace dragonBones {}
 #define DRAGONBONES_NAMESPACE_BEGIN namespace dragonBones {
@@ -474,6 +481,8 @@ public:
 
     void advanceTime(float passedTime);
     void bufferEvent(EventObject* value);
+    // Blazium: forgets the armature of its undispatched events.
+    void cancelEvents(const Armature* armature);
     void bufferObject(BaseObject* object);
     WorldClock* getClock();
     IEventDispatcher* getEventManager() const

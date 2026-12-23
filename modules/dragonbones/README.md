@@ -46,7 +46,7 @@ by hand.
   swapping, slot order (z-order) animation, tint and alpha, Add / Multiply /
   Subtract blend modes.
 - **Animation:** play, fade in and blend by layer and group, bone masks,
-  additive blending, play counts, time scale, seek by time, frame or progress,
+  play counts, time scale, seek by time, frame or progress,
   IK constraints.
 - **Events:** start, loop, complete, fade in/out, frame and sound events, as
   signals (`animation_started`, `animation_looped`, `animation_finished`,
@@ -78,6 +78,13 @@ Cocos Creator converter (`modules/cocos_importer`) relies on this.
 
 - Blend modes other than Normal, Add, Multiply and Subtract (and their close
   relatives Screen/Lighten, Darken, Difference) draw as Normal.
+- `additive_blending` has no effect: the DragonBones runtimes don't implement it.
+- 2D lights don't affect slots with the Multiply blend mode.
+- `self_modulate`, `material` and `light_mask` of the node don't reach the slots.
+- Main thread only. Scenes can be loaded and instantiated on a thread, but
+  armatures must be built, played and freed on the main thread.
+- A `DragonBonesResource` made by hand refers to its files by path, so an export
+  of selected scenes only includes them if they are also listed in the preset.
 - Animation cache modes don't exist: armatures always animate in real time.
 - Each armature is drawn as one canvas item per slot. Images that share an
   atlas batch into one draw call, but every mesh is a draw call of its own and
@@ -89,6 +96,8 @@ Cocos Creator converter (`modules/cocos_importer`) relies on this.
   armature proxy for Blazium. Each slot owns a canvas item (draw index = slot
   order, modulate = slot colour, material = blend mode): images are textured
   rectangles, meshes are triangle arrays.
+- `dragonbones_data_check.*`: checks every offset and index in the parsed data, as
+  the runtime follows them blindly. Damaged files are refused with an error.
 - `dragonbones_resource.*`: `DragonBonesResource` and its loader. Data is parsed
   once into the shared factory and released when the resource goes and no
   armature uses it anymore.

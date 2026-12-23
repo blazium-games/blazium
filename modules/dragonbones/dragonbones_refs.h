@@ -63,6 +63,9 @@ class DragonBonesEvent;
 // Calls event listeners with the event. Listeners ported from other runtimes
 // may declare more parameters than the event; those get nulls.
 void dragonbones_call_listeners(const LocalVector<Callable> &p_listeners, const Ref<DragonBonesEvent> &p_event);
+// Plays an animation (the last or default one if p_name is empty); null, with an
+// error, if there is none of that name.
+dragonBones::AnimationState *dragonbones_play(dragonBones::Animation *p_animation, const String &p_name, int p_play_times);
 class DragonBonesSlotRef;
 class DragonBonesBoneRef;
 
@@ -113,6 +116,7 @@ class DragonBonesAnimationRef : public RefCounted {
 	Ref<DragonBonesArmatureRef> owner;
 
 	dragonBones::Animation *_resolve() const;
+	dragonBones::Animation *_resolve_for(const String &p_name) const;
 	Ref<DragonBonesAnimationStateRef> _state(dragonBones::AnimationState *p_state) const;
 
 protected:
@@ -149,6 +153,9 @@ class DragonBonesAnimationStateRef : public RefCounted {
 	dragonBones::AnimationState *state = nullptr;
 	// States are pooled: this tells the state from a later one at its address.
 	unsigned generation = 0;
+	// The last events of a state are sent after it ended: theirs stays readable
+	// until the state is recycled.
+	bool of_event = false;
 
 	dragonBones::AnimationState *_resolve() const;
 
@@ -156,7 +163,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	void setup(const Ref<DragonBonesArmatureRef> &p_owner, dragonBones::AnimationState *p_state);
+	void setup(const Ref<DragonBonesArmatureRef> &p_owner, dragonBones::AnimationState *p_state, bool p_of_event = false);
 	bool is_valid() const { return _resolve() != nullptr; }
 
 	String get_name() const;

@@ -68,8 +68,8 @@ static Ref<DragonBonesResource> make_resource(const PackedByteArray &p_skeleton,
 	return res;
 }
 
-static PackedByteArray make_binary(const String &p_offsets, int p_data_size) {
-	const PackedByteArray header = to_bytes(vformat(R"({"version":"5.5","compatibleVersion":"5.5","name":"bin","frameRate":24,"offset":%s,"armature":[{"type":"Armature","frameRate":24,"name":"Main","bone":[{"name":"root"}]}]})", p_offsets));
+static PackedByteArray make_binary(const String &p_offsets, int p_data_size, const String &p_content = String()) {
+	const PackedByteArray header = to_bytes(vformat(R"({"version":"5.5","compatibleVersion":"5.5","name":"bin","frameRate":24,"offset":%s,"armature":[{"type":"Armature","frameRate":24,"name":"Main","bone":[{"name":"root"}]%s}]})", p_offsets, p_content));
 	PackedByteArray file = to_bytes("DBDT");
 	file.resize_initialized(12 + header.size() + p_data_size);
 	encode_uint32(header.size(), file.ptrw() + 8);
@@ -258,6 +258,96 @@ TEST_CASE("[SceneTree][DragonBones] Reject malformed files") {
 		CHECK((json.begins_with("{\"armature\": 1") || make_resource(to_bytes(skeleton_json), json)->get_armature_names().is_empty()));
 	}
 	ERR_PRINT_ON;
+	flush();
+}
+
+TEST_CASE("[SceneTree][DragonBones] Reject damaged binary data") {
+	const String offsets = "[0,24,24,4,28,4,32,4,36,4,40,24]";
+	const String mesh = R"(,"slot":[{"name":"s","parent":"root"}],"skin":[{"slot":[{"name":"s","display":[{"name":"m","type":"mesh","offset":%d}]}]}])";
+	const String animation = R"(,"animation":[{"name":"a","duration":4,"offset":[0,0,0],"action":%d}])";
+	auto load = [&](const String &p_content, int p_offset, const Vector<int> &p_values = {}) {
+		PackedByteArray file = make_binary(offsets, 64, vformat(p_content, p_offset));
+		for (int i = 0; i < p_values.size(); i++) {
+			encode_uint16(p_values[i], file.ptrw() + file.size() - 24 + i * 2); // The timelines.
+		}
+		return make_resource(file)->get_armature_names().size();
+	};
+	CHECK(load(mesh, 0) == 1);
+	CHECK(load(animation, 0, { 100, 0, 1, 0, 0, 0 }) == 1);
+	CHECK(load(animation, 0, { 100, 0, 2, 0, 0, 0, 0 }) == 1);
+
+	ERR_PRINT_OFF;
+	CHECK(load(mesh, 10) == 0);
+	CHECK(load(mesh, 2147483647) == 0);
+	CHECK(load(animation, 0) == 0); // Without keyframes.
+	CHECK(load(animation, 0, { 100, 0, 1, 0, 0, 1 }) == 0);
+	CHECK(load(animation, 0, { 100, 0, 8, 0, 0 }) == 0);
+	CHECK(load(animation, 12) == 0);
+	CHECK(load(animation, 2147483647) == 0);
+	CHECK(make_resource(to_bytes(String(skeleton_json).replace_first("\"duration\":24", "\"duration\":2147483648")))->get_armature_names().is_empty());
+	ERR_PRINT_ON;
+	flush();
+}
+
+TEST_CASE("[SceneTree][DragonBones] A child armature stays while its slot shows something else") {
+	Ref<DragonBonesResource> res = make_resource(to_bytes(skeleton_json));
+	DragonBonesFactory *factory = DragonBonesFactory::get_singleton();
+	Ref<DragonBonesArmatureRef> body = factory->build_armature("Main", res->get_data_name());
+	Ref<DragonBonesArmatureRef> sword = factory->build_armature("Weapon", res->get_data_name());
+	Ref<DragonBonesSlotRef> slot = body->get_slot("hand");
+	slot->set_child_armature(sword);
+	slot->set_display_index(-1);
+	body->advance_time(0.1);
+	sword->dispose_armature();
+	CHECK_MESSAGE(sword->is_valid(), "It is still in the slot.");
+	sword.unref();
+	flush();
+	slot->set_display_index(0);
+	body->advance_time(0.1);
+	CHECK(slot->get_child_armature().is_valid());
+	body.unref();
+	slot.unref();
+	flush();
+}
+
+TEST_CASE("[SceneTree][DragonBones] Change a bone mask during a fade") {
+	Ref<DragonBonesResource> res = make_resource(to_bytes(skeleton_json));
+	DragonBonesArmature *node = memnew(DragonBonesArmature);
+	node->set_resource(res);
+	node->set_armature_name("Weapon");
+	Ref<DragonBonesAnimationStateRef> state = node->fade_in("idle", 1.0);
+	node->advance(0.1);
+	state->add_bone_mask("nothing");
+	node->advance(0.1);
+	node->advance(1.0);
+	flush();
+	CHECK(state->is_fade_complete());
+	memdelete(node);
+	flush();
+}
+
+TEST_CASE("[SceneTree][DragonBones] Reject bad references") {
+	const String bad[][2] = {
+		{ R"("name":"hand","parent":"root")", R"("name":"hand","parent":"gone")" },
+		{ R"("bone":[{"name":"root"}],"slot":[{"name":"hand")", R"("bone":[{"name":"root","parent":"root"}],"slot":[{"name":"hand")" },
+		{ R"({"name":"img","type":"image"})", R"({"name":"Main","type":"armature"})" },
+	};
+	for (const auto &change : bad) {
+		const String json = String(skeleton_json).replace_first(change[0], change[1]);
+		REQUIRE(json != skeleton_json);
+		ERR_PRINT_OFF;
+		CHECK(make_resource(to_bytes(json))->get_armature_names().is_empty());
+		ERR_PRINT_ON;
+	}
+	// Numbers as Godot writes them.
+	Ref<DragonBonesResource> res = make_resource(to_bytes(String(skeleton_json).replace("24", "24.0").replace("12,", "12.0,")));
+	DragonBonesArmature *node = memnew(DragonBonesArmature);
+	node->set_resource(res);
+	node->set_armature_name("Main");
+	node->play("move");
+	node->advance(0.25);
+	CHECK(node->get_bone_transform("root").get_origin().x == doctest::Approx(5.0));
+	memdelete(node);
 	flush();
 }
 

@@ -68,18 +68,25 @@ void dragonbones_call_listeners(const LocalVector<Callable> &p_listeners, const 
 		if (!c.is_valid()) {
 			continue;
 		}
-		const int argc = MAX(1, c.get_argument_count());
-		Vector<Variant> args;
-		args.resize(argc);
-		args.write[0] = p_event;
+		// Listeners get the event; more arguments that they require are null.
+		int argc = 1;
+		LocalVector<Variant> args;
+		args.push_back(p_event);
 		LocalVector<const Variant *> argptrs;
-		argptrs.resize(argc);
-		for (int i = 0; i < argc; i++) {
-			argptrs[i] = &args[i];
-		}
+		argptrs.push_back(&args[0]);
 		Variant ret;
 		Callable::CallError ce;
 		c.callp(argptrs.ptr(), argc, ret, ce);
+		// One by one: the number expected isn't exact for callables with binds.
+		while (ce.error == Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS && argc < 16) {
+			argc++;
+			args.resize(argc);
+			argptrs.resize(argc);
+			for (int i = 0; i < argc; i++) {
+				argptrs[i] = &args[i];
+			}
+			c.callp(argptrs.ptr(), argc, ret, ce);
+		}
 		if (ce.error != Callable::CallError::CALL_OK) {
 			ERR_PRINT(vformat("DragonBones: error calling event listener %s: %s.", c, Variant::get_callable_error_text(c, argptrs.ptr(), argc, ce)));
 		}
@@ -93,7 +100,7 @@ Ref<DragonBonesArmatureRef> DragonBonesArmatureRef::from(Armature *p_armature) {
 		return Ref<DragonBonesArmatureRef>();
 	}
 	BlzArmatureProxy *proxy = static_cast<BlzArmatureProxy *>(static_cast<BlzNode *>(p_armature->getDisplay()));
-	return Ref<DragonBonesArmatureRef>(proxy->get_ref());
+	return proxy->disposed ? Ref<DragonBonesArmatureRef>() : proxy->get_ref();
 }
 
 BlzArmatureProxy *DragonBonesArmatureRef::get_proxy() const {
@@ -163,10 +170,13 @@ Array DragonBonesArmatureRef::get_bones() {
 
 Ref<DragonBonesSlotRef> DragonBonesArmatureRef::get_parent() {
 	Ref<DragonBonesSlotRef> ref;
-	if (armature && armature->getParent()) {
-		Ref<DragonBonesArmatureRef> owner = from(armature->getParent()->getArmature());
-		ref.instantiate();
-		ref->setup(owner, armature->getParent());
+	Slot *slot = armature ? get_proxy()->holder : nullptr;
+	if (slot) {
+		Ref<DragonBonesArmatureRef> owner = from(slot->getArmature());
+		if (owner.is_valid()) {
+			ref.instantiate();
+			ref->setup(owner, slot);
+		}
 	}
 	return ref;
 }
@@ -214,6 +224,7 @@ Node *DragonBonesArmatureRef::get_display() const {
 }
 
 void DragonBonesArmatureRef::advance_time(float p_time) {
+	ERR_FAIL_COND_MSG(!Math::is_finite(p_time), "DragonBones: the time must be a finite number.");
 	if (armature) {
 		armature->advanceTime(p_time);
 		BlzFactory::get_singleton()->queue_flush();
@@ -221,10 +232,9 @@ void DragonBonesArmatureRef::advance_time(float p_time) {
 }
 
 void DragonBonesArmatureRef::dispose_armature() {
-	if (armature && armature->getParent() == nullptr && !get_display()) {
-		armature->dispose();
-		armature = nullptr;
-		BlzFactory::get_singleton()->queue_flush();
+	BlzArmatureProxy *proxy = get_proxy();
+	if (proxy && !proxy->holder && !get_display()) {
+		proxy->dispose_armature(); // Also empties this handle.
 	}
 }
 
@@ -276,11 +286,8 @@ DragonBonesArmatureRef::~DragonBonesArmatureRef() {
 		BlzArmatureProxy *proxy = get_proxy();
 		if (proxy) {
 			proxy->ref_id = ObjectID();
-			if (proxy->orphan && armature->getParent() == nullptr && proxy->node_id.is_null()) {
-				armature->dispose();
-				if (BlzFactory *f = BlzFactory::get_singleton()) {
-					f->queue_flush();
-				}
+			if (proxy->orphan && !proxy->holder && proxy->node_id.is_null()) {
+				proxy->dispose_armature();
 			}
 		}
 	}
@@ -331,43 +338,75 @@ Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::_state(AnimationState
 	return ref;
 }
 
+AnimationState *dragonbones_play(Animation *p_animation, const String &p_name, int p_play_times) {
+	std::string name = _std(p_name);
+	if (name.empty()) {
+		// The last animation may be gone after replace_animation().
+		AnimationState *last = p_animation->getLastAnimationState();
+		if (last && !p_animation->hasAnimation(last->getName())) {
+			for (const std::string &n : p_animation->getAnimationNames()) {
+				if (p_animation->hasAnimation(n)) {
+					name = n;
+					break;
+				}
+			}
+			if (name.empty()) {
+				return nullptr;
+			}
+		}
+	} else {
+		ERR_FAIL_COND_V_MSG(!p_animation->hasAnimation(name), nullptr, vformat("DragonBones: no animation named '%s'.", p_name));
+	}
+	AnimationState *state = p_animation->play(name, p_play_times);
+	BlzFactory::get_singleton()->queue_flush();
+	return state;
+}
+
+// The animation to play p_name on, or null (with an error) if it has no such
+// animation. The runtime doesn't report that.
+Animation *DragonBonesAnimationRef::_resolve_for(const String &p_name) const {
+	Animation *a = _resolve();
+	ERR_FAIL_COND_V_MSG(a && !a->hasAnimation(_std(p_name)), nullptr, vformat("DragonBones: no animation named '%s'.", p_name));
+	return a;
+}
+
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::play(const String &p_name, int p_play_times) {
 	Animation *a = _resolve();
-	return a ? _state(a->play(_std(p_name), p_play_times)) : Ref<DragonBonesAnimationStateRef>();
+	return a ? _state(dragonbones_play(a, p_name, p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::fade_in(const String &p_name, float p_fade_in_time, int p_play_times, int p_layer, const String &p_group, int p_fade_out_mode) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->fadeIn(_std(p_name), p_fade_in_time, p_play_times, p_layer, _std(p_group), (AnimationFadeOutMode)CLAMP(p_fade_out_mode, 0, 5))) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_play_by_time(const String &p_name, float p_time, int p_play_times) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndPlayByTime(_std(p_name), p_time, p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_play_by_frame(const String &p_name, int p_frame, int p_play_times) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndPlayByFrame(_std(p_name), MAX(0, p_frame), p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_play_by_progress(const String &p_name, float p_progress, int p_play_times) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndPlayByProgress(_std(p_name), p_progress, p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_stop_by_time(const String &p_name, float p_time) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndStopByTime(_std(p_name), p_time)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_stop_by_frame(const String &p_name, int p_frame) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndStopByFrame(_std(p_name), MAX(0, p_frame))) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_stop_by_progress(const String &p_name, float p_progress) {
-	Animation *a = _resolve();
+	Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndStopByProgress(_std(p_name), p_progress)) : Ref<DragonBonesAnimationStateRef>();
 }
 
@@ -424,6 +463,7 @@ PackedStringArray DragonBonesAnimationRef::get_animation_names() const {
 }
 
 void DragonBonesAnimationRef::set_time_scale(float p_scale) {
+	ERR_FAIL_COND(!Math::is_finite(p_scale));
 	if (Animation *a = _resolve()) {
 		a->timeScale = p_scale;
 	}
@@ -465,9 +505,10 @@ void DragonBonesAnimationRef::_bind_methods() {
 
 // Animation state
 
-void DragonBonesAnimationStateRef::setup(const Ref<DragonBonesArmatureRef> &p_owner, AnimationState *p_state) {
+void DragonBonesAnimationStateRef::setup(const Ref<DragonBonesArmatureRef> &p_owner, AnimationState *p_state, bool p_of_event) {
 	owner = p_owner;
 	state = p_state;
+	of_event = p_of_event;
 	generation = p_state ? p_state->generation : 0;
 }
 
@@ -475,9 +516,16 @@ AnimationState *DragonBonesAnimationStateRef::_resolve() const {
 	if (!state || owner.is_null() || !owner->get_armature()) {
 		return nullptr;
 	}
+	// States are never deleted, only recycled (see BlzFactory).
+	if (state->generation != generation) {
+		return nullptr;
+	}
+	if (of_event) {
+		return state;
+	}
 	for (AnimationState *s : owner->get_armature()->getAnimation()->getStates()) {
 		if (s == state) {
-			return state->generation == generation ? state : nullptr;
+			return state;
 		}
 	}
 	return nullptr;
@@ -501,12 +549,14 @@ int DragonBonesAnimationStateRef::get_layer() const {
 	STATE_GET(0, (int)s->layer);
 }
 void DragonBonesAnimationStateRef::set_time_scale(float p_value) {
+	ERR_FAIL_COND(!Math::is_finite(p_value));
 	STATE_SET(s->timeScale = p_value);
 }
 float DragonBonesAnimationStateRef::get_time_scale() const {
 	STATE_GET(1.0f, s->timeScale);
 }
 void DragonBonesAnimationStateRef::set_weight(float p_value) {
+	ERR_FAIL_COND(!Math::is_finite(p_value));
 	STATE_SET(s->weight = p_value);
 }
 float DragonBonesAnimationStateRef::get_weight() const {
@@ -519,6 +569,7 @@ bool DragonBonesAnimationStateRef::get_reset_to_pose() const {
 	STATE_GET(false, s->resetToPose);
 }
 void DragonBonesAnimationStateRef::set_auto_fade_out_time(float p_value) {
+	ERR_FAIL_COND(!Math::is_finite(p_value));
 	STATE_SET(s->autoFadeOutTime = p_value);
 }
 float DragonBonesAnimationStateRef::get_auto_fade_out_time() const {
@@ -528,6 +579,7 @@ float DragonBonesAnimationStateRef::get_fade_total_time() const {
 	STATE_GET(0.0f, s->fadeTotalTime);
 }
 void DragonBonesAnimationStateRef::set_current_time(float p_value) {
+	ERR_FAIL_COND(!Math::is_finite(p_value));
 	STATE_SET(s->setCurrentTime(p_value));
 }
 float DragonBonesAnimationStateRef::get_current_time() const {
@@ -690,6 +742,9 @@ void *DragonBonesTransformRef::_transform() const {
 		case OFFSET:
 			return &object->offset;
 		case GLOBAL:
+			if (!is_bone) {
+				static_cast<BlzSlot *>(object)->update_hidden_transform();
+			}
 			object->updateGlobalTransform();
 			return &object->global;
 		case ORIGIN:
@@ -951,10 +1006,9 @@ void DragonBonesSlotRef::set_child_armature(const Ref<DragonBonesArmatureRef> &p
 	if (child) {
 		BlzArmatureProxy *proxy = p_armature->get_proxy();
 		ERR_FAIL_COND_MSG(proxy && proxy->node_id.is_valid(), "DragonBones: the armature of a DragonBonesArmature node can't become a child armature.");
-		ERR_FAIL_COND_MSG(child->getParent() != nullptr && child != s->getChildArmature(), "DragonBones: this armature is already the child of a slot.");
-		for (Armature *a = s->getArmature(); a; a = a->getParent() ? a->getParent()->getArmature() : nullptr) {
-			ERR_FAIL_COND_MSG(a == child, "DragonBones: an armature can't be put into one of its own slots.");
-		}
+		ERR_FAIL_COND_MSG(proxy->holder && child != s->getChildArmature(), "DragonBones: this armature is already the child of a slot.");
+		Armature *parent = s->getArmature();
+		ERR_FAIL_COND_MSG(parent == child || static_cast<BlzArmatureProxy *>(static_cast<BlzNode *>(parent->getDisplay()))->is_inside(child), "DragonBones: an armature can't be put into one of its own slots.");
 	}
 	// As in the TypeScript and C# runtimes (the C++ one disposes it), the
 	// previous child armature stays alive while a script has a handle to
@@ -979,6 +1033,7 @@ Ref<DragonBonesTransformRef> DragonBonesSlotRef::get_origin() const {
 
 Transform2D DragonBonesSlotRef::get_global_transform() const {
 	if (Slot *s = get_slot()) {
+		static_cast<BlzSlot *>(s)->update_hidden_transform();
 		const Matrix &m = s->globalTransformMatrix;
 		return Transform2D(m.a, m.b, m.c, m.d, m.tx, m.ty);
 	}
@@ -1044,7 +1099,7 @@ Ref<DragonBonesEvent> DragonBonesEvent::from(EventObject *p_event) {
 	}
 	if (p_event->animationState) {
 		ev->animation_state.instantiate();
-		ev->animation_state->setup(ev->armature, p_event->animationState);
+		ev->animation_state->setup(ev->armature, p_event->animationState, true);
 	}
 	if (p_event->data) {
 		if (!p_event->data->getInts().empty()) {
@@ -1154,6 +1209,8 @@ DragonBonesFactory::~DragonBonesFactory() {
 Ref<DragonBonesArmatureRef> DragonBonesFactory::build_armature(const String &p_armature_name, const String &p_dragon_bones_name, const String &p_skin_name, const String &p_atlas_name) {
 	BlzFactory *f = BlzFactory::get_singleton();
 	ERR_FAIL_NULL_V(f, Ref<DragonBonesArmatureRef>());
+	ERR_FAIL_COND_V_MSG(!p_atlas_name.is_empty() && !f->getTextureAtlasData(_std(p_atlas_name)), Ref<DragonBonesArmatureRef>(), vformat("DragonBones: no texture atlas named '%s' is loaded.", p_atlas_name));
+	ERR_FAIL_NULL_V_MSG(_armature_data(p_armature_name, p_dragon_bones_name), Ref<DragonBonesArmatureRef>(), vformat("DragonBones: no armature named '%s' is loaded.", p_armature_name));
 	Armature *armature = f->buildArmature(_std(p_armature_name), _std(p_dragon_bones_name), _std(p_skin_name), _std(p_atlas_name.is_empty() ? p_dragon_bones_name : p_atlas_name));
 	ERR_FAIL_NULL_V_MSG(armature, Ref<DragonBonesArmatureRef>(), vformat("DragonBones: no armature named '%s' is loaded.", p_armature_name));
 	BlzArmatureProxy *proxy = static_cast<BlzArmatureProxy *>(static_cast<BlzNode *>(armature->getDisplay()));
@@ -1183,6 +1240,7 @@ bool DragonBonesFactory::replace_slot_display(const String &p_dragon_bones_name,
 	BlzFactory *f = BlzFactory::get_singleton();
 	ERR_FAIL_NULL_V(f, false);
 	ERR_FAIL_COND_V(p_slot.is_null() || !p_slot->get_slot(), false);
+	ERR_FAIL_COND_V_MSG(p_display_index >= BlzSlot::MAX_DISPLAYS, false, "DragonBones: the display index is out of range.");
 	ArmatureData *ad = _armature_data(p_armature_name, p_dragon_bones_name);
 	if (!ad || !ad->defaultSkin) {
 		return false;
@@ -1220,7 +1278,8 @@ bool DragonBonesFactory::replace_animation(const Ref<DragonBonesArmatureRef> &p_
 	ArmatureData *ad = _armature_data(p_data->armature_name, p_data->dragon_bones_name);
 	ERR_FAIL_NULL_V(ad, false);
 	p_armature->get_proxy()->use_data_recursive(f->find_data_name(ad->parent));
-	return f->replaceAnimation(p_armature->get_armature(), ad, p_is_replace_all);
+	f->replace_animation(p_armature->get_armature(), ad, p_is_replace_all);
+	return true;
 }
 
 PackedStringArray DragonBonesFactory::get_dragon_bones_data_names() const {

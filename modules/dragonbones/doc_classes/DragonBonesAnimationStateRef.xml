@@ -36,7 +36,7 @@
 			<return type="bool" />
 			<param index="0" name="bone" type="String" />
 			<description>
-				Returns [code]true[/code] if the bone [param bone] is in this animation's mask.
+				Returns [code]true[/code] if the bone [param bone] is in this animation's mask, or if there is no mask.
 			</description>
 		</method>
 		<method name="fadeOut">
@@ -94,7 +94,7 @@
 		<method name="is_fade_complete" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if the animation has finished fading in or out.
+				Returns [code]true[/code] if the animation has finished fading in. A state that has faded out is removed, and its handle becomes invalid.
 			</description>
 		</method>
 		<method name="is_fade_in" qualifiers="const">
@@ -173,7 +173,7 @@
 			Same as [member additive_blending]; the name used by the DragonBones runtimes and Cocos Creator.
 		</member>
 		<member name="additive_blending" type="bool" setter="set_additive_blending" getter="get_additive_blending">
-			If [code]true[/code], the animation adds to the animations below it instead of blending with them by weight.
+			Kept for ported code. The DragonBones runtimes store this value but don't use it: animations always blend by layer and weight.
 		</member>
 		<member name="autoFadeOutTime" type="float" setter="set_auto_fade_out_time" getter="get_auto_fade_out_time">
 			Same as [member auto_fade_out_time]; the name used by the DragonBones runtimes and Cocos Creator.

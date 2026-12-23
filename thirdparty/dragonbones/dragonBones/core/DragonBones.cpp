@@ -34,25 +34,17 @@ DragonBones::~DragonBones()
     _clock = nullptr;
     _eventManager = nullptr;
 }
+// Blazium: events are dispatched before disposed objects return to their pools,
+// so that they don't refer to recycled objects.
 void DragonBones::advanceTime(float passedTime)
 {
-    if (!_objects.empty())
-    {
-        for (const auto object : _objects)
-        {
-            object->returnToPool();
-        }
-
-        _objects.clear();
-    }
-
     if (!_events.empty())
     {
         for (std::size_t i = 0; i < _events.size(); ++i)
         {
             const auto eventObject = _events[i];
             const auto armature = eventObject->armature;
-            if (armature->_armatureData != nullptr)
+            if (armature != nullptr && armature->_armatureData != nullptr)
             {
                 armature->getProxy()->dispatchDBEvent(eventObject->type, eventObject);
                 if (eventObject->type == EventObject::SOUND_EVENT)
@@ -67,7 +59,28 @@ void DragonBones::advanceTime(float passedTime)
         _events.clear();
     }
 
+    while (!_objects.empty()) // Returning an object can dispose others.
+    {
+        std::vector<BaseObject*> objects;
+        objects.swap(_objects);
+        for (const auto object : objects)
+        {
+            object->returnToPool();
+        }
+    }
+
     _clock->advanceTime(passedTime);
+}
+
+void DragonBones::cancelEvents(const Armature* armature)
+{
+    for (const auto eventObject : _events)
+    {
+        if (eventObject->armature == armature)
+        {
+            eventObject->armature = nullptr;
+        }
+    }
 }
 
 void DragonBones::bufferEvent(EventObject* value)

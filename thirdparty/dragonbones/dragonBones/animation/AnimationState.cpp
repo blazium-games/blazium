@@ -78,6 +78,19 @@ void AnimationState::_onClear()
     _zOrderTimeline = nullptr;
 }
 
+// Blazium: a removed timeline must not be returned again when the fade ends.
+template <typename T>
+static void _erasePoseTimeline(std::vector<T>& poseTimelines, const TimelineState* timeline)
+{
+    for (std::size_t i = poseTimelines.size(); i-- > 0;)
+    {
+        if (poseTimelines[i].first == timeline)
+        {
+            poseTimelines.erase(poseTimelines.begin() + i);
+        }
+    }
+}
+
 void AnimationState::_updateTimelines()
 {
     { // Update constraint timelines.
@@ -228,6 +241,7 @@ void AnimationState::_updateBoneAndSlotTimelines()
             for (const auto timeline : pair.second)
             {
                 _boneTimelines.erase(std::find(_boneTimelines.begin(), _boneTimelines.end(), timeline));
+                _erasePoseTimeline(_poseTimelines, timeline); // Blazium.
                 timeline->returnToPool();
             }
         }
@@ -353,6 +367,7 @@ void AnimationState::_updateBoneAndSlotTimelines()
             for (const auto timeline : pair.second)
             {
                 _slotTimelines.erase(std::find(_slotTimelines.begin(), _slotTimelines.end(), timeline));
+                _erasePoseTimeline(_poseTimelines, timeline); // Blazium.
                 timeline->returnToPool();
             }
         }

@@ -67,7 +67,7 @@
 			A transform added to the slot's display.
 		</member>
 		<member name="origin" type="DragonBonesTransformRef" setter="" getter="get_origin">
-			The slot's setup transform, from the armature data.
+			The slot's setup transform, from the armature data. It is shared by every armature built from that data: use [member offset] to move the slot of one armature.
 		</member>
 		<member name="parent" type="DragonBonesBoneRef" setter="" getter="get_parent">
 			The bone that the slot is attached to.

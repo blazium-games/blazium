@@ -136,6 +136,7 @@ public:
      * @internal
      */
     const uint16_t* timelineArray;
+    std::size_t arraySizes[6]; // Blazium: elements in each of the arrays above, in that order.
     /**
      * @private
      */

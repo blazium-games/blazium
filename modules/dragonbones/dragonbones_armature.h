@@ -81,9 +81,11 @@ private:
 	void _update_process();
 	void _draw_debug();
 	void _apply_animation();
+	void _pose_changed();
 
 protected:
 	void _notification(int p_what);
+	void _physics_interpolated_changed() override;
 	void _update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) override;
 	void _update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) override;
 	void _validate_property(PropertyInfo &p_property) const;

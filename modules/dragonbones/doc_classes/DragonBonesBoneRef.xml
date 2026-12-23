@@ -13,7 +13,7 @@
 			<return type="bool" />
 			<param index="0" name="bone" type="DragonBonesBoneRef" />
 			<description>
-				Returns [code]true[/code] if [param bone] is this bone or one of its descendants.
+				Returns [code]true[/code] if [param bone] is a descendant of this bone.
 			</description>
 		</method>
 		<method name="get_global_transform" qualifiers="const">
@@ -55,7 +55,7 @@
 			A transform added to the animated pose. Call [method invalidate_update] after changing it.
 		</member>
 		<member name="origin" type="DragonBonesTransformRef" setter="" getter="get_origin">
-			The bone's setup pose, from the armature data.
+			The bone's setup pose, from the armature data. It is shared by every armature built from that data: use [member offset] to move the bone of one armature.
 		</member>
 		<member name="parent" type="DragonBonesBoneRef" setter="" getter="get_parent">
 			The bone's parent, or [code]null[/code] for a root bone.
