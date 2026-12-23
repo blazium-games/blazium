@@ -68,9 +68,12 @@ void JustAMCPConfigUI::_bind_methods() {
 }
 
 void JustAMCPConfigUI::_update_config() {
-	text_edit_antigravity->set_text(JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_ANTIGRAVITY));
-	text_edit_cursor->set_text(JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_CURSOR));
-	text_edit_opencode->set_text(JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_OPENCODE));
+	for (int i = 0; i < tab_container->get_tab_count(); i++) {
+		TextEdit *view = Object::cast_to<TextEdit>(tab_container->get_tab_control(i));
+		ERR_CONTINUE(!view);
+		view->set_text(JustAMCPEditorPlugin::get_mcp_config_json(static_cast<JustAMCPEditorPlugin::MCPConfigClient>(i)));
+	}
+	_profile_changed(tab_container->get_current_tab());
 
 	int total_tools = JustAMCPToolSchemaCache::get_schemas(false, true, false, true).size();
 	int active_tools = JustAMCPToolSchemaCache::get_schemas(false, false, false, false).size();
@@ -95,14 +98,24 @@ void JustAMCPConfigUI::_update_config() {
 }
 
 void JustAMCPConfigUI::_copy_pressed() {
-	const int current_tab = tab_container->get_current_tab();
-	if (current_tab == 0) {
-		DisplayServer::get_singleton()->clipboard_set(text_edit_antigravity->get_text());
-	} else if (current_tab == 1) {
-		DisplayServer::get_singleton()->clipboard_set(text_edit_cursor->get_text());
-	} else {
-		DisplayServer::get_singleton()->clipboard_set(text_edit_opencode->get_text());
+	TextEdit *view = Object::cast_to<TextEdit>(tab_container->get_current_tab_control());
+	ERR_FAIL_NULL(view);
+	DisplayServer::get_singleton()->clipboard_set(view->get_text());
+}
+
+void JustAMCPConfigUI::_profile_changed(int p_index) {
+	const Array profiles = JustAMCPAgentPolicy::client_profiles();
+	if (p_index < 0 || p_index >= profiles.size()) {
+		return;
 	}
+	const Dictionary info = profiles[p_index];
+	const String id = info["id"];
+	String hint = vformat("%s  -  %s", info["name"], info["path"]);
+	if (id == "grok" || id == "codex") {
+		hint += "  -  Set BLAZIUM_MCP_TOKEN in the client environment.";
+	}
+	profile_label->set_text(hint);
+	profile_label->set_tooltip_text(hint);
 }
 
 void JustAMCPConfigUI::_on_settings_changed() {
@@ -134,7 +147,11 @@ JustAMCPConfigUI::JustAMCPConfigUI() {
 	add_child(vbox);
 
 	Label *info_label = memnew(Label);
-	info_label->set_text("Default MCP Config (Add to your IDE mcp_config.json):");
+	// Keep the initial dialog bounded before the container assigns a wrap width.
+	info_label->set_max_lines_visible(2);
+	info_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	info_label->set_text("Merge the blazium entry into your private settings. Never commit your editor token.");
+	info_label->set_tooltip_text(info_label->get_text());
 	vbox->add_child(info_label);
 
 	GridContainer *stats_grid = memnew(GridContainer);
@@ -154,27 +171,27 @@ JustAMCPConfigUI::JustAMCPConfigUI() {
 	stats_prompts_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	stats_grid->add_child(stats_prompts_label);
 
+	profile_label = memnew(Label);
+	profile_label->set_max_lines_visible(2);
+	profile_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	vbox->add_child(profile_label);
+
 	tab_container = memnew(TabContainer);
 	tab_container->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	tab_container->set_clip_tabs(true);
 	vbox->add_child(tab_container);
 
-	text_edit_antigravity = memnew(TextEdit);
-	text_edit_antigravity->set_name("AntiGravity");
-	text_edit_antigravity->set_custom_minimum_size(Size2(0, 200));
-	text_edit_antigravity->set_editable(false);
-	tab_container->add_child(text_edit_antigravity);
-
-	text_edit_cursor = memnew(TextEdit);
-	text_edit_cursor->set_name("Cursor");
-	text_edit_cursor->set_custom_minimum_size(Size2(0, 200));
-	text_edit_cursor->set_editable(false);
-	tab_container->add_child(text_edit_cursor);
-
-	text_edit_opencode = memnew(TextEdit);
-	text_edit_opencode->set_name("OpenCode");
-	text_edit_opencode->set_custom_minimum_size(Size2(0, 200));
-	text_edit_opencode->set_editable(false);
-	tab_container->add_child(text_edit_opencode);
+	const Array profiles = JustAMCPAgentPolicy::client_profiles();
+	for (int i = 0; i < profiles.size(); i++) {
+		const Dictionary info = profiles[i];
+		TextEdit *view = memnew(TextEdit);
+		view->set_name(info["name"]);
+		view->set_custom_minimum_size(Size2(0, 200));
+		view->set_editable(false);
+		tab_container->add_child(view);
+		tab_container->set_tab_tooltip(i, info["path"]);
+	}
+	tab_container->connect("tab_changed", callable_mp(this, &JustAMCPConfigUI::_profile_changed));
 
 	copy_button = memnew(Button);
 	copy_button->set_text("Copy Config to Clipboard");
@@ -407,40 +424,10 @@ void JustAMCPEditorPlugin::_show_skill_dialog() {
 void JustAMCPEditorPlugin::_show_configuration_dialog() {
 	AcceptDialog *dialog = memnew(AcceptDialog);
 	dialog->set_title("JustAMCP Configuration");
-	dialog->set_min_size(Size2(600, 300));
-
-	VBoxContainer *vbox = memnew(VBoxContainer);
-	dialog->add_child(vbox);
-
-	Label *info_label = memnew(Label);
-	info_label->set_text("Add the following JSON to your IDE mcp_config.json:");
-	vbox->add_child(info_label);
-
-	TabContainer *tab_container = memnew(TabContainer);
-	tab_container->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	vbox->add_child(tab_container);
-
-	TextEdit *text_edit_ag = memnew(TextEdit);
-	text_edit_ag->set_name("AntiGravity");
-	text_edit_ag->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	text_edit_ag->set_editable(false);
-	text_edit_ag->set_text(JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_ANTIGRAVITY));
-	tab_container->add_child(text_edit_ag);
-
-	TextEdit *text_edit_cursor = memnew(TextEdit);
-	text_edit_cursor->set_name("Cursor");
-	text_edit_cursor->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	text_edit_cursor->set_editable(false);
-	text_edit_cursor->set_text(JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_CURSOR));
-	tab_container->add_child(text_edit_cursor);
-
-	TextEdit *text_edit_opencode = memnew(TextEdit);
-	text_edit_opencode->set_name("OpenCode");
-	text_edit_opencode->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	text_edit_opencode->set_editable(false);
-	text_edit_opencode->set_text(JustAMCPEditorPlugin::get_mcp_config_json(JustAMCPEditorPlugin::MCP_CONFIG_OPENCODE));
-	tab_container->add_child(text_edit_opencode);
-
+	dialog->set_min_size(Size2(760, 420));
+	dialog->add_child(memnew(JustAMCPConfigUI));
+	dialog->connect("confirmed", callable_mp(static_cast<Node *>(dialog), &Node::queue_free));
+	dialog->connect("canceled", callable_mp(static_cast<Node *>(dialog), &Node::queue_free));
 	EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
 	dialog->popup_centered();
 }
@@ -453,95 +440,10 @@ void JustAMCPEditorPlugin::_on_tool_requested(const Variant &p_request_id, const
 }
 
 String JustAMCPEditorPlugin::get_mcp_config_json(MCPConfigClient p_client) {
-	int port = JustAMCPSettingsResolver::resolve_server_port();
-	if (JustAMCPServer::get_singleton() && JustAMCPServer::get_singleton()->get_listening_port() > 0 && !JustAMCPServer::get_singleton()->is_runtime_host()) {
-		port = JustAMCPServer::get_singleton()->get_listening_port();
-	}
-	int game_port = JustAMCPSettingsResolver::resolve_runtime_port();
-	if (game_port == port) {
-		game_port = port + 1;
-	}
-	const bool oauth_enabled = JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/oauth_enabled", false);
-	const String client_id = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_id");
-	const String client_secret = JustAMCPSettingsResolver::resolve_string("blazium/justamcp/client_secret");
-
-	if (p_client == MCP_CONFIG_CODEX) {
-		return JustAMCPAgentPolicy::client_config("codex");
-	}
-	if (p_client == MCP_CONFIG_CLAUDE) {
-		return JustAMCPAgentPolicy::client_config("claude");
-	}
-	if (p_client == MCP_CONFIG_VSCODE) {
-		return JustAMCPAgentPolicy::client_config("vscode");
-	}
-	if (p_client == MCP_CONFIG_GEMINI) {
-		return JustAMCPAgentPolicy::client_config("gemini");
-	}
-	if (p_client == MCP_CONFIG_GROK) {
-		return JustAMCPAgentPolicy::client_config("grok");
-	}
-	if (p_client == MCP_CONFIG_WINDSURF) {
-		return JustAMCPAgentPolicy::client_config("windsurf");
-	}
-
-	const String mcp_url = "http://127.0.0.1:" + itos(port) + "/mcp";
-	const String game_url = "http://127.0.0.1:" + itos(game_port) + "/mcp";
-	const bool game_enabled = JustAMCPSettingsResolver::resolve_runtime_enabled();
-
-	if (p_client == MCP_CONFIG_OPENCODE) {
-		String json_config = "{\n";
-		json_config += "  \"$schema\": \"https://opencode.ai/config.json\",\n";
-		json_config += "  \"mcp\": {\n";
-		json_config += "    \"blazium-mcp\": {\n";
-		json_config += "      \"type\": \"remote\",\n";
-		json_config += "      \"url\": \"" + mcp_url + "\",\n";
-		json_config += "      \"headers\": {\"Authorization\": \"Bearer " + JustAMCPAgentPolicy::instance_bearer() + "\"},\n";
-		json_config += "      \"enabled\": true\n";
-		json_config += "    }";
-		if (game_enabled) {
-			json_config += ",\n    \"blazium-game\": {\n";
-			json_config += "      \"type\": \"remote\",\n";
-			json_config += "      \"url\": \"" + game_url + "\",\n";
-			json_config += "      \"enabled\": true\n";
-			json_config += "    }";
-		}
-		json_config += "\n  }\n";
-		json_config += "}";
-		return json_config;
-	}
-
-	String json_config = "{\n";
-	json_config += "  \"mcpServers\": {\n";
-	json_config += "    \"blazium-mcp\": {\n";
-	if (p_client == MCP_CONFIG_CURSOR) {
-		json_config += "      \"url\": \"" + mcp_url + "\"";
-	} else {
-		json_config += "      \"serverUrl\": \"" + mcp_url + "\"";
-	}
-	json_config += ",\n      \"headers\": {\"Authorization\": \"Bearer " + JustAMCPAgentPolicy::instance_bearer() + "\"}";
-
-	if (oauth_enabled && (!client_id.is_empty() || !client_secret.is_empty())) {
-		json_config += ",\n      \"oauth\": {\n";
-		json_config += "        \"clientId\": \"" + client_id + "\",\n";
-		json_config += "        \"clientSecret\": \"" + client_secret + "\"\n";
-		json_config += "      }\n";
-	} else {
-		json_config += "\n";
-	}
-
-	json_config += "    }";
-	if (game_enabled) {
-		json_config += ",\n    \"blazium-game\": {\n";
-		if (p_client == MCP_CONFIG_CURSOR) {
-			json_config += "      \"url\": \"" + game_url + "\"\n";
-		} else {
-			json_config += "      \"serverUrl\": \"" + game_url + "\"\n";
-		}
-		json_config += "    }";
-	}
-	json_config += "\n  }\n";
-	json_config += "}";
-	return json_config;
+	const Array profiles = JustAMCPAgentPolicy::client_profiles();
+	ERR_FAIL_INDEX_V(int(p_client), profiles.size(), String());
+	const Dictionary profile = profiles[int(p_client)];
+	return JustAMCPAgentPolicy::client_config(profile["id"], true);
 }
 
 #endif
