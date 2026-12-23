@@ -422,6 +422,7 @@
 /modules/clickertools/                        @blazium-games
 /modules/coldstorage/                         @blazium-games
 /modules/crash_reporter/                      @blazium-games
+/modules/crash_reporter/doc_classes/          @blazium-games @godotengine/documentation
 /modules/crash_reporter/tests/                @blazium-games @godotengine/tests
 /modules/crowdcontrol/                        @blazium-games
 /modules/dddbrowser/                          @blazium-games

@@ -31,12 +31,14 @@
 
 #include "modules/crash_reporter/crash_reporter.h"
 #include "modules/crash_reporter/crash_reporter_util.h"
+#include "modules/modules_enabled.gen.h"
 
 #ifdef MODULE_ANALYTICS_ENABLED
 #include "modules/analytics/analytics.h"
 #endif
 
 #include "core/config/app_identity.h"
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -71,6 +73,19 @@ void test_crash_reporter_state_and_scan() {
 	}
 	CHECK(CrashReporterUtil::report_id_from_dump_path(dump) == "2026-01-01T000000_test");
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_PENDING);
+	const String log = dump.get_basename() + ".log";
+	const String line = "Booted: account@example.org session=private api_key=hidden Bearer private-token";
+	CHECK(CrashReporterUtil::write_text_file(log, line) == OK);
+	const Vector<uint8_t> safe = CrashReporterUtil::redact_log(CrashReporterUtil::read_log_tail(log, 1));
+#ifdef MODULE_REGEX_ENABLED
+	const String text = String::utf8(reinterpret_cast<const char *>(safe.ptr()), safe.size());
+	CHECK(text.contains("Booted:"));
+	CHECK(!text.contains("@"));
+	CHECK(!text.contains("private"));
+	CHECK(!text.contains("hidden"));
+#else
+	CHECK(safe.is_empty());
+#endif
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_UPLOADING) == OK);
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_UPLOADING);
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_SUBMITTED) == OK);
@@ -84,6 +99,7 @@ void test_crash_reporter_state_and_scan() {
 	CHECK(again.size() == 1);
 
 	CHECK(CrashReporterUtil::discard_report_files(dump) == OK);
+	CHECK(!FileAccess::exists(log));
 	CHECK(!FileAccess::exists(dump));
 }
 
@@ -134,10 +150,19 @@ void test_crash_reporter_shared_identity() {
 #ifdef MODULE_ANALYTICS_ENABLED
 	Analytics *a = Analytics::get_singleton();
 	REQUIRE(a != nullptr);
+#ifdef TOOLS_ENABLED
+	// The test runner has no editor hint. Compare identities in the same
+	// context so Analytics also reads the baked editor release.
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+#endif
 	const Dictionary acfg = a->get_resolved_config();
 	CHECK(!acfg.has("api_key"));
 	CHECK(String(cr->get_app_id()) == String(a->get_app_id()));
 	CHECK(String(cr->get_build_id()) == String(a->get_build_id()));
+#ifdef TOOLS_ENABLED
+	Engine::get_singleton()->set_editor_hint(original_hint);
+#endif
 #endif
 }
 

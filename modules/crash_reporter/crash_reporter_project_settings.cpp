@@ -94,6 +94,11 @@ void crash_reporter_register_project_settings() {
 
 	GLOBAL_DEF_BASIC("application/crash_reporter/require_user_consent", true);
 	GLOBAL_DEF_BASIC("application/crash_reporter/include_logs", true);
+	GLOBAL_DEF_BASIC("application/crash_reporter/capture_context", false);
+	GLOBAL_DEF_BASIC("application/crash_reporter/detect_hangs", false);
+	GLOBAL_DEF_BASIC("application/crash_reporter/capture_script_errors", false);
+	GLOBAL_DEF_BASIC("application/crash_reporter/include_scene_tree", false);
+	GLOBAL_DEF_BASIC("application/crash_reporter/include_screenshot", false);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/crash_reporter/log_tail_kb", PROPERTY_HINT_RANGE, "1,1024,1"), 64);
 	GLOBAL_DEF_BASIC("application/crash_reporter/include_system_info", true);
 	GLOBAL_DEF_BASIC("application/crash_reporter/include_project_settings_dump", false);
