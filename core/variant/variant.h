@@ -264,7 +264,14 @@ private:
 		PackedArrayRefBase *packed_array;
 		void *_ptr; //generic pointer
 		uint8_t _mem[sizeof(ObjData) > (sizeof(real_t) * 4) ? sizeof(ObjData) : (sizeof(real_t) * 4)]{ 0 };
+#if defined(_MSC_VER) && defined(_M_IX86) && !defined(__clang__)
+		// An explicit alignas makes 32-bit MSVC pass every type that holds a Variant by hidden
+		// reference, and it reads the wrong address when such a call is inlined (for example
+		// `Vector<GDScriptDataType>::push_back()`). The 64-bit members already align this to 8 bytes.
+	} _data;
+#else
 	} _data alignas(8);
+#endif
 
 	void reference(const Variant &p_variant);
 
