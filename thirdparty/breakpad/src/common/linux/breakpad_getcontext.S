@@ -484,3 +484,8 @@ breakpad_getcontext:
 #else
 #error "This file has not been ported for your CPU!"
 #endif
+
+/* Blazium: this code needs no executable stack. Without this note the linker gives one to the whole program. */
+#if defined(__linux__) && defined(__ELF__)
+.section .note.GNU-stack,"",%progbits
+#endif
