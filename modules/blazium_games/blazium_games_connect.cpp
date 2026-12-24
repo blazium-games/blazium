@@ -31,6 +31,7 @@
 
 #include "blazium_games_connect.h"
 
+#include "core/config/project_settings.h"
 #include "core/crypto/crypto.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/http_client.h"
@@ -131,7 +132,8 @@ String socket_text(const Ref<WebSocketPeer> &p_socket) {
 	return String::utf8(reinterpret_cast<const char *>(buffer), size);
 }
 
-bool exchange(const String &p_host, HTTPClient::Method p_method, const String &p_path, const Vector<String> &p_headers, const String &p_body, int &r_status, String &r_body) {
+bool exchange_bytes(const String &p_host, HTTPClient::Method p_method, const String &p_path, const Vector<String> &p_headers, const uint8_t *p_body, int p_body_size, uint64_t p_timeout_ms, const SafeFlag *p_cancel, int &r_status, String &r_body) {
+	const auto stopped = [p_cancel]() { return p_cancel != nullptr && p_cancel->is_set(); };
 	Ref<HTTPClient> http = HTTPClient::create();
 	if (http.is_null()) {
 		r_status = 0;
@@ -144,8 +146,8 @@ bool exchange(const String &p_host, HTTPClient::Method p_method, const String &p
 		r_body = "connect failed";
 		return false;
 	}
-	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + 2500;
-	while (OS::get_singleton()->get_ticks_msec() < deadline) {
+	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + p_timeout_ms;
+	while (OS::get_singleton()->get_ticks_msec() < deadline && !stopped()) {
 		http->poll();
 		const HTTPClient::Status status = http->get_status();
 		if (status == HTTPClient::STATUS_CONNECTED) {
@@ -163,15 +165,14 @@ bool exchange(const String &p_host, HTTPClient::Method p_method, const String &p
 		r_body = "the sign-in service did not connect";
 		return false;
 	}
-	const CharString raw = p_body.utf8();
-	const Error requested = http->request(p_method, p_path, p_headers, reinterpret_cast<const uint8_t *>(raw.get_data()), raw.length());
+	const Error requested = http->request(p_method, p_path, p_headers, p_body, p_body_size);
 	if (requested != OK) {
 		r_status = 0;
 		r_body = "the request could not be started";
 		return false;
 	}
 	PackedByteArray body;
-	while (OS::get_singleton()->get_ticks_msec() < deadline) {
+	while (OS::get_singleton()->get_ticks_msec() < deadline && !stopped()) {
 		http->poll();
 		const HTTPClient::Status status = http->get_status();
 		if (status == HTTPClient::STATUS_BODY) {
@@ -193,6 +194,11 @@ bool exchange(const String &p_host, HTTPClient::Method p_method, const String &p
 	r_body = String::utf8(reinterpret_cast<const char *>(body.ptr()), body.size());
 	http->close();
 	return r_status >= 200 && r_status < 300;
+}
+
+bool exchange(const String &p_host, HTTPClient::Method p_method, const String &p_path, const Vector<String> &p_headers, const String &p_body, int &r_status, String &r_body) {
+	const CharString raw = p_body.utf8();
+	return exchange_bytes(p_host, p_method, p_path, p_headers, reinterpret_cast<const uint8_t *>(raw.get_data()), raw.length(), 2500, nullptr, r_status, r_body);
 }
 
 void apply_login_body(const Dictionary &p_body) {
@@ -547,9 +553,13 @@ String blazium_connect_export() {
 #endif
 }
 
-Dictionary blazium_connect_restore(const String &p_token) {
+Dictionary blazium_connect_restore(const String &p_token, const String &p_game_uid) {
 	Connect &live = session();
 	live.jwt = p_token;
+	// The token does not say which game this is. Without the id every call for the game goes to a wrong address.
+	if (!p_game_uid.is_empty()) {
+		live.game_uid = p_game_uid;
+	}
 	live.state = p_token.is_empty() ? String("idle") : String("complete");
 	live.error = String();
 	return snapshot();
@@ -560,7 +570,47 @@ bool blazium_connect_signed_in() {
 }
 
 String blazium_connect_game_uid() {
-	return session().game_uid;
+	if (!session().game_uid.is_empty()) {
+		return session().game_uid;
+	}
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings != nullptr && settings->has_setting("blazium/game/game_uid")) {
+		return String(settings->get_setting("blazium/game/game_uid")).strip_edges();
+	}
+	return String();
+}
+
+String blazium_connect_jwt() {
+	return session().jwt;
+}
+
+Dictionary blazium_connect_upload(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel) {
+	Dictionary out;
+#if defined(WEB_ENABLED)
+	out["ok"] = false;
+	out["code"] = "NO_HOST";
+#else
+	int status = 0;
+	String body;
+	const bool ok = exchange_bytes("api.blazium.online", HTTPClient::METHOD_POST, String("/api/v1") + p_path, p_headers, p_body.ptr(), p_body.size(), p_timeout_ms, &p_cancel, status, body);
+	const Dictionary parsed = status == 0 ? Dictionary() : parse_object(body);
+	out["ok"] = ok;
+	out["status"] = status;
+	if (ok) {
+		const Variant data = parsed.get("data", parsed);
+		out["bug_uid"] = data.get_type() == Variant::DICTIONARY ? Dictionary(data).get("bug_uid", String()) : Variant(String());
+		return out;
+	}
+	const Variant error = parsed.get("error", String());
+	String message = error.get_type() == Variant::DICTIONARY ? String(Dictionary(error).get("message", String())) : String(error);
+	if (message.is_empty()) {
+		message = status == 0 ? "the service could not be reached" : "the report was refused";
+	}
+	out["code"] = status == 0 ? String("NETWORK") : String("request_failed");
+	out["error"] = message;
+	out["retryable"] = status == 0 || status == 429 || status >= 500;
+#endif
+	return out;
 }
 
 Dictionary blazium_connect_api(const String &p_method, const String &p_path, const String &p_body) {
