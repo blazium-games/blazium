@@ -31,6 +31,8 @@
 
 #include "justamcp_analytics_tools.h"
 
+#include "../justamcp_analytics_watch.h"
+#include "../justamcp_read_limits.h"
 #include "../justamcp_runtime.h"
 #include "justamcp_agent_helpers.h"
 #include "justamcp_agent_policy.h"
@@ -144,18 +146,11 @@ static String _resolve_local_queue_dir(const Dictionary &p_args, String &r_error
 			return canon;
 		}
 	}
-#ifdef MODULE_ANALYTICS_ENABLED
-	if (Analytics::get_singleton()) {
-		const String qd = Analytics::get_singleton()->get_queue_directory();
-		if (!qd.is_empty()) {
-			return qd;
-		}
-	}
-#endif
-	if (OS::get_singleton()) {
-		return OS::get_singleton()->get_user_data_dir().path_join("analytics");
-	}
-	return String();
+	return justamcp_game_analytics_queue_dir();
+}
+
+static bool _is_editor_process() {
+	return Engine::get_singleton() && Engine::get_singleton()->is_editor_hint();
 }
 
 static Array _load_jsonl_events(const String &p_queue_dir) {
@@ -226,11 +221,65 @@ static String _comment_style_for_ext(const String &p_ext) {
 	return String();
 }
 
-static bool _should_skip_dir(const String &p_name) {
-	return p_name == ".git" || p_name == ".godot" || p_name == ".import" || p_name == ".blazium" ||
-			p_name == "node_modules" || p_name == "vendor" || p_name == "build" || p_name == "dist" ||
-			p_name == "bin" || p_name == "obj" || p_name == "Library" || p_name == "Temp" ||
-			p_name == "Intermediate" || p_name == "Binaries" || p_name == "Saved";
+struct ScriptScan {
+	HashSet<String> builtins;
+	HashSet<String> lifecycle;
+	HashSet<String> registered;
+	Vector<String> all_known;
+
+	int max_files = 0;
+	int max_results = 0;
+	int files_scanned = 0;
+	int dirs_scanned = 0;
+	bool truncated = false;
+	String truncated_reason;
+
+	Array calls;
+	Array unregistered;
+	Array dynamic_calls;
+	Array skipped_dirs;
+	Array skipped_files;
+
+	void stop(const String &p_reason) {
+		truncated = true;
+		truncated_reason = p_reason;
+	}
+
+	void skip(Array &r_list, const String &p_path, const String &p_reason) {
+		if (r_list.size() >= max_results) {
+			stop("max_results");
+			return;
+		}
+		Dictionary entry;
+		entry["path"] = p_path;
+		entry["reason"] = p_reason;
+		r_list.push_back(entry);
+	}
+};
+
+static const int SCAN_MAX_DIRS = 20000;
+static const int SCAN_MAX_DEPTH = 64;
+
+static String _relative_to(const String &p_path, const String &p_root_dir) {
+	return p_path.begins_with(p_root_dir) ? p_path.substr(p_root_dir.length()).trim_prefix("/") : p_path;
+}
+
+// True if any folder of a canonical res:// or user:// path is a link.
+static bool _path_has_link(const String &p_path) {
+	const int root_len = p_path.find("://") + 3;
+	Ref<DirAccess> da = DirAccess::create_for_path(p_path);
+	if (da.is_null()) {
+		return false;
+	}
+	String current = p_path.substr(0, root_len);
+	const Vector<String> parts = p_path.substr(root_len).split("/", false);
+	for (int i = 0; i < parts.size(); i++) {
+		current = current.path_join(parts[i]);
+		if (da->is_link(current)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static String _strip_comments_preserving_lines(const String &p_src, const String &p_style) {
@@ -544,7 +593,8 @@ static bool _receiver_is_analytics_owner(const String &p_before_method) {
 		start--;
 	}
 	const String recv = p_before_method.substr(start + 1, end - start).to_lower();
-	return recv == "analytics" || recv == "blaziumanalytics" || recv == "blazium_analytics" || recv == "blazium";
+	return recv == "analytics" || recv == "blaziumanalytics" || recv == "blazium_analytics" || recv == "blazium" ||
+			recv == "blaziumgames" || recv == "blazium_games";
 }
 
 static bool _receiver_is_game_server(const String &p_before_method) {
@@ -677,9 +727,7 @@ static void _extract_schema_names_from_json(const String &p_path, HashSet<String
 	}
 }
 
-static void _scan_script_calls(const String &p_rel_path, const String &p_src, const String &p_style,
-		const HashSet<String> &p_builtins, const HashSet<String> &p_lifecycle, const HashSet<String> &p_registered,
-		const Vector<String> &p_all_known, Array &r_calls, Array &r_unregistered, Array &r_dynamic) {
+static void _scan_script_calls(const String &p_rel_path, const String &p_src, const String &p_style, ScriptScan &r_scan) {
 	const String cleaned = _strip_comments_preserving_lines(p_src, p_style);
 	const Vector<String> lines = cleaned.split("\n");
 
@@ -698,6 +746,7 @@ static void _scan_script_calls(const String &p_rel_path, const String &p_src, co
 		"server_record_event",
 		"ServerRecordEvent",
 		"BlaziumAPI_RecordEvent",
+		"BlaziumAPI_TrackEvent",
 		"BlaziumGameServer_RecordEvent",
 		"record_standard_events",
 		"record_standard_batch",
@@ -705,6 +754,10 @@ static void _scan_script_calls(const String &p_rel_path, const String &p_src, co
 	};
 
 	auto record_call = [&](int p_line_num, const String &p_method, const String &p_arg_expr) {
+		if (r_scan.calls.size() >= r_scan.max_results) {
+			r_scan.stop("max_results");
+			return;
+		}
 		Dictionary entry;
 		entry["file"] = p_rel_path;
 		entry["line"] = p_line_num;
@@ -714,31 +767,31 @@ static void _scan_script_calls(const String &p_rel_path, const String &p_src, co
 		if (_parse_string_literal(p_arg_expr, literal)) {
 			const String lower = literal.to_lower();
 			entry["event"] = literal;
-			if (p_registered.has(lower)) {
+			if (r_scan.registered.has(lower)) {
 				entry["source"] = "registered";
-			} else if (p_builtins.has(lower)) {
+			} else if (r_scan.builtins.has(lower)) {
 				entry["source"] = "builtin";
-			} else if (p_lifecycle.has(lower)) {
+			} else if (r_scan.lifecycle.has(lower)) {
 				entry["source"] = "lifecycle";
 			} else {
 				entry["source"] = "unregistered";
-				const String suggestion = _closest_event(lower, p_all_known);
+				const String suggestion = _closest_event(lower, r_scan.all_known);
 				if (!suggestion.is_empty()) {
 					entry["suggestion"] = suggestion;
 				}
-				r_unregistered.push_back(entry);
+				r_scan.unregistered.push_back(entry);
 			}
-			r_calls.push_back(entry);
+			r_scan.calls.push_back(entry);
 		} else {
 			entry["dynamic"] = true;
 			entry["expression"] = p_arg_expr;
 			entry["source"] = "dynamic";
-			r_calls.push_back(entry);
-			r_dynamic.push_back(entry);
+			r_scan.calls.push_back(entry);
+			r_scan.dynamic_calls.push_back(entry);
 		}
 	};
 
-	for (int li = 0; li < lines.size(); li++) {
+	for (int li = 0; li < lines.size() && !r_scan.truncated; li++) {
 		const String &line = lines[li];
 		if (line.strip_edges().is_empty()) {
 			continue;
@@ -846,13 +899,17 @@ static void _scan_script_calls(const String &p_rel_path, const String &p_src, co
 	}
 }
 
-static void _walk_scripts(const String &p_root_dir, const String &p_current_dir,
-		const HashSet<String> &p_builtins, const HashSet<String> &p_lifecycle, const HashSet<String> &p_registered,
-		const Vector<String> &p_all_known, int &r_files_scanned, Array &r_calls, Array &r_unregistered, Array &r_dynamic) {
-	Ref<DirAccess> da = DirAccess::open(p_current_dir);
-	if (da.is_null()) {
+static void _walk_scripts(const String &p_root_dir, const String &p_current_dir, int p_depth, ScriptScan &r_scan) {
+	if (r_scan.dirs_scanned >= SCAN_MAX_DIRS) {
+		r_scan.stop("max_folders");
 		return;
 	}
+	Ref<DirAccess> da = DirAccess::open(p_current_dir);
+	if (da.is_null()) {
+		r_scan.skip(r_scan.skipped_dirs, _relative_to(p_current_dir, p_root_dir), "unreadable");
+		return;
+	}
+	r_scan.dirs_scanned++;
 	da->list_dir_begin();
 	Vector<String> subdirs;
 	Vector<String> files;
@@ -863,10 +920,8 @@ static void _walk_scripts(const String &p_root_dir, const String &p_current_dir,
 			continue;
 		}
 		if (da->current_is_dir()) {
-			if (!_should_skip_dir(name)) {
-				subdirs.push_back(name);
-			}
-		} else {
+			subdirs.push_back(name);
+		} else if (!_comment_style_for_ext(name.get_extension()).is_empty()) {
 			files.push_back(name);
 		}
 		name = da->get_next();
@@ -876,39 +931,84 @@ static void _walk_scripts(const String &p_root_dir, const String &p_current_dir,
 	subdirs.sort();
 	files.sort();
 
-	for (int i = 0; i < files.size(); i++) {
-		const String &fname = files[i];
-		const String style = _comment_style_for_ext(fname.get_extension());
-		if (style.is_empty()) {
+	for (int i = 0; i < files.size() && !r_scan.truncated; i++) {
+		if (r_scan.files_scanned >= r_scan.max_files) {
+			r_scan.stop("max_files");
+			return;
+		}
+		const String full = p_current_dir.path_join(files[i]);
+		const String rel = _relative_to(full, p_root_dir);
+		String src;
+		int64_t size = 0;
+		Dictionary read_error;
+		if (!justamcp_read_utf8_within_limit(full, JUSTAMCP_MAX_SYNC_READ_BYTES, src, size, read_error)) {
+			r_scan.skip(r_scan.skipped_files, rel, size < 0 ? "unreadable" : "too_large");
 			continue;
 		}
-		const String full = p_current_dir.path_join(fname);
-		String rel = full;
-		if (rel.begins_with(p_root_dir)) {
-			rel = rel.substr(p_root_dir.length());
-			while (rel.begins_with("/")) {
-				rel = rel.substr(1);
-			}
-		}
-		const String src = FileAccess::get_file_as_string(full);
-		r_files_scanned++;
-		_scan_script_calls(rel, src, style, p_builtins, p_lifecycle, p_registered, p_all_known, r_calls, r_unregistered, r_dynamic);
+		r_scan.files_scanned++;
+		_scan_script_calls(rel, src, _comment_style_for_ext(files[i].get_extension()), r_scan);
 	}
 
-	for (int i = 0; i < subdirs.size(); i++) {
+	for (int i = 0; i < subdirs.size() && !r_scan.truncated; i++) {
 		const String sub_path = p_current_dir.path_join(subdirs[i]);
-		String rel = sub_path;
-		if (rel.begins_with(p_root_dir)) {
-			rel = rel.substr(p_root_dir.length());
-			while (rel.begins_with("/")) {
-				rel = rel.substr(1);
-			}
+		const String rel = _relative_to(sub_path, p_root_dir);
+		String reason;
+		if (subdirs[i].begins_with(".")) {
+			reason = "hidden";
+		} else if (subdirs[i] == "node_modules") {
+			reason = "node_modules";
+		} else if (rel == "addons/blazium_games") {
+			reason = "blazium_games_plugin";
+		} else if (da->is_link(sub_path)) {
+			reason = "link";
+		} else if (FileAccess::exists(sub_path.path_join(".gdignore"))) {
+			reason = "gdignore";
+		} else if (p_depth >= SCAN_MAX_DEPTH) {
+			r_scan.stop("max_depth");
+			return;
 		}
-		if (rel == "addons/blazium_games" || rel.begins_with("addons/blazium_games/")) {
+		if (!reason.is_empty()) {
+			r_scan.skip(r_scan.skipped_dirs, rel, reason);
 			continue;
 		}
-		_walk_scripts(p_root_dir, sub_path, p_builtins, p_lifecycle, p_registered, p_all_known, r_files_scanned, r_calls, r_unregistered, r_dynamic);
+		_walk_scripts(p_root_dir, sub_path, p_depth + 1, r_scan);
 	}
+}
+
+static void _restore_settings(ProjectSettings *p_ps, const Vector<LocalSettingUndoEntry> &p_entries) {
+	for (int i = p_entries.size() - 1; i >= 0; i--) {
+		if (p_entries[i].had_previous) {
+			p_ps->set_setting(p_entries[i].key, p_entries[i].previous_value);
+		} else {
+			p_ps->clear(p_entries[i].key);
+		}
+	}
+}
+
+// Returns why a change gives players less protection, or an empty string.
+static String _weakening_reason(const String &p_key, const LocalSettingUndoEntry &p_entry, const Variant &p_value) {
+	const Variant &previous = p_entry.previous_value;
+	if (p_key == "application/analytics/endpoint") {
+		const String current = p_entry.had_previous ? String(previous).strip_edges() : String();
+		return String(p_value).strip_edges() == current ? String() : String("Player events will be sent to a different address.");
+	}
+	static const struct {
+		const char *key;
+		bool fallback;
+		const char *reason;
+	} k_protections[] = {
+		{ "application/analytics/require_user_consent", true, "Events can be stored and sent before the player agrees." },
+		{ "application/analytics/school_project", false, "The limits for school projects no longer apply." },
+		{ "application/analytics/anonymous", true, "Events can carry a user ID and user properties." },
+		{ "application/analytics/verify_tls", true, "The server's certificate is no longer checked, so others on the network can read events." },
+	};
+	for (const auto &protection : k_protections) {
+		if (p_key == protection.key) {
+			const bool current = p_entry.had_previous ? bool(previous) : protection.fallback;
+			return current && !bool(p_value) ? String(protection.reason) : String();
+		}
+	}
+	return String();
 }
 
 static Dictionary _inspect_template_support(ProjectSettings *p_ps) {
@@ -1004,15 +1104,18 @@ Dictionary JustAMCPAnalyticsTools::analytics_status(const Dictionary &p_args) {
 	}
 
 	bool module_present = false;
-	String runtime_consent = "unset";
+	String runtime_consent;
 	String resolved_app_id;
 	String resolved_build_id;
 #ifdef MODULE_ANALYTICS_ENABLED
 	if (Analytics::get_singleton()) {
 		module_present = true;
-		runtime_consent = Analytics::get_singleton()->get_consent();
-		resolved_app_id = Analytics::get_singleton()->get_app_id();
-		resolved_build_id = Analytics::get_singleton()->get_build_id();
+		// In the editor these are the editor's own consent and IDs.
+		if (!_is_editor_process()) {
+			runtime_consent = Analytics::get_singleton()->get_consent();
+			resolved_app_id = Analytics::get_singleton()->get_app_id();
+			resolved_build_id = Analytics::get_singleton()->get_build_id();
+		}
 	}
 #endif
 	if (!module_present && Engine::get_singleton() && Engine::get_singleton()->has_singleton("Analytics")) {
@@ -1038,7 +1141,9 @@ Dictionary JustAMCPAnalyticsTools::analytics_status(const Dictionary &p_args) {
 	consent["anonymous"] = _setting_bool(ps, "application/analytics/anonymous", true);
 	consent["install_health"] = _setting_bool(ps, "application/analytics/install_health", false);
 	consent["record_crash_events"] = _setting_bool(ps, "application/analytics/record_crash_events", false);
-	consent["runtime_consent"] = runtime_consent;
+	if (!runtime_consent.is_empty()) {
+		consent["runtime_consent"] = runtime_consent;
+	}
 
 	Dictionary ids;
 	ids["app_id"] = _setting_string(ps, "application/analytics/app_id", String());
@@ -1068,6 +1173,9 @@ Dictionary JustAMCPAnalyticsTools::analytics_status(const Dictionary &p_args) {
 	out["template_support"] = _inspect_template_support(ps);
 	out["queue_dir"] = queue_dir;
 	out["queue_size"] = _count_local_queue(queue_dir);
+	if (_is_editor_process()) {
+		out["note"] = "These are the project settings and the queue file of the game. The choice that a player made in the running game is not read.";
+	}
 	out["network_io"] = false;
 	return out;
 }
@@ -1154,7 +1262,36 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 		return _make_error("Provide at least one analytics setting to configure (for example enabled, app_id, build_id, require_user_consent, anonymous, endpoint, game_uid).");
 	}
 
+	Dictionary weakened;
+	for (int i = 0; i < change_keys.size(); i++) {
+		const String reason = _weakening_reason(change_keys[i], undo_entries[i], change_values[i]);
+		if (!reason.is_empty()) {
+			weakened[change_keys[i]] = reason;
+		}
+	}
+	const Variant confirm = p_args.get("confirm", false);
+	if (!weakened.is_empty() && !(confirm.get_type() == Variant::BOOL && bool(confirm))) {
+		Dictionary out = _make_error("These changes give players less protection. Nothing was changed. Ask the user, then retry with confirm=true.");
+		out["requires_confirmation"] = true;
+		out["warnings"] = weakened;
+		out["saved"] = false;
+		return out;
+	}
+
 	const bool do_save = bool(p_args.get("save", true));
+	for (int i = 0; i < change_keys.size(); i++) {
+		ps->set_setting(change_keys[i], change_values[i]);
+	}
+	if (do_save) {
+		const Error save_error = ps->save();
+		if (save_error != OK) {
+			_restore_settings(ps, undo_entries);
+			Dictionary out = _make_error(vformat("Could not save project.godot (error %d). The settings were put back.", int(save_error)));
+			out["saved"] = false;
+			return out;
+		}
+	}
+
 	String undo_backend = "local_undo_stack";
 	EditorUndoRedoManager *undo = EditorUndoRedoManager::get_singleton();
 	if (undo && Thread::is_main_thread()) {
@@ -1172,14 +1309,9 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 			undo->add_do_method(ps, "save");
 			undo->add_undo_method(ps, "save");
 		}
-		undo->commit_action();
+		// The change is already applied, so that a failed save can be reported.
+		undo->commit_action(false);
 	} else {
-		for (int i = 0; i < change_keys.size(); i++) {
-			ps->set_setting(change_keys[i], change_values[i]);
-		}
-		if (do_save) {
-			ps->save();
-		}
 		LocalConfigureUndoBatch batch;
 		batch.entries = undo_entries;
 		batch.saved = do_save;
@@ -1204,6 +1336,9 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 	out["previous"] = previous;
 	out["updated_count"] = change_keys.size();
 	out["saved"] = do_save;
+	if (!weakened.is_empty()) {
+		out["warnings"] = weakened;
+	}
 	out["undo_supported"] = true;
 	out["undo_backend"] = undo_backend;
 	out["network_io"] = false;
@@ -1239,18 +1374,8 @@ bool JustAMCPAnalyticsTools::undo_last_configure() {
 	if (!ps) {
 		return false;
 	}
-	for (int i = batch.entries.size() - 1; i >= 0; i--) {
-		const LocalSettingUndoEntry &e = batch.entries[i];
-		if (e.had_previous) {
-			ps->set_setting(e.key, e.previous_value);
-		} else {
-			ps->clear(e.key);
-		}
-	}
-	if (batch.saved) {
-		ps->save();
-	}
-	return true;
+	_restore_settings(ps, batch.entries);
+	return !batch.saved || ps->save() == OK;
 }
 
 void JustAMCPAnalyticsTools::clear_local_undo_history() {
@@ -1271,22 +1396,25 @@ Dictionary JustAMCPAnalyticsTools::analytics_find_events(const Dictionary &p_arg
 	if (!DirAccess::exists(canon_dir)) {
 		return _make_error("Directory not found: " + canon_dir);
 	}
+	if (_path_has_link(canon_dir)) {
+		return _make_error("Linked folders are not followed: " + canon_dir);
+	}
 
 	const bool include_builtins = bool(p_args.get("include_builtins", true));
-	HashSet<String> builtins;
-	HashSet<String> lifecycle;
+	ScriptScan scan;
+	scan.max_files = CLAMP(int(p_args.get("max_files", 5000)), 1, 20000);
+	scan.max_results = CLAMP(int(p_args.get("max_results", 1000)), 1, 5000);
 	Array builtin_list;
 	if (include_builtins) {
 		for (int i = 0; k_builtin_events[i] != nullptr; i++) {
-			builtins.insert(k_builtin_events[i]);
+			scan.builtins.insert(k_builtin_events[i]);
 			builtin_list.push_back(String(k_builtin_events[i]));
 		}
 		for (int i = 0; k_lifecycle_events[i] != nullptr; i++) {
-			lifecycle.insert(k_lifecycle_events[i]);
+			scan.lifecycle.insert(k_lifecycle_events[i]);
 		}
 	}
 
-	HashSet<String> registered;
 	Array schema_files;
 
 	// Load explicit schemas_path if supplied, otherwise auto-discover in canon_dir.
@@ -1300,13 +1428,13 @@ Dictionary JustAMCPAnalyticsTools::analytics_find_events(const Dictionary &p_arg
 		if (!FileAccess::exists(canon_schema)) {
 			return _make_error("Schema file not found: " + canon_schema);
 		}
-		_extract_schema_names_from_json(canon_schema, registered);
+		_extract_schema_names_from_json(canon_schema, scan.registered);
 		schema_files.push_back(canon_schema);
 	} else {
 		for (int i = 0; k_default_schema_candidates[i] != nullptr; i++) {
 			const String cand = canon_dir.path_join(k_default_schema_candidates[i]);
 			if (FileAccess::exists(cand)) {
-				_extract_schema_names_from_json(cand, registered);
+				_extract_schema_names_from_json(cand, scan.registered);
 				schema_files.push_back(cand);
 			}
 		}
@@ -1318,13 +1446,13 @@ Dictionary JustAMCPAnalyticsTools::analytics_find_events(const Dictionary &p_arg
 		for (int i = 0; i < extra.size(); i++) {
 			const String n = String(extra[i]).strip_edges().to_lower();
 			if (!n.is_empty()) {
-				registered.insert(n);
+				scan.registered.insert(n);
 			}
 		}
 	}
 
 	Vector<String> registered_sorted;
-	for (const String &n : registered) {
+	for (const String &n : scan.registered) {
 		registered_sorted.push_back(n);
 	}
 	registered_sorted.sort();
@@ -1334,94 +1462,66 @@ Dictionary JustAMCPAnalyticsTools::analytics_find_events(const Dictionary &p_arg
 	}
 
 	HashSet<String> known_set;
-	for (const String &n : builtins) {
+	for (const String &n : scan.builtins) {
 		known_set.insert(n);
 	}
-	for (const String &n : lifecycle) {
+	for (const String &n : scan.lifecycle) {
 		known_set.insert(n);
 	}
-	for (const String &n : registered) {
+	for (const String &n : scan.registered) {
 		known_set.insert(n);
 	}
-	Vector<String> all_known;
 	for (const String &n : known_set) {
-		all_known.push_back(n);
+		scan.all_known.push_back(n);
 	}
-	all_known.sort();
+	scan.all_known.sort();
 
-	int files_scanned = 0;
-	Array calls;
-	Array unregistered;
-	Array dynamic_calls;
-	_walk_scripts(canon_dir, canon_dir, builtins, lifecycle, registered, all_known, files_scanned, calls, unregistered, dynamic_calls);
+	_walk_scripts(canon_dir, canon_dir, 0, scan);
+	const bool complete = !scan.truncated && scan.skipped_files.is_empty();
 
 	Dictionary out;
 	out["ok"] = true;
 	out["dir"] = canon_dir;
-	out["all_valid"] = unregistered.is_empty();
-	out["files_scanned"] = files_scanned;
+	out["all_valid"] = complete && scan.unregistered.is_empty();
+	out["files_scanned"] = scan.files_scanned;
+	out["truncated"] = scan.truncated;
+	if (scan.truncated) {
+		out["truncated_reason"] = scan.truncated_reason;
+	}
+	out["skipped_dirs"] = scan.skipped_dirs;
+	out["skipped_files"] = scan.skipped_files;
 	out["schema_files"] = schema_files;
 	out["builtin_events"] = builtin_list;
 	out["registered_events"] = registered_list;
-	out["calls"] = calls;
-	out["unregistered"] = unregistered;
-	out["dynamic_calls"] = dynamic_calls;
-	out["call_count"] = calls.size();
-	out["unregistered_count"] = unregistered.size();
+	out["calls"] = scan.calls;
+	out["unregistered"] = scan.unregistered;
+	out["dynamic_calls"] = scan.dynamic_calls;
+	out["call_count"] = scan.calls.size();
+	out["unregistered_count"] = scan.unregistered.size();
 	out["network_io"] = false;
 	return out;
 }
 
 Dictionary JustAMCPAnalyticsTools::analytics_watch(const Dictionary &p_args) {
-	const int since_index = MAX(0, int(p_args.get("since_index", 0)));
-	const int limit = CLAMP(int(p_args.get("limit", 100)), 1, 500);
-	const String event_filter = String(p_args.get("event_filter", "")).strip_edges().to_lower();
-
 	String q_err;
 	const String queue_dir = _resolve_local_queue_dir(p_args, q_err);
 	if (!q_err.is_empty()) {
 		return _make_error(q_err);
 	}
 
+	// The game runs in its own process. In the editor, the runtime singleton
+	// belongs to the editor and knows nothing about the game.
 	const bool explicit_dir = p_args.has("queue_dir") && !String(p_args["queue_dir"]).strip_edges().is_empty();
-	if (!explicit_dir && JustAMCPRuntime::get_singleton()) {
-		Dictionary rt_params;
-		rt_params["since_index"] = since_index;
-		rt_params["limit"] = limit;
-		if (!event_filter.is_empty()) {
-			rt_params["event_filter"] = event_filter;
-		}
-		Dictionary rt = JustAMCPRuntime::get_singleton()->execute_command("analytics_watch", rt_params);
+	if (!explicit_dir && !_is_editor_process() && JustAMCPRuntime::get_singleton()) {
+		Dictionary rt = JustAMCPRuntime::get_singleton()->execute_command("analytics_watch", p_args);
 		if (bool(rt.get("ok", false))) {
 			rt["network_io"] = false;
 			return rt;
 		}
 	}
 
-	const Array all_events = _load_jsonl_events(queue_dir);
-	Array out_events;
-	int next_index = all_events.size();
-	for (int i = since_index; i < all_events.size() && out_events.size() < limit; i++) {
-		if (all_events[i].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-		Dictionary ev = Dictionary(all_events[i]).duplicate(true);
-		const String ev_name = String(ev.get("event", "")).to_lower();
-		if (!event_filter.is_empty() && !ev_name.contains(event_filter)) {
-			continue;
-		}
-		ev["index"] = i;
-		out_events.push_back(ev);
-		next_index = i + 1;
-	}
-
-	Dictionary out;
+	Dictionary out = justamcp_analytics_watch_page(_load_jsonl_events(queue_dir), p_args);
 	out["ok"] = true;
-	out["events"] = out_events;
-	out["count"] = out_events.size();
-	out["total_recorded"] = all_events.size();
-	out["since_index"] = since_index;
-	out["next_index"] = next_index;
 	out["queue_dir"] = queue_dir;
 	out["source"] = "local_queue";
 	out["network_io"] = false;
