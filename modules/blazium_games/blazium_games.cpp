@@ -39,6 +39,9 @@
 #include "blazium/blazium_wire.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #if __has_include("core/object/callable_mp.h")
 #include "core/object/callable_mp.h"
@@ -46,6 +49,7 @@
 #include "core/object/callable_method_pointer.h"
 #endif
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/main/scene_tree.h"
 
 #if defined(WINDOWS_ENABLED)
@@ -77,8 +81,8 @@ static void bg_on_user(int p_logged_on) {
 }
 
 static void bg_frame() {
-	if (bg_singleton_frame && bg_singleton_frame->is_ready()) {
-		bg_singleton_frame->poll();
+	if (bg_singleton_frame) {
+		bg_singleton_frame->frame();
 	}
 }
 
@@ -90,6 +94,10 @@ BlaziumGames::BlaziumGames() {
 }
 
 BlaziumGames::~BlaziumGames() {
+	bug_upload.cancel.set();
+	if (bug_upload.thread.is_started()) {
+		bug_upload.thread.wait_to_finish();
+	}
 	shutdown();
 	if (singleton == this) {
 		singleton = nullptr;
@@ -121,14 +129,14 @@ void BlaziumGames::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("cancel_login"), &BlaziumGames::cancel_login);
 	ClassDB::bind_method(D_METHOD("logout"), &BlaziumGames::logout);
 	ClassDB::bind_method(D_METHOD("export_session"), &BlaziumGames::export_session);
-	ClassDB::bind_method(D_METHOD("restore_session", "token"), &BlaziumGames::restore_session);
+	ClassDB::bind_method(D_METHOD("restore_session", "token", "game_uid"), &BlaziumGames::restore_session, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("create_lobby", "lobby_type"), &BlaziumGames::create_lobby);
 	ClassDB::bind_method(D_METHOD("join_lobby", "lobby_id"), &BlaziumGames::join_lobby);
 	ClassDB::bind_method(D_METHOD("lobby_status", "lobby_id"), &BlaziumGames::lobby_status);
 	ClassDB::bind_method(D_METHOD("fetch_ice", "session_id"), &BlaziumGames::fetch_ice);
 	ClassDB::bind_method(D_METHOD("lobby_seat"), &BlaziumGames::lobby_seat);
 	ClassDB::bind_method(D_METHOD("leave_lobby"), &BlaziumGames::leave_lobby);
-	ClassDB::bind_method(D_METHOD("report_bug", "message", "client_version", "os_name", "arch", "log_text"), &BlaziumGames::report_bug);
+	ClassDB::bind_method(D_METHOD("report_bug", "message", "client_version", "os_name", "arch", "log_text", "build_id", "screenshot_path"), &BlaziumGames::report_bug, DEFVAL(""), DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("bug_notices"), &BlaziumGames::bug_notices);
 	ClassDB::bind_method(D_METHOD("ack_bug_notices", "uids_json"), &BlaziumGames::ack_bug_notices);
 	ClassDB::bind_method(D_METHOD("ownership"), &BlaziumGames::ownership);
@@ -151,6 +159,7 @@ void BlaziumGames::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("connection_changed", PropertyInfo(Variant::BOOL, "connected")));
 	ADD_SIGNAL(MethodInfo("user_changed", PropertyInfo(Variant::BOOL, "logged_on")));
+	ADD_SIGNAL(MethodInfo("bug_report_finished", PropertyInfo(Variant::DICTIONARY, "result")));
 }
 
 Dictionary BlaziumGames::_refused(const String &p_error) const {
@@ -252,7 +261,25 @@ Dictionary BlaziumGames::probe_symbols() {
 	return out;
 }
 
+void BlaziumGames::frame() {
+	_poll_bug();
+	if (is_ready()) {
+		poll();
+	}
+}
+
+void BlaziumGames::_hook_frame() {
+	if (frame_hooked) {
+		return;
+	}
+	if (SceneTree *tree = SceneTree::get_singleton()) {
+		tree->connect("process_frame", callable_mp_static(&bg_frame));
+		frame_hooked = true;
+	}
+}
+
 void BlaziumGames::poll() {
+	_poll_bug();
 	if (BlaziumGamesWeb::active()) {
 		return;
 	}
@@ -300,12 +327,7 @@ String BlaziumGames::init() {
 	if (user) {
 		user(&bg_on_user);
 	}
-	if (!frame_hooked) {
-		if (SceneTree *tree = SceneTree::get_singleton()) {
-			tree->connect("process_frame", callable_mp_static(&bg_frame));
-			frame_hooked = true;
-		}
-	}
+	_hook_frame();
 	return "OK";
 }
 
@@ -330,12 +352,7 @@ String BlaziumGames::init_server(int p_port, const String &p_version) {
 		return _result_name(code);
 	}
 	server_ready = true;
-	if (!frame_hooked) {
-		if (SceneTree *tree = SceneTree::get_singleton()) {
-			tree->connect("process_frame", callable_mp_static(&bg_frame));
-			frame_hooked = true;
-		}
-	}
+	_hook_frame();
 	return "OK";
 }
 
@@ -359,7 +376,8 @@ void BlaziumGames::shutdown() {
 	}
 	client_ready = false;
 	server_ready = false;
-	if (frame_hooked) {
+	// A report that is still being sent needs the frame to be finished.
+	if (frame_hooked && !bug_pending) {
 		if (SceneTree *tree = SceneTree::get_singleton()) {
 			tree->disconnect("process_frame", callable_mp_static(&bg_frame));
 		}
@@ -561,13 +579,13 @@ String BlaziumGames::export_session() {
 	return text ? String::utf8(text) : String();
 }
 
-Dictionary BlaziumGames::restore_session(const String &p_token) {
+Dictionary BlaziumGames::restore_session(const String &p_token, const String &p_game_uid) {
 	if (BlaziumGamesWeb::active()) {
 		(void)p_token;
 		return BlaziumGamesWeb::call_method("auth.getState", "{}");
 	}
 	if (!is_library_loaded()) {
-		return blazium_connect_restore(p_token);
+		return blazium_connect_restore(p_token, p_game_uid);
 	}
 	return bg_str1(loader, client_ready, "BlaziumAPI_RestoreSession", p_token);
 }
@@ -628,39 +646,274 @@ Dictionary BlaziumGames::leave_lobby() {
 	return _json_copy(fn());
 }
 
-Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log) {
+static constexpr uint64_t BUG_LOG_BYTES = 512 * 1024;
+static constexpr uint64_t BUG_PICTURE_BYTES = 32 * 1024 * 1024;
+// The limit for a guest report and for the play page.
+static constexpr uint64_t BUG_PUBLIC_PICTURE_BYTES = 2 * 1024 * 1024;
+
+PackedByteArray BlaziumGames::read_screenshot(const String &p_path, uint64_t p_most, String &r_type, String &r_reason) {
+	r_type = String();
+	r_reason = String();
+	Error error = OK;
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ, &error);
+	if (file.is_null() || error != OK) {
+		r_reason = "the file could not be read";
+		return PackedByteArray();
+	}
+	if (file->get_length() > p_most) {
+		r_reason = vformat("the file is larger than %d MiB", p_most / (1024 * 1024));
+		return PackedByteArray();
+	}
+	const uint64_t size = file->get_length();
+	PackedByteArray bytes;
+	bytes.resize(size);
+	if (file->get_buffer(bytes.ptrw(), size) != size) {
+		r_reason = "the file could not be read";
+		return PackedByteArray();
+	}
+	const uint8_t *head = bytes.ptr();
+	if (size >= 8 && memcmp(head, "\x89PNG\r\n\x1a\n", 8) == 0) {
+		r_type = "png";
+	} else if (size >= 3 && memcmp(head, "\xff\xd8\xff", 3) == 0) {
+		r_type = "jpeg";
+	} else if (size >= 12 && memcmp(head, "RIFF", 4) == 0 && memcmp(head + 8, "WEBP", 4) == 0) {
+		r_type = "webp";
+	} else {
+		r_reason = "the file is not a PNG, JPEG or WebP";
+		return PackedByteArray();
+	}
+	return bytes;
+}
+
+PackedByteArray BlaziumGames::bug_form(const String &p_boundary, const Dictionary &p_fields, const PackedByteArray &p_picture, const String &p_type) {
+	PackedByteArray body;
+	const auto add = [&body](const String &p_text) {
+		body.append_array(p_text.to_utf8_buffer());
+	};
+	const Array names = p_fields.keys();
+	for (int i = 0; i < names.size(); i++) {
+		const String value = p_fields[names[i]];
+		if (!value.is_empty()) {
+			add("--" + p_boundary + "\r\nContent-Disposition: form-data; name=\"" + String(names[i]) + "\"\r\n\r\n" + value + "\r\n");
+		}
+	}
+	if (!p_picture.is_empty()) {
+		add("--" + p_boundary + "\r\nContent-Disposition: form-data; name=\"screenshot\"; filename=\"screenshot." + p_type + "\"\r\nContent-Type: image/" + p_type + "\r\n\r\n");
+		body.append_array(p_picture);
+		add("\r\n");
+	}
+	add("--" + p_boundary + "--\r\n");
+	return body;
+}
+
+// The end of a log is what explains a bug, so the start is cut at a line.
+static String bug_log(const String &p_log) {
+	const PackedByteArray bytes = BlaziumGames::redact(p_log).to_utf8_buffer();
+	if ((uint64_t)bytes.size() <= BUG_LOG_BYTES) {
+		return String::utf8((const char *)bytes.ptr(), bytes.size());
+	}
+	int at = bytes.size() - BUG_LOG_BYTES;
+	while (at < bytes.size() && bytes[at] != '\n') {
+		at++;
+	}
+	at++;
+	return at < bytes.size() ? String::utf8((const char *)bytes.ptr() + at, bytes.size() - at) : String();
+}
+
+void BlaziumGames::_bug_thread(void *p_upload) {
+	BugUpload *upload = static_cast<BugUpload *>(p_upload);
+	upload->result = blazium_connect_upload(upload->path, upload->headers, upload->body, 120000, upload->cancel);
+	upload->done.set();
+}
+
+void BlaziumGames::_poll_bug() {
+	if (!bug_pending) {
+		return;
+	}
+	if (bug_call != 0) {
+		Dictionary reply;
+		if (BlaziumGamesWeb::take_reply(bug_call, reply)) {
+			const Variant data = reply.get("data", Variant());
+			if (data.get_type() == Variant::DICTIONARY && Dictionary(data).has("bug_uid")) {
+				reply["bug_uid"] = Dictionary(data)["bug_uid"];
+			}
+			_finish_bug(reply);
+		} else if (OS::get_singleton()->get_ticks_msec() > bug_call_deadline) {
+			_finish_bug(BlaziumGamesWeb::refused("TIMEOUT"));
+		}
+		return;
+	}
+	if (bug_upload.done.is_set()) {
+		if (bug_upload.thread.is_started()) {
+			bug_upload.thread.wait_to_finish();
+		}
+		bug_upload.body = PackedByteArray();
+		_finish_bug(bug_upload.result);
+	}
+}
+
+void BlaziumGames::_finish_bug(Dictionary p_result) {
+	bug_pending = false;
+	bug_call = 0;
+	p_result["pending"] = false;
+	p_result["screenshot_missing"] = bug_missing;
+	emit_signal(SNAME("bug_report_finished"), p_result);
+}
+
+void BlaziumGames::_emit_bug(const Dictionary &p_result) {
+	emit_signal(SNAME("bug_report_finished"), p_result);
+}
+
+Dictionary BlaziumGames::_bug_started() {
+	bug_pending = true;
+	_hook_frame();
+	Dictionary out;
+	out["ok"] = true;
+	out["pending"] = true;
+	out["screenshot_missing"] = bug_missing;
+	return out;
+}
+
+Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log, const String &p_build_id, const String &p_screenshot_path) {
+	if (bug_pending) {
+		Dictionary busy = _refused("the last report is still being sent");
+		busy["code"] = "busy";
+		return busy;
+	}
+	bug_missing = String();
+	const String log = bug_log(p_log);
 	if (BlaziumGamesWeb::active()) {
 		Dictionary params;
 		params["message"] = p_message;
 		params["client_version"] = p_client_version;
 		params["os"] = p_os;
 		params["arch"] = p_arch;
-		params["log"] = redact(p_log);
-		return BlaziumGamesWeb::call_method("bugs.report", JSON::stringify(params));
+		params["log"] = log;
+		params["engine"] = "blazium";
+		params["build_id"] = p_build_id;
+		if (!p_screenshot_path.is_empty()) {
+			String type;
+			const PackedByteArray picture = read_screenshot(p_screenshot_path, BUG_PUBLIC_PICTURE_BYTES, type, bug_missing);
+			if (!type.is_empty()) {
+				params["screenshot"] = "data:image/" + type + ";base64," + CryptoCore::b64_encode_str(picture.ptr(), picture.size());
+			}
+		}
+		bug_call = BlaziumGamesWeb::start_call("bugs.report", JSON::stringify(params));
+		if (bug_call == 0) {
+			return BlaziumGamesWeb::refused("NO_HOST");
+		}
+		bug_call_deadline = OS::get_singleton()->get_ticks_msec() + 120000;
+		return _bug_started();
 	}
-	if (!is_library_loaded()) {
-		Dictionary body;
-		body["message"] = p_message;
-		body["client_version"] = p_client_version;
-		body["os"] = p_os;
-		body["arch"] = p_arch;
-		body["log"] = redact(p_log);
-		return blazium_connect_api("POST", String("/games/") + blazium_connect_game_uid() + "/bugs", JSON::stringify(body));
+	if (is_library_loaded()) {
+		if (!client_ready) {
+			return _refused("library not loaded");
+		}
+		if (!p_screenshot_path.is_empty()) {
+			String type;
+			read_screenshot(p_screenshot_path, BUG_PICTURE_BYTES, type, bug_missing);
+		}
+		using Full = const char *(BG_CALL *)(const char *, const char *, const char *, const char *, const char *, const char *, const char *);
+		using Short = const char *(BG_CALL *)(const char *, const char *, const char *, const char *, const char *);
+		const CharString a = p_message.utf8();
+		const CharString b = p_client_version.utf8();
+		const CharString c = p_os.utf8();
+		const CharString d = p_arch.utf8();
+		const CharString e = log.utf8();
+		Dictionary result;
+		if (Full full = loader.get<Full>("BlaziumAPI_ReportInGameBug")) {
+			const CharString f = p_build_id.utf8();
+			const String path = bug_missing.is_empty() && !p_screenshot_path.is_empty() ? ProjectSettings::get_singleton()->globalize_path(p_screenshot_path) : String();
+			const CharString g = path.utf8();
+			result = _json_copy(full(a.get_data(), b.get_data(), c.get_data(), d.get_data(), e.get_data(), f.get_data(), g.get_data()));
+		} else if (Short brief = loader.get<Short>("BlaziumAPI_ReportBug")) {
+			if (!p_screenshot_path.is_empty()) {
+				bug_missing = "this library cannot send a picture";
+			}
+			result = _json_copy(brief(a.get_data(), b.get_data(), c.get_data(), d.get_data(), e.get_data()));
+		} else {
+			return _refused("library too old");
+		}
+		result["pending"] = false;
+		result["screenshot_missing"] = bug_missing;
+		callable_mp(this, &BlaziumGames::_emit_bug).call_deferred(result.duplicate());
+		return result;
 	}
-	if (!client_ready) {
-		return _refused("library not loaded");
+
+	// No library: the engine sends the report itself. A signed-in player reports as themselves, anybody
+	// else as a guest, which the service takes with the game's app id and a build id it knows.
+	Dictionary analytics;
+	if (Engine::get_singleton()->has_singleton("Analytics")) {
+		Object *object = Engine::get_singleton()->get_singleton_object("Analytics");
+		if (object != nullptr && object->has_method("get_resolved_config")) {
+			analytics = object->call("get_resolved_config");
+		}
 	}
-	using Fn = const char *(BG_CALL *)(const char *, const char *, const char *, const char *, const char *);
-	Fn fn = loader.get<Fn>("BlaziumAPI_ReportBug");
-	if (!fn) {
-		return _refused("library too old");
+	String game = blazium_connect_game_uid();
+	if (game.is_empty()) {
+		game = analytics.get("app_id", String());
 	}
-	const CharString a = p_message.utf8();
-	const CharString b = p_client_version.utf8();
-	const CharString c = p_os.utf8();
-	const CharString d = p_arch.utf8();
-	const CharString e = redact(p_log).utf8();
-	return _json_copy(fn(a.get_data(), b.get_data(), c.get_data(), d.get_data(), e.get_data()));
+	String build = p_build_id;
+	if (build.is_empty()) {
+		build = analytics.get("build_id", String());
+	}
+	const String jwt = blazium_connect_jwt();
+	if (game.is_empty() || (jwt.is_empty() && build.is_empty())) {
+		Dictionary missing = _refused("set blazium/game/game_uid and a build id, or sign in, before this call");
+		missing["code"] = "not_configured";
+		return missing;
+	}
+	// These become header lines.
+	for (const String &value : { game, build, jwt }) {
+		for (int i = 0; i < value.length(); i++) {
+			if (value[i] <= 32 || value[i] >= 127) {
+				Dictionary invalid = _refused("the game id, build id or token has a character that is not allowed");
+				invalid["code"] = "bad_request";
+				return invalid;
+			}
+		}
+	}
+	unsigned char random[32] = {};
+	if (OS::get_singleton()->get_entropy(random, sizeof(random)) != OK) {
+		return _refused("no random numbers");
+	}
+	const String boundary = "blazium-" + String::hex_encode_buffer(random, 16);
+	Dictionary fields;
+	fields["message"] = p_message;
+	fields["client_version"] = p_client_version;
+	fields["os"] = p_os.is_empty() ? OS::get_singleton()->get_name() : p_os;
+	fields["arch"] = p_arch.is_empty() ? Engine::get_singleton()->get_architecture_name() : p_arch;
+	fields["log"] = log;
+	if (bool(analytics.get("enabled", false))) {
+		fields["session_id"] = analytics.get("session_id", String());
+	}
+	String type;
+	PackedByteArray picture;
+	if (!p_screenshot_path.is_empty()) {
+		picture = read_screenshot(p_screenshot_path, jwt.is_empty() ? BUG_PUBLIC_PICTURE_BYTES : BUG_PICTURE_BYTES, type, bug_missing);
+	}
+	bug_upload.done.clear();
+	bug_upload.result = Dictionary();
+	bug_upload.body = bug_form(boundary, fields, picture, type);
+	bug_upload.headers.clear();
+	bug_upload.headers.push_back("Content-Type: multipart/form-data; boundary=" + boundary);
+	bug_upload.headers.push_back("X-App-Id: " + game);
+	bug_upload.headers.push_back("Idempotency-Key: " + String::hex_encode_buffer(random + 16, 16));
+	if (!build.is_empty()) {
+		bug_upload.headers.push_back("X-Build-Id: " + build);
+	}
+	if (jwt.is_empty()) {
+		bug_upload.path = "/public/bugs";
+	} else {
+		bug_upload.path = "/games/" + game + "/bugs";
+		bug_upload.headers.push_back("Authorization: Bearer " + jwt);
+	}
+#ifdef THREADS_ENABLED
+	bug_upload.thread.start(&BlaziumGames::_bug_thread, &bug_upload);
+#else
+	_bug_thread(&bug_upload);
+#endif
+	return _bug_started();
 }
 
 static Dictionary bg_host_or_connect(BlaziumGames *p_self, bool p_ready, BlaziumGamesLoader &p_loader, const char *p_web, const String &p_params, const char *p_symbol, const String &p_http, const String &p_path, const String &p_body) {

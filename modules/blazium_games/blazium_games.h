@@ -35,6 +35,8 @@
 
 #include "core/object/class_db.h"
 #include "core/object/object.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/dictionary.h"
 
 class BlaziumGames : public Object {
@@ -46,6 +48,30 @@ class BlaziumGames : public Object {
 	bool client_ready = false;
 	bool server_ready = false;
 	bool frame_hooked = false;
+
+	// The bug report being sent. The thread only reads path, headers and body, and writes result
+	// before it sets done.
+	struct BugUpload {
+		Thread thread;
+		SafeFlag done;
+		SafeFlag cancel;
+		String path;
+		Vector<String> headers;
+		PackedByteArray body;
+		Dictionary result;
+	};
+	BugUpload bug_upload;
+	bool bug_pending = false;
+	int bug_call = 0;
+	uint64_t bug_call_deadline = 0;
+	String bug_missing;
+
+	static void _bug_thread(void *p_upload);
+	void _hook_frame();
+	void _poll_bug();
+	void _finish_bug(Dictionary p_result);
+	Dictionary _bug_started();
+	void _emit_bug(const Dictionary &p_result);
 
 	Dictionary _refused(const String &p_error) const;
 	Dictionary _json_copy(const char *p_text) const;
@@ -62,6 +88,7 @@ public:
 	~BlaziumGames();
 
 	void poll();
+	void frame();
 
 	bool is_library_loaded();
 	PackedStringArray symbol_names() const;
@@ -87,7 +114,7 @@ public:
 	Dictionary cancel_login();
 	Dictionary logout();
 	String export_session();
-	Dictionary restore_session(const String &p_token);
+	Dictionary restore_session(const String &p_token, const String &p_game_uid = String());
 
 	Dictionary create_lobby(const String &p_type);
 	Dictionary join_lobby(const String &p_lobby_id);
@@ -96,7 +123,10 @@ public:
 	Dictionary lobby_seat();
 	Dictionary leave_lobby();
 
-	Dictionary report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log);
+	Dictionary report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log, const String &p_build_id = String(), const String &p_screenshot_path = String());
+	// Reads a PNG, JPEG or WebP. r_type stays empty and r_reason says why when it cannot be sent.
+	static PackedByteArray read_screenshot(const String &p_path, uint64_t p_most, String &r_type, String &r_reason);
+	static PackedByteArray bug_form(const String &p_boundary, const Dictionary &p_fields, const PackedByteArray &p_picture, const String &p_type);
 	Dictionary bug_notices();
 	Dictionary ack_bug_notices(const String &p_uids_json);
 	Dictionary ownership();
