@@ -42,6 +42,8 @@ struct CrashReporterHTTPResult {
 
 class CrashReporterHTTP {
 public:
+	static bool is_blazium_games_endpoint(const String &p_endpoint);
+
 	static CrashReporterHTTPResult upload_report(
 			const String &p_endpoint,
 			const String &p_app_id,
@@ -49,6 +51,23 @@ public:
 			const String &p_user_agent,
 			const Vector<uint8_t> &p_body,
 			const String &p_content_type,
+			int p_timeout_sec,
+			bool p_verify_tls,
+			int p_retry_count,
+			int p_retry_backoff_sec,
+			const SafeFlag *r_cancel = nullptr);
+
+	// Additive Blazium Games two-step upload:
+	// 1. POST JSON metadata (has_dump/has_log) to /api/v1/public/crashes
+	// 2. PUT raw dump/log bytes to the returned one-time /api/v1/public/crash/{token} URLs.
+	static CrashReporterHTTPResult upload_report_two_step(
+			const String &p_endpoint,
+			const String &p_app_id,
+			const String &p_build_id,
+			const String &p_user_agent,
+			const Vector<uint8_t> &p_metadata_json,
+			const Vector<uint8_t> &p_dump_bytes,
+			const Vector<uint8_t> &p_log_bytes,
 			int p_timeout_sec,
 			bool p_verify_tls,
 			int p_retry_count,

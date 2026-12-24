@@ -429,6 +429,8 @@
 /modules/cocos_importer/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/coldstorage/                         @blazium-games
 /modules/crash_reporter/                      @blazium-games
+/modules/crash_reporter/**/*.py               @blazium-games @godotengine/buildsystem
+/modules/crash_reporter/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/crash_reporter/doc_classes/          @blazium-games @godotengine/documentation
 /modules/crash_reporter/tests/                @blazium-games @godotengine/tests
 /modules/crowdcontrol/                        @blazium-games

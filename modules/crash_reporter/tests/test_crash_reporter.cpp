@@ -30,6 +30,7 @@
 #include "test_crash_reporter.h"
 
 #include "modules/crash_reporter/crash_reporter.h"
+#include "modules/crash_reporter/crash_reporter_http.h"
 #include "modules/crash_reporter/crash_reporter_util.h"
 #include "modules/modules_enabled.gen.h"
 
@@ -43,7 +44,11 @@
 #include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/stream_peer_tcp.h"
+#include "core/io/tcp_server.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 
 void test_crash_reporter_multipart() {
 	Vector<uint8_t> dump;
@@ -274,4 +279,180 @@ void test_crash_reporter_consent_and_cleanup() {
 	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
 	TelemetryConsent::clear_runtime_cache();
 	cr->set_enabled(true);
+}
+
+// Plays the crash service on a local port. Each connection gets the next answer.
+struct CrashTestService {
+	struct Request {
+		String head;
+		Vector<uint8_t> body;
+	};
+
+	Ref<TCPServer> server;
+	Vector<String> answers;
+	Vector<Request> requests;
+	SafeFlag stop;
+	bool hang_up = false;
+	Thread thread;
+
+	String url() const { return vformat("http://127.0.0.1:%d", server->get_local_port()); }
+
+	void answer(const String &p_status, const String &p_json, int p_missing_bytes = 0) {
+		answers.push_back(vformat("HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", p_status, p_json.utf8().length() + p_missing_bytes, p_json));
+	}
+
+	static void run(void *p_self) {
+		CrashTestService *self = static_cast<CrashTestService *>(p_self);
+		while (!self->stop.is_set()) {
+			if (!self->server->is_connection_available()) {
+				OS::get_singleton()->delay_usec(1000);
+				continue;
+			}
+			Ref<StreamPeerTCP> peer = self->server->take_connection();
+			Vector<uint8_t> data;
+			int head_end = -1;
+			int length = 0;
+			while (!self->stop.is_set() && peer->poll() == OK && peer->get_status() == StreamPeerTCP::STATUS_CONNECTED) {
+				const int available = peer->get_available_bytes();
+				if (available > 0) {
+					Vector<uint8_t> chunk;
+					chunk.resize(available);
+					int received = 0;
+					peer->get_partial_data(chunk.ptrw(), available, received);
+					chunk.resize(received);
+					data.append_array(chunk);
+				}
+				if (head_end < 0) {
+					const String text = String::utf8((const char *)data.ptr(), data.size());
+					head_end = text.find("\r\n\r\n");
+					if (head_end >= 0) {
+						const int at = text.to_lower().find("content-length:");
+						length = at >= 0 ? text.substr(at + 15).get_slice("\r\n", 0).strip_edges().to_int() : 0;
+					}
+				}
+				if (head_end >= 0 && data.size() >= head_end + 4 + length) {
+					Request request;
+					request.head = String::utf8((const char *)data.ptr(), head_end);
+					request.body = data.slice(head_end + 4);
+					const int index = self->requests.size();
+					self->requests.push_back(request);
+					const CharString reply = (index < self->answers.size() ? self->answers[index] : String("HTTP/1.1 500 Unexpected\r\nContent-Length: 0\r\n\r\n")).utf8();
+					peer->put_data((const uint8_t *)reply.get_data(), reply.length());
+					// Stay connected until the client has read the answer and closed.
+					while (!self->hang_up && !self->stop.is_set() && peer->poll() == OK && peer->get_status() == StreamPeerTCP::STATUS_CONNECTED) {
+						OS::get_singleton()->delay_usec(1000);
+					}
+					break;
+				}
+				OS::get_singleton()->delay_usec(1000);
+			}
+			peer->disconnect_from_host();
+		}
+	}
+
+	CrashReporterHTTPResult send(const Vector<uint8_t> &p_dump, const Vector<uint8_t> &p_log) {
+		Dictionary meta;
+		meta["id"] = "0a1b2c3d-0000-4000-8000-000000000001";
+		meta["has_dump"] = !p_dump.is_empty();
+		meta["has_log"] = !p_log.is_empty();
+		const String endpoint = url() + "/api/v1/public/crashes";
+		requests.clear();
+		stop.clear();
+		thread.start(run, this);
+		const CrashReporterHTTPResult result = CrashReporterHTTP::upload_report_two_step(endpoint, "game", "build", "BlaziumCrashReporter/test", JSON::stringify(meta).to_utf8_buffer(), p_dump, p_log, 10, true, 0, 1);
+		stop.set();
+		thread.wait_to_finish();
+		answers.clear();
+		return result;
+	}
+
+	CrashTestService() {
+		server.instantiate();
+		REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	}
+};
+
+void test_crash_reporter_two_step_upload() {
+	CHECK(CrashReporterHTTP::is_blazium_games_endpoint("https://api.blazium.online/api/v1/public/crashes"));
+	CHECK(!CrashReporterHTTP::is_blazium_games_endpoint("https://crashes.example.com/v1/reports"));
+
+	CrashTestService service;
+	const Vector<uint8_t> dump = String("MDMP-dump").to_utf8_buffer();
+	const Vector<uint8_t> log = String("last lines").to_utf8_buffer();
+	const String both = vformat(R"({"ok":true,"uploads":{"dump":{"url":"%s/api/v1/public/crash/d1"},"log":{"url":"%s/api/v1/public/crash/l1"}}})", service.url(), service.url());
+
+	// The report goes first as JSON, then each file on its own.
+	service.answer("201 Created", both);
+	service.answer("200 OK", "{}");
+	service.answer("200 OK", "{}");
+	CHECK(service.send(dump, log).error == OK);
+	REQUIRE(service.requests.size() == 3);
+	CHECK(service.requests[0].head.begins_with("POST /api/v1/public/crashes "));
+	CHECK(service.requests[0].head.contains("Content-Type: application/json"));
+	CHECK(service.requests[0].head.contains("X-App-Id: game"));
+	CHECK(service.requests[0].head.contains("X-Build-Id: build"));
+	const Dictionary sent = JSON::parse_string(String::utf8((const char *)service.requests[0].body.ptr(), service.requests[0].body.size()));
+	CHECK(String(sent.get("id", String())) == "0a1b2c3d-0000-4000-8000-000000000001");
+	CHECK(bool(sent.get("has_dump", false)));
+	CHECK(bool(sent.get("has_log", false)));
+	CHECK(service.requests[1].head.begins_with("PUT /api/v1/public/crash/d1 "));
+	CHECK(service.requests[1].body == dump);
+	CHECK(service.requests[2].head.begins_with("PUT /api/v1/public/crash/l1 "));
+	CHECK(service.requests[2].body == log);
+
+	// A file that did not arrive leaves the report unsent, so it is kept.
+	service.answer("201 Created", both);
+	service.answer("503 Service Unavailable", "{}");
+	CrashReporterHTTPResult result = service.send(dump, log);
+	CHECK(result.error != OK);
+	CHECK(result.response_code == 503);
+
+	// The next try is a repeat. Only the missing file has an address.
+	service.answer("200 OK", vformat(R"({"ok":true,"repeated":true,"uploads":{"log":{"url":"%s/api/v1/public/crash/l2"}}})", service.url()));
+	service.answer("200 OK", "{}");
+	CHECK(service.send(dump, log).error == OK);
+	REQUIRE(service.requests.size() == 2);
+	CHECK(service.requests[1].head.begins_with("PUT /api/v1/public/crash/l2 "));
+
+	// A refused report sends no files.
+	for (const char *status : { "403 Forbidden", "415 Unsupported Media Type", "429 Too Many Requests" }) {
+		service.answer(status, R"({"success":false})");
+		result = service.send(dump, log);
+		CHECK(result.error != OK);
+		CHECK(result.response_code == String(status).to_int());
+		CHECK(service.requests.size() == 1);
+	}
+}
+
+void test_crash_reporter_two_step_incomplete_answer() {
+	const Vector<uint8_t> dump = String("MDMP-dump").to_utf8_buffer();
+	const Vector<uint8_t> log = String("last lines").to_utf8_buffer();
+
+	// Success in any of these cases would delete the only copy of the dump.
+	{
+		CrashTestService service;
+		service.hang_up = true;
+		service.answer("201 Created", R"({"ok":true,"uploads":{"dump":)", 200);
+		CHECK(service.send(dump, log).error != OK);
+		CHECK(service.requests.size() == 1);
+	}
+	CrashTestService service;
+	const String log_only = vformat(R"("uploads":{"log":{"url":"%s/api/v1/public/crash/l1"}})", service.url());
+	for (const String &json : { String("<html></html>"), String(R"({"ok":true,"origin":"player"})"), String(R"({"ok":true,"origin":"player","uploads":{}})"), "{" + log_only + "}", String(R"({"ok":true,"uploads":{"dump":{"url":""}}})"), String(R"({"ok":true,"repeated":true,"uploads":{},"uploads_refused":"daily_file_limit"})") }) {
+		service.answer("201 Created", json);
+		CHECK_MESSAGE(service.send(dump, log).error != OK, json);
+		CHECK(service.requests.size() == 1);
+	}
+
+	// Both files arrived earlier, or a setup test takes none.
+	for (const char *json : { R"({"ok":true,"repeated":true,"uploads":{}})", R"({"ok":true,"origin":"test","uploads":{}})" }) {
+		service.answer("200 OK", json);
+		CHECK_MESSAGE(service.send(dump, log).error == OK, json);
+		CHECK(service.requests.size() == 1);
+	}
+
+	// A report without files needs no addresses.
+	service.answer("201 Created", R"({"ok":true,"uploads":{}})");
+	CHECK(service.send(Vector<uint8_t>(), Vector<uint8_t>()).error == OK);
+	CHECK(service.requests.size() == 1);
 }
