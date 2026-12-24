@@ -1330,10 +1330,13 @@ void CrashReporter::_startup_actions() {
 	return;
 #else
 	const int mode = get_upload_mode();
+	bool reporter_started = false;
 	if ((mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true) && has_pending_reports()) {
-		_launch_reporter_internal(String());
+		reporter_started = _launch_reporter_internal(String()) == OK;
 	}
-	if ((mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && is_crashes_allowed()) {
+	// The reporter program asks the player and sends the same reports. Only send
+	// them from here when it is not running.
+	if (!reporter_started && (mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && is_crashes_allowed()) {
 		startup_frames = 2;
 	}
 #endif
