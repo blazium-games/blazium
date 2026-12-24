@@ -33,6 +33,7 @@
 
 #include "justamcp_agent_gap_tools.h"
 #include "justamcp_analysis_tools.h"
+#include "justamcp_analytics_tools.h"
 #include "justamcp_animation_tools.h"
 #include "justamcp_asset_tools.h"
 #include "justamcp_audio_tools.h"
@@ -175,6 +176,9 @@ Dictionary JustAMCPCategoryExecutorDispatch::dispatch(JustAMCPToolExecutor *p_ex
 	}
 	if (p_category == "agent_gap_tools" && JustAMCPAgentGapTools::handles(p_internal_name)) {
 		return JustAMCPAgentGapTools::execute(p_internal_name, p_args);
+	}
+	if (p_category == "analytics_tools" && JustAMCPAnalyticsTools::handles(p_internal_name)) {
+		return JustAMCPAnalyticsTools::execute(p_internal_name, p_args);
 	}
 	if (p_category == "mcp_client_tools") {
 		if (JustAMCPMCPClientBridge *bridge = JustAMCPMCPClientBridge::get_singleton()) {

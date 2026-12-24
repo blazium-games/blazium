@@ -1481,6 +1481,21 @@
 		<member name="blazium/justamcp/tools/analysis_tools/blazium_script_analyze" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_script_analyze[/code] tool from the Analysis Tools family to MCP clients. Searches scripts and returns script-level diagnostics for a query.
 		</member>
+		<member name="blazium/justamcp/tools/analytics_tools" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables the Analytics Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/analytics_tools/[/code] can be toggled separately.
+		</member>
+		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_configure" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_analytics_configure[/code] tool from the Analytics Tools family to MCP clients. Updates local analytics project settings with UndoRedo support without sending project data over the network. Changes that give players less protection need an explicit confirmation.
+		</member>
+		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_find_events" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_analytics_find_events[/code] tool from the Analytics Tools family to MCP clients. Scans local project scripts for analytics event calls and compares them against built-in and registered event definitions.
+		</member>
+		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_status" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_analytics_status[/code] tool from the Analytics Tools family to MCP clients. Reports local analytics module and plugin presence, configured IDs, consent settings, export template support, and local queue size.
+		</member>
+		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_watch" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_analytics_watch[/code] tool from the Analytics Tools family to MCP clients. Reads the analytics events that the game stored in its queue file and has not sent yet.
+		</member>
 		<member name="blazium/justamcp/tools/animation_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Animation Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/animation_tools/[/code] can be toggled separately.
 		</member>
@@ -3347,6 +3362,9 @@
 		</member>
 		<member name="blazium/justamcp/toolsets/Analysis" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Analysis JustAMCP toolset. Project analysis and validation tools.
+		</member>
+		<member name="blazium/justamcp/toolsets/Analytics" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables the Analytics JustAMCP toolset. Local project analytics status, settings configuration with undo, script event scanning, and pre-send event watching.
 		</member>
 		<member name="blazium/justamcp/toolsets/Animation" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Animation JustAMCP toolset. Animation tree and playback tools.

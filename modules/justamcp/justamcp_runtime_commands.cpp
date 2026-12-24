@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "justamcp_analytics_watch.h"
 #include "justamcp_play_clock.h"
 #include "justamcp_project_registry.h"
 #include "justamcp_read_limits.h"
@@ -70,6 +71,9 @@
 #ifdef MODULE_AI_CONTROLLER_ENABLED
 #include "modules/ai_controller/ai_controller_client.h"
 #include "modules/ai_controller/ai_controller_registry.h"
+#endif
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/analytics_queue.h"
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -312,6 +316,8 @@ Dictionary JustAMCPRuntime::execute_command(const String &p_command, const Dicti
 		return _cmd_tags_list(p_params);
 	} else if (p_command == "tags_find_assets") {
 		return _cmd_tags_find_assets(p_params);
+	} else if (p_command == "analytics_watch") {
+		return _cmd_analytics_watch(p_params);
 	}
 
 	Dictionary clock_result;
@@ -676,4 +682,55 @@ Dictionary JustAMCPRuntime::_cmd_diagnose(const Dictionary &p_params) {
 	}
 
 	return report;
+}
+
+Dictionary JustAMCPRuntime::_cmd_analytics_watch(const Dictionary &p_params) {
+	Array combined;
+	const String queue_dir = justamcp_game_analytics_queue_dir();
+
+#ifdef MODULE_ANALYTICS_ENABLED
+	const TypedArray<Dictionary> queued = AnalyticsQueue::load(queue_dir);
+	for (int i = 0; i < queued.size(); i++) {
+		Dictionary ev = queued[i].duplicate(true);
+		ev["_source"] = "analytics_queue";
+		combined.push_back(ev);
+	}
+#endif
+
+	// Also inspect any in-memory BlaziumGames plugin node queues in the running SceneTree before flush.
+	SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr;
+	if (!tree) {
+		tree = SceneTree::get_singleton();
+	}
+	if (tree) {
+		const Vector<Node *> nodes = tree->get_nodes_in_group("blazium_games");
+		for (int ni = 0; ni < nodes.size(); ni++) {
+			Node *node = nodes[ni];
+			if (!node) {
+				continue;
+			}
+			bool valid = false;
+			Variant qv = node->get("_event_queue", &valid);
+			if (!valid || qv.get_type() != Variant::ARRAY) {
+				continue;
+			}
+			Array q = qv;
+			for (int qi = 0; qi < q.size(); qi++) {
+				if (q[qi].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				Dictionary ev = Dictionary(q[qi]).duplicate(true);
+				ev["_source"] = "blazium_games_queue";
+				combined.push_back(ev);
+			}
+		}
+	}
+
+	Dictionary ret = justamcp_analytics_watch_page(combined, p_params);
+	ret["ok"] = true;
+	ret["type"] = "analytics_watch";
+	ret["queue_dir"] = queue_dir;
+	ret["source"] = "runtime_and_queue";
+	ret["network_io"] = false;
+	return ret;
 }
