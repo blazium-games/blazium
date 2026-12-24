@@ -57,6 +57,11 @@
 #endif // _3D_DISABLED
 #include "window.h"
 
+#include "modules/modules_enabled.gen.h"
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/analytics.h"
+#endif
+
 void SceneTreeTimer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_time_left", "time"), &SceneTreeTimer::set_time_left);
 	ClassDB::bind_method(D_METHOD("get_time_left"), &SceneTreeTimer::get_time_left);
@@ -782,6 +787,15 @@ void SceneTree::_notification(int p_notification) {
 		case NOTIFICATION_APPLICATION_PAUSED:
 		case NOTIFICATION_APPLICATION_FOCUS_IN:
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+#ifdef MODULE_ANALYTICS_ENABLED
+			if (Analytics::get_singleton()) {
+				if (p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT) {
+					Analytics::get_singleton()->notify_background(true);
+				} else if (p_notification == NOTIFICATION_APPLICATION_RESUMED || p_notification == NOTIFICATION_APPLICATION_FOCUS_IN) {
+					Analytics::get_singleton()->notify_background(false);
+				}
+			}
+#endif
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
 		} break;

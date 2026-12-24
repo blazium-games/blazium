@@ -448,6 +448,30 @@ void ENetMultiplayerPeer::set_refuse_new_connections(bool p_enabled) {
 	MultiplayerPeer::set_refuse_new_connections(p_enabled);
 }
 
+bool ENetMultiplayerPeer::get_network_statistics(NetworkStatistics &r_statistics) const {
+	if (!_is_active()) {
+		return false;
+	}
+	for (const KeyValue<int, Ref<ENetConnection>> &E : hosts) {
+		if (E.value.is_valid()) {
+			r_statistics.hosts++;
+			r_statistics.bytes_sent += E.value->get_total(ENetConnection::HOST_TOTAL_SENT_DATA);
+			r_statistics.bytes_received += E.value->get_total(ENetConnection::HOST_TOTAL_RECEIVED_DATA);
+			r_statistics.packets_sent += E.value->get_total(ENetConnection::HOST_TOTAL_SENT_PACKETS);
+			r_statistics.packets_received += E.value->get_total(ENetConnection::HOST_TOTAL_RECEIVED_PACKETS);
+		}
+	}
+	for (const KeyValue<int, Ref<ENetPacketPeer>> &E : peers) {
+		if (E.value.is_valid() && E.value->is_active()) {
+			NetworkStatistics::Remote remote;
+			remote.ping_msec = E.value->get_statistic(ENetPacketPeer::PEER_ROUND_TRIP_TIME);
+			remote.packet_loss = E.value->get_statistic(ENetPacketPeer::PEER_PACKET_LOSS) / double(ENET_PEER_PACKET_LOSS_SCALE);
+			r_statistics.remotes.push_back(remote);
+		}
+	}
+	return true;
+}
+
 Ref<ENetConnection> ENetMultiplayerPeer::get_host() const {
 	ERR_FAIL_COND_V(!_is_active(), nullptr);
 	ERR_FAIL_COND_V(active_mode == MODE_MESH, nullptr);

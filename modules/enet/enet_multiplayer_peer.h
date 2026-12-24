@@ -113,6 +113,8 @@ public:
 
 	virtual int get_unique_id() const override;
 
+	virtual bool get_network_statistics(NetworkStatistics &r_statistics) const override;
+
 	virtual int get_max_packet_size() const override;
 	virtual int get_available_packet_count() const override;
 	virtual Error get_packet(const uint8_t **r_buffer, int &r_buffer_size) override;

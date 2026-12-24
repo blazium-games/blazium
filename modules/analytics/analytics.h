@@ -34,6 +34,8 @@
 #include "core/variant/dictionary.h"
 
 class AnalyticsHTTP;
+class PerformanceMetrics;
+class ScriptErrors;
 
 class Analytics : public Object {
 	GDCLASS(Analytics, Object);
@@ -64,6 +66,8 @@ private:
 	bool draining = false;
 	String queue_dir;
 	AnalyticsHTTP *request = nullptr;
+	PerformanceMetrics *performance = nullptr;
+	ScriptErrors *script_errors = nullptr;
 	Dictionary sending_ids;
 	void _initialize_queue();
 	void _cancel_send();
@@ -84,6 +88,7 @@ private:
 	bool _is_editor_context() const;
 	bool _can_queue() const;
 	bool _can_queue_event(const String &p_event) const;
+	bool _can_flush() const;
 	bool _install_health_enabled() const;
 	void _apply_consent_side_effects();
 	void _warn_consent_setting_if_needed() const;
@@ -108,6 +113,7 @@ public:
 	void notify_shutdown();
 	void process_frame();
 	void notify_input();
+	void notify_background(bool p_background);
 
 	bool is_available() const;
 	bool is_enabled() const;
@@ -129,6 +135,7 @@ public:
 	String get_build_id() const;
 	String get_app_version() const;
 	String get_build_channel() const;
+	String get_release_channel() const;
 	String get_device_uid() const;
 	String get_install_id() const;
 	Error reset_install_id();
@@ -138,6 +145,10 @@ public:
 	void track(const String &p_event, const Dictionary &p_properties = Dictionary());
 	void identify(const String &p_user_id);
 	void set_user_properties(const Dictionary &p_properties);
+	void set_performance_quality(const String &p_quality);
+	void set_performance_filter(const Callable &p_filter);
+	PerformanceMetrics *get_performance() const { return performance; }
+	ScriptErrors *get_script_errors() const { return script_errors; }
 	void flush();
 	int get_queue_size() const;
 	Dictionary get_resolved_config() const;

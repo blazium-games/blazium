@@ -1120,7 +1120,9 @@ void CrashReporter::_begin_context() {
 	include_system = _setting_bool("application/crash_reporter/include_system_info", true);
 	watch_hangs = is_crashes_allowed() && _setting_bool("application/crash_reporter/detect_hangs", false) &&
 			_setting_bool("application/crash_reporter/require_user_consent", true);
-	capture_script_errors = is_errors_allowed() && capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
+	// With the analytics setting on, script errors are counted and sent in batches
+	// without a report the player has to look at.
+	capture_script_errors = is_errors_allowed() && !_setting_bool("application/analytics/script_errors", false) && capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
 	if (include_system) {
 		context_data["locale"] = OS::get_singleton()->get_locale();
 		context_data["cpu"] = OS::get_singleton()->get_processor_name();

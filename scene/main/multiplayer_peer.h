@@ -34,6 +34,7 @@
 
 #include "core/extension/ext_wrappers.gen.inc"
 #include "core/object/gdvirtual.gen.inc"
+#include "core/templates/local_vector.h"
 #include "core/variant/native_ptr.h"
 
 class MultiplayerPeer : public PacketPeer {
@@ -92,6 +93,22 @@ public:
 	virtual ConnectionStatus get_connection_status() const = 0;
 
 	uint32_t generate_unique_id() const;
+
+	// Traffic totals of this peer. Reading them changes nothing, so any number
+	// of readers can work side by side.
+	struct NetworkStatistics {
+		struct Remote {
+			double ping_msec = 0.0;
+			double packet_loss = 0.0; // From 0 to 1.
+		};
+		LocalVector<Remote> remotes;
+		int hosts = 0; // The totals below are the sum over this many.
+		uint32_t bytes_sent = 0;
+		uint32_t bytes_received = 0;
+		uint32_t packets_sent = 0;
+		uint32_t packets_received = 0;
+	};
+	virtual bool get_network_statistics(NetworkStatistics &r_statistics) const { return false; }
 
 	MultiplayerPeer() {}
 };

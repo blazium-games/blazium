@@ -133,6 +133,7 @@ protected:
 
 public:
 	static CrashReporter *get_singleton();
+	String get_session_id() const { return context_data.get("session_id", String()); }
 
 	void report_user_data_dir_ready();
 	void set_log_path(const String &p_path);

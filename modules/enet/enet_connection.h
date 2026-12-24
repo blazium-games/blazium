@@ -121,6 +121,7 @@ public:
 	void bandwidth_throttle();
 	void compress(CompressionMode p_mode);
 	double pop_statistic(HostStatistic p_stat);
+	uint32_t get_total(HostStatistic p_stat) const; // Unlike `pop_statistic()`, does not reset it.
 	int get_max_channels() const;
 
 	// Extras

@@ -46,7 +46,7 @@ static bool _expired(const Dictionary &p_event, int64_t p_now) {
 	return when > 0 && when < p_now - 7 * 86400;
 }
 
-Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event) {
+Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event, int p_max_bytes) {
 	if (p_dir.is_empty()) {
 		return ERR_INVALID_PARAMETER;
 	}
@@ -65,11 +65,11 @@ Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event) {
 		return err != OK ? err : ERR_CANT_CREATE;
 	}
 	file->seek_end();
-	if (file->get_position() + bytes > MAX_BYTES) {
+	if (file->get_position() + bytes > uint64_t(p_max_bytes)) {
 		file->close();
 		TypedArray<Dictionary> events = load(p_dir);
 		events.push_back(p_event);
-		return replace(p_dir, events);
+		return replace(p_dir, events, p_max_bytes);
 	}
 	file->store_line(line);
 	file->flush();
@@ -112,6 +112,10 @@ int AnalyticsQueue::size(const String &p_dir) {
 
 Error AnalyticsQueue::clear(const String &p_dir) {
 	const String path = events_path(p_dir);
+	// A rewrite that was cut off leaves its copy behind.
+	if (FileAccess::exists(path + ".new")) {
+		DirAccess::remove_absolute(path + ".new");
+	}
 	if (!FileAccess::exists(path)) {
 		return OK;
 	}
@@ -129,7 +133,7 @@ static Error _commit_queue(Ref<FileAccess> p_file, const String &p_path) {
 	return OK;
 }
 
-Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> &p_events) {
+Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> &p_events, int p_max_bytes) {
 	if (p_events.is_empty()) {
 		return clear(p_dir);
 	}
@@ -147,7 +151,7 @@ Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> 
 		}
 		const String line = JSON::stringify(p_events[i], "", false);
 		bytes += line.utf8().length() + 1;
-		if (bytes > MAX_BYTES) {
+		if (bytes > p_max_bytes) {
 			break;
 		}
 		lines.push_back(line);
