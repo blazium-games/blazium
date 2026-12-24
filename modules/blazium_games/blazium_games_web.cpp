@@ -38,11 +38,19 @@
 #include "platform/web/api/javascript_bridge_singleton.h"
 #endif
 
+static BlaziumGamesWeb::FakeHost fake_host = nullptr;
+static String fake_version;
+
+void BlaziumGamesWeb::set_fake_host(FakeHost p_host, const String &p_version) {
+	fake_host = p_host;
+	fake_version = p_version;
+}
+
 bool BlaziumGamesWeb::active() {
 #ifdef WEB_ENABLED
 	return true;
 #else
-	return false;
+	return fake_host != nullptr;
 #endif
 }
 
@@ -85,6 +93,11 @@ static Variant web_eval(const String &p_code) {
 bool BlaziumGamesWeb::host_present() {
 	Variant present = web_eval("(typeof window !== 'undefined' && !!window.Blazium)");
 	return present.operator bool();
+}
+
+String BlaziumGamesWeb::host_version() {
+	const Variant version = web_eval("(window.Blazium&&typeof window.Blazium.version==='string'?window.Blazium.version:'')");
+	return version.get_type() == Variant::STRING ? String(version) : String();
 }
 
 static Dictionary parse_reply(const String &p_raw) {
@@ -200,15 +213,19 @@ bool BlaziumGamesWeb::auth_flag(const String &p_field) {
 #else
 
 bool BlaziumGamesWeb::host_present() {
-	return false;
+	return fake_host != nullptr;
+}
+
+String BlaziumGamesWeb::host_version() {
+	return fake_version;
 }
 
 Dictionary BlaziumGamesWeb::call_method(const String &, const String &) {
 	return refused("NO_HOST");
 }
 
-int BlaziumGamesWeb::start_call(const String &, const String &) {
-	return 0;
+int BlaziumGamesWeb::start_call(const String &p_method, const String &p_params_json) {
+	return fake_host != nullptr ? fake_host(p_method, p_params_json) : 0;
 }
 
 bool BlaziumGamesWeb::take_reply(int, Dictionary &) {

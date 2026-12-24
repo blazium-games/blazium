@@ -27,6 +27,7 @@
 			<param index="1" name="ad_type" type="String" />
 			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records an ad. [param action] is what happened, such as [code]show[/code] or [code]click[/code], and [param ad_type] is the kind of ad. [param fields_json] is a JSON object with more fields. The optional fields are [code]network[/code], [code]placement[/code], [code]revenue[/code], [code]currency[/code], [code]reason[/code] and [code]seconds[/code].
 			</description>
 		</method>
 		<method name="avatar_url">
@@ -56,6 +57,7 @@
 			<param index="1" name="amount" type="float" />
 			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records game currency the player got. [param amount] must be more than 0. [param fields_json] is a JSON object with more fields. The optional fields are [code]item_type[/code], [code]item_id[/code] and [code]balance[/code].
 			</description>
 		</method>
 		<method name="currency_spent">
@@ -64,11 +66,13 @@
 			<param index="1" name="amount" type="float" />
 			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records game currency the player used. [param amount] must be more than 0. [param fields_json] is a JSON object with more fields. The optional fields are [code]item_type[/code], [code]item_id[/code] and [code]balance[/code].
 			</description>
 		</method>
 		<method name="delete_my_data">
 			<return type="Dictionary" />
 			<description>
+				Deletes the analytics data kept for this player, on the device and, with the native library, on the service. The saved consent choice stays as it is.
 			</description>
 		</method>
 		<method name="display_name">
@@ -79,6 +83,7 @@
 		<method name="end_session">
 			<return type="Dictionary" />
 			<description>
+				Ends the analytics session and records how long it was.
 			</description>
 		</method>
 		<method name="error_event">
@@ -87,6 +92,7 @@
 			<param index="1" name="message" type="String" />
 			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records an error. [param severity] is [code]debug[/code], [code]info[/code], [code]warning[/code], [code]error[/code] or [code]critical[/code]. [param fields_json] is a JSON object with more fields. This needs the player's [code]errors[/code] choice. In the browser it needs [code]usage[/code] too, because the page has one choice for all events.
 			</description>
 		</method>
 		<method name="export_session">
@@ -103,6 +109,7 @@
 		<method name="flush_events">
 			<return type="Dictionary" />
 			<description>
+				Sends the events that wait in the queue now.
 			</description>
 		</method>
 		<method name="forget_tokens">
@@ -158,6 +165,7 @@
 			<param index="0" name="item_id" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records an item the player got. [param fields_json] is a JSON object with more fields. The optional fields are [code]item_type[/code], [code]amount[/code] and [code]source[/code].
 			</description>
 		</method>
 		<method name="item_used">
@@ -165,6 +173,7 @@
 			<param index="0" name="item_id" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records an item the player used. [param fields_json] is a JSON object with more fields. The optional fields are [code]item_type[/code], [code]amount[/code] and [code]source[/code].
 			</description>
 		</method>
 		<method name="join_lobby">
@@ -189,6 +198,7 @@
 			<param index="0" name="level" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records that the player finished a level. [param fields_json] is a JSON object with more fields. The optional fields are [code]world[/code], [code]stage[/code], [code]score[/code], [code]attempt[/code], [code]seconds[/code] and [code]reason[/code].
 			</description>
 		</method>
 		<method name="level_fail">
@@ -196,6 +206,7 @@
 			<param index="0" name="level" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records that the player lost a level. [param fields_json] is a JSON object with more fields. The optional fields are [code]world[/code], [code]stage[/code], [code]score[/code], [code]attempt[/code], [code]seconds[/code] and [code]reason[/code].
 			</description>
 		</method>
 		<method name="level_start">
@@ -203,6 +214,7 @@
 			<param index="0" name="level" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records that the player began a level. [param fields_json] is a JSON object with more fields. The optional fields are [code]world[/code], [code]stage[/code], [code]score[/code], [code]attempt[/code], [code]seconds[/code] and [code]reason[/code].
 			</description>
 		</method>
 		<method name="lobby_seat">
@@ -263,6 +275,7 @@
 			<param index="2" name="item_id" type="String" />
 			<param index="3" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records a purchase with real money. [param currency] is a three-letter code such as [code]USD[/code], and [param amount_cents] is the price in cents, more than 0. [param fields_json] is a JSON object with more fields. The optional fields are [code]item_type[/code], [code]place[/code], [code]store[/code] and [code]transaction_id[/code].
 			</description>
 		</method>
 		<method name="record_event">
@@ -270,6 +283,8 @@
 			<param index="0" name="name" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records an event by name. With [param fields_json], and always in the browser, this is the same as [method track_event].
+				Nothing is sent until the player allows it, see [method set_consent].
 			</description>
 		</method>
 		<method name="record_standard_events">
@@ -277,6 +292,8 @@
 			<param index="0" name="build_id" type="String" />
 			<param index="1" name="device_uid" type="String" default="&quot;&quot;" />
 			<description>
+				Records the start of the game for the build [param build_id]. Leave [param device_uid] empty to let the library use the ID it made for this install.
+				This is not available in the browser and returns the code [code]not_supported[/code], because the play page records the launch. Use [method start_session] and [method end_session] there.
 			</description>
 		</method>
 		<method name="redact" qualifiers="static">
@@ -317,6 +334,7 @@
 		<method name="reset_install_id">
 			<return type="Dictionary" />
 			<description>
+				Replaces the random ID of this install, so later events are not linked to earlier ones.
 			</description>
 		</method>
 		<method name="restore_session">
@@ -332,6 +350,7 @@
 			<param index="0" name="screen_name" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records that the player opened a screen or menu. [param fields_json] is a JSON object with more fields.
 			</description>
 		</method>
 		<method name="send_action">
@@ -351,12 +370,20 @@
 			<return type="Dictionary" />
 			<param index="0" name="choices_json" type="String" />
 			<description>
+				Saves what the player allows. [param choices_json] is a JSON object with one or more of [code]usage[/code], [code]errors[/code], [code]crashes[/code] and [code]performance[/code], the same on every platform:
+				[codeblock lang=text]
+				{"usage": true, "errors": true, "crashes": false, "performance": false}
+				[/codeblock]
+				Only [code]true[/code] allows. Any other value declines, and a choice that is left out does not change. An unknown name, or a text that is not a JSON object, declines everything and returns the code [code]bad_request[/code].
+				This is the same saved choice that [TelemetryConsentDialog] and the [code]Analytics[/code] singleton use, and a change made there is followed here. While [code]application/analytics/require_user_consent[/code] is on, which is the default, nothing is sent before the player has chosen. [code]application/crash_reporter/require_user_consent[/code] does the same for errors and crashes.
+				An analytics call that is not allowed returns [code]ok[/code] with [code]queued[/code] set to [code]false[/code] and [code]reason[/code] set to [code]consent_required[/code]. [code]consent[/code] in the result of this method has what is allowed now.
 			</description>
 		</method>
 		<method name="set_global_fields">
 			<return type="Dictionary" />
 			<param index="0" name="fields_json" type="String" />
 			<description>
+				Sets fields that are added to every later event. An empty value removes a field, and an empty object removes them all. The browser takes up to 3.
 			</description>
 		</method>
 		<method name="set_player_group">
@@ -364,6 +391,8 @@
 			<param index="0" name="group" type="String" />
 			<param index="1" name="value" type="String" />
 			<description>
+				Puts the player in a group for comparing results. An empty [param value] removes the group. [code]experiment[/code] is the test version a player has.
+				In the browser every other group uses one of the 3 fields of [method set_global_fields].
 			</description>
 		</method>
 		<method name="set_ready">
@@ -400,6 +429,7 @@
 		<method name="start_session">
 			<return type="Dictionary" />
 			<description>
+				Starts an analytics session.
 			</description>
 		</method>
 		<method name="symbol_names" qualifiers="const">
@@ -412,6 +442,8 @@
 			<param index="0" name="name" type="String" />
 			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
+				Records an event of your own. [param fields_json] is a JSON object with more fields.
+				In the browser the analytics calls return [code]pending[/code], because the page answers later. A refusal by the page is printed as a warning. A library or page without the call returns the code [code]library_too_old[/code].
 			</description>
 		</method>
 		<method name="transfer_item">

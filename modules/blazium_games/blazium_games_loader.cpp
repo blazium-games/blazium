@@ -78,7 +78,7 @@ bool BlaziumGamesLoader::has_symbol(const char *p_name) const {
 
 bool BlaziumGamesLoader::try_load() {
 	if (loaded) {
-		return library != nullptr;
+		return library != nullptr || fake;
 	}
 	loaded = true;
 
@@ -115,4 +115,12 @@ void BlaziumGamesLoader::unload() {
 	}
 	symbols.clear();
 	loaded = false;
+	fake = false;
+}
+
+void BlaziumGamesLoader::load_fake(const HashMap<String, void *> &p_symbols) {
+	unload();
+	symbols = p_symbols;
+	loaded = true;
+	fake = true;
 }
