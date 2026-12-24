@@ -69,6 +69,11 @@ static String web_quote(const String &p_text) {
 	return out;
 }
 
+// A JSON string is also a JavaScript string, apart from two line separators.
+static String script_text(const String &p_text) {
+	return JSON::stringify(p_text).replace(String::chr(0x2028), "\\u2028").replace(String::chr(0x2029), "\\u2029");
+}
+
 static Variant web_eval(const String &p_code) {
 	JavaScriptBridge *bridge = JavaScriptBridge::get_singleton();
 	if (bridge == nullptr) {
@@ -108,6 +113,26 @@ Dictionary BlaziumGamesWeb::call_method(const String &p_method, const String &p_
 		return refused("NO_HOST");
 	}
 	return parse_reply(value);
+}
+
+int BlaziumGamesWeb::start_call(const String &p_method, const String &p_params_json) {
+	if (!host_present()) {
+		return 0;
+	}
+	// The JSON text is quoted a second time, so it stays plain text inside the script.
+	const String code = String("(function(){var c=window.__blaziumCalls||(window.__blaziumCalls={next:1,done:{}});var id=c.next++;window.Blazium.godotCall(") + script_text(p_method) + "," + script_text(p_params_json) + ",function(v){try{c.done[id]=typeof v==='string'?v:JSON.stringify(v);}catch(e){c.done[id]='{\"ok\":false,\"code\":\"SERVER_ERROR\"}';}});return id;})()";
+	const Variant value = web_eval(code);
+	return value.is_num() ? int(value) : 0;
+}
+
+bool BlaziumGamesWeb::take_reply(int p_id, Dictionary &r_reply) {
+	const Variant value = web_eval("(function(){var c=window.__blaziumCalls;if(!c||!(" + itos(p_id) + " in c.done)){return '';}var v=c.done[" + itos(p_id) + "];delete c.done[" + itos(p_id) + "];return String(v);})()");
+	const String text = value.get_type() == Variant::STRING ? String(value) : String();
+	if (text.is_empty()) {
+		return false;
+	}
+	r_reply = parse_reply(text);
+	return true;
 }
 
 static String token_url() {
@@ -180,6 +205,14 @@ bool BlaziumGamesWeb::host_present() {
 
 Dictionary BlaziumGamesWeb::call_method(const String &, const String &) {
 	return refused("NO_HOST");
+}
+
+int BlaziumGamesWeb::start_call(const String &, const String &) {
+	return 0;
+}
+
+bool BlaziumGamesWeb::take_reply(int, Dictionary &) {
+	return false;
 }
 
 Dictionary BlaziumGamesWeb::request_token(const String &) {

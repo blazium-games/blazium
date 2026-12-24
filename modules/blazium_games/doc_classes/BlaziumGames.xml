@@ -293,7 +293,13 @@
 			<param index="2" name="os_name" type="String" />
 			<param index="3" name="arch" type="String" />
 			<param index="4" name="log_text" type="String" />
+			<param index="5" name="build_id" type="String" default="&quot;&quot;" />
+			<param index="6" name="screenshot_path" type="String" default="&quot;&quot;" />
 			<description>
+				Sends a bug report from the player. The returned dictionary has [code]ok[/code]. When [code]pending[/code] is [code]true[/code] the report is still on its way, and [signal bug_report_finished] has the outcome. Only one report is sent at a time.
+				[param log_text] has its secrets masked. Its last 512 KiB are sent.
+				[param screenshot_path] is a PNG, JPEG or WebP file of up to 32 MiB, or 2 MiB in the browser and for a player who is not signed in. If the picture cannot be sent, the report goes without it and [code]screenshot_missing[/code] has the reason.
+				Without the native library the engine sends the report itself: for the signed-in player, or as a guest report, which needs the project setting [code]blazium/game/game_uid[/code] (or the analytics app ID) and a build ID.
 			</description>
 		</method>
 		<method name="request_chat_token">
@@ -316,7 +322,9 @@
 		<method name="restore_session">
 			<return type="Dictionary" />
 			<param index="0" name="token" type="String" />
+			<param index="1" name="game_uid" type="String" default="&quot;&quot;" />
 			<description>
+				Signs a returning player in with a token the game kept. Without the native library, pass [param game_uid] or set the project setting [code]blazium/game/game_uid[/code], because the token does not name the game.
 			</description>
 		</method>
 		<method name="screen">
@@ -430,6 +438,12 @@
 		</method>
 	</methods>
 	<signals>
+		<signal name="bug_report_finished">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted once for each report that [method report_bug] accepted. [code]ok[/code] tells whether the service has it, and [code]bug_uid[/code] is its number. Otherwise [code]code[/code] has the reason. [code]screenshot_missing[/code] is not empty when the picture was left out.
+			</description>
+		</signal>
 		<signal name="connection_changed">
 			<param index="0" name="connected" type="bool" />
 			<description>

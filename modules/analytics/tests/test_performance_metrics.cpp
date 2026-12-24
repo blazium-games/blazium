@@ -1,0 +1,461 @@
+/**************************************************************************/
+/*  test_performance_metrics.cpp                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             BLAZIUM ENGINE                             */
+/*                          https://blazium.app                           */
+/**************************************************************************/
+/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "test_performance_metrics.h"
+
+#include "analytics_test_server.h"
+
+#include "core/config/project_settings.h"
+#include "core/config/telemetry_consent.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/stream_peer_tcp.h"
+#include "core/io/tcp_server.h"
+#include "core/object/callable_mp.h"
+#include "core/os/os.h"
+
+#include "modules/analytics/analytics.h"
+#include "modules/analytics/analytics_http.h"
+#include "modules/analytics/analytics_queue.h"
+#include "modules/analytics/performance_metrics.h"
+
+static constexpr uint64_t FRAME_USEC = 16667;
+
+void test_performance_statistics() {
+	// The same values as the service's own bucket function.
+	CHECK(PerformanceHistogram::bucket_of(0.0) == 0);
+	CHECK(PerformanceHistogram::bucket_of(1.0) == 80);
+	CHECK(PerformanceHistogram::bucket_of(12.0) == 109);
+	CHECK(PerformanceHistogram::bucket_of(16.0) == 112);
+	CHECK(PerformanceHistogram::bucket_of(1e13) == 401);
+	for (int i = 1; i <= 400; i++) {
+		CHECK(PerformanceHistogram::bucket_of(PerformanceHistogram::upper(i)) == i);
+	}
+
+	// A planned 300 ms freeze is found in every one of 100 runs.
+	for (int run = 0; run < 100; run++) {
+		PerformanceFrameGate gate;
+		PerformanceHistogram frames;
+		uint64_t now = 1000;
+		gate.step(now, 1);
+		for (int i = 0; i < 1000; i++) {
+			now += i == run * 9 ? 300000 : FRAME_USEC;
+			const PerformanceFrameGate::Result step = gate.step(now, 1);
+			REQUIRE(step.kind == PerformanceFrameGate::FRAME);
+			frames.add(step.msec);
+		}
+		CHECK(frames.value.highest == doctest::Approx(300.0));
+		CHECK(frames.buckets[PerformanceHistogram::bucket_of(300.0)] == 1);
+	}
+
+	PerformanceFrameGate gate;
+	CHECK(gate.step(10, 7).kind == PerformanceFrameGate::SCENE_CHANGED);
+	CHECK(gate.step(20, 7).kind == PerformanceFrameGate::FRAME);
+	CHECK(gate.step(400020, 0).kind == PerformanceFrameGate::LOADING);
+	const PerformanceFrameGate::Result loaded = gate.step(500020, 8);
+	CHECK(loaded.kind == PerformanceFrameGate::SCENE_CHANGED);
+	CHECK(loaded.msec == doctest::Approx(500.0));
+	gate.set_background(true);
+	CHECK(gate.step(600000, 8).kind == PerformanceFrameGate::SKIPPED);
+	gate.set_background(false);
+	CHECK(gate.step(90600000, 8).kind == PerformanceFrameGate::SKIPPED);
+	CHECK(gate.step(90610000, 8).kind == PerformanceFrameGate::FRAME);
+
+	PerformanceByteBudget budget;
+	CHECK(budget.take(0, 100, 150));
+	CHECK(!budget.take(1000, 60, 150));
+	CHECK(budget.take(1000, 50, 150));
+	CHECK(!budget.take(59 * 60000, 1, 150));
+	CHECK(!budget.take(60 * 60000, 1, 150));
+	CHECK(budget.take(61 * 60000, 150, 150));
+
+	// Another reader may reset ENet's counters between two samples.
+	CHECK(performance_counter_growth(10, 25) == 15);
+	CHECK(performance_counter_growth(100, 5) == 5);
+}
+
+void test_performance_names() {
+	CHECK(PerformanceMetrics::gpu_family("NVIDIA GeForce RTX 4070 Ti") == "rtx 40");
+	CHECK(PerformanceMetrics::gpu_family("NVIDIA GeForce GTX 1060 6GB/PCIe/SSE2") == "gtx 10");
+	CHECK(PerformanceMetrics::gpu_family("AMD Radeon RX 6800 XT") == "radeon rx 6");
+	CHECK(PerformanceMetrics::gpu_family("Adreno (TM) 740") == "adreno 7");
+	CHECK(PerformanceMetrics::gpu_family("Mali-G78") == "mali g 7");
+	CHECK(PerformanceMetrics::gpu_family("Apple M2 Pro") == "apple m 2");
+	CHECK(PerformanceMetrics::gpu_family("Intel(R) UHD Graphics 630") == "uhd graphics");
+	CHECK(PerformanceMetrics::gpu_family("Something New 9000") == "other");
+	CHECK(PerformanceMetrics::gpu_family("").is_empty());
+
+	CHECK(PerformanceMetrics::metrics_endpoint("https://api.example.com/api/v1/public/events") == "https://api.example.com/api/v1/public/metrics");
+	CHECK(PerformanceMetrics::metrics_endpoint("http://127.0.0.1:8080/v1/events") == "http://127.0.0.1:8080/v1/metrics");
+	CHECK(PerformanceMetrics::metrics_endpoint("https://stats.example.com/") == "https://stats.example.com/v1/metrics");
+}
+
+#ifdef ANALYTICS_ENABLED
+static const char *GROUPS[] = { "frame", "cpu_gpu", "rendering", "memory", "network", "loading" };
+
+// Every test drives a collector of its own with a made-up clock.
+struct PerformanceFixture {
+	PerformanceMetrics metrics;
+	uint64_t now = 5000000;
+
+	static void set(const String &p_name, const Variant &p_value) {
+		ProjectSettings::get_singleton()->set("application/analytics/" + p_name, p_value);
+	}
+
+	PerformanceFixture(const String &p_name, bool p_accept) :
+			metrics(Analytics::get_singleton()) {
+		const String dir = OS::get_singleton()->get_cache_path().path_join("analytics_module_test").path_join(p_name);
+		OS::get_singleton()->set_environment("BLAZIUM_ANALYTICS_QUEUE_DIR", dir);
+		DirAccess::make_dir_recursive_absolute(dir);
+		DirAccess::remove_absolute(dir.path_join("telemetry_consent.json"));
+		TelemetryConsent::clear_runtime_cache();
+		set("enabled", true);
+		set("app_id", "analytics-unit-test");
+		set("build_id", "test");
+		set("endpoint", String());
+		for (const char *group : GROUPS) {
+			set("performance/" + String(group), true);
+		}
+		if (p_accept) {
+			REQUIRE(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED) == OK);
+		}
+		AnalyticsQueue::clear(metrics.get_directory());
+	}
+
+	~PerformanceFixture() {
+		TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+		metrics.refresh(now);
+		for (const char *group : GROUPS) {
+			set("performance/" + String(group), false);
+		}
+		set("enabled", false);
+		set("endpoint", String());
+	}
+
+	void frames(int p_count, uint64_t p_scene, uint64_t p_usec = FRAME_USEC) {
+		for (int i = 0; i < p_count; i++) {
+			now += p_usec;
+			metrics.process(now, p_scene);
+		}
+	}
+
+	TypedArray<Dictionary> rows() const { return AnalyticsQueue::load(metrics.get_directory()); }
+
+	static Dictionary find(const Dictionary &p_row, const String &p_name) {
+		const Array windows = JSON::parse_string("[" + String(p_row["windows"]) + "]");
+		CHECK(windows.size() == int(p_row["count"]));
+		for (int i = 0; i < windows.size(); i++) {
+			const Dictionary window = windows[i];
+			if (String(window["name"]) == p_name) {
+				return window;
+			}
+		}
+		return Dictionary();
+	}
+};
+
+static Variant _rename_scene(Dictionary p_window) {
+	p_window["scene"] = "renamed";
+	p_window["session_id"] = "changed";
+	return p_window;
+}
+
+static Variant _drop_window(Dictionary p_window) {
+	return Variant();
+}
+#endif
+
+void test_performance_windows() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_windows", true);
+	test.frames(100, 1);
+	test.frames(1, 1, 300000);
+	CHECK(test.rows().is_empty());
+	test.frames(3700, 1);
+	REQUIRE(test.rows().size() == 1);
+	const Dictionary row = test.rows()[0];
+	const Dictionary frame_time = PerformanceFixture::find(row, "frame_time");
+	REQUIRE(!frame_time.is_empty());
+	CHECK(double(frame_time["max"]) == doctest::Approx(300.0));
+	CHECK(int(PerformanceFixture::find(row, "frame_hitch_50ms")["sum"]) == 1);
+	CHECK(int(PerformanceFixture::find(row, "frame_hitch_100ms")["sum"]) == 1);
+	CHECK(PerformanceFixture::find(row, "frame_hitch_500ms").is_empty());
+	CHECK(int(PerformanceFixture::find(row, "frame_over_budget")["sum"]) == 1);
+	CHECK(!PerformanceFixture::find(row, "time_to_first_frame").is_empty());
+	const Array buckets = frame_time["buckets"];
+	int total = 0;
+	for (int i = 0; i < buckets.size(); i++) {
+		total += int(Array(buckets[i])[1]);
+	}
+	CHECK(total == int(frame_time["count"]));
+
+	// Whole numbers must not become decimals on their way through the file.
+	const String text = row["windows"];
+	CHECK(text.contains("\"count\":" + itos(total) + ","));
+	const Dictionary batch = JSON::parse_string(String(row["batch"]) + "}");
+	CHECK(String(batch["session_id"]).length() == 32);
+	CHECK(Dictionary(batch["attributes"]).has("vsync"));
+	CHECK(Dictionary(batch["attributes"]).has("max_fps"));
+	CHECK(Dictionary(batch["attributes"]).size() <= 8);
+
+	// The frame that swapped the scene is a loading time, not a hitch.
+	test.frames(60, 1);
+	test.frames(1, 2, 700000);
+	CHECK(test.rows().size() == 2);
+	test.frames(60, 2);
+	const uint64_t before = test.now;
+	test.metrics.set_background(true, test.now);
+	REQUIRE(test.rows().size() == 3);
+	const Dictionary second = test.rows()[2];
+	CHECK(double(PerformanceFixture::find(second, "scene_load_time")["max"]) == doctest::Approx(700.0));
+	CHECK(double(PerformanceFixture::find(second, "frame_time")["max"]) < 20.0);
+	CHECK(!PerformanceFixture::find(second, "process_memory").is_empty());
+
+	// Nothing is measured in the background, nor the frame that spans it.
+	test.frames(100, 2);
+	test.now = before + 3600000000ull;
+	test.metrics.set_background(false, test.now);
+	test.frames(100, 2);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 4);
+	const Dictionary third = PerformanceFixture::find(test.rows()[3], "frame_time");
+	CHECK(int(third["count"]) == 99);
+	CHECK(double(third["max"]) < 20.0);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_filter() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_filter", true);
+	test.metrics.set_filter(callable_mp_static(&_rename_scene));
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+	const Dictionary row = test.rows()[0];
+	const Dictionary batch = JSON::parse_string(String(row["batch"]) + "}");
+	CHECK(String(batch["scene"]) == "renamed");
+	CHECK(String(batch["session_id"]) != "changed");
+
+	test.metrics.set_filter(callable_mp_static(&_drop_window));
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	CHECK(test.rows().size() == 1);
+
+	// A filter whose object is gone must not let windows through unseen.
+	Object *owner = memnew(Object);
+	test.metrics.set_filter(Callable(owner, "get_meta"));
+	memdelete(owner);
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	CHECK(test.rows().size() == 1);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_headless() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_headless", true);
+	test.frames(200, 0);
+	CHECK(test.metrics.get_groups() == (PerformanceMetrics::GROUP_MEMORY | PerformanceMetrics::GROUP_NETWORK | PerformanceMetrics::GROUP_LOADING));
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+	const Dictionary row = test.rows()[0];
+	CHECK(PerformanceFixture::find(row, "frame_time").is_empty());
+	CHECK(PerformanceFixture::find(row, "draw_calls").is_empty());
+	CHECK(!PerformanceFixture::find(row, "process_memory").is_empty());
+	CHECK(!String(row["batch"]).contains("gpu_family"));
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_consent() {
+#ifdef ANALYTICS_ENABLED
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+
+	PerformanceFixture test("performance_consent", false);
+	PerformanceFixture::set("endpoint", vformat("http://127.0.0.1:%d/v1/events", server->get_local_port()));
+	// Not chosen yet. The project setting cannot stand in for the player.
+	PerformanceFixture::set("require_user_consent", false);
+	test.frames(20000, 1);
+	CHECK(test.metrics.get_groups() == 0);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	PerformanceFixture::set("require_user_consent", true);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.frames(20000, 1);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	OS::get_singleton()->delay_usec(50000);
+	CHECK(!server->is_connection_available());
+
+	// Accepted: the window is sent to the metrics route.
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.metrics.refresh(test.now);
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+	test.metrics.send(test.now);
+	Ref<StreamPeerTCP> peer;
+	String head;
+	for (int i = 0; i < 500 && !head.contains("\r\n"); i++) {
+		test.frames(1, 1);
+		if (peer.is_null() && server->is_connection_available()) {
+			peer = server->take_connection();
+		}
+		if (peer.is_valid()) {
+			peer->poll();
+			const int available = peer->get_available_bytes();
+			if (available > 0) {
+				Vector<uint8_t> data;
+				data.resize(available);
+				int received = 0;
+				peer->get_partial_data(data.ptrw(), available, received);
+				head += String::utf8((const char *)data.ptr(), received);
+			}
+		}
+		OS::get_singleton()->delay_usec(5000);
+	}
+	CHECK(head.begins_with("POST /v1/metrics HTTP/1.1"));
+
+	// Withdrawn: the request ends, and the file goes with it.
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	CHECK(test.metrics.get_groups() == 0);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	server->stop();
+
+	// Accepted again: nothing from before or in between comes back, not even
+	// the copy that an interrupted rewrite left.
+	test.frames(100, 1);
+	const String leftover = AnalyticsQueue::events_path(test.metrics.get_directory()) + ".new";
+	DirAccess::make_dir_recursive_absolute(test.metrics.get_directory());
+	FileAccess::open(leftover, FileAccess::WRITE)->store_line("{}");
+	PerformanceFixture::set("performance/memory", false);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.metrics.refresh(test.now);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	CHECK(!FileAccess::exists(leftover));
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.metrics.refresh(test.now);
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+	CHECK(int(PerformanceFixture::find(test.rows()[0], "frame_time")["count"]) <= 100);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_refused() {
+#ifdef ANALYTICS_ENABLED
+	for (int code : { 400, 401, 403, 404, 410, 413 }) {
+		CHECK(AnalyticsHTTP::is_final_refusal(code));
+	}
+	for (int code : { 0, 202, 302, 408, 425, 429, 500, 503 }) {
+		CHECK(!AnalyticsHTTP::is_final_refusal(code));
+	}
+
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	PerformanceFixture test("performance_refused", true);
+	PerformanceFixture::set("endpoint", vformat("http://127.0.0.1:%d/v1/events", server->get_local_port()));
+	// A build with a fixed endpoint must not send test data there.
+	REQUIRE(Analytics::get_singleton()->get_endpoint().begins_with("http://127.0.0.1:"));
+	test.metrics.refresh(test.now);
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+
+	// A limit passes, so the window waits for another try.
+	const auto step = [&test]() {
+		test.frames(1, 1);
+		return test.metrics.get_groups() == 0;
+	};
+	test.metrics.send(test.now);
+	CHECK(analytics_answer_once(server, "429 Too Many Requests", step).begins_with("POST /v1/metrics HTTP/1.1"));
+	CHECK(test.metrics.get_groups() != 0);
+	CHECK(test.rows().size() == 1);
+
+	// 403 stays the same: a school project does not become another one.
+	test.metrics.cancel_send();
+	test.metrics.send(test.now);
+	ERR_PRINT_OFF;
+	CHECK(analytics_answer_once(server, "403 Forbidden", step).begins_with("POST /v1/metrics HTTP/1.1"));
+	ERR_PRINT_ON;
+	CHECK(test.metrics.get_groups() == 0);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+
+	// Nothing starts again in this run, even if the player chooses again.
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.frames(20000, 1);
+	CHECK(test.metrics.get_groups() == 0);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	OS::get_singleton()->delay_usec(50000);
+	CHECK(!server->is_connection_available());
+	server->stop();
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_cost() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_cost", true);
+	constexpr int count = 3600 * 60;
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	for (int i = 0; i < count; i++) {
+		// Uneven frames fill more buckets than a steady game would.
+		test.frames(1, 1 + i / (count / 4), 9000 + (i * 7919ull) % 16000 + (i % 1000 == 0 ? 120000 : 0));
+	}
+	const double usec = double(OS::get_singleton()->get_ticks_usec() - start) / count;
+	test.metrics.close_window(test.now, true);
+	const TypedArray<Dictionary> rows = test.rows();
+	int bytes = 0;
+	for (int i = 0; i < rows.size(); i++) {
+		// Counts the shared part for each window, although one request carries several.
+		const Dictionary row = rows[i];
+		bytes += String(row["batch"]).utf8().length() + String(row["windows"]).utf8().length() + 16;
+	}
+	MESSAGE(vformat("%.3f usec per frame, %d bytes in %d windows for one hour.", usec, bytes, rows.size()).utf8().get_data());
+	CHECK(rows.size() >= 60);
+	CHECK(bytes < PerformanceMetrics::MAX_BYTES_PER_HOUR);
+	CHECK(usec < 50.0);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}

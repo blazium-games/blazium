@@ -40,6 +40,7 @@
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
@@ -210,4 +211,67 @@ void test_crash_reporter_dump_apis() {
 	CHECK(!cr->is_breakpad_enabled());
 	CHECK(cr->write_minidump().is_empty());
 #endif
+}
+
+void test_crash_reporter_consent_and_cleanup() {
+	CrashReporter *cr = CrashReporter::get_singleton();
+	REQUIRE(cr != nullptr);
+
+	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_consent_test");
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	REQUIRE(da.is_valid());
+	da->make_dir_recursive(dir);
+
+	const String consent_path = dir.path_join("telemetry_consent.json");
+	if (FileAccess::exists(consent_path)) {
+		DirAccess::remove_absolute(consent_path);
+	}
+	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
+	TelemetryConsent::clear_runtime_cache();
+
+	// Before a choice, require_user_consent=true disallows both crashes and errors.
+	CHECK(!TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, true));
+	CHECK(!TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_ERRORS, true));
+	CHECK(!TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE, true));
+
+	// Seed one native crash report and one script error report.
+	const String crash_dump = dir.path_join("2026-12-24T000000_native.dmp");
+	const String crash_json = crash_dump.get_basename() + ".json";
+	const String crash_log = crash_dump.get_basename() + ".log";
+	const String script_marker = dir.path_join("script-session123.script");
+	const String script_json = script_marker.get_basename() + ".json";
+	CHECK(CrashReporterUtil::write_text_file(crash_dump, "MDMP") == OK);
+	CHECK(CrashReporterUtil::write_text_file(crash_json, "{\"id\":\"2026-12-24T000000_native\"}") == OK);
+	CHECK(CrashReporterUtil::write_text_file(crash_log, "log tail") == OK);
+	CHECK(CrashReporterUtil::write_text_file(script_marker, String()) == OK);
+	CHECK(CrashReporterUtil::write_text_file(script_json, "{\"id\":\"script-session123\"}") == OK);
+
+	// Accept crashes, decline errors: script report deleted immediately, native crash preserved.
+	Dictionary partial;
+	partial["crashes"] = true;
+	partial["errors"] = false;
+	CHECK(TelemetryConsent::set_choices(partial) == OK);
+	cr->apply_telemetry_consent();
+	CHECK(cr->is_crashes_allowed());
+	CHECK(!cr->is_errors_allowed());
+	CHECK(!FileAccess::exists(script_marker));
+	CHECK(!FileAccess::exists(script_json));
+	CHECK(FileAccess::exists(crash_dump));
+	CHECK(FileAccess::exists(crash_json));
+
+	// Decline crashes: native crash dump, sidecar, and log deleted immediately, and write_minidump() writes nothing.
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_DECLINED) == OK);
+	cr->apply_telemetry_consent();
+	CHECK(!cr->is_crashes_allowed());
+	CHECK(!FileAccess::exists(crash_dump));
+	CHECK(!FileAccess::exists(crash_json));
+	CHECK(!FileAccess::exists(crash_log));
+	CHECK(cr->write_minidump().is_empty());
+
+	// Clean up test environment overrides.
+	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", String());
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
+	TelemetryConsent::clear_runtime_cache();
+	cr->set_enabled(true);
 }

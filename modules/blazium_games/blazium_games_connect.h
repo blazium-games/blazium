@@ -32,7 +32,8 @@
 #pragma once
 
 #include "core/string/ustring.h"
-#include "core/variant/dictionary.h"
+#include "core/templates/safe_refcount.h"
+#include "core/variant/variant.h"
 
 // Sign-in used when the process is not a play page and the native library is
 // not loaded. A desktop build opens the login socket. A build with no socket
@@ -43,10 +44,15 @@ void blazium_connect_pump();
 Dictionary blazium_connect_cancel();
 Dictionary blazium_connect_logout();
 String blazium_connect_export();
-Dictionary blazium_connect_restore(const String &p_token);
+Dictionary blazium_connect_restore(const String &p_token, const String &p_game_uid = String());
 bool blazium_connect_signed_in();
 String blazium_connect_game_uid();
 Dictionary blazium_connect_api(const String &p_method, const String &p_path, const String &p_body);
+// The access token of the player signed in here, or "".
+String blazium_connect_jwt();
+// Sends a body that is already built to api.blazium.online. It touches no sign-in state, so a
+// worker thread may run it. It stops early when p_cancel is set.
+Dictionary blazium_connect_upload(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel);
 // Opens the lobby socket with the game JWT and sends one addon envelope.
 // op is game_action, chat_lobby, or get_data.
 Dictionary blazium_connect_lobby(const String &p_op, const String &p_payload_json, const String &p_lobby_id);
