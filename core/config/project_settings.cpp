@@ -633,11 +633,13 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 		ERR_FAIL_COND_V_MSG(!ok, ERR_CANT_OPEN, vformat("Cannot open resource pack '%s'.", p_main_pack));
 
 		Error err = _load_project_settings("res://");
+#ifdef OVERRIDE_ENABLED
 		if (err == OK && !p_ignore_override) {
 			// Load override from location of the main pack
 			// Optional, we don't mind if it fails
 			_load_settings_text(p_main_pack.get_base_dir().path_join("override.cfg"));
 		}
+#endif // OVERRIDE_ENABLED
 		return err;
 	}
 
@@ -683,12 +685,14 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 		// If we opened our package, try and load our project.
 		if (found) {
 			Error err = _load_project_settings("res://");
+#ifdef OVERRIDE_ENABLED
 			if (err == OK && !p_ignore_override) {
 				// Load overrides from the PCK and the executable location.
 				// Optional, we don't mind if either fails.
 				_load_settings_text("res://override.cfg");
 				_load_settings_text(exec_path.get_base_dir().path_join("override.cfg"));
 			}
+#endif // OVERRIDE_ENABLED
 			return err;
 		}
 	}
@@ -698,10 +702,12 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 
 	if (!OS::get_singleton()->get_resource_dir().is_empty()) {
 		Error err = _load_project_settings("res://");
+#ifdef OVERRIDE_ENABLED
 		if (err == OK && !p_ignore_override) {
 			// Optional, we don't mind if it fails.
 			_load_settings_text("res://override.cfg");
 		}
+#endif // OVERRIDE_ENABLED
 		return err;
 	}
 
@@ -719,11 +725,17 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 		Error err;
 
 		err = _load_project_settings(resource_path);
+#ifdef OVERRIDE_ENABLED
 		if (err == OK && !p_ignore_override) {
 			// Optional, we don't mind if it fails.
 			_load_settings_text(resource_path.path_join("override.cfg"));
 			return err;
 		}
+#else
+		if (err == OK) {
+			return err;
+		}
+#endif // OVERRIDE_ENABLED
 	}
 #endif
 
@@ -744,10 +756,12 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 		resource_path = resource_path.replace("\\", "/"); // Windows path to Unix path just in case.
 		err = _load_project_settings(current_dir);
 		if (err == OK) {
+#ifdef OVERRIDE_ENABLED
 			if (!p_ignore_override) {
 				// Optional, we don't mind if it fails.
 				_load_settings_text(current_dir.path_join("override.cfg"));
 			}
+#endif // OVERRIDE_ENABLED
 			found = true;
 			break;
 		}
@@ -777,12 +791,14 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 
 Error ProjectSettings::setup(const String &p_path, const String &p_main_pack, bool p_upwards, bool p_ignore_override) {
 	Error err = _setup(p_path, p_main_pack, p_upwards, p_ignore_override);
+#ifdef OVERRIDE_ENABLED
 	if (err == OK && !p_ignore_override) {
 		String custom_settings = GLOBAL_GET("application/config/project_settings_override");
 		if (!custom_settings.is_empty()) {
 			_load_settings_text(custom_settings);
 		}
 	}
+#endif // OVERRIDE_ENABLED
 
 	// Updating the default value after the project settings have loaded.
 	bool use_hidden_directory = GLOBAL_GET("application/config/use_hidden_project_data_directory");
