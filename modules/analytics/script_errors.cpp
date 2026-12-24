@@ -246,7 +246,7 @@ void ScriptErrors::_forget() {
 
 void ScriptErrors::refresh(uint64_t p_now) {
 	// A player who has not chosen has not agreed.
-	const bool wanted = log && !stopped && is_wanted() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_ERRORS, true);
+	const bool wanted = log && !stopped && !refused && is_wanted() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_ERRORS, true);
 	const bool before = log && log->is_enabled();
 	if (started && wanted == before) {
 		return;
@@ -376,9 +376,13 @@ void ScriptErrors::_poll_request(uint64_t p_now) {
 		return;
 	}
 	const int code = request->get_code();
-	// These answers stay the same however often the batch is sent.
-	const bool refused = code == 400 || code == 413;
-	if ((request->get_accepted() < 0 && !refused) || AnalyticsQueue::acknowledge(get_directory(), sending_ids) != OK) {
+	if (AnalyticsHTTP::is_final_refusal(code)) {
+		refused = true;
+		WARN_PRINT(vformat("Analytics: the service refused script errors (HTTP %d). They are off until the next start.", code));
+		refresh(p_now); // Stops counting and deletes what is waiting.
+		return;
+	}
+	if (request->get_accepted() < 0 || AnalyticsQueue::acknowledge(get_directory(), sending_ids) != OK) {
 		_retry(p_now);
 		return;
 	}

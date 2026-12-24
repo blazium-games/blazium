@@ -29,6 +29,8 @@
 
 #include "test_script_errors.h"
 
+#include "analytics_test_server.h"
+
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
@@ -272,6 +274,81 @@ void test_script_error_consent() {
 	}
 	server->stop();
 	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	set("script_errors", false);
+	set("enabled", false);
+	set("endpoint", String());
+#endif
+}
+
+void test_script_error_refused() {
+#ifdef ANALYTICS_ENABLED
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	const auto set = [](const String &p_name, const Variant &p_value) {
+		ProjectSettings::get_singleton()->set("application/analytics/" + p_name, p_value);
+	};
+	const String dir = OS::get_singleton()->get_cache_path().path_join("analytics_module_test").path_join("script_errors_refused");
+	OS::get_singleton()->set_environment("BLAZIUM_ANALYTICS_QUEUE_DIR", dir);
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
+	DirAccess::make_dir_recursive_absolute(dir);
+	DirAccess::remove_absolute(dir.path_join("telemetry_consent.json"));
+	TelemetryConsent::clear_runtime_cache();
+	set("enabled", true);
+	set("app_id", "analytics-unit-test");
+	set("build_id", "test");
+	set("script_errors", true);
+	set("endpoint", vformat("http://127.0.0.1:%d/v1/events", server->get_local_port()));
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_ERRORS, TelemetryConsent::STATE_ACCEPTED);
+	{
+		// A build with a fixed endpoint must not send test data there.
+		REQUIRE(Analytics::get_singleton()->get_endpoint().begins_with("http://127.0.0.1:"));
+		ScriptErrors errors(Analytics::get_singleton());
+		errors.install();
+		REQUIRE(errors.get_log() != nullptr);
+		uint64_t now = 1000000;
+		errors.process(now, 0);
+		REQUIRE(errors.get_log()->is_enabled());
+		AnalyticsQueue::clear(errors.get_directory());
+		_script_error(*errors.get_log(), "res://player.gd", 42);
+		errors.store();
+		REQUIRE(AnalyticsQueue::load(errors.get_directory()).size() == 1);
+
+		// A limit passes, so the batch waits for another try.
+		const auto step = [&errors, &now]() {
+			now += 16667;
+			errors.process(now, 0);
+			return !errors.get_log()->is_enabled();
+		};
+		errors.send(now);
+		CHECK(analytics_answer_once(server, "429 Too Many Requests", step).begins_with("POST /v1/errors HTTP/1.1"));
+		CHECK(errors.get_log()->is_enabled());
+		CHECK(AnalyticsQueue::load(errors.get_directory()).size() == 1);
+
+		// 403 stays the same: a school project does not become another one.
+		errors.cancel_send();
+		errors.send(now);
+		ERR_PRINT_OFF;
+		CHECK(analytics_answer_once(server, "403 Forbidden", step).begins_with("POST /v1/errors HTTP/1.1"));
+		ERR_PRINT_ON;
+		CHECK(!errors.get_log()->is_enabled());
+		CHECK(!DirAccess::dir_exists_absolute(errors.get_directory()));
+
+		// Nothing starts again in this run, even if the player chooses again.
+		TelemetryConsent::set_category(TelemetryConsent::CATEGORY_ERRORS, TelemetryConsent::STATE_DECLINED);
+		errors.refresh(now);
+		TelemetryConsent::set_category(TelemetryConsent::CATEGORY_ERRORS, TelemetryConsent::STATE_ACCEPTED);
+		errors.process(now + 120000000, 0);
+		_script_error(*errors.get_log(), "res://player.gd", 42);
+		errors.store();
+		CHECK(!errors.get_log()->is_enabled());
+		CHECK(!DirAccess::dir_exists_absolute(errors.get_directory()));
+		OS::get_singleton()->delay_usec(50000);
+		CHECK(!server->is_connection_available());
+		errors.shutdown();
+	}
+	server->stop();
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_ERRORS, TelemetryConsent::STATE_DECLINED);
 	set("script_errors", false);
 	set("enabled", false);
 	set("endpoint", String());

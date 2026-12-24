@@ -35,6 +35,7 @@ void test_script_error_places();
 void test_script_error_limits();
 void test_script_error_threads();
 void test_script_error_consent();
+void test_script_error_refused();
 
 TEST_CASE("[Modules][Analytics] script errors are counted by place") {
 	test_script_error_places();
@@ -50,4 +51,8 @@ TEST_CASE("[Modules][Analytics] script errors can come from any thread") {
 
 TEST_CASE("[SceneTree][Modules][Analytics] script errors leave no file and no request without consent") {
 	test_script_error_consent();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] script errors stop for this run when the service refuses them") {
+	test_script_error_refused();
 }
