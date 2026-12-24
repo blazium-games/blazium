@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "justamcp_analytics_watch.h"
 #include "justamcp_play_clock.h"
 #include "justamcp_project_registry.h"
 #include "justamcp_read_limits.h"
@@ -72,7 +73,6 @@
 #include "modules/ai_controller/ai_controller_registry.h"
 #endif
 #ifdef MODULE_ANALYTICS_ENABLED
-#include "modules/analytics/analytics.h"
 #include "modules/analytics/analytics_queue.h"
 #endif
 
@@ -685,22 +685,15 @@ Dictionary JustAMCPRuntime::_cmd_diagnose(const Dictionary &p_params) {
 }
 
 Dictionary JustAMCPRuntime::_cmd_analytics_watch(const Dictionary &p_params) {
-	const int since_index = MAX(0, int(p_params.get("since_index", 0)));
-	const int limit = CLAMP(int(p_params.get("limit", 100)), 1, 500);
-	const String event_filter = String(p_params.get("event_filter", "")).strip_edges().to_lower();
-
 	Array combined;
-	String queue_dir;
+	const String queue_dir = justamcp_game_analytics_queue_dir();
 
 #ifdef MODULE_ANALYTICS_ENABLED
-	if (Analytics::get_singleton()) {
-		queue_dir = Analytics::get_singleton()->get_queue_directory();
-		const TypedArray<Dictionary> queued = AnalyticsQueue::load(queue_dir);
-		for (int i = 0; i < queued.size(); i++) {
-			Dictionary ev = queued[i].duplicate(true);
-			ev["_source"] = "analytics_queue";
-			combined.push_back(ev);
-		}
+	const TypedArray<Dictionary> queued = AnalyticsQueue::load(queue_dir);
+	for (int i = 0; i < queued.size(); i++) {
+		Dictionary ev = queued[i].duplicate(true);
+		ev["_source"] = "analytics_queue";
+		combined.push_back(ev);
 	}
 #endif
 
@@ -733,30 +726,9 @@ Dictionary JustAMCPRuntime::_cmd_analytics_watch(const Dictionary &p_params) {
 		}
 	}
 
-	Array out_events;
-	int next_index = combined.size();
-	for (int i = since_index; i < combined.size() && out_events.size() < limit; i++) {
-		if (combined[i].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-		Dictionary ev = Dictionary(combined[i]);
-		const String ev_name = String(ev.get("event", "")).to_lower();
-		if (!event_filter.is_empty() && !ev_name.contains(event_filter)) {
-			continue;
-		}
-		ev["index"] = i;
-		out_events.push_back(ev);
-		next_index = i + 1;
-	}
-
-	Dictionary ret;
+	Dictionary ret = justamcp_analytics_watch_page(combined, p_params);
 	ret["ok"] = true;
 	ret["type"] = "analytics_watch";
-	ret["events"] = out_events;
-	ret["count"] = out_events.size();
-	ret["total_recorded"] = combined.size();
-	ret["since_index"] = since_index;
-	ret["next_index"] = next_index;
 	ret["queue_dir"] = queue_dir;
 	ret["source"] = "runtime_and_queue";
 	ret["network_io"] = false;

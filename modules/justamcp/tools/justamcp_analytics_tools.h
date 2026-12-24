@@ -38,7 +38,7 @@
 // - analytics_status: report module/plugin presence, IDs, consent, template support, local queue size
 // - analytics_configure: update project analytics settings with UndoRedo support
 // - analytics_find_events: scan local scripts for analytics event calls and compare with definitions
-// - analytics_watch: read recorded events locally from the running game / queue before they are sent
+// - analytics_watch: read the events in the game's queue file before they are sent
 //
 // None of these tools perform outbound network requests or send project code/events anywhere.
 class JustAMCPAnalyticsTools {

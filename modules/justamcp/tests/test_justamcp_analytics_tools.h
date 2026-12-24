@@ -37,6 +37,11 @@ void test_justamcp_analytics_tools_registration_and_readonly();
 void test_justamcp_analytics_status_and_configure_undo();
 void test_justamcp_analytics_find_events_catches_typos_locally();
 void test_justamcp_analytics_watch_reads_local_queue_before_send();
+void test_justamcp_analytics_watch_default_reads_game_queue();
+void test_justamcp_analytics_watch_cursor_survives_flush();
+void test_justamcp_analytics_find_events_receivers_and_folders();
+void test_justamcp_analytics_find_events_limits_and_links();
+void test_justamcp_analytics_configure_confirm_and_save_error();
 
 TEST_CASE("[Modules][JustAMCP] analytics tools registration and readonly flags") {
 	test_justamcp_analytics_tools_registration_and_readonly();
@@ -52,6 +57,26 @@ TEST_CASE("[Modules][JustAMCP] analytics_find_events detects misspelled events l
 
 TEST_CASE("[Modules][JustAMCP] analytics_watch reads recorded events locally before send") {
 	test_justamcp_analytics_watch_reads_local_queue_before_send();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_watch and analytics_status read the game queue by default") {
+	test_justamcp_analytics_watch_default_reads_game_queue();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_watch continues after the queue was sent") {
+	test_justamcp_analytics_watch_cursor_survives_flush();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_find_events covers BlaziumGames calls and lists skipped folders") {
+	test_justamcp_analytics_find_events_receivers_and_folders();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_find_events stops at limits and does not follow links") {
+	test_justamcp_analytics_find_events_limits_and_links();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_configure asks before weaker protection and reports a failed save") {
+	test_justamcp_analytics_configure_confirm_and_save_error();
 }
 
 #endif

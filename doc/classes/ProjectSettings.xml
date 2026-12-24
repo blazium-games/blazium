@@ -1450,7 +1450,7 @@
 			If [code]true[/code], enables the Analytics Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/analytics_tools/[/code] can be toggled separately.
 		</member>
 		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_configure" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], exposes the [code]blazium_analytics_configure[/code] tool from the Analytics Tools family to MCP clients. Updates local analytics project settings with UndoRedo support without sending project data over the network.
+			If [code]true[/code], exposes the [code]blazium_analytics_configure[/code] tool from the Analytics Tools family to MCP clients. Updates local analytics project settings with UndoRedo support without sending project data over the network. Changes that give players less protection need an explicit confirmation.
 		</member>
 		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_find_events" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_analytics_find_events[/code] tool from the Analytics Tools family to MCP clients. Scans local project scripts for analytics event calls and compares them against built-in and registered event definitions.
@@ -1459,7 +1459,7 @@
 			If [code]true[/code], exposes the [code]blazium_analytics_status[/code] tool from the Analytics Tools family to MCP clients. Reports local analytics module and plugin presence, configured IDs, consent settings, export template support, and local queue size.
 		</member>
 		<member name="blazium/justamcp/tools/analytics_tools/blazium_analytics_watch" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], exposes the [code]blazium_analytics_watch[/code] tool from the Analytics Tools family to MCP clients. Reads recorded analytics events locally from the running game or local queue before they are sent.
+			If [code]true[/code], exposes the [code]blazium_analytics_watch[/code] tool from the Analytics Tools family to MCP clients. Reads the analytics events that the game stored in its queue file and has not sent yet.
 		</member>
 		<member name="blazium/justamcp/tools/animation_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Animation Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/animation_tools/[/code] can be toggled separately.
