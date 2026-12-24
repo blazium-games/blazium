@@ -980,6 +980,11 @@ CrashReporterHTTPResult CrashReporter::_send_report() {
 	meta["has_dump"] = !dump_bytes.is_empty();
 	const String report_json = CrashReporterUtil::metadata_to_json(meta);
 	const String ua = vformat("BlaziumCrashReporter/%s", GODOT_VERSION_FULL_NAME);
+	if (CrashReporterHTTP::is_blazium_games_endpoint(job.endpoint)) {
+		const Vector<uint8_t> bytes = report_json.to_utf8_buffer();
+		job.total = bytes.size() + dump_bytes.size() + log_bytes.size();
+		return CrashReporterHTTP::upload_report_two_step(job.endpoint, job.app, job.build, ua, bytes, dump_bytes, log_bytes, job.timeout, job.verify_tls, job.retries, job.backoff, &upload_cancel);
+	}
 	const CrashReporterUtil::MultipartBody body = CrashReporterUtil::build_multipart(dump_bytes, job.id + ".dmp", report_json, log_bytes, job.id + ".log", "----BlaziumCrashBoundary");
 	job.total = body.data.size();
 	return CrashReporterHTTP::upload_report(job.endpoint, job.app, job.build, ua, body.data, body.content_type, job.timeout, job.verify_tls, job.retries, job.backoff, &upload_cancel);
@@ -1326,10 +1331,13 @@ void CrashReporter::_startup_actions() {
 	return;
 #else
 	const int mode = get_upload_mode();
+	bool reporter_started = false;
 	if ((mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true) && has_pending_reports()) {
-		_launch_reporter_internal(String());
+		reporter_started = _launch_reporter_internal(String()) == OK;
 	}
-	if ((mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && is_crashes_allowed()) {
+	// The reporter program asks the player and sends the same reports. Only send
+	// them from here when it is not running.
+	if (!reporter_started && (mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && is_crashes_allowed()) {
 		startup_frames = 2;
 	}
 #endif

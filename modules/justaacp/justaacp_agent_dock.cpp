@@ -49,6 +49,10 @@ static constexpr const char *acp_presets[] = {
 	"hermes acp",
 };
 
+// Item IDs of the entries after the proxy presets, whose IDs are their index.
+static constexpr int CUSTOM_COMMAND_ID = 1000;
+static constexpr int LOCAL_LLM_ID = 1001;
+
 void JustAACPAgentDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_client"), &JustAACPAgentDock::get_client);
 	ClassDB::bind_method(D_METHOD("get_local_bridge"), &JustAACPAgentDock::get_local_bridge);
@@ -84,10 +88,13 @@ JustAACPAgentDock::JustAACPAgentDock() {
 	add_child(top);
 
 	preset_option = memnew(OptionButton);
-	for (const char *command : acp_presets) {
-		preset_option->add_item(vformat("blazium-cli acp proxy (%s)", command));
+	for (int i = 0; i < int(std_size(acp_presets)); i++) {
+		preset_option->add_item(vformat("blazium-cli acp proxy (%s)", acp_presets[i]), i);
 	}
-	preset_option->add_item("Custom ACP command...");
+	preset_option->add_item("Custom ACP command...", CUSTOM_COMMAND_ID);
+#if defined(MODULE_AI_CONTEXT_ENABLED) && defined(MODULE_LLAMA_CPP_ENABLED)
+	preset_option->add_item("Local LLM (llama.cpp + AIContext)", LOCAL_LLM_ID);
+#endif
 	preset_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	preset_option->connect("item_selected", callable_mp(this, &JustAACPAgentDock::_on_preset_changed));
 	top->add_child(preset_option);
@@ -299,14 +306,15 @@ void JustAACPAgentDock::_append_transcript(const String &p_bbcode) {
 }
 
 void JustAACPAgentDock::_on_preset_changed(int p_index) {
+	const int id = preset_option->get_item_id(p_index);
 	if (custom_cmd_edit) {
-		custom_cmd_edit->set_visible(p_index == preset_option->get_item_count() - 1);
+		custom_cmd_edit->set_visible(id == CUSTOM_COMMAND_ID);
 	}
 	if (local_model_edit) {
-		local_model_edit->set_visible(p_index == 5);
+		local_model_edit->set_visible(id == LOCAL_LLM_ID);
 	}
 	if (speak_replies_check) {
-		speak_replies_check->set_visible(p_index == 5);
+		speak_replies_check->set_visible(id == LOCAL_LLM_ID);
 	}
 }
 
@@ -322,7 +330,7 @@ void JustAACPAgentDock::_on_connect_pressed() {
 		mode_option->set_disabled(true);
 		return;
 	}
-	if (preset_option && preset_option->get_selected() == 5) {
+	if (preset_option && preset_option->get_selected_id() == LOCAL_LLM_ID) {
 		const String model_path = local_model_edit ? local_model_edit->get_text().strip_edges() : "";
 		if (model_path.is_empty()) {
 			status_label->set_text("Enter a local .gguf model path.");
@@ -381,13 +389,13 @@ void JustAACPAgentDock::_on_connect_pressed() {
 
 	String cmd;
 	PackedStringArray args;
-	const int preset = preset_option->get_selected();
+	const int preset = preset_option->get_selected_id();
 #ifdef WINDOWS_ENABLED
 	const String cli_bin = "blazium-cli.exe";
 #else
 	const String cli_bin = "blazium-cli";
 #endif
-	if (preset >= 0 && preset < preset_option->get_item_count() - 1) {
+	if (preset >= 0 && preset < int(std_size(acp_presets))) {
 		cmd = cli_bin;
 		args.push_back("acp");
 		args.push_back("proxy");

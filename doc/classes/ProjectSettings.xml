@@ -608,7 +608,7 @@
 			HTTP timeout in seconds for in-engine and sidecar uploads.
 		</member>
 		<member name="application/crash_reporter/upload_mode" type="int" setter="" getter="" default="0">
-			[code]0[/code] Disabled, [code]1[/code] InEngine, [code]2[/code] Sidecar, [code]3[/code] Both. In-engine upload is compiled out of the editor.
+			[code]0[/code] Disabled, [code]1[/code] InEngine, [code]2[/code] Sidecar, [code]3[/code] Both. In-engine upload is compiled out of the editor. With Both, the reporter program handles the reports that are pending at startup. The engine sends them itself only when that program was not started.
 		</member>
 		<member name="application/crash_reporter/upload_on_startup" type="bool" setter="" getter="" default="true">
 			If [code]true[/code] and consent is not required, queue pending crash uploads on a worker thread after the first frame.
