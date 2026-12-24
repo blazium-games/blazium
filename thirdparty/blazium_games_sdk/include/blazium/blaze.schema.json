@@ -21,6 +21,27 @@
       "type": "boolean",
       "default": false,
       "description": "Standalone only. Keep the signed-in session between runs, protected for the current OS user (DPAPI on Windows, a private file elsewhere). Leave it off to ask every run, or save the session yourself with BlaziumAPI_ExportSession."
+    },
+    "build_id": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Optional build UUID or registered external build identifier sent as X-Build-Id on analytics events."
+    },
+    "app_version": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Optional game release version string attached to analytics events (for example, 1.4.2)."
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["stable", "beta", "alpha"],
+      "default": "stable",
+      "description": "Optional release channel sent with analytics events."
+    },
+    "require_consent": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, analytics writes no files, creates no install_id, and sends no requests until BlaziumAPI_SetConsent grants consent."
     }
   }
 }

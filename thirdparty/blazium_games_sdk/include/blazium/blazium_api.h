@@ -4,6 +4,7 @@
 
 #include "blazium_api_common.h"
 #include "iblaziumuser.h"
+#include "iblaziumanalytics.h"
 
 #ifndef BLAZIUM_API_EXPORTS
 inline EBlaziumAPIInitResult BlaziumAPI_InitEx(BlaziumErrMsg *p_out_err_msg) {
