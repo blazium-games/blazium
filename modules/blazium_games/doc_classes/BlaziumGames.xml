@@ -21,6 +21,14 @@
 			<description>
 			</description>
 		</method>
+		<method name="ad_event">
+			<return type="Dictionary" />
+			<param index="0" name="action" type="String" />
+			<param index="1" name="ad_type" type="String" />
+			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
 		<method name="avatar_url">
 			<return type="String" />
 			<description>
@@ -42,8 +50,42 @@
 			<description>
 			</description>
 		</method>
+		<method name="currency_earned">
+			<return type="Dictionary" />
+			<param index="0" name="currency" type="String" />
+			<param index="1" name="amount" type="float" />
+			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="currency_spent">
+			<return type="Dictionary" />
+			<param index="0" name="currency" type="String" />
+			<param index="1" name="amount" type="float" />
+			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="delete_my_data">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
 		<method name="display_name">
 			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="end_session">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="error_event">
+			<return type="Dictionary" />
+			<param index="0" name="severity" type="String" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
 			</description>
 		</method>
@@ -55,6 +97,11 @@
 		<method name="fetch_ice">
 			<return type="Dictionary" />
 			<param index="0" name="session_id" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="flush_events">
+			<return type="Dictionary" />
 			<description>
 			</description>
 		</method>
@@ -106,6 +153,20 @@
 				True when init_server succeeded.
 			</description>
 		</method>
+		<method name="item_acquired">
+			<return type="Dictionary" />
+			<param index="0" name="item_id" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="item_used">
+			<return type="Dictionary" />
+			<param index="0" name="item_id" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
 		<method name="join_lobby">
 			<return type="Dictionary" />
 			<param index="0" name="lobby_id" type="String" />
@@ -120,6 +181,27 @@
 		</method>
 		<method name="leave_lobby">
 			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="level_complete">
+			<return type="Dictionary" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="level_fail">
+			<return type="Dictionary" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="level_start">
+			<return type="Dictionary" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
 			</description>
 		</method>
@@ -174,9 +256,26 @@
 			<description>
 			</description>
 		</method>
+		<method name="purchase">
+			<return type="Dictionary" />
+			<param index="0" name="currency" type="String" />
+			<param index="1" name="amount_cents" type="int" />
+			<param index="2" name="item_id" type="String" />
+			<param index="3" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
 		<method name="record_event">
 			<return type="Dictionary" />
 			<param index="0" name="name" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="record_standard_events">
+			<return type="Dictionary" />
+			<param index="0" name="build_id" type="String" />
+			<param index="1" name="device_uid" type="String" default="&quot;&quot;" />
 			<description>
 			</description>
 		</method>
@@ -209,9 +308,21 @@
 				Asks the SDK for a scoped token. Audience is sapi, lobby, or server.
 			</description>
 		</method>
+		<method name="reset_install_id">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
 		<method name="restore_session">
 			<return type="Dictionary" />
 			<param index="0" name="token" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="screen">
+			<return type="Dictionary" />
+			<param index="0" name="screen_name" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
 			</description>
 		</method>
@@ -225,6 +336,25 @@
 		<method name="send_chat">
 			<return type="Dictionary" />
 			<param index="0" name="message" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_consent">
+			<return type="Dictionary" />
+			<param index="0" name="choices_json" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_global_fields">
+			<return type="Dictionary" />
+			<param index="0" name="fields_json" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_player_group">
+			<return type="Dictionary" />
+			<param index="0" name="group" type="String" />
+			<param index="1" name="value" type="String" />
 			<description>
 			</description>
 		</method>
@@ -259,8 +389,20 @@
 			<description>
 			</description>
 		</method>
+		<method name="start_session">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
 		<method name="symbol_names" qualifiers="const">
 			<return type="PackedStringArray" />
+			<description>
+			</description>
+		</method>
+		<method name="track_event">
+			<return type="Dictionary" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="fields_json" type="String" default="&quot;&quot;" />
 			<description>
 			</description>
 		</method>
