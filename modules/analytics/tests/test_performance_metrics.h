@@ -37,6 +37,7 @@ void test_performance_windows();
 void test_performance_filter();
 void test_performance_headless();
 void test_performance_consent();
+void test_performance_refused();
 void test_performance_cost();
 
 TEST_CASE("[Modules][Analytics] performance buckets, frame gate and hourly limit") {
@@ -61,6 +62,10 @@ TEST_CASE("[Modules][Analytics] performance on a headless server has no renderin
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance leaves no file and no request without consent") {
 	test_performance_consent();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] performance stops for this run when the service refuses it") {
+	test_performance_refused();
 }
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance stays within its time and data limits") {
