@@ -190,10 +190,5 @@ void CrashHandler::initialize() {
 	signal(SIGSEGV, handle_crash);
 	signal(SIGFPE, handle_crash);
 	signal(SIGILL, handle_crash);
-#ifdef USE_BREAKPAD
-	initialize_breakpad(false);
-#endif
-#elif defined(USE_BREAKPAD)
-	initialize_breakpad(true);
 #endif
 }

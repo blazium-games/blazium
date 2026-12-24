@@ -68,7 +68,8 @@ static void _def_identity_setting(const String &p_key, const String &p_baked) {
 
 void analytics_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/analytics/enabled", false);
-	GLOBAL_DEF_BASIC("application/analytics/require_user_consent", false);
+	GLOBAL_DEF_BASIC("application/analytics/require_user_consent", true);
+	GLOBAL_DEF_BASIC("application/analytics/school_project", false);
 	GLOBAL_DEF_BASIC("application/analytics/anonymous", true);
 	GLOBAL_DEF_BASIC("application/analytics/install_health", false);
 	GLOBAL_DEF_BASIC("application/analytics/record_crash_events", false);

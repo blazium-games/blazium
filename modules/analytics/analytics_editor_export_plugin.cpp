@@ -33,6 +33,7 @@
 
 #include "analytics.h"
 
+#include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "editor/export/editor_export_platform.h"
 
@@ -46,6 +47,11 @@ void AnalyticsEditorExportPlugin::_export_begin(const HashSet<String> &p_feature
 	const Ref<EditorExportPlatform> platform = get_export_platform();
 	if (platform.is_valid()) {
 		export_platform = platform->get_os_name();
+	}
+	if (ProjectSettings::get_singleton() &&
+			bool(GLOBAL_GET("application/analytics/enabled")) &&
+			!bool(GLOBAL_GET("application/analytics/require_user_consent"))) {
+		WARN_PRINT("Analytics: application/analytics/require_user_consent is false in this project. Enable it before release so telemetry is not stored or sent before the player chooses.");
 	}
 	if (!Analytics::get_singleton()) {
 		return;

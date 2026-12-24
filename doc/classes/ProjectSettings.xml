@@ -268,8 +268,11 @@
 		<member name="application/analytics/record_crash_events" type="bool" setter="" getter="" default="false">
 			After separate consent, record a confirmed native crash for the failed session on the next analytics flush. Requires [member application/analytics/install_health] and matching app and build identities for [Analytics] and [CrashReporter].
 		</member>
-		<member name="application/analytics/require_user_consent" type="bool" setter="" getter="" default="false">
-			If [code]true[/code], [method Analytics.set_consent] must accept before events are queued.
+		<member name="application/analytics/require_user_consent" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the player must accept a telemetry category via [method Analytics.set_telemetry_consent] or [method Analytics.set_consent] before events or local queues are written or sent. Defaults to [code]true[/code] for new projects.
+		</member>
+		<member name="application/analytics/school_project" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], marks this project as a school/classroom build and forcibly disables all four telemetry categories ([code]crashes[/code], [code]errors[/code], [code]performance[/code], [code]usage[/code]) at runtime.
 		</member>
 		<member name="application/analytics/timeout_sec" type="int" setter="" getter="" default="15">
 			HTTP timeout in seconds for [method Analytics.flush].

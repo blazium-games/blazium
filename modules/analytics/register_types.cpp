@@ -31,6 +31,7 @@
 
 #include "analytics.h"
 #include "analytics_project_settings.h"
+#include "telemetry_consent_dialog.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -51,6 +52,11 @@ void initialize_analytics_module(ModuleInitializationLevel p_level) {
 		analytics_register_project_settings();
 		analytics = memnew(Analytics);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("Analytics", analytics));
+		return;
+	}
+
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(TelemetryConsentDialog);
 		return;
 	}
 
