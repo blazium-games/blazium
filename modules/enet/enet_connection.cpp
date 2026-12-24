@@ -246,6 +246,23 @@ double ENetConnection::pop_statistic(HostStatistic p_stat) {
 	return ret;
 }
 
+uint32_t ENetConnection::get_total(HostStatistic p_stat) const {
+	if (!host) {
+		return 0;
+	}
+	switch (p_stat) {
+		case HOST_TOTAL_SENT_DATA:
+			return host->totalSentData;
+		case HOST_TOTAL_SENT_PACKETS:
+			return host->totalSentPackets;
+		case HOST_TOTAL_RECEIVED_DATA:
+			return host->totalReceivedData;
+		case HOST_TOTAL_RECEIVED_PACKETS:
+			return host->totalReceivedPackets;
+	}
+	return 0;
+}
+
 int ENetConnection::get_max_channels() const {
 	ERR_FAIL_NULL_V_MSG(host, 0, "The ENetConnection instance isn't currently active.");
 	return host->channelLimit;

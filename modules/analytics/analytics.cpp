@@ -31,6 +31,7 @@
 
 #include "analytics_http.h"
 #include "analytics_queue.h"
+#include "performance_metrics.h"
 
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
@@ -40,10 +41,14 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/os/time.h"
 #include "core/version.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
 #include "servers/display/display_server.h"
 
 #include "modules/modules_enabled.gen.h"
@@ -102,11 +107,13 @@ static String _make_session_id() {
 Analytics::Analytics() {
 	singleton = this;
 	session_id = _make_session_id();
+	performance = memnew(PerformanceMetrics(this));
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 }
 
 Analytics::~Analytics() {
 	_cancel_send();
+	memdelete(performance);
 	if (singleton == this) {
 		singleton = nullptr;
 	}
@@ -235,9 +242,16 @@ bool Analytics::_can_flush() const {
 }
 
 void Analytics::_apply_consent_side_effects() {
+	// The requests and the collector belong to the main thread.
+	if (!Thread::is_main_thread()) {
+		callable_mp(this, &Analytics::_apply_consent_side_effects).call_deferred();
+		return;
+	}
 	// A batch in flight may hold rows the player just refused.
 	_cancel_send();
 	next_consent_check = 0;
+	performance->cancel_send();
+	performance->refresh(OS::get_singleton()->get_ticks_usec());
 	const bool usage_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_USAGE);
 	const bool perf_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE);
 	const bool crashes_allowed = _is_editor_context() ? true : is_category_allowed(TelemetryConsent::CATEGORY_CRASHES);
@@ -400,8 +414,7 @@ Dictionary Analytics::_build_event(const String &p_event, const Dictionary &p_pr
 	if (!_is_editor_context()) {
 		ev["os"] = OS::get_singleton()->get_name();
 		ev["arch"] = Engine::get_singleton()->get_architecture_name();
-		const String channel = get_build_channel();
-		ev["channel"] = channel == "release" ? "stable" : (channel == "prerelease" ? "beta" : channel);
+		ev["channel"] = get_release_channel();
 	}
 	if (_install_health_enabled()) {
 		// The raw install ID is added only to the outgoing request, never
@@ -489,6 +502,7 @@ void Analytics::notify_shutdown() {
 	}
 	shutdown_notified = true;
 	_cancel_send();
+	performance->shutdown(OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0);
 	// This singleton survives ScriptServer. Release signal lambdas before
 	// their script language and captures are destroyed.
 	for (const StringName &signal : { SNAME("flush_failed"), SNAME("flush_succeeded") }) {
@@ -600,6 +614,8 @@ Error Analytics::set_telemetry_consent(const Dictionary &p_choices) {
 	has_consent_override = false;
 	const Error err = TelemetryConsent::set_choices(p_choices);
 	if (err != OK) {
+		// The choice already counts for this run, even if it could not be saved.
+		_apply_consent_side_effects();
 		return err;
 	}
 #ifdef TOOLS_ENABLED
@@ -752,6 +768,11 @@ String Analytics::get_build_channel() const {
 	return _setting_string("application/analytics/build_channel", "release");
 }
 
+String Analytics::get_release_channel() const {
+	const String channel = get_build_channel();
+	return channel == "release" ? String("stable") : (channel == "prerelease" ? String("beta") : channel);
+}
+
 String Analytics::get_device_uid() const {
 	// Compatibility accessor. Analytics never requests a hardware identifier.
 	return String();
@@ -832,6 +853,7 @@ String Analytics::_install_id() const {
 
 Error Analytics::reset_install_id() {
 	_cancel_send();
+	performance->cancel_send();
 	queue_dir = String();
 	queued_since_flush = 0;
 	retries = 0;
@@ -1023,6 +1045,20 @@ void Analytics::_retry(const String &p_error) {
 	emit_signal(SNAME("flush_failed"), p_error);
 }
 
+void Analytics::notify_background(bool p_background) {
+	performance->set_background(p_background, OS::get_singleton()->get_ticks_usec());
+}
+
+void Analytics::set_performance_quality(const String &p_quality) {
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "Call set_performance_quality() on the main thread.");
+	performance->set_quality(p_quality);
+}
+
+void Analytics::set_performance_filter(const Callable &p_filter) {
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "Call set_performance_filter() on the main thread.");
+	performance->set_filter(p_filter);
+}
+
 void Analytics::notify_input() {
 	if (!first_input_sent && !input_pending && session_start_sent) {
 		input_pending = true;
@@ -1035,6 +1071,8 @@ void Analytics::process_frame() {
 	if (shutdown_notified) {
 		return;
 	}
+	const Node *scene = SceneTree::get_singleton() ? SceneTree::get_singleton()->get_current_scene() : nullptr;
+	performance->process(OS::get_singleton()->get_ticks_usec(), scene ? uint64_t(scene->get_instance_id()) : 0);
 	const uint64_t now = OS::get_singleton()->get_ticks_msec();
 	if (!session_start_sent && !editor_launched_sent) {
 		if (now < next_consent_check) {
@@ -1102,6 +1140,7 @@ void Analytics::flush() {
 		emit_signal(SNAME("flush_failed"), "Analytics is not enabled.");
 		return;
 	}
+	performance->send(OS::get_singleton()->get_ticks_usec());
 	_initialize_queue();
 	if (queue_dir.is_empty()) {
 		_retry("Could not open the analytics queue.");
@@ -1178,7 +1217,7 @@ void Analytics::flush() {
 	}
 	body += "]}";
 	request = memnew(AnalyticsHTTP);
-	request->start(endpoint, app, build, body.to_utf8_buffer(), count, int(GLOBAL_GET("application/analytics/timeout_sec")), _setting_bool("application/analytics/verify_tls", true));
+	request->start(AnalyticsHTTP::normalize_endpoint(endpoint), app, build, body.to_utf8_buffer(), count, int(GLOBAL_GET("application/analytics/timeout_sec")), _setting_bool("application/analytics/verify_tls", true));
 }
 
 int Analytics::get_queue_size() const {
@@ -1234,6 +1273,8 @@ void Analytics::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("track", "event", "properties"), &Analytics::track, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("identify", "user_id"), &Analytics::identify);
 	ClassDB::bind_method(D_METHOD("set_user_properties", "properties"), &Analytics::set_user_properties);
+	ClassDB::bind_method(D_METHOD("set_performance_quality", "quality"), &Analytics::set_performance_quality);
+	ClassDB::bind_method(D_METHOD("set_performance_filter", "filter"), &Analytics::set_performance_filter);
 	ClassDB::bind_method(D_METHOD("flush"), &Analytics::flush);
 	ClassDB::bind_method(D_METHOD("get_queue_size"), &Analytics::get_queue_size);
 	ClassDB::bind_method(D_METHOD("get_resolved_config"), &Analytics::get_resolved_config);

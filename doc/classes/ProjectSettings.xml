@@ -377,6 +377,31 @@
 		<member name="application/analytics/install_health" type="bool" setter="" getter="" default="false">
 			Allows launch events to count installations after the player explicitly accepts analytics. A random identifier is stored in [code]user://analytics/install_id[/code]. Call [method Analytics.reset_install_id] to reset it.
 		</member>
+		<member name="application/analytics/performance/cpu_gpu" type="bool" setter="" getter="" default="false">
+			Measures process, physics, render and, where the driver can tell, GPU time once a second. Turns on [method RenderingServer.viewport_set_measure_render_time] for the main viewport. Not used by headless servers.
+			Like every setting in this group, it has an effect only when [member application/analytics/enabled] is on and the player has accepted the [code]performance[/code] category, even if [member application/analytics/require_user_consent] is off. See [method Analytics.set_category_consent]. Without both, nothing is measured, and windows that are still waiting are deleted.
+		</member>
+		<member name="application/analytics/performance/frame" type="bool" setter="" getter="" default="false">
+			Measures the length of every frame, including the time spent waiting for V-Sync or [member application/run/max_fps]. Sends how many frames took how long, how many took more than 50, 100 and 500 ms, and how many took 20% more than the frame limit or the screen allows. Frames that change the scene and time in the background are left out. Not used by headless servers. See also [member application/analytics/performance/cpu_gpu].
+		</member>
+		<member name="application/analytics/performance/frame_window_sec" type="int" setter="" getter="" default="60">
+			How many seconds of frames are added up before they are stored. A new scene always starts a new window.
+		</member>
+		<member name="application/analytics/performance/level_window_sec" type="int" setter="" getter="" default="300">
+			How many seconds of everything but frames are added up before they are stored. These values are read once a second and change slowly, so a longer window than [member application/analytics/performance/frame_window_sec] saves data.
+		</member>
+		<member name="application/analytics/performance/loading" type="bool" setter="" getter="" default="false">
+			Measures the time from start to the first frame, and how long the game stood still for each change of scene. See also [member application/analytics/performance/cpu_gpu].
+		</member>
+		<member name="application/analytics/performance/memory" type="bool" setter="" getter="" default="false">
+			Measures the memory of the process, and the number of objects and nodes. Static memory and orphan nodes are only known in debug builds. See also [member application/analytics/performance/cpu_gpu].
+		</member>
+		<member name="application/analytics/performance/network" type="bool" setter="" getter="" default="false">
+			Measures the number of peers of the scene tree's multiplayer peer. With [ENetMultiplayerPeer], also ping, packet loss, and data and packets per second. It never resets ENet's own counters. See also [member application/analytics/performance/cpu_gpu].
+		</member>
+		<member name="application/analytics/performance/rendering" type="bool" setter="" getter="" default="false">
+			Measures draw calls, primitives, objects, video, texture and buffer memory, and shader compilations. Not used by headless servers. See also [member application/analytics/performance/cpu_gpu].
+		</member>
 		<member name="application/analytics/record_crash_events" type="bool" setter="" getter="" default="false">
 			After separate consent, record a confirmed native crash for the failed session on the next analytics flush. Requires [member application/analytics/install_health] and matching app and build identities for [Analytics] and [CrashReporter].
 		</member>

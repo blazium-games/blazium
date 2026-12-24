@@ -49,6 +49,7 @@ class AnalyticsHTTP {
 	bool sent = false;
 	int count = 0;
 	int accepted = -1;
+	int code = 0;
 	String message;
 
 	bool advance();
@@ -61,6 +62,8 @@ public:
 	void start(const String &p_endpoint, const String &p_app, const String &p_build, const Vector<uint8_t> &p_body, int p_count, int p_timeout, bool p_verify_tls);
 	bool poll();
 	int get_accepted() const { return accepted; }
+	// The HTTP status, or 0 when there was no answer.
+	int get_code() const { return code; }
 	String get_error() const { return message; }
 	~AnalyticsHTTP();
 };
