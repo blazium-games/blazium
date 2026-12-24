@@ -36,6 +36,11 @@
 #include "core/input/input_map.h"
 #include "core/os/os.h"
 
+#include "modules/modules_enabled.gen.h"
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/analytics.h"
+#endif
+
 #ifdef DEV_ENABLED
 #include "core/os/thread.h"
 #endif
@@ -728,6 +733,13 @@ void Input::_parse_input_event_impl(const Ref<InputEvent> &p_event, bool p_is_em
 	// Regardless where the event came from originally, this has to happen on the main thread.
 	DEV_ASSERT(Thread::get_caller_id() == Thread::get_main_id());
 
+#ifdef MODULE_ANALYTICS_ENABLED
+	if (!p_is_emulated && p_event->is_pressed() && !p_event->is_echo() && Analytics::get_singleton() &&
+			(Object::cast_to<InputEventKey>(p_event.ptr()) || Object::cast_to<InputEventMouseButton>(p_event.ptr()) ||
+					Object::cast_to<InputEventScreenTouch>(p_event.ptr()) || Object::cast_to<InputEventJoypadButton>(p_event.ptr()))) {
+		Analytics::get_singleton()->notify_input();
+	}
+#endif
 	// Notes on mouse-touch emulation:
 	// - Emulated mouse events are parsed, that is, re-routed to this method, so they make the same effects
 	//   as true mouse events. The only difference is the situation is flagged as emulated so they are not
