@@ -159,6 +159,7 @@ private:
 	Dictionary _cmd_tags_get_on_asset(const Dictionary &p_params);
 	Dictionary _cmd_tags_list(const Dictionary &p_params);
 	Dictionary _cmd_tags_find_assets(const Dictionary &p_params);
+	Dictionary _cmd_analytics_watch(const Dictionary &p_params);
 
 	Dictionary _serialize_node_tree(Node *p_node, int p_depth, int p_max_depth, bool p_include_properties, int &r_visited, bool &r_truncated);
 	Dictionary _serialize_node(Node *p_node, bool p_include_properties);

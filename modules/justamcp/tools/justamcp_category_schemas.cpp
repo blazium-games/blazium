@@ -1360,6 +1360,17 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "base64", "string" }, Vector<String>{ "path", "base64" });
 	add_schema("file_get", "Reads a file (up to 32 MiB) from the project res:// sandbox and returns its base64-encoded bytes.",
 			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
+
+	current_category = "analytics_tools";
+	is_core = false;
+	add_schema("analytics_status", "Reports local analytics setup: Analytics module and games_plugin presence, configured IDs, consent settings, export template support, and the size of the game's queue file. Not covered: the consent choice inside the running game. Never sends project code or events over the network.",
+			Vector<String>{ "queue_dir", "string" }, Vector<String>{});
+	add_schema("analytics_configure", "Updates local analytics project settings (enabled, app_id, build_id, app_version, build_channel, endpoint, require_user_consent, school_project, anonymous, install_health, record_crash_events, timeout_sec, verify_tls, game_uid) with UndoRedo support. Turning off require_user_consent, school_project, anonymous or verify_tls, or changing endpoint, needs confirm=true after the user agreed; otherwise nothing is changed. Never sends project data over the network.",
+			Vector<String>{ "enabled", "boolean", "app_id", "string", "build_id", "string", "app_version", "string", "build_channel", "string", "endpoint", "string", "require_user_consent", "boolean", "school_project", "boolean", "anonymous", "boolean", "install_health", "boolean", "record_crash_events", "boolean", "timeout_sec", "number", "verify_tls", "boolean", "game_uid", "string", "settings", "object", "save", "boolean", "confirm", "boolean" }, Vector<String>{});
+	add_schema("analytics_find_events", "Scans local project scripts (.gd, .cs, .cpp, .h, .ts, .js, .luau, .lua) for analytics event calls with file and line numbers, comparing against built-in events and local/registered definitions. Hidden folders, node_modules, linked folders, folders with .gdignore and the blazium_games plugin are skipped and listed in skipped_dirs; truncated is true when a limit was reached. Never sends project code or events over the network.",
+			Vector<String>{ "dir", "string", "schemas_path", "string", "registered_events", "array", "include_builtins", "boolean", "max_files", "number", "max_results", "number" }, Vector<String>{});
+	add_schema("analytics_watch", "Reads the analytics events that the game stored in its queue file and has not sent yet. To continue, pass next_index as since_index and next_event_id as since_event_id; reset is true when the queue was sent in between and events may be missed. Not covered: events sent between two calls, signed-in events that the blazium_games plugin holds in memory, and events queued by the native BlaziumGames library. Never sends project code or events over the network.",
+			Vector<String>{ "since_index", "number", "since_event_id", "string", "limit", "number", "event_filter", "string", "queue_dir", "string" }, Vector<String>{});
 }
 
 #endif
