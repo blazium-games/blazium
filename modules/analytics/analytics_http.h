@@ -49,6 +49,7 @@ class AnalyticsHTTP {
 	bool sent = false;
 	int count = 0;
 	int accepted = -1;
+	int code = 0;
 	String message;
 
 	bool advance();
@@ -56,11 +57,16 @@ class AnalyticsHTTP {
 
 public:
 	static String normalize_endpoint(const String &p_endpoint);
+	// True for an answer that stays the same however often a request is sent, such
+	// as 403 for a school project. Time and rate limits pass, so they do not count.
+	static bool is_final_refusal(int p_code) { return p_code >= 400 && p_code < 500 && p_code != 408 && p_code != 425 && p_code != 429; }
 	static int accepted_count(const String &p_json, int p_count);
 
 	void start(const String &p_endpoint, const String &p_app, const String &p_build, const Vector<uint8_t> &p_body, int p_count, int p_timeout, bool p_verify_tls);
 	bool poll();
 	int get_accepted() const { return accepted; }
+	// The HTTP status, or 0 when there was no answer.
+	int get_code() const { return code; }
 	String get_error() const { return message; }
 	~AnalyticsHTTP();
 };
