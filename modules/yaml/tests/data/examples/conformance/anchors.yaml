@@ -1,0 +1,11 @@
+base: &base
+  hp: 10
+  atk: 5
+copy_of_base: *base
+alias_scalar: &name Emberkit
+again: *name
+list_anchor: &moves [ember, scratch]
+copy: *moves
+# standard YAML 1.2: "<<" is an ordinary key, not a merge
+plain_key:
+  <<: just a string key

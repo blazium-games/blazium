@@ -1,0 +1,70 @@
+# The Monster Showcase in Lakeshire: the desk and Chef Basil's kitchen.
+# Menu choices, treat results and item messages stay in the game's code.
+scenes:
+  showcase_desk:
+    welcome:
+      - desk: "Welcome to the Showcase Hall! Here monsters show off their Flair, Grace, Charm, Wit or Grit."
+      - desk: "First the Look: how much of the quality your monster has. Chef Basil's treats raise it."
+      - desk: "Then the Performance: show off four moves. Moves that match the quality earn the most hearts."
+      - desk: "Win a rank and the next one opens: Bronze, Silver, Gold and then Star. Each win earns a ribbon!"
+    # {money}
+    menu:
+      - desk: "Which Showcase would you like to enter? (You have ${money}.)"
+    goodbye:
+      - desk: "Come back any time!"
+    need_monster:
+      - desk: "You'll need a monster to enter!"
+    # {rank}, {quality}, {fee}, {money}
+    cant_afford:
+      - desk: "The {rank} {quality} Showcase costs ${fee} to enter. You have ${money}."
+    cant_enter:
+      - desk: "That one can't take the stage."
+    # {sash}
+    wear_sash:
+      - desk: "Wear the {sash}?"
+    # {monster}, {rank}, {quality}, {fee}
+    confirm:
+      - desk: "Enter {monster} in the {rank} {quality} Showcase for ${fee}?"
+    # {place} = "2nd", "3rd" ...
+    not_first:
+      - desk: "{place} place. Not bad at all!"
+      - desk: "More treats for its {quality}, and moves that match, and you'll get there."
+    won:
+      - desk: "Congratulations! You won the {rank} {quality} Ribbon!"
+    # {next} = the next rank
+    next_rank:
+      - desk: "The {next} {quality} Showcase is open to you now!"
+    all_ranks:
+      - desk: "That's every rank of {quality}. A true star!"
+
+  showcase_chef:
+    # {max} = treats a monster can eat in its life
+    welcome:
+      - basil: "Bonjour! I cook berries into treats that bring out a monster's best side."
+      - basil: "Zap Berries for Flair, Cool for Grace, Mend for Charm, Wake for Wit and Vigor for Grit. Clear Berries do a little of everything."
+      - basil: "Each monster has its tastes, you know. Some love a treat, some turn their nose up."
+      - basil: "And a monster can only eat {max} treats in its life, so choose well!"
+    # {fee}
+    menu:
+      - basil: "What'll it be? (Treats: ${fee} plus the berry.)"
+    no_berries:
+      - basil: "No berries? Grow some in soft soil, or buy them. Then come back!"
+    pick_berry:
+      - basil: "Which berry shall I cook?"
+    short_of_money:
+      - basil: "That's ${fee} for the cooking, chef's rules!"
+    egg:
+      - basil: "An egg can't eat treats!"
+    # {monster}
+    full:
+      - basil: "{monster} can't eat another bite!"
+    # {bonus}
+    sash_menu:
+      - basil: "A sash adds {bonus} to the Look in its Showcase. $4000 each."
+    sash_short:
+      - basil: "Ah, $4000, I'm afraid. Come back when you have it!"
+    # {monster}, {qualities}, {eaten}, {max}
+    qualities:
+      - basil: "{monster}: {qualities}. Treats eaten: {eaten} of {max}."
+    goodbye:
+      - basil: "À bientôt!"

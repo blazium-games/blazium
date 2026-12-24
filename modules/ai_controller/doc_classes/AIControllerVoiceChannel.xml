@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerVoiceChannel" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Optional 48 kHz mono PCM voice side-channel for [AIControllerClient] and [AIControllerServer].
+	</brief_description>
+	<description>
+		Manages remote speaker registration, resamples arbitrary speaker audio to 48 kHz mono PCM, enforces bounded receive ring buffers, and emits speaking/cancellation signals over WebSocket or direct in-process pairing.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel_speech">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="close_voice">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="connect_to_voice_server">
+			<return type="int" enum="Error" />
+			<param index="0" name="url" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="drain_received_audio">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="max_frames" type="int" default="-1" />
+			<description>
+			</description>
+		</method>
+		<method name="float_pcm_to_int16_le" qualifiers="static">
+			<return type="PackedByteArray" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_buffered_sample_count" qualifiers="const">
+			<return type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_registered_speakers" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="int16_le_to_float_pcm" qualifiers="static">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+			</description>
+		</method>
+		<method name="is_agent_speaking" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="is_voice_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="notify_speaking_ended">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="notify_speaking_started">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="pair_direct_channel">
+			<return type="void" />
+			<param index="0" name="other" type="AIControllerVoiceChannel" />
+			<description>
+			</description>
+		</method>
+		<method name="push_audio_to_playback">
+			<return type="int" />
+			<param index="0" name="generator_playback" type="Object" />
+			<param index="1" name="max_frames" type="int" default="2048" />
+			<description>
+			</description>
+		</method>
+		<method name="register_speaker">
+			<return type="void" />
+			<param index="0" name="speaker_id" type="String" />
+			<param index="1" name="display_name" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="resample_to_mono" qualifiers="static">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="src_rate" type="int" />
+			<param index="2" name="src_channels" type="int" />
+			<param index="3" name="dst_rate" type="int" default="48000" />
+			<description>
+			</description>
+		</method>
+		<method name="send_agent_audio">
+			<return type="void" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="sample_rate" type="int" />
+			<param index="2" name="channels" type="int" default="1" />
+			<description>
+			</description>
+		</method>
+		<method name="send_speaker_audio">
+			<return type="void" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="sample_rate" type="int" />
+			<param index="2" name="channels" type="int" default="1" />
+			<param index="3" name="speaker_id" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="start_voice_server">
+			<return type="int" enum="Error" />
+			<param index="0" name="port" type="int" default="8001" />
+			<param index="1" name="bind_host" type="String" default="&quot;127.0.0.1&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="unpair_direct_channel">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="unregister_speaker">
+			<return type="void" />
+			<param index="0" name="speaker_id" type="String" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="max_buffer_seconds" type="int" setter="set_max_buffer_seconds" getter="get_max_buffer_seconds" default="10">
+		</member>
+		<member name="pcm_format" type="int" setter="set_pcm_format" getter="get_pcm_format" enum="AIControllerVoiceChannel.PcmFormat" default="0">
+		</member>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+		<member name="target_sample_rate" type="int" setter="set_target_sample_rate" getter="get_target_sample_rate" default="48000">
+		</member>
+	</members>
+	<signals>
+		<signal name="audio_received">
+			<param index="0" name="pcm" type="PackedFloat32Array" />
+			<description>
+			</description>
+		</signal>
+		<signal name="speaker_registered">
+			<param index="0" name="speaker_id" type="String" />
+			<param index="1" name="display_name" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="speaker_unregistered">
+			<param index="0" name="speaker_id" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="speaking_ended">
+			<description>
+			</description>
+		</signal>
+		<signal name="speaking_started">
+			<description>
+			</description>
+		</signal>
+		<signal name="speech_cancelled">
+			<description>
+			</description>
+		</signal>
+		<signal name="voice_ready">
+			<description>
+			</description>
+		</signal>
+		<signal name="voice_unavailable">
+			<param index="0" name="reason" type="String" />
+			<description>
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="PCM_INT16" value="0" enum="PcmFormat">
+		</constant>
+		<constant name="PCM_FLOAT32" value="1" enum="PcmFormat">
+		</constant>
+	</constants>
+</class>

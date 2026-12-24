@@ -1,0 +1,41 @@
+# Who speaks. Lines in text/story/ and text/characters/ name a speaker by id;
+# this is the name shown in the dialogue box. {rival} is the name the
+# player chose. "narrator" shows no name.
+cast:
+  mom: "Mom"
+  professor: "Prof. Willowby"
+  rival: "{rival}"
+  narrator: ""
+  resident: ""      # townsfolk who give gifts (no name shown)
+  # Gym Wardens. "warden" is any Warden; {warden} is filled in by the code.
+  fern: "Warden Fern"
+  dana: "Warden Dana"
+  maris: "Warden Maris"
+  brann: "Warden Brann"
+  volta: "Warden Volta"
+  nyx: "Warden Nyx"
+  garrick: "Warden Garrick"
+  warden: "Warden {warden}"
+  sol: "Champion Sol"
+  # After the Hall of Fame. "defender" is a raided town's defender and
+  # "marshal" a Rally town's marshal; their names are filled in by the code.
+  defender: "{defender}"
+  reed: "Captain Reed"
+  hollis: "Rancher Hollis"
+  hank: "Hank"
+  marshal: "{marshal}"
+  opal: "Card Keeper Opal"
+  trainer: ""      # ordinary trainers: the game shows their own name
+  # Game systems (text/systems/ and text/maps/)
+  attendant: "Attendant"
+  clerk: "Clerk"
+  daycare_lady: "Daycare Lady"
+  desk: "Showcase Desk"
+  basil: "Chef Basil"
+  berry_farmer: "Berry Farmer"
+  # Gloom Gang
+  mordant: "Mordant"
+  gloom_grunt: "Gloom Grunt"
+  gloom_admin: "Gloom Admin"
+
+scenes: {}

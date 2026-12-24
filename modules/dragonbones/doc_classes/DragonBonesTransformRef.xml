@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesTransformRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A view of a DragonBones bone or slot transform.
+	</brief_description>
+	<description>
+		One of [code]offset[/code] (writable), [code]global[/code], [code]origin[/code] or [code]animation_pose[/code] of a bone or slot. Positions are in armature space, in pixels, with Y down; rotation and skew are in radians.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="rotation" type="float" setter="set_rotation" getter="get_rotation">
+			The rotation, in radians.
+		</member>
+		<member name="scaleX" type="float" setter="set_scale_x" getter="get_scale_x">
+			Same as [member scale_x]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="scaleY" type="float" setter="set_scale_y" getter="get_scale_y">
+			Same as [member scale_y]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="scale_x" type="float" setter="set_scale_x" getter="get_scale_x">
+			The horizontal scale.
+		</member>
+		<member name="scale_y" type="float" setter="set_scale_y" getter="get_scale_y">
+			The vertical scale.
+		</member>
+		<member name="skew" type="float" setter="set_skew" getter="get_skew">
+			The skew, in radians.
+		</member>
+		<member name="x" type="float" setter="set_x" getter="get_x">
+			The horizontal position.
+		</member>
+		<member name="y" type="float" setter="set_y" getter="get_y">
+			The vertical position.
+		</member>
+	</members>
+</class>

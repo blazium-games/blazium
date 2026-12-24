@@ -1,0 +1,29 @@
+# Linux/*BSD platform port
+
+This folder contains the C++ code for the Linux/*BSD platform port.
+
+See also [`misc/dist/linux`](/misc/dist/linux) folder for additional files
+used by this platform.
+
+Packagers should install all three desktop files (`app.blazium.Blazium.desktop`,
+`app.blazium.Editor.desktop`, and `app.blazium.ProjectManager.desktop`) so Wayland
+compositors can match each runtime `app_id` to the Blazium icon. The Editor and
+ProjectManager entries use `NoDisplay=true` so only one menu item appears.
+
+Projects may use either `project.blazium` or `project.godot` as the settings file
+name; mime data registers both.
+
+## Documentation
+
+- [Compiling for Linux/*BSD](https://docs.blazium.app/en/latest/engine_details/development/compiling/compiling_for_linuxbsd.html)
+  - Instructions on building this platform port from source.
+- [Exporting for Linux/*BSD](https://docs.blazium.app/en/latest/tutorials/export/exporting_for_linux.html)
+  - Instructions on using the compiled export templates to export a project.
+
+## Artwork license
+
+[`logo.svg`](export/logo.svg) is derived from the [Linux logo](https://isc.tamu.edu/~lewing/linux/):
+
+> Permission to use and/or modify this image is granted provided you acknowledge me
+> <lewing@isc.tamu.edu> and [The GIMP](https://isc.tamu.edu/~lewing/gimp/)
+> if someone asks.

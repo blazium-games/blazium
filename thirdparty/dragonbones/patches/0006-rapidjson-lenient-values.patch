@@ -1,0 +1,129 @@
+--- a/rapidjson/document.h
++++ b/rapidjson/document.h
+@@ -998,7 +998,7 @@ public:
+     //!@name Bool
+     //@{
+ 
+-    bool GetBool() const { RAPIDJSON_ASSERT(IsBool()); return data_.f.flags == kTrueFlag; }
++    bool GetBool() const { return data_.f.flags == kTrueFlag; }
+     //!< Set boolean value
+     /*! \post IsBool() == true */
+     GenericValue& SetBool(bool b) { this->~GenericValue(); new (this) GenericValue(b); return *this; }
+@@ -1050,15 +1050,7 @@ public:
+         if (member != MemberEnd())
+             return member->value;
+         else {
+-            RAPIDJSON_ASSERT(false);    // see above note
+-
+-            // This will generate -Wexit-time-destructors in clang
+-            // static GenericValue NullValue;
+-            // return NullValue;
+-
+-            // Use static buffer and placement-new to prevent destruction
+-            static char buffer[sizeof(GenericValue)];
+-            return *new (buffer) GenericValue();
++            return NullValue(); // Blazium.
+         }
+     }
+     template <typename SourceAllocator>
+@@ -1072,16 +1064,16 @@ public:
+ 
+     //! Const member iterator
+     /*! \pre IsObject() == true */
+-    ConstMemberIterator MemberBegin() const { RAPIDJSON_ASSERT(IsObject()); return ConstMemberIterator(GetMembersPointer()); }
++    ConstMemberIterator MemberBegin() const { return const_cast<GenericValue&>(*this).MemberBegin(); }
+     //! Const \em past-the-end member iterator
+     /*! \pre IsObject() == true */
+-    ConstMemberIterator MemberEnd() const   { RAPIDJSON_ASSERT(IsObject()); return ConstMemberIterator(GetMembersPointer() + data_.o.size); }
++    ConstMemberIterator MemberEnd() const   { return const_cast<GenericValue&>(*this).MemberEnd(); }
+     //! Member iterator
+     /*! \pre IsObject() == true */
+-    MemberIterator MemberBegin()            { RAPIDJSON_ASSERT(IsObject()); return MemberIterator(GetMembersPointer()); }
++    MemberIterator MemberBegin()            { return MemberIterator(IsObject() ? GetMembersPointer() : 0); } // Blazium: empty if not an object.
+     //! \em Past-the-end member iterator
+     /*! \pre IsObject() == true */
+-    MemberIterator MemberEnd()              { RAPIDJSON_ASSERT(IsObject()); return MemberIterator(GetMembersPointer() + data_.o.size); }
++    MemberIterator MemberEnd()              { return MemberIterator(IsObject() ? GetMembersPointer() + data_.o.size : 0); }
+ 
+     //! Check whether a member exists in the object.
+     /*!
+@@ -1151,7 +1143,6 @@ public:
+     */
+     template <typename SourceAllocator>
+     MemberIterator FindMember(const GenericValue<Encoding, SourceAllocator>& name) {
+-        RAPIDJSON_ASSERT(IsObject());
+         RAPIDJSON_ASSERT(name.IsString());
+         MemberIterator member = MemberBegin();
+         for ( ; member != MemberEnd(); ++member)
+@@ -1468,13 +1459,13 @@ public:
+     GenericValue& SetArray() { this->~GenericValue(); new (this) GenericValue(kArrayType); return *this; }
+ 
+     //! Get the number of elements in array.
+-    SizeType Size() const { RAPIDJSON_ASSERT(IsArray()); return data_.a.size; }
++    SizeType Size() const { return IsArray() ? data_.a.size : 0; } // Blazium: 0 if not an array.
+ 
+     //! Get the capacity of array.
+     SizeType Capacity() const { RAPIDJSON_ASSERT(IsArray()); return data_.a.capacity; }
+ 
+     //! Check whether the array is empty.
+-    bool Empty() const { RAPIDJSON_ASSERT(IsArray()); return data_.a.size == 0; }
++    bool Empty() const { return Size() == 0; } // Blazium.
+ 
+     //! Remove all elements in the array.
+     /*! This function do not deallocate memory in the array, i.e. the capacity is unchanged.
+@@ -1488,14 +1479,19 @@ public:
+         data_.a.size = 0;
+     }
+ 
++    // Blazium: what missing members and elements read as.
++    static GenericValue& NullValue() {
++        alignas(GenericValue) static char buffer[sizeof(GenericValue)];
++        return *new (buffer) GenericValue();
++    }
++
+     //! Get an element from array by index.
+     /*! \pre IsArray() == true
+         \param index Zero-based index of element.
+         \see operator[](T*)
+     */
+     GenericValue& operator[](SizeType index) {
+-        RAPIDJSON_ASSERT(IsArray());
+-        RAPIDJSON_ASSERT(index < data_.a.size);
++        if (!IsArray() || index >= data_.a.size) return NullValue(); // Blazium.
+         return GetElementsPointer()[index];
+     }
+     const GenericValue& operator[](SizeType index) const { return const_cast<GenericValue&>(*this)[index]; }
+@@ -1642,8 +1638,13 @@ public:
+     //!@name Number
+     //@{
+ 
+-    int GetInt() const          { RAPIDJSON_ASSERT(data_.f.flags & kIntFlag);   return data_.n.i.i;   }
+-    unsigned GetUint() const    { RAPIDJSON_ASSERT(data_.f.flags & kUintFlag);  return data_.n.u.u;   }
++    // Blazium: other numbers (such as 24.0) are converted, anything else is 0.
++    int GetInt() const          { return (data_.f.flags & kIntFlag) ? data_.n.i.i : static_cast<int>(ClampedDouble(-2147483648.0, 2147483647.0)); }
++    unsigned GetUint() const    { return (data_.f.flags & kUintFlag) ? data_.n.u.u : static_cast<unsigned>(ClampedDouble(0.0, 4294967295.0)); }
++    double ClampedDouble(double min, double max) const {
++        const double d = GetDouble();
++        return d >= min ? (d <= max ? d : max) : (d < min ? min : 0.0); // NaN is 0.
++    }
+     int64_t GetInt64() const    { RAPIDJSON_ASSERT(data_.f.flags & kInt64Flag); return data_.n.i64; }
+     uint64_t GetUint64() const  { RAPIDJSON_ASSERT(data_.f.flags & kUint64Flag); return data_.n.u64; }
+ 
+@@ -1651,7 +1652,7 @@ public:
+     /*! \note If the value is 64-bit integer type, it may lose precision. Use \c IsLosslessDouble() to check whether the converison is lossless.
+     */
+     double GetDouble() const {
+-        RAPIDJSON_ASSERT(IsNumber());
++        if (!IsNumber()) return 0.0; // Blazium.
+         if ((data_.f.flags & kDoubleFlag) != 0)                return data_.n.d;   // exact type, no conversion.
+         if ((data_.f.flags & kIntFlag) != 0)                   return data_.n.i.i; // int -> double
+         if ((data_.f.flags & kUintFlag) != 0)                  return data_.n.u.u; // unsigned -> double
+@@ -1678,7 +1679,7 @@ public:
+     //!@name String
+     //@{
+ 
+-    const Ch* GetString() const { RAPIDJSON_ASSERT(IsString()); return (data_.f.flags & kInlineStrFlag) ? data_.ss.str : GetStringPointer(); }
++    const Ch* GetString() const { static const Ch empty = 0; if (!IsString()) return &empty; /* Blazium. */ return (data_.f.flags & kInlineStrFlag) ? data_.ss.str : GetStringPointer(); }
+ 
+     //! Get the length of string.
+     /*! Since rapidjson permits "\\u0000" in the json string, strlen(v.GetString()) may not equal to v.GetStringLength().

@@ -1,0 +1,24 @@
+{
+  "name": "godot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Development and linting setup for Blazium's Web platform code",
+  "author": "Blazium & Godot Engine contributors",
+  "license": "MIT",
+  "scripts": {
+    "docs": "jsdoc --template js/jsdoc2rst/ js/engine/engine.js js/engine/config.js js/engine/features.js --destination ''",
+    "lint": "cd ../.. && eslint --no-config-lookup --config ./platform/web/eslint.config.cjs ./platform/web/js ./modules ./misc/dist/html",
+    "format": "npm run lint -- --fix"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@html-eslint/eslint-plugin": "^0.27.0",
+    "@html-eslint/parser": "^0.27.0",
+    "@stylistic/eslint-plugin": "^2.13.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-html": "^8.2.0",
+    "espree": "^10.4.0",
+    "globals": "^15.15.0",
+    "jsdoc": "^4.0.5"
+  }
+}

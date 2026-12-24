@@ -1,0 +1,15 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_yaml = env_modules.Clone()
+
+# Blazium source files. The YAML parser is self-contained (no third-party code)
+# and is always compiled, so YAML.parse() and text-storage resources work in
+# exported games.
+env_yaml.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_yaml.add_source_files(env.modules_sources, "editor/*.cpp")

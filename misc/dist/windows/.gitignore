@@ -1,0 +1,2 @@
+# Ignore both the Blazium executable and generated installers.
+*.exe

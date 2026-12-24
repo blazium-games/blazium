@@ -1,0 +1,7 @@
+explicit_str: !!str 123
+explicit_int: !!int "77"
+explicit_float: !!float 1
+binary: !!binary aGVsbG8=
+custom_tag: !vector2 [3, 4]
+set: !!set {a, b}
+ordered: !!omap [{x: 1}, {y: 2}]

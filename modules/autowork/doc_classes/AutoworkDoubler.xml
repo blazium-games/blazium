@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AutoworkDoubler" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Creates test doubles for scenes and scripts.
+	</brief_description>
+	<description>
+		The AutoworkDoubler is responsible for generating test doubles, such as mocks and stubs, for use in unit tests.
+
+		Test doubles allow developers to replace real scenes or scripts with controlled substitutes, making it easier to isolate behavior and simulate specific conditions during testing.
+		An unstubbed method returns null. to_call_super runs the original method. With double strategy INCLUDE_NATIVE, generated wrappers also cover native methods the script does not already override. A typed call can still reach the original method.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="double_scene">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Creates a test double for the scene at the given [param path].
+			</description>
+		</method>
+		<method name="double_script">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="call_real" type="bool" default="false" />
+			<description>
+				Creates a test double for the script at the given [param path].
+				When [param call_real] is [code]true[/code], an unstubbed method records the call and then runs the original method. When [param call_real] is [code]false[/code], an unstubbed method returns [code]null[/code].
+			</description>
+		</method>
+		<method name="set_include_native">
+			<return type="void" />
+			<param index="0" name="include" type="bool" />
+			<description>
+				When [param include] is [code]true[/code], generated doubles also wrap native methods that the script does not already override.
+				A typed call can still reach the original method.
+			</description>
+		</method>
+		<method name="set_spy">
+			<return type="void" />
+			<param index="0" name="spy" type="AutoworkSpy" />
+			<description>
+				Sets the [AutoworkSpy] instance used by the doubler.
+			</description>
+		</method>
+		<method name="set_stubber">
+			<return type="void" />
+			<param index="0" name="stubber" type="AutoworkStubber" />
+			<description>
+				Sets the [AutoworkStubber] instance used by the doubler.
+			</description>
+		</method>
+	</methods>
+</class>

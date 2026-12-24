@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesBoneRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A handle to a bone of a DragonBones armature.
+	</brief_description>
+	<description>
+		Mirrors the DragonBones [code]Bone[/code] API. Writing to [member offset] moves the bone on top of its animation.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="contains" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bone" type="DragonBonesBoneRef" />
+			<description>
+				Returns [code]true[/code] if [param bone] is a descendant of this bone.
+			</description>
+		</method>
+		<method name="get_global_transform" qualifiers="const">
+			<return type="Transform2D" />
+			<description>
+				Returns the bone's transform in armature space.
+			</description>
+		</method>
+		<method name="invalidUpdate">
+			<return type="void" />
+			<description>
+				Same as [method invalidate_update]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="invalidate_update">
+			<return type="void" />
+			<description>
+				Forces the bone to update on the next frame. Needed after changing [member offset].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animationPose" type="DragonBonesTransformRef" setter="" getter="get_animation_pose">
+			Same as [member animation_pose]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="animation_pose" type="DragonBonesTransformRef" setter="" getter="get_animation_pose">
+			The bone's transform from the animations, before [member offset] is applied.
+		</member>
+		<member name="global" type="DragonBonesTransformRef" setter="" getter="get_global">
+			The bone's transform in armature space.
+		</member>
+		<member name="length" type="float" setter="" getter="get_length">
+			The length of the bone, from the armature data.
+		</member>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name of the bone.
+		</member>
+		<member name="offset" type="DragonBonesTransformRef" setter="" getter="get_offset">
+			A transform added to the animated pose. Call [method invalidate_update] after changing it.
+		</member>
+		<member name="origin" type="DragonBonesTransformRef" setter="" getter="get_origin">
+			The bone's setup pose, from the armature data. It is shared by every armature built from that data: use [member offset] to move the bone of one armature.
+		</member>
+		<member name="parent" type="DragonBonesBoneRef" setter="" getter="get_parent">
+			The bone's parent, or [code]null[/code] for a root bone.
+		</member>
+		<member name="visible" type="bool" setter="set_visible" getter="is_visible">
+			If [code]false[/code], the slots of this bone aren't drawn.
+		</member>
+	</members>
+</class>

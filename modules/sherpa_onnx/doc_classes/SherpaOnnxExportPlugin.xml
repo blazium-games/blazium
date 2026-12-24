@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SherpaOnnxExportPlugin" inherits="EditorExportPlugin" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Export plugin that validates and copies SherpaOnnx runtime libraries next to exported binaries.
+	</brief_description>
+	<description>
+		Copies platform-specific SherpaOnnx and ONNX Runtime companion libraries from [code]sherpa_onnx/export/bin_dir[/code] next to the exported executable and validates binary headers for the target platform.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

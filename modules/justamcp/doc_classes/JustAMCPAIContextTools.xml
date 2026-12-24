@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPAIContextTools" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		JustAMCP toolset provider for the ai_context module.
+	</brief_description>
+	<description>
+		Exposes [AIVisionSerializer], [AIMemoryStore], and [AIContext] operations to JustAMCP clients and injected JustAACP sessions under the [code skip-lint]AIContext[/code] toolset.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="execute_tool">
+			<return type="Dictionary" />
+			<param index="0" name="tool_name" type="String" />
+			<param index="1" name="arguments" type="Dictionary" />
+			<description>
+				Executes an [code]ai_context_*[/code] tool with the given [param arguments] and returns a structured result dictionary.
+			</description>
+		</method>
+		<method name="provide_tool_schemas">
+			<return type="Array" />
+			<param index="0" name="register_only" type="bool" default="false" />
+			<param index="1" name="ignore_settings" type="bool" default="false" />
+			<param index="2" name="include_disabled_tools" type="bool" default="false" />
+			<description>
+				Returns the JSON schemas for all [code skip-lint]AIContext[/code] tools, or registers their project/editor settings when [param register_only] is [code]true[/code].
+			</description>
+		</method>
+	</methods>
+</class>

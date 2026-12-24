@@ -1,0 +1,12 @@
+# YAML 1.1 merge keys: only with the merge_keys option (the game profile).
+base: &base
+  hp: 10
+  atk: 5
+extra: &extra
+  spd: 7
+derived:
+  <<: *base
+  atk: 9
+both:
+  <<: [*base, *extra]
+  name: two

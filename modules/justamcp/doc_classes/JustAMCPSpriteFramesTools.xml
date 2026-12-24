@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPSpriteFramesTools" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Provides granular SpriteFrames and AnimatedSprite MCP tools.
+	</brief_description>
+	<description>
+		Registers SpriteFrames resource and [AnimatedSprite2D]/[AnimatedSprite3D] node tool schemas used by [JustAMCPToolExecutor], supporting animation CRUD, frame ordering and duration editing, spritesheet slicing, folder import, and playback inspection.
+	</description>
+	<tutorials>
+		<link title="Model Context Protocol (MCP)">https://modelcontextprotocol.io/</link>
+	</tutorials>
+</class>

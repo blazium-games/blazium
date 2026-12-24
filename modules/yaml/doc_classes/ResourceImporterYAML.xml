@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResourceImporterYAML" inherits="ResourceImporter" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Imports [code].yaml[/code] and [code].yml[/code] files as [YAMLResource].
+	</brief_description>
+	<description>
+		Each YAML file is parsed when it is imported. If it has an error, the import fails and the Output panel shows the file, line and column (for example [code]res://story/04_mordant.yaml:7:3: bad indentation: ...[/code]), and the file is marked as broken in the FileSystem dock. Files are re-imported automatically when they change on disk.
+		The [member storage] option and the project setting [member ProjectSettings.yaml/import/use_binary_resources] decide whether the import bakes the values into a binary resource (no YAML text in the exported game, nothing parsed on load) or keeps the YAML text, which is parsed when the resource loads. [member YAMLResource.data] is the same either way. With [b]Embed PCK[/b] enabled in the export preset, the imported resources are inside the executable in both modes.
+		[b]Game profile:[/b] imported files follow the Project Settings [member ProjectSettings.yaml/import/merge_keys], [member ProjectSettings.yaml/import/godot_tags], [member ProjectSettings.yaml/import/allow_duplicate_keys] and [member ProjectSettings.yaml/import/unknown_tags], so a game can turn on merge keys, Godot tags and strict duplicate keys once for all its data files, while [method YAML.parse] stays standard YAML. Each file's import options can override them. Changing any of these settings re-imports the files that follow it.
+		Double-clicking a YAML file in the FileSystem dock opens it in the text editor; the inspector shows the parsed data as a read-only tree.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="allow_duplicate_keys" type="String" setter="" getter="" default="&quot;project_default&quot;">
+			[code]"project_default"[/code]: follow [member ProjectSettings.yaml/import/allow_duplicate_keys]. [code]"on"[/code]: a repeated key is allowed and the last value wins. [code]"off"[/code]: a repeated key in the same mapping fails the import.
+		</member>
+		<member name="godot_tags" type="String" setter="" getter="" default="&quot;project_default&quot;">
+			[code]"project_default"[/code]: follow [member ProjectSettings.yaml/import/godot_tags]. [code]"on"[/code]/[code]"off"[/code]: enable or disable tags such as [code]!Vector2 [17, 8][/code], [code]!Color "#e8643c"[/code] and [code]!Res "res://icon.svg"[/code] (see [YAML]).
+		</member>
+		<member name="merge_keys" type="String" setter="" getter="" default="&quot;project_default&quot;">
+			[code]"project_default"[/code]: follow [member ProjectSettings.yaml/import/merge_keys]. [code]"on"[/code]: apply YAML 1.1 merge keys ([code]&lt;&lt;: *defaults[/code]). [code]"off"[/code]: [code]&lt;&lt;[/code] is an ordinary key.
+		</member>
+		<member name="multi_document" type="String" setter="" getter="" default="&quot;first&quot;">
+			[code]"first"[/code]: only the first document is kept, in [member YAMLResource.data]. [code]"all"[/code]: every document is also kept in [member YAMLResource.documents].
+		</member>
+		<member name="schema" type="String" setter="" getter="" default="&quot;core&quot;">
+			The YAML schema used to read unquoted values: [code]"core"[/code], [code]"json"[/code] or [code]"failsafe"[/code] (see [YAML]).
+		</member>
+		<member name="storage" type="String" setter="" getter="" default="&quot;project_default&quot;">
+			[code]"project_default"[/code]: follow [member ProjectSettings.yaml/import/use_binary_resources]. [code]"binary"[/code]: always bake the parsed values into a binary resource. [code]"text"[/code]: always keep the YAML text and parse it when the resource loads.
+		</member>
+		<member name="unknown_tags" type="String" setter="" getter="" default="&quot;project_default&quot;">
+			[code]"project_default"[/code]: follow [member ProjectSettings.yaml/import/unknown_tags]. Otherwise what to do with tags that are neither YAML nor (enabled) Godot tags: [code]"ignore"[/code], [code]"wrap"[/code] or [code]"error"[/code] (see [YAML]).
+		</member>
+	</members>
+</class>

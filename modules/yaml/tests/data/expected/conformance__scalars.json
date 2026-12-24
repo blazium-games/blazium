@@ -1,0 +1,35 @@
+{
+  "int": 42,
+  "negative": -7,
+  "hex": 31,
+  "octal": 15,
+  "float": {
+    "__float": "3.14"
+  },
+  "exp": {
+    "__float": "1500.0"
+  },
+  "inf": {
+    "__float": "inf"
+  },
+  "neg_inf": {
+    "__float": "-inf"
+  },
+  "nan": {
+    "__float": "nan"
+  },
+  "true_val": true,
+  "false_val": false,
+  "null_tilde": null,
+  "null_word": null,
+  "empty_value": null,
+  "plain_string": "hello world",
+  "single_quoted": "it's fine",
+  "double_quoted": "tab\there, newline\nhere, unicode é",
+  "string_number": "42",
+  "date_like": "2026-12-19",
+  "colon_in_quotes": "key: value",
+  "hash_in_quotes": "not # a comment",
+  "trailing_comment": "value",
+  "unicode_plain": "Café ñandú 東京"
+}

@@ -1,0 +1,676 @@
+/**************************************************************************/
+/*  theme_db.cpp                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "theme_db.h"
+
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "scene/gui/control.h"
+#include "scene/main/node.h"
+#include "scene/main/window.h"
+#include "scene/resources/font.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/style_box.h"
+#include "scene/resources/texture.h"
+#include "scene/theme/blazium_default_theme.h"
+#include "scene/theme/default_theme.h"
+#include "servers/rendering/rendering_server.h"
+#include "servers/text/text_server.h"
+
+// Default engine theme creation and configuration.
+
+Color ThemeDB::_get_font_color() const {
+	Color fcolor = Color(0.875, 0.875, 0.875);
+	FontColorOverride fcolor_override = (FontColorOverride)(int)GLOBAL_GET("gui/theme/font_color_override");
+	bool is_dark_theme = ((Color)GLOBAL_GET("gui/theme/base_color")).get_luminance() <= 0.5;
+	if (fcolor_override == FONT_COLOR_OVERRIDE_DARK || (fcolor_override == FONT_COLOR_OVERRIDE_AUTO && !is_dark_theme)) {
+		fcolor = Color(0.05, 0.05, 0.05);
+	} else if (fcolor_override == FONT_COLOR_OVERRIDE_CUSTOM) {
+		fcolor = GLOBAL_GET("gui/theme/custom_font_color");
+	}
+	return fcolor;
+}
+
+void ThemeDB::initialize_theme() {
+	// Default theme-related project settings.
+
+	// Allow creating the default theme at a different scale to suit higher/lower base resolutions.
+	float default_theme_scale = GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "gui/theme/default_theme_scale", PROPERTY_HINT_RANGE, "0.5,8,0.01", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 1.0);
+
+	String project_theme_path = GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "gui/theme/custom", PROPERTY_HINT_FILE, "*.tres,*.res,*.theme", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), "");
+	String project_font_path = GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "gui/theme/custom_font", PROPERTY_HINT_FILE, "*.tres,*.res,*.otf,*.ttf,*.woff,*.woff2,*.fnt,*.font,*.pfb,*.pfm", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), "");
+
+	TextServer::FontAntialiasing font_antialiasing = (TextServer::FontAntialiasing)(int)GLOBAL_GET("gui/theme/default_font_antialiasing");
+	TextServer::Hinting font_hinting = (TextServer::Hinting)(int)GLOBAL_GET("gui/theme/default_font_hinting");
+	TextServer::SubpixelPositioning font_subpixel_positioning = (TextServer::SubpixelPositioning)(int)GLOBAL_GET("gui/theme/default_font_subpixel_positioning");
+	TextServer::FontLCDSubpixelLayout lcd_subpixel_layout = (TextServer::FontLCDSubpixelLayout)(int)GLOBAL_GET("gui/theme/lcd_subpixel_layout");
+
+	const bool font_msdf = GLOBAL_GET("gui/theme/default_font_multichannel_signed_distance_field");
+	const bool font_generate_mipmaps = GLOBAL_GET("gui/theme/default_font_generate_mipmaps");
+
+	// Attempt to load custom project theme and font.
+
+	if (!project_theme_path.is_empty()) {
+		Ref<Theme> theme = ResourceLoader::load(project_theme_path);
+		if (theme.is_valid()) {
+			set_project_theme(theme);
+		} else {
+			ERR_PRINT("Error loading custom project theme '" + project_theme_path + "'");
+		}
+	}
+
+	Ref<Font> project_font;
+	if (!project_font_path.is_empty()) {
+		project_font = ResourceLoader::load(project_font_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		if (project_font.is_valid()) {
+			set_fallback_font(project_font);
+		} else {
+			ERR_PRINT("Error loading custom project font '" + project_font_path + "'");
+		}
+	}
+
+	// Always generate the default theme to serve as a fallback for all required theme definitions.
+
+	if (RenderingServer::get_singleton()) {
+		ThemeTemplate theme_template;
+		theme_template.base_color = GLOBAL_GET("gui/theme/base_color");
+		theme_template.accent_color = GLOBAL_GET("gui/theme/accent_color");
+		theme_template.font_color = _get_font_color();
+		theme_template.font_outline_color = GLOBAL_GET("gui/theme/font_outline_color");
+		theme_template.scale = default_theme_scale;
+		theme_template.contrast = GLOBAL_GET("gui/theme/contrast");
+		theme_template.bg_contrast = GLOBAL_GET("gui/theme/bg_contrast");
+		theme_template.normal_contrast = GLOBAL_GET("gui/theme/normal_contrast");
+		theme_template.hover_contrast = GLOBAL_GET("gui/theme/hover_contrast");
+		theme_template.pressed_contrast = GLOBAL_GET("gui/theme/pressed_contrast");
+		theme_template.margin = GLOBAL_GET("gui/theme/margin");
+		theme_template.padding = GLOBAL_GET("gui/theme/padding");
+		theme_template.border_width = GLOBAL_GET("gui/theme/border_width");
+		theme_template.corner_radius = GLOBAL_GET("gui/theme/corner_radius");
+		theme_template.font_embolden = GLOBAL_GET("gui/theme/font_embolden");
+		theme_template.font_size = GLOBAL_GET("gui/theme/font_size");
+		theme_template.font_outline_size = GLOBAL_GET("gui/theme/font_outline_size");
+		theme_template.font_spacing_glyph = GLOBAL_GET("gui/theme/font_spacing_glyph");
+		theme_template.font_spacing_space = GLOBAL_GET("gui/theme/font_spacing_space");
+		theme_template.font_spacing_top = GLOBAL_GET("gui/theme/font_spacing_top");
+		theme_template.font_spacing_bottom = GLOBAL_GET("gui/theme/font_spacing_bottom");
+		theme_template.font_subpixel = font_subpixel_positioning;
+		theme_template.font_hinting = font_hinting;
+		theme_template.font_antialiasing = font_antialiasing;
+		theme_template.font_lcd_subpixel_layout = lcd_subpixel_layout;
+		theme_template.font_msdf = font_msdf;
+		theme_template.font_generate_mipmaps = font_generate_mipmaps;
+		make_default_theme(project_font, theme_template);
+	}
+
+	_init_default_theme_context();
+}
+
+void ThemeDB::initialize_theme_noproject() {
+	if (RenderingServer::get_singleton()) {
+		ThemeTemplate theme_template;
+		make_default_theme(Ref<Font>(), theme_template);
+	}
+
+	_init_default_theme_context();
+}
+
+void ThemeDB::finalize_theme() {
+	if (!RenderingServer::get_singleton()) {
+		WARN_PRINT("Finalizing theme when there is no RenderingServer is an error; check the order of operations.");
+	}
+
+	_finalize_theme_contexts();
+	finalize_default_theme();
+	default_theme.unref();
+
+	fallback_font.unref();
+	fallback_icon.unref();
+	fallback_stylebox.unref();
+}
+
+// Global Theme resources.
+
+void ThemeDB::set_default_theme(const Ref<Theme> &p_default) {
+	default_theme = p_default;
+}
+
+Ref<Theme> ThemeDB::get_default_theme() {
+	return default_theme;
+}
+
+void ThemeDB::set_project_theme(const Ref<Theme> &p_project_default) {
+	project_theme = p_project_default;
+}
+
+Ref<Theme> ThemeDB::get_project_theme() {
+	return project_theme;
+}
+
+// Universal fallback values for theme item types.
+
+void ThemeDB::set_fallback_base_scale(float p_base_scale) {
+	if (fallback_base_scale == p_base_scale) {
+		return;
+	}
+
+	fallback_base_scale = p_base_scale;
+	emit_signal(SNAME("fallback_changed"));
+}
+
+float ThemeDB::get_fallback_base_scale() {
+	return fallback_base_scale;
+}
+
+void ThemeDB::set_fallback_font(const Ref<Font> &p_font) {
+	if (fallback_font == p_font) {
+		return;
+	}
+
+	fallback_font = p_font;
+	emit_signal(SNAME("fallback_changed"));
+}
+
+Ref<Font> ThemeDB::get_fallback_font() {
+	return fallback_font;
+}
+
+void ThemeDB::set_fallback_font_size(int p_font_size) {
+	if (fallback_font_size == p_font_size) {
+		return;
+	}
+
+	fallback_font_size = p_font_size;
+	emit_signal(SNAME("fallback_changed"));
+}
+
+int ThemeDB::get_fallback_font_size() {
+	return fallback_font_size;
+}
+
+void ThemeDB::set_fallback_icon(const Ref<Texture2D> &p_icon) {
+	if (fallback_icon == p_icon) {
+		return;
+	}
+
+	fallback_icon = p_icon;
+	emit_signal(SNAME("fallback_changed"));
+}
+
+Ref<Texture2D> ThemeDB::get_fallback_icon() {
+	return fallback_icon;
+}
+
+void ThemeDB::set_fallback_stylebox(const Ref<StyleBox> &p_stylebox) {
+	if (fallback_stylebox == p_stylebox) {
+		return;
+	}
+
+	fallback_stylebox = p_stylebox;
+	emit_signal(SNAME("fallback_changed"));
+}
+
+Ref<StyleBox> ThemeDB::get_fallback_stylebox() {
+	return fallback_stylebox;
+}
+
+void ThemeDB::set_fallback_sound(const Ref<AudioStream> &p_sound) {
+	if (fallback_sound == p_sound) {
+		return;
+	}
+
+	fallback_sound = p_sound;
+	emit_signal(SNAME("fallback_changed"));
+}
+
+Ref<AudioStream> ThemeDB::get_fallback_sound() {
+	return fallback_sound;
+}
+
+void ThemeDB::get_native_type_dependencies(const StringName &p_base_type, Vector<StringName> &r_result) {
+	if (p_base_type == StringName()) {
+		return;
+	}
+
+	// TODO: It may make sense to stop at Control/Window, because their parent classes cannot be used in
+	// a meaningful way.
+	if (!ClassDB::get_inheritance_chain_nocheck(p_base_type, r_result)) {
+		r_result.push_back(p_base_type);
+	}
+}
+
+// Global theme contexts.
+
+ThemeContext *ThemeDB::create_theme_context(Node *p_node, Vector<Ref<Theme>> &p_themes) {
+	ERR_FAIL_COND_V(!p_node->is_inside_tree(), nullptr);
+	ERR_FAIL_COND_V(theme_contexts.has(p_node), nullptr);
+	ERR_FAIL_COND_V(p_themes.is_empty(), nullptr);
+
+	ThemeContext *context = memnew(ThemeContext);
+	context->node = p_node;
+	context->parent = get_nearest_theme_context(p_node);
+	context->set_themes(p_themes);
+
+	theme_contexts[p_node] = context;
+	_propagate_theme_context(p_node, context);
+
+	p_node->connect(SceneStringName(tree_exited), callable_mp(this, &ThemeDB::destroy_theme_context).bind(p_node));
+
+	return context;
+}
+
+void ThemeDB::destroy_theme_context(Node *p_node) {
+	ERR_FAIL_COND(!theme_contexts.has(p_node));
+
+	p_node->disconnect(SceneStringName(tree_exited), callable_mp(this, &ThemeDB::destroy_theme_context));
+
+	ThemeContext *context = theme_contexts[p_node];
+
+	theme_contexts.erase(p_node);
+	_propagate_theme_context(p_node, context->parent);
+
+	memdelete(context);
+}
+
+void ThemeDB::_propagate_theme_context(Node *p_from_node, ThemeContext *p_context) {
+	Control *from_control = Object::cast_to<Control>(p_from_node);
+	Window *from_window = from_control ? nullptr : Object::cast_to<Window>(p_from_node);
+
+	if (from_control) {
+		from_control->set_theme_context(p_context);
+	} else if (from_window) {
+		from_window->set_theme_context(p_context);
+	}
+
+	for (int i = 0; i < p_from_node->get_child_count(); i++) {
+		Node *child_node = p_from_node->get_child(i);
+
+		// If the child is the root of another global context, stop the propagation
+		// in this branch.
+		if (theme_contexts.has(child_node)) {
+			theme_contexts[child_node]->parent = p_context;
+			continue;
+		}
+
+		_propagate_theme_context(child_node, p_context);
+	}
+}
+
+void ThemeDB::_init_default_theme_context() {
+	default_theme_context = memnew(ThemeContext);
+
+	Vector<Ref<Theme>> themes;
+
+	// Only add the project theme to the default context when running projects.
+
+#ifdef TOOLS_ENABLED
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		themes.push_back(project_theme);
+	}
+#else
+	themes.push_back(project_theme);
+#endif
+
+	themes.push_back(default_theme);
+	default_theme_context->set_themes(themes);
+}
+
+void ThemeDB::_finalize_theme_contexts() {
+	if (default_theme_context) {
+		memdelete(default_theme_context);
+		default_theme_context = nullptr;
+	}
+	while (theme_contexts.size()) {
+		HashMap<Node *, ThemeContext *>::Iterator E = theme_contexts.begin();
+		memdelete(E->value);
+		theme_contexts.remove(E);
+	}
+}
+
+ThemeContext *ThemeDB::get_theme_context(Node *p_node) const {
+	if (!theme_contexts.has(p_node)) {
+		return nullptr;
+	}
+
+	return theme_contexts[p_node];
+}
+
+ThemeContext *ThemeDB::get_default_theme_context() const {
+	return default_theme_context;
+}
+
+ThemeContext *ThemeDB::get_nearest_theme_context(Node *p_for_node) const {
+	ERR_FAIL_COND_V(!p_for_node->is_inside_tree(), nullptr);
+
+	Node *parent_node = p_for_node->get_parent();
+	while (parent_node) {
+		if (theme_contexts.has(parent_node)) {
+			return theme_contexts[parent_node];
+		}
+
+		parent_node = parent_node->get_parent();
+	}
+
+	return nullptr;
+}
+
+// Theme item binding.
+
+void ThemeDB::bind_class_item(Theme::DataType p_data_type, const StringName &p_class_name, const StringName &p_prop_name, const StringName &p_item_name, ThemeItemSetter p_setter) {
+	ERR_FAIL_COND_MSG(theme_item_binds[p_class_name].has(p_prop_name), vformat("Failed to bind theme item '%s' in class '%s': already bound", p_prop_name, p_class_name));
+
+	ThemeItemBind bind;
+	bind.data_type = p_data_type;
+	bind.class_name = p_class_name;
+	bind.item_name = p_item_name;
+	bind.setter = p_setter;
+
+	theme_item_binds[p_class_name][p_prop_name] = bind;
+	theme_item_binds_list[p_class_name].push_back(bind);
+}
+
+void ThemeDB::bind_class_external_item(Theme::DataType p_data_type, const StringName &p_class_name, const StringName &p_prop_name, const StringName &p_item_name, const StringName &p_type_name, ThemeItemSetter p_setter) {
+	ERR_FAIL_COND_MSG(theme_item_binds[p_class_name].has(p_prop_name), vformat("Failed to bind theme item '%s' in class '%s': already bound", p_prop_name, p_class_name));
+
+	ThemeItemBind bind;
+	bind.data_type = p_data_type;
+	bind.class_name = p_class_name;
+	bind.item_name = p_item_name;
+	bind.type_name = p_type_name;
+	bind.external = true;
+	bind.setter = p_setter;
+
+	theme_item_binds[p_class_name][p_prop_name] = bind;
+	theme_item_binds_list[p_class_name].push_back(bind);
+}
+
+void ThemeDB::update_class_instance_items(Node *p_instance) {
+	ERR_FAIL_NULL(p_instance);
+
+	// Use the hierarchy to initialize all inherited theme caches. Setters carry the necessary
+	// context and will set the values appropriately.
+	StringName class_name = p_instance->get_class();
+	while (class_name != StringName()) {
+		HashMap<StringName, HashMap<StringName, ThemeItemBind>>::Iterator E = theme_item_binds.find(class_name);
+		if (E) {
+			for (const KeyValue<StringName, ThemeItemBind> &F : E->value) {
+				F.value.setter(p_instance, F.value.item_name, F.value.type_name);
+			}
+		}
+
+		class_name = ClassDB::get_parent_class_nocheck(class_name);
+	}
+}
+
+void ThemeDB::get_class_list(HashSet<StringName> &r_list) const {
+	for (const KeyValue<StringName, List<ThemeDB::ThemeItemBind>> &KV : theme_item_binds_list) {
+		if (ClassDB::get_api_type(KV.key) == ClassDB::API_CORE) {
+			// Don't include editor and extension classes.
+			r_list.insert(KV.key);
+		}
+	}
+}
+
+void ThemeDB::get_class_items(const StringName &p_class_name, List<ThemeItemBind> *r_list, bool p_include_inherited, Theme::DataType p_filter_type) {
+	List<StringName> class_hierarchy;
+	StringName class_name = p_class_name;
+	while (class_name != StringName()) {
+		class_hierarchy.push_front(class_name); // Put parent classes in front.
+		class_name = ClassDB::get_parent_class_nocheck(class_name);
+	}
+
+	HashSet<StringName> inherited_props;
+	for (const StringName &theme_type : class_hierarchy) {
+		HashMap<StringName, List<ThemeItemBind>>::Iterator E = theme_item_binds_list.find(theme_type);
+		if (E) {
+			for (const ThemeItemBind &F : E->value) {
+				if (p_filter_type != Theme::DATA_TYPE_MAX && F.data_type != p_filter_type) {
+					continue;
+				}
+				if (inherited_props.has(F.item_name)) {
+					continue; // Skip inherited properties.
+				}
+				if (F.external || F.class_name != p_class_name) {
+					inherited_props.insert(F.item_name);
+
+					if (!p_include_inherited) {
+						continue; // Track properties defined in parent classes, and skip them.
+					}
+				}
+
+				r_list->push_back(F);
+			}
+		}
+	}
+}
+
+void ThemeDB::_sort_theme_items() {
+	for (KeyValue<StringName, List<ThemeDB::ThemeItemBind>> &E : theme_item_binds_list) {
+		E.value.sort_custom<ThemeItemBind::SortByType>();
+	}
+}
+
+void ThemeDB::freeze_default_theme() {
+	ERR_FAIL_COND(default_theme.is_null());
+	default_theme->freeze_change_propagation();
+}
+
+void ThemeDB::unfreeze_default_theme() {
+	ERR_FAIL_COND(default_theme.is_null());
+	default_theme->unfreeze_and_propagate_changes();
+}
+
+bool ThemeDB::is_default_theme_frozen() const {
+	ERR_FAIL_COND_V(default_theme.is_null(), false);
+	return default_theme->is_frozen();
+}
+
+Error ThemeDB::theme_add_user_icon(const String &p_icon_name, const String &p_icon_source) {
+	const float scale = MAX((float)GLOBAL_GET("gui/theme/default_theme_scale"), 0.5f);
+	return add_user_icon(p_icon_name, p_icon_source, scale, _get_font_color(), GLOBAL_GET("gui/theme/accent_color"));
+}
+
+Error ThemeDB::theme_remove_user_icon(const String &p_icon_name) {
+	return remove_user_icon(p_icon_name);
+}
+
+bool ThemeDB::theme_has_user_icon(const String &p_icon_name) {
+	return has_user_icon(p_icon_name);
+}
+
+Ref<ImageTexture> ThemeDB::theme_get_user_icon(const String &p_icon_name) {
+	return get_user_icon(p_icon_name);
+}
+
+PackedStringArray ThemeDB::theme_get_user_icons_list() {
+	return get_user_icons_list();
+}
+
+bool ThemeDB::theme_has_icon(const String &p_icon_name) {
+	return has_icon(p_icon_name);
+}
+
+Ref<ImageTexture> ThemeDB::theme_get_icon(const String &p_icon_name) {
+	return get_icon(p_icon_name);
+}
+
+PackedStringArray ThemeDB::theme_get_icons_list() {
+	return get_icons_list();
+}
+
+#ifdef TOOLS_ENABLED
+// Debug icons re-scaling.
+void ThemeDB::regenerate_debug_icons(float p_scale) {
+	::regenerate_debug_icons(default_theme, p_scale);
+}
+#endif
+
+// Object methods.
+
+void ThemeDB::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_default_theme"), &ThemeDB::get_default_theme);
+	ClassDB::bind_method(D_METHOD("get_project_theme"), &ThemeDB::get_project_theme);
+
+	ClassDB::bind_method(D_METHOD("set_fallback_base_scale", "base_scale"), &ThemeDB::set_fallback_base_scale);
+	ClassDB::bind_method(D_METHOD("get_fallback_base_scale"), &ThemeDB::get_fallback_base_scale);
+	ClassDB::bind_method(D_METHOD("set_fallback_font", "font"), &ThemeDB::set_fallback_font);
+	ClassDB::bind_method(D_METHOD("get_fallback_font"), &ThemeDB::get_fallback_font);
+	ClassDB::bind_method(D_METHOD("set_fallback_font_size", "font_size"), &ThemeDB::set_fallback_font_size);
+	ClassDB::bind_method(D_METHOD("get_fallback_font_size"), &ThemeDB::get_fallback_font_size);
+	ClassDB::bind_method(D_METHOD("set_fallback_icon", "icon"), &ThemeDB::set_fallback_icon);
+	ClassDB::bind_method(D_METHOD("get_fallback_icon"), &ThemeDB::get_fallback_icon);
+	ClassDB::bind_method(D_METHOD("set_fallback_stylebox", "stylebox"), &ThemeDB::set_fallback_stylebox);
+	ClassDB::bind_method(D_METHOD("get_fallback_stylebox"), &ThemeDB::get_fallback_stylebox);
+	ClassDB::bind_method(D_METHOD("set_fallback_sound", "audio"), &ThemeDB::set_fallback_sound);
+	ClassDB::bind_method(D_METHOD("get_fallback_sound"), &ThemeDB::get_fallback_sound);
+
+	ClassDB::bind_method(D_METHOD("freeze_default_theme"), &ThemeDB::freeze_default_theme);
+	ClassDB::bind_method(D_METHOD("unfreeze_default_theme"), &ThemeDB::unfreeze_default_theme);
+	ClassDB::bind_method(D_METHOD("is_default_theme_frozen"), &ThemeDB::is_default_theme_frozen);
+	ClassDB::bind_method(D_METHOD("add_user_icon", "icon_name", "icon_source"), &ThemeDB::theme_add_user_icon);
+	ClassDB::bind_method(D_METHOD("remove_user_icon", "icon_name"), &ThemeDB::theme_remove_user_icon);
+	ClassDB::bind_method(D_METHOD("has_user_icon", "icon_name"), &ThemeDB::theme_has_user_icon);
+	ClassDB::bind_method(D_METHOD("get_user_icon", "icon_name"), &ThemeDB::theme_get_user_icon);
+	ClassDB::bind_method(D_METHOD("get_user_icon_list"), &ThemeDB::theme_get_user_icons_list);
+	ClassDB::bind_method(D_METHOD("has_icon", "icon_name"), &ThemeDB::theme_has_icon);
+	ClassDB::bind_method(D_METHOD("get_icon", "icon_name"), &ThemeDB::theme_get_icon);
+	ClassDB::bind_method(D_METHOD("get_icon_list"), &ThemeDB::theme_get_icons_list);
+
+	ADD_GROUP("Fallback values", "fallback_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fallback_base_scale", PROPERTY_HINT_RANGE, "0.0,2.0,0.01,or_greater"), "set_fallback_base_scale", "get_fallback_base_scale");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "fallback_font", PROPERTY_HINT_RESOURCE_TYPE, Font::get_class_static(), PROPERTY_USAGE_NONE), "set_fallback_font", "get_fallback_font");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "fallback_font_size", PROPERTY_HINT_RANGE, "0,256,1,or_greater,suffix:px"), "set_fallback_font_size", "get_fallback_font_size");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "fallback_icon", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static(), PROPERTY_USAGE_NONE), "set_fallback_icon", "get_fallback_icon");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "fallback_stylebox", PROPERTY_HINT_RESOURCE_TYPE, StyleBox::get_class_static(), PROPERTY_USAGE_NONE), "set_fallback_stylebox", "get_fallback_stylebox");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "fallback_sound", PROPERTY_HINT_RESOURCE_TYPE, AudioStream::get_class_static(), PROPERTY_USAGE_NONE), "set_fallback_sound", "get_fallback_sound");
+
+	ADD_SIGNAL(MethodInfo("fallback_changed"));
+}
+
+// Memory management, reference, and initialization.
+
+ThemeDB *ThemeDB::singleton = nullptr;
+
+ThemeDB *ThemeDB::get_singleton() {
+	return singleton;
+}
+
+ThemeDB::ThemeDB() {
+	singleton = this;
+
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::COLOR, "gui/theme/base_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color(0.188, 0.188, 0.188));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::COLOR, "gui/theme/accent_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color(0.226, 0.478, 0.921));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_color_override", PROPERTY_HINT_ENUM, "Auto,Light,Dark,Custom"), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::COLOR, "gui/theme/custom_font_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color(0.875, 0.875, 0.875));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::COLOR, "gui/theme/font_outline_color"), Color(0, 0, 0, 1));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "gui/theme/contrast", PROPERTY_HINT_RANGE, "-1.0, 1.0, 0.01"), -0.6);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "gui/theme/normal_contrast", PROPERTY_HINT_RANGE, "-1.0, 1.0, 0.01"), 0.4);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "gui/theme/hover_contrast", PROPERTY_HINT_RANGE, "-1.0, 1.0, 0.01"), -0.2);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "gui/theme/pressed_contrast", PROPERTY_HINT_RANGE, "-1.0, 1.0, 0.01"), 0.6);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "gui/theme/bg_contrast", PROPERTY_HINT_RANGE, "-1.0, 1.0, 0.01"), 0.2);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/margin", PROPERTY_HINT_RANGE, "0, 32, 1"), 4);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/padding", PROPERTY_HINT_RANGE, "0, 32, 1"), 4);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/border_width", PROPERTY_HINT_RANGE, "0, 32, 1"), 2);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/corner_radius", PROPERTY_HINT_RANGE, "0, 32, 1"), 6);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_size", PROPERTY_HINT_RANGE, "0, 64, 1"), 16);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_outline_size", PROPERTY_HINT_RANGE, "0, 64, 1"), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "gui/theme/font_embolden", PROPERTY_HINT_RANGE, "-2.0, 2.0, 0.01"), 0.0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_spacing_glyph", PROPERTY_HINT_RANGE, "-64, 64, 1"), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_spacing_space", PROPERTY_HINT_RANGE, "-64, 64, 1"), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_spacing_top", PROPERTY_HINT_RANGE, "-64, 64, 1"), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "gui/theme/font_spacing_bottom", PROPERTY_HINT_RANGE, "-64, 64, 1"), 0);
+
+	if (MessageQueue::get_singleton()) { // May not exist in tests etc.
+		callable_mp(this, &ThemeDB::_sort_theme_items).call_deferred();
+	}
+}
+
+ThemeDB::~ThemeDB() {
+	// For technical reasons unit tests recreate and destroy the default
+	// theme over and over again. Make sure that finalize_theme() also
+	// frees any objects that can be recreated by initialize_theme*().
+
+	_finalize_theme_contexts();
+	finalize_default_theme();
+
+	default_theme.unref();
+	project_theme.unref();
+
+	fallback_font.unref();
+	fallback_icon.unref();
+	fallback_stylebox.unref();
+	fallback_sound.unref();
+
+	singleton = nullptr;
+}
+
+void ThemeContext::_emit_changed() {
+	emit_signal(CoreStringName(changed));
+}
+
+void ThemeContext::set_themes(Vector<Ref<Theme>> &p_themes) {
+	for (const Ref<Theme> &theme : themes) {
+		theme->disconnect_changed(callable_mp(this, &ThemeContext::_emit_changed));
+	}
+
+	themes.clear();
+
+	for (const Ref<Theme> &theme : p_themes) {
+		if (theme.is_null()) {
+			continue;
+		}
+
+		themes.push_back(theme);
+		theme->connect_changed(callable_mp(this, &ThemeContext::_emit_changed));
+	}
+
+	_emit_changed();
+}
+
+const Vector<Ref<Theme>> ThemeContext::get_themes() const {
+	return themes;
+}
+
+Ref<Theme> ThemeContext::get_fallback_theme() const {
+	// We expect all contexts to be valid and non-empty, but just in case...
+	if (themes.is_empty()) {
+		return ThemeDB::get_singleton()->get_default_theme();
+	}
+
+	return themes[themes.size() - 1];
+}
+
+void ThemeContext::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("changed"));
+}

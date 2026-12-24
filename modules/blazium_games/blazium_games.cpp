@@ -1,0 +1,901 @@
+/**************************************************************************/
+/*  blazium_games.cpp                                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                            BLAZIUM ENGINE                              */
+/*                          https://blazium.app                           */
+/**************************************************************************/
+/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "blazium_games.h"
+
+#include "blazium_games_connect.h"
+#include "blazium_games_web.h"
+
+#define BLAZIUM_API_STATIC
+#include "blazium/blazium_api_common.h"
+#include "blazium/blazium_wire.h"
+
+#include "core/config/engine.h"
+#include "core/io/json.h"
+#if __has_include("core/object/callable_mp.h")
+#include "core/object/callable_mp.h"
+#else
+#include "core/object/callable_method_pointer.h"
+#endif
+#include "core/object/class_db.h"
+#include "scene/main/scene_tree.h"
+
+#if defined(WINDOWS_ENABLED)
+#define BG_CALL __cdecl
+#else
+#define BG_CALL
+#endif
+
+using BgInit = EBlaziumAPIInitResult(BG_CALL *)(BlaziumErrMsg *);
+using BgInitServer = EBlaziumAPIInitResult(BG_CALL *)(uint16_t, const char *, BlaziumErrMsg *);
+using BgVoid = void(BG_CALL *)();
+using BgInt = int(BG_CALL *)();
+using BgStr0 = const char *(BG_CALL *)();
+using BgStr1 = const char *(BG_CALL *)(const char *);
+using BgConn = void(BG_CALL *)(void (*)(int));
+
+static BlaziumGames *bg_singleton_frame = nullptr;
+
+static void bg_on_connection(int p_connected) {
+	if (bg_singleton_frame) {
+		bg_singleton_frame->emit_signal(SNAME("connection_changed"), p_connected != 0);
+	}
+}
+
+static void bg_on_user(int p_logged_on) {
+	if (bg_singleton_frame) {
+		bg_singleton_frame->emit_signal(SNAME("user_changed"), p_logged_on != 0);
+	}
+}
+
+static void bg_frame() {
+	if (bg_singleton_frame && bg_singleton_frame->is_ready()) {
+		bg_singleton_frame->poll();
+	}
+}
+
+BlaziumGames *BlaziumGames::singleton = nullptr;
+
+BlaziumGames::BlaziumGames() {
+	singleton = this;
+	bg_singleton_frame = this;
+}
+
+BlaziumGames::~BlaziumGames() {
+	shutdown();
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+	if (bg_singleton_frame == this) {
+		bg_singleton_frame = nullptr;
+	}
+}
+
+void BlaziumGames::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("is_library_loaded"), &BlaziumGames::is_library_loaded);
+	ClassDB::bind_method(D_METHOD("symbol_names"), &BlaziumGames::symbol_names);
+	ClassDB::bind_method(D_METHOD("probe_symbols"), &BlaziumGames::probe_symbols);
+	ClassDB::bind_method(D_METHOD("init"), &BlaziumGames::init);
+	ClassDB::bind_method(D_METHOD("init_server", "port", "version"), &BlaziumGames::init_server);
+	ClassDB::bind_method(D_METHOD("shutdown"), &BlaziumGames::shutdown);
+	ClassDB::bind_method(D_METHOD("is_ready"), &BlaziumGames::is_ready);
+	ClassDB::bind_method(D_METHOD("is_server"), &BlaziumGames::is_server);
+	ClassDB::bind_method(D_METHOD("logged_on"), &BlaziumGames::logged_on);
+	ClassDB::bind_method(D_METHOD("user_uid"), &BlaziumGames::user_uid);
+	ClassDB::bind_method(D_METHOD("display_name"), &BlaziumGames::display_name);
+	ClassDB::bind_method(D_METHOD("avatar_url"), &BlaziumGames::avatar_url);
+	ClassDB::bind_method(D_METHOD("username"), &BlaziumGames::username);
+	ClassDB::bind_method(D_METHOD("game_uid"), &BlaziumGames::game_uid);
+	ClassDB::bind_method(D_METHOD("request_token", "audience"), &BlaziumGames::request_token);
+	ClassDB::bind_method(D_METHOD("forget_tokens"), &BlaziumGames::forget_tokens);
+	ClassDB::bind_method(D_METHOD("start_login", "game_uid"), &BlaziumGames::start_login, DEFVAL(""));
+	ClassDB::bind_method(D_METHOD("login_state"), &BlaziumGames::login_state);
+	ClassDB::bind_method(D_METHOD("cancel_login"), &BlaziumGames::cancel_login);
+	ClassDB::bind_method(D_METHOD("logout"), &BlaziumGames::logout);
+	ClassDB::bind_method(D_METHOD("export_session"), &BlaziumGames::export_session);
+	ClassDB::bind_method(D_METHOD("restore_session", "token"), &BlaziumGames::restore_session);
+	ClassDB::bind_method(D_METHOD("create_lobby", "lobby_type"), &BlaziumGames::create_lobby);
+	ClassDB::bind_method(D_METHOD("join_lobby", "lobby_id"), &BlaziumGames::join_lobby);
+	ClassDB::bind_method(D_METHOD("lobby_status", "lobby_id"), &BlaziumGames::lobby_status);
+	ClassDB::bind_method(D_METHOD("fetch_ice", "session_id"), &BlaziumGames::fetch_ice);
+	ClassDB::bind_method(D_METHOD("lobby_seat"), &BlaziumGames::lobby_seat);
+	ClassDB::bind_method(D_METHOD("leave_lobby"), &BlaziumGames::leave_lobby);
+	ClassDB::bind_method(D_METHOD("report_bug", "message", "client_version", "os_name", "arch", "log_text"), &BlaziumGames::report_bug);
+	ClassDB::bind_method(D_METHOD("bug_notices"), &BlaziumGames::bug_notices);
+	ClassDB::bind_method(D_METHOD("ack_bug_notices", "uids_json"), &BlaziumGames::ack_bug_notices);
+	ClassDB::bind_method(D_METHOD("ownership"), &BlaziumGames::ownership);
+	ClassDB::bind_method(D_METHOD("progress"), &BlaziumGames::progress);
+	ClassDB::bind_method(D_METHOD("unlock_achievement", "slug"), &BlaziumGames::unlock_achievement);
+	ClassDB::bind_method(D_METHOD("set_stat", "slug", "value"), &BlaziumGames::set_stat);
+	ClassDB::bind_method(D_METHOD("record_event", "name"), &BlaziumGames::record_event);
+	ClassDB::bind_method(D_METHOD("patch_notices"), &BlaziumGames::patch_notices);
+	ClassDB::bind_method(D_METHOD("ack_patch_notices", "uids_json"), &BlaziumGames::ack_patch_notices);
+	ClassDB::bind_method(D_METHOD("transfer_item", "body_json"), &BlaziumGames::transfer_item);
+	ClassDB::bind_method(D_METHOD("request_chat_token"), &BlaziumGames::request_chat_token);
+	ClassDB::bind_method(D_METHOD("send_action", "action_id", "params_json"), &BlaziumGames::send_action);
+	ClassDB::bind_method(D_METHOD("start_game", "params_json"), &BlaziumGames::start_game);
+	ClassDB::bind_method(D_METHOD("set_ready", "ready"), &BlaziumGames::set_ready);
+	ClassDB::bind_method(D_METHOD("kick", "peer_id"), &BlaziumGames::kick);
+	ClassDB::bind_method(D_METHOD("send_chat", "message"), &BlaziumGames::send_chat);
+	ClassDB::bind_method(D_METHOD("get_lobby_data", "lobby_id"), &BlaziumGames::get_lobby_data);
+	ClassDB::bind_static_method("BlaziumGames", D_METHOD("redact", "text"), &BlaziumGames::redact);
+	ClassDB::bind_method(D_METHOD("poll"), &BlaziumGames::poll);
+
+	ADD_SIGNAL(MethodInfo("connection_changed", PropertyInfo(Variant::BOOL, "connected")));
+	ADD_SIGNAL(MethodInfo("user_changed", PropertyInfo(Variant::BOOL, "logged_on")));
+}
+
+Dictionary BlaziumGames::_refused(const String &p_error) const {
+	Dictionary out;
+	out["ok"] = false;
+	out["error"] = p_error;
+	out["code"] = p_error == "library too old" ? "library_too_old" : "library_not_loaded";
+	return out;
+}
+
+String BlaziumGames::_result_name(int p_code) const {
+	switch (p_code) {
+		case 0:
+			return "OK";
+		case 2:
+			return "NoHost";
+		case 3:
+			return "VersionMismatch";
+		case 4:
+			return "NoConfig";
+		case 5:
+			return "InvalidConfig";
+		case 6:
+			return "NotLoggedOn";
+		case 7:
+			return "UnknownGame";
+		case 8:
+			return "NotOwned";
+		default:
+			return "FailedGeneric";
+	}
+}
+
+Dictionary BlaziumGames::_json_copy(const char *p_text) const {
+	if (p_text == nullptr) {
+		return _refused("library too old");
+	}
+	const String copied = String::utf8(p_text);
+	Variant parsed = JSON::parse_string(copied);
+	if (parsed.get_type() == Variant::DICTIONARY) {
+		return parsed;
+	}
+	Dictionary out;
+	out["ok"] = false;
+	out["text"] = redact(copied);
+	return out;
+}
+
+bool BlaziumGames::_ensure_symbol(const char *p_name, Dictionary &r_error) {
+	if (!is_library_loaded()) {
+		r_error = _refused("library not loaded");
+		return false;
+	}
+	if (!loader.has_symbol(p_name)) {
+		r_error = _refused("library too old");
+		return false;
+	}
+	return true;
+}
+
+String BlaziumGames::redact(const String &p_text) {
+	const CharString utf8 = p_text.utf8();
+	std::string raw(utf8.get_data(), utf8.length());
+	raw = blazium_redact_log(raw);
+	return String::utf8(raw.c_str(), (int)raw.size());
+}
+
+bool BlaziumGames::is_library_loaded() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::host_present();
+	}
+	return loader.try_load();
+}
+
+PackedStringArray BlaziumGames::symbol_names() const {
+	PackedStringArray names;
+	const int count = BlaziumGamesLoader::symbol_count();
+	const char *const *list = BlaziumGamesLoader::symbol_names();
+	for (int i = 0; i < count; i++) {
+		names.push_back(String::utf8(list[i]));
+	}
+	return names;
+}
+
+Dictionary BlaziumGames::probe_symbols() {
+	Dictionary out;
+	const bool loaded = is_library_loaded();
+	const int count = BlaziumGamesLoader::symbol_count();
+	const char *const *list = BlaziumGamesLoader::symbol_names();
+	for (int i = 0; i < count; i++) {
+		if (!loaded) {
+			out[String::utf8(list[i])] = String("library not loaded");
+		} else if (!loader.has_symbol(list[i])) {
+			out[String::utf8(list[i])] = String("library too old");
+		} else {
+			out[String::utf8(list[i])] = String("present");
+		}
+	}
+	return out;
+}
+
+void BlaziumGames::poll() {
+	if (BlaziumGamesWeb::active()) {
+		return;
+	}
+	blazium_connect_pump();
+	if (!is_ready()) {
+		return;
+	}
+	BgVoid fn = loader.get<BgVoid>("BlaziumAPI_RunCallbacks");
+	if (fn) {
+		fn();
+	}
+}
+
+String BlaziumGames::init() {
+	if (BlaziumGamesWeb::active()) {
+		Dictionary result = BlaziumGamesWeb::call_method("lifecycle.ready", "{}");
+		if (!bool(result.get("ok", false))) {
+			const String code = result.get("code", String("FailedGeneric"));
+			return code == "NO_HOST" ? String("NoHost") : String("FailedGeneric");
+		}
+		client_ready = true;
+		return "OK";
+	}
+	if (client_ready || server_ready) {
+		return "FailedGeneric";
+	}
+	if (!is_library_loaded()) {
+		return "FailedGeneric";
+	}
+	BgInit fn = loader.get<BgInit>("BlaziumAPI_InitFlat");
+	if (!fn) {
+		return "FailedGeneric";
+	}
+	BlaziumErrMsg err{};
+	const int code = (int)fn(&err);
+	if (code != 0) {
+		return _result_name(code);
+	}
+	client_ready = true;
+	BgConn conn = loader.get<BgConn>("BlaziumAPI_SetConnectionCallback");
+	BgConn user = loader.get<BgConn>("BlaziumAPI_SetUserChangedCallback");
+	if (conn) {
+		conn(&bg_on_connection);
+	}
+	if (user) {
+		user(&bg_on_user);
+	}
+	if (!frame_hooked) {
+		if (SceneTree *tree = SceneTree::get_singleton()) {
+			tree->connect("process_frame", callable_mp_static(&bg_frame));
+			frame_hooked = true;
+		}
+	}
+	return "OK";
+}
+
+String BlaziumGames::init_server(int p_port, const String &p_version) {
+	if (BlaziumGamesWeb::active()) {
+		return "NotSupported";
+	}
+	if (client_ready || server_ready) {
+		return "FailedGeneric";
+	}
+	if (!is_library_loaded()) {
+		return "FailedGeneric";
+	}
+	BgInitServer fn = loader.get<BgInitServer>("BlaziumGameServer_InitFlat");
+	if (!fn) {
+		return "FailedGeneric";
+	}
+	BlaziumErrMsg err{};
+	const CharString version = p_version.utf8();
+	const int code = (int)fn((uint16_t)p_port, version.get_data(), &err);
+	if (code != 0) {
+		return _result_name(code);
+	}
+	server_ready = true;
+	if (!frame_hooked) {
+		if (SceneTree *tree = SceneTree::get_singleton()) {
+			tree->connect("process_frame", callable_mp_static(&bg_frame));
+			frame_hooked = true;
+		}
+	}
+	return "OK";
+}
+
+void BlaziumGames::shutdown() {
+	if (BlaziumGamesWeb::active()) {
+		if (client_ready) {
+			BlaziumGamesWeb::call_method("lifecycle.gameplayStop", "{}");
+		}
+		client_ready = false;
+		server_ready = false;
+		return;
+	}
+	if (client_ready || server_ready) {
+		if (server_ready) {
+			if (BgVoid fn = loader.get<BgVoid>("BlaziumGameServer_Shutdown")) {
+				fn();
+			}
+		} else if (BgVoid fn = loader.get<BgVoid>("BlaziumAPI_Shutdown")) {
+			fn();
+		}
+	}
+	client_ready = false;
+	server_ready = false;
+	if (frame_hooked) {
+		if (SceneTree *tree = SceneTree::get_singleton()) {
+			tree->disconnect("process_frame", callable_mp_static(&bg_frame));
+		}
+		frame_hooked = false;
+	}
+	loader.unload();
+}
+
+bool BlaziumGames::logged_on() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::auth_flag("signed_in");
+	}
+	if (!client_ready) {
+		return false;
+	}
+	BgInt fn = loader.get<BgInt>("BlaziumAPI_IBlaziumUser_BLoggedOn");
+	return fn && fn() != 0;
+}
+
+static String bg_user_string(BlaziumGamesLoader &p_loader, bool p_ready, const char *p_name) {
+	if (!p_ready) {
+		return String();
+	}
+	using Fn = const char *(BG_CALL *)();
+	Fn fn = p_loader.get<Fn>(p_name);
+	if (!fn) {
+		return String();
+	}
+	const char *text = fn();
+	return text ? String::utf8(text) : String();
+}
+
+String BlaziumGames::user_uid() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::auth_string("user_id");
+	}
+	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetUserUid");
+}
+String BlaziumGames::display_name() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::auth_string("display_name");
+	}
+	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetDisplayName");
+}
+String BlaziumGames::avatar_url() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::auth_string("avatar_url");
+	}
+	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetAvatarUrl");
+}
+String BlaziumGames::username() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::auth_string("username");
+	}
+	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetUsername");
+}
+String BlaziumGames::game_uid() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::auth_string("game_uid");
+	}
+	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetGameUid");
+}
+
+static Dictionary bg_str1(BlaziumGamesLoader &p_loader, bool p_ready, const char *p_symbol, const String &p_arg) {
+	Dictionary missing;
+	missing["ok"] = false;
+	missing["error"] = p_ready ? String("library too old") : String("library not loaded");
+	missing["code"] = p_ready ? String("library_too_old") : String("library_not_loaded");
+	if (!p_ready) {
+		return missing;
+	}
+	BgStr1 fn = p_loader.get<BgStr1>(p_symbol);
+	if (!fn) {
+		return missing;
+	}
+	const CharString arg = p_arg.utf8();
+	const char *text = fn(arg.get_data());
+	if (!text) {
+		return missing;
+	}
+	const String copied = String::utf8(text);
+	Variant parsed = JSON::parse_string(copied);
+	if (parsed.get_type() == Variant::DICTIONARY) {
+		return parsed;
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["text"] = BlaziumGames::redact(copied);
+	return out;
+}
+
+Dictionary BlaziumGames::request_token(const String &p_audience) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::request_token(p_audience);
+	}
+	if (!is_library_loaded()) {
+		Dictionary body;
+		body["audience"] = p_audience;
+		return blazium_connect_api("POST", String("/private/games/") + blazium_connect_game_uid() + "/tokens", JSON::stringify(body));
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_RequestToken", p_audience);
+}
+
+void BlaziumGames::forget_tokens() {
+	if (BlaziumGamesWeb::active()) {
+		return;
+	}
+	if (!client_ready) {
+		return;
+	}
+	if (BgVoid fn = loader.get<BgVoid>("BlaziumAPI_ForgetTokens")) {
+		fn();
+	}
+}
+
+Dictionary BlaziumGames::start_login(const String &p_game_uid) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("auth.promptSignIn", "{}");
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_start(p_game_uid);
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_StartLogin");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	return _json_copy(fn());
+}
+
+Dictionary BlaziumGames::login_state() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("auth.getState", "{}");
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_state();
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_LoginState");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	return _json_copy(fn());
+}
+
+Dictionary BlaziumGames::cancel_login() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::refused("NOT_SUPPORTED");
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_cancel();
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_CancelLogin");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	return _json_copy(fn());
+}
+
+Dictionary BlaziumGames::logout() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("auth.logout", "{}");
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_logout();
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_Logout");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	return _json_copy(fn());
+}
+
+String BlaziumGames::export_session() {
+	if (BlaziumGamesWeb::active()) {
+		return String();
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_export();
+	}
+	if (!client_ready) {
+		return String();
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_ExportSession");
+	if (!fn) {
+		return String();
+	}
+	const char *text = fn();
+	return text ? String::utf8(text) : String();
+}
+
+Dictionary BlaziumGames::restore_session(const String &p_token) {
+	if (BlaziumGamesWeb::active()) {
+		(void)p_token;
+		return BlaziumGamesWeb::call_method("auth.getState", "{}");
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_restore(p_token);
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_RestoreSession", p_token);
+}
+
+Dictionary BlaziumGames::create_lobby(const String &p_type) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::request_token("lobby");
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_CreateLobby", p_type);
+}
+Dictionary BlaziumGames::join_lobby(const String &p_lobby_id) {
+	if (BlaziumGamesWeb::active()) {
+		(void)p_lobby_id;
+		return BlaziumGamesWeb::request_token("lobby");
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_JoinLobby", p_lobby_id);
+}
+Dictionary BlaziumGames::lobby_status(const String &p_lobby_id) {
+	if (BlaziumGamesWeb::active()) {
+		Dictionary params;
+		params["lobby_id"] = p_lobby_id;
+		return BlaziumGamesWeb::call_method("lobby.config", JSON::stringify(params));
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_LobbyStatus", p_lobby_id);
+}
+Dictionary BlaziumGames::fetch_ice(const String &p_session_id) {
+	if (BlaziumGamesWeb::active()) {
+		Dictionary params;
+		params["session_id"] = p_session_id;
+		return BlaziumGamesWeb::call_method("lobby.iceServers", JSON::stringify(params));
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_FetchIce", p_session_id);
+}
+Dictionary BlaziumGames::lobby_seat() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("lobby.config", "{}");
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_LobbySeat");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	return _json_copy(fn());
+}
+Dictionary BlaziumGames::leave_lobby() {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("lobby.forget", "{}");
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_LeaveLobby");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	return _json_copy(fn());
+}
+
+Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log) {
+	if (BlaziumGamesWeb::active()) {
+		Dictionary params;
+		params["message"] = p_message;
+		params["client_version"] = p_client_version;
+		params["os"] = p_os;
+		params["arch"] = p_arch;
+		params["log"] = redact(p_log);
+		return BlaziumGamesWeb::call_method("bugs.report", JSON::stringify(params));
+	}
+	if (!is_library_loaded()) {
+		Dictionary body;
+		body["message"] = p_message;
+		body["client_version"] = p_client_version;
+		body["os"] = p_os;
+		body["arch"] = p_arch;
+		body["log"] = redact(p_log);
+		return blazium_connect_api("POST", String("/games/") + blazium_connect_game_uid() + "/bugs", JSON::stringify(body));
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	using Fn = const char *(BG_CALL *)(const char *, const char *, const char *, const char *, const char *);
+	Fn fn = loader.get<Fn>("BlaziumAPI_ReportBug");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	const CharString a = p_message.utf8();
+	const CharString b = p_client_version.utf8();
+	const CharString c = p_os.utf8();
+	const CharString d = p_arch.utf8();
+	const CharString e = redact(p_log).utf8();
+	return _json_copy(fn(a.get_data(), b.get_data(), c.get_data(), d.get_data(), e.get_data()));
+}
+
+static Dictionary bg_host_or_connect(BlaziumGames *p_self, bool p_ready, BlaziumGamesLoader &p_loader, const char *p_web, const String &p_params, const char *p_symbol, const String &p_http, const String &p_path, const String &p_body) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method(p_web, p_params);
+	}
+	if (!p_self->is_library_loaded()) {
+		return blazium_connect_api(p_http, p_path, p_body);
+	}
+	if (!p_ready) {
+		Dictionary missing;
+		missing["ok"] = false;
+		missing["code"] = "library_not_loaded";
+		missing["error"] = "library not loaded";
+		return missing;
+	}
+	BgStr0 fn = p_loader.get<BgStr0>(p_symbol);
+	if (!fn) {
+		Dictionary old;
+		old["ok"] = false;
+		old["code"] = "library_too_old";
+		old["error"] = "library too old";
+		return old;
+	}
+	const char *text = fn();
+	if (!text) {
+		Dictionary empty;
+		empty["ok"] = false;
+		empty["code"] = "library_too_old";
+		empty["error"] = "library too old";
+		return empty;
+	}
+	Variant parsed = JSON::parse_string(String::utf8(text));
+	if (parsed.get_type() == Variant::DICTIONARY) {
+		return parsed;
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["text"] = String::utf8(text);
+	return out;
+}
+
+Dictionary BlaziumGames::bug_notices() {
+	return bg_host_or_connect(this, client_ready, loader, "bugs.notices", "{}", "BlaziumAPI_BugNotices", "GET", String("/games/") + blazium_connect_game_uid() + "/bugs/notices", "");
+}
+
+Dictionary BlaziumGames::ack_bug_notices(const String &p_uids_json) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("bugs.ack", p_uids_json.is_empty() ? String("{}") : p_uids_json);
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_api("POST", String("/games/") + blazium_connect_game_uid() + "/bugs/notices/ack", p_uids_json);
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_AckBugNotices", p_uids_json);
+}
+
+Dictionary BlaziumGames::ownership() {
+	return bg_host_or_connect(this, client_ready, loader, "player.ownership", "{}", "BlaziumAPI_Ownership", "GET", String("/private/games/") + blazium_connect_game_uid() + "/ownership", "");
+}
+
+Dictionary BlaziumGames::progress() {
+	return bg_host_or_connect(this, client_ready, loader, "player.progress", "{}", "BlaziumAPI_Progress", "GET", String("/private/player/progress?game_id=") + blazium_connect_game_uid(), "");
+}
+
+Dictionary BlaziumGames::unlock_achievement(const String &p_slug) {
+	Dictionary params;
+	params["slug"] = p_slug;
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("player.achievement", JSON::stringify(params));
+	}
+	if (!is_library_loaded()) {
+		params["game_id"] = blazium_connect_game_uid();
+		params["kind"] = "achievement";
+		return blazium_connect_api("POST", "/private/player/progress", JSON::stringify(params));
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_UnlockAchievement", p_slug);
+}
+
+Dictionary BlaziumGames::set_stat(const String &p_slug, int64_t p_value) {
+	Dictionary params;
+	params["slug"] = p_slug;
+	params["value"] = p_value;
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("player.stat", JSON::stringify(params));
+	}
+	if (!is_library_loaded()) {
+		params["game_id"] = blazium_connect_game_uid();
+		params["kind"] = "stat";
+		return blazium_connect_api("POST", "/private/player/progress", JSON::stringify(params));
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	using Fn = const char *(BG_CALL *)(const char *, int64_t);
+	Fn fn = loader.get<Fn>("BlaziumAPI_SetStat");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	const CharString slug = p_slug.utf8();
+	return _json_copy(fn(slug.get_data(), p_value));
+}
+
+Dictionary BlaziumGames::record_event(const String &p_name) {
+	Dictionary params;
+	params["name"] = p_name;
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("player.event", JSON::stringify(params));
+	}
+	if (!is_library_loaded()) {
+		params["game_id"] = blazium_connect_game_uid();
+		params["kind"] = "event";
+		return blazium_connect_api("POST", "/private/player/progress", JSON::stringify(params));
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_RecordEvent", p_name);
+}
+
+Dictionary BlaziumGames::patch_notices() {
+	return bg_host_or_connect(this, client_ready, loader, "patches.notices", "{}", "BlaziumAPI_PatchNotices", "GET", String("/games/") + blazium_connect_game_uid() + "/patch/notices", "");
+}
+
+Dictionary BlaziumGames::ack_patch_notices(const String &p_uids_json) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("patches.ack", p_uids_json.is_empty() ? String("{}") : p_uids_json);
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_api("POST", String("/games/") + blazium_connect_game_uid() + "/patch/notices/ack", p_uids_json);
+	}
+	return bg_str1(loader, client_ready, "BlaziumAPI_AckPatchNotices", p_uids_json);
+}
+
+Dictionary BlaziumGames::transfer_item(const String &p_body_json) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method("player.transfer", p_body_json.is_empty() ? String("{}") : p_body_json);
+	}
+	if (!is_library_loaded()) {
+		return blazium_connect_api("POST", "/private/items/transfer", p_body_json);
+	}
+	if (!client_ready) {
+		return _refused("library not loaded");
+	}
+	using Fn = const char *(BG_CALL *)(const char *, int64_t, int64_t, const char *, const char *);
+	Fn fn = loader.get<Fn>("BlaziumAPI_TransferItem");
+	if (!fn) {
+		return _refused("library too old");
+	}
+	Dictionary body = p_body_json.is_empty() ? Dictionary() : Dictionary();
+	Variant parsed = JSON::parse_string(p_body_json);
+	if (parsed.get_type() == Variant::DICTIONARY) {
+		body = parsed;
+	}
+	const String ids = String(body.get("item_ids", String("[]")));
+	const int64_t itemdef = (int64_t)body.get("itemdef_id", (int64_t)0);
+	const int64_t count = (int64_t)body.get("count", (int64_t)0);
+	const String direction = String(body.get("direction", String()));
+	const String request_id = String(body.get("request_id", String()));
+	const CharString ids_utf8 = ids.utf8();
+	const CharString direction_utf8 = direction.utf8();
+	const CharString request_utf8 = request_id.utf8();
+	return _json_copy(fn(ids_utf8.get_data(), itemdef, count, direction_utf8.get_data(), request_utf8.get_data()));
+}
+
+Dictionary BlaziumGames::request_chat_token() {
+	return bg_host_or_connect(this, client_ready, loader, "chat.token", "{}", "BlaziumAPI_RequestChatToken", "POST", "/private/irc/token", "{}");
+}
+
+static Dictionary bg_lobby_call(const String &p_web_method, const String &p_web_json, const String &p_op, const String &p_payload, const String &p_lobby) {
+	if (BlaziumGamesWeb::active()) {
+		return BlaziumGamesWeb::call_method(p_web_method, p_web_json);
+	}
+	if (BlaziumGames::get_singleton() == nullptr || !BlaziumGames::get_singleton()->is_library_loaded()) {
+		return blazium_connect_lobby(p_op, p_payload, p_lobby);
+	}
+	Dictionary refused;
+	refused["ok"] = false;
+	refused["code"] = "library_too_old";
+	refused["error"] = "library too old";
+	return refused;
+}
+
+Dictionary BlaziumGames::send_action(const String &p_action_id, const String &p_params_json) {
+	Dictionary params;
+	params["action_id"] = p_action_id;
+	Variant extra = JSON::parse_string(p_params_json);
+	params["params"] = extra.get_type() == Variant::DICTIONARY ? extra : Variant(Dictionary());
+	Dictionary payload;
+	payload["action_id"] = p_action_id;
+	payload["params"] = params["params"];
+	return bg_lobby_call("lobby.send", JSON::stringify(params), "game_action", JSON::stringify(payload), String());
+}
+
+Dictionary BlaziumGames::start_game(const String &p_params_json) {
+	Dictionary params;
+	Variant extra = JSON::parse_string(p_params_json);
+	params["params"] = extra.get_type() == Variant::DICTIONARY ? extra : Variant(Dictionary());
+	Dictionary payload;
+	payload["action_id"] = "start_game";
+	payload["params"] = params["params"];
+	return bg_lobby_call("lobby.start", JSON::stringify(params), "game_action", JSON::stringify(payload), String());
+}
+
+Dictionary BlaziumGames::set_ready(bool p_ready) {
+	Dictionary params;
+	params["ready"] = p_ready;
+	Dictionary payload;
+	payload["action_id"] = "ready";
+	Dictionary ready;
+	ready["ready"] = p_ready;
+	payload["params"] = ready;
+	return bg_lobby_call("lobby.ready", JSON::stringify(params), "game_action", JSON::stringify(payload), String());
+}
+
+Dictionary BlaziumGames::kick(const String &p_peer_id) {
+	Dictionary params;
+	params["peer_id"] = p_peer_id;
+	Dictionary payload;
+	payload["action_id"] = "kick";
+	Dictionary who;
+	who["peer_id"] = p_peer_id;
+	payload["params"] = who;
+	return bg_lobby_call("lobby.kick", JSON::stringify(params), "game_action", JSON::stringify(payload), String());
+}
+
+Dictionary BlaziumGames::send_chat(const String &p_message) {
+	Dictionary params;
+	params["message"] = p_message;
+	Dictionary payload;
+	payload["message"] = p_message;
+	return bg_lobby_call("lobby.chat", JSON::stringify(params), "chat_lobby", JSON::stringify(payload), String());
+}
+
+Dictionary BlaziumGames::get_lobby_data(const String &p_lobby_id) {
+	Dictionary params;
+	params["lobby"] = p_lobby_id;
+	Dictionary payload;
+	payload["scope"] = "lobby";
+	payload["lobby_id"] = p_lobby_id;
+	return bg_lobby_call("lobby.data", JSON::stringify(params), "get_data", JSON::stringify(payload), p_lobby_id);
+}

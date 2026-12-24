@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONFile" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Helper class wrapping core [JSON] for reading, writing, validating, formatting, and querying `.json`, `.jsonc`, and `.jsonl` files.
+	</brief_description>
+	<description>
+		[JSONFile] builds on the engine's built-in [JSON] parser to provide file-level I/O, JSON with comments (`.jsonc`), line-delimited JSON (`.jsonl`), syntax validation, pretty-formatting, minification, and dot-path property access.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="format_text" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="indent" type="String" default="&quot;	&quot;" />
+			<param index="2" name="sort_keys" type="bool" default="false" />
+			<param index="3" name="allow_comments" type="bool" default="false" />
+			<description>
+				Parses [param text] using core [JSON] and returns a formatted JSON string, or an empty string if parsing fails.
+			</description>
+		</method>
+		<method name="get_error_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based line number of the last parse error, or [code]0[/code] if no error occurred.
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error message from the last failed parse or load operation.
+			</description>
+		</method>
+		<method name="get_raw_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the raw text passed to the last [method parse_text] or [method load_file] call.
+			</description>
+		</method>
+		<method name="get_value_at_path" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="dot_path" type="String" />
+			<param index="1" name="default_value" type="Variant" default="null" />
+			<description>
+				Traverses [member data] using dot-separated keys or array indices and returns the value, or [param default_value] if not found.
+			</description>
+		</method>
+		<method name="has_path" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="dot_path" type="String" />
+			<description>
+				Returns [code]true[/code] if [param dot_path] exists within [member data].
+			</description>
+		</method>
+		<method name="load_file">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Loads and parses a `.json`, `.jsonc`, or `.jsonl` file from [param path].
+			</description>
+		</method>
+		<method name="minify_text" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="allow_comments" type="bool" default="false" />
+			<description>
+				Parses [param text] and returns a compact minified JSON string, or an empty string on error.
+			</description>
+		</method>
+		<method name="parse_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="allow_comments" type="bool" default="false" />
+			<param index="2" name="is_jsonl" type="bool" default="false" />
+			<description>
+				Parses [param text] into [member data], optionally stripping JSONC comments or parsing line-delimited JSONL records.
+			</description>
+		</method>
+		<method name="save_file" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="indent" type="String" default="&quot;	&quot;" />
+			<param index="2" name="sort_keys" type="bool" default="false" />
+			<description>
+				Serializes [member data] and writes it to [param path]. Writes one compact JSON object per line when [param path] ends with `.jsonl`.
+			</description>
+		</method>
+		<method name="set_value_at_path">
+			<return type="bool" />
+			<param index="0" name="dot_path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets [param value] at [param dot_path] inside [member data], creating intermediate [Dictionary] objects as needed.
+			</description>
+		</method>
+		<method name="strip_comments" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="jsonc" type="String" />
+			<description>
+				Removes [code]//[/code] and [code]/* ... */[/code] comments from [param jsonc] while preserving string literals and line numbers.
+			</description>
+		</method>
+		<method name="validate_text" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="allow_comments" type="bool" default="false" />
+			<param index="2" name="is_jsonl" type="bool" default="false" />
+			<description>
+				Validates [param text] and returns a [Dictionary] with keys [code]valid[/code], [code]error_line[/code], and [code]error_message[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="data" type="Variant" setter="set_data" getter="get_data">
+			The parsed JSON data stored in this [JSONFile].
+		</member>
+	</members>
+</class>

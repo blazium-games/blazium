@@ -1,0 +1,167 @@
+{
+  "chapter": 1,
+  "title": "Prologue",
+  "scenes": {
+    "wake_up": {
+      "map": "house1",
+      "trigger": "talk to Mom, first time",
+      "lines": [
+        {
+          "mom": "Oh, {player}! Today's the day!"
+        },
+        {
+          "mom": "Professor Willowby is expecting you at her lab, just east of here."
+        },
+        {
+          "mom": "Here, take these. I bought them for your journey."
+        }
+      ],
+      "gift": "running_shoes",
+      "after_gift": [
+        {
+          "mom": "Hold Shift to run. Now go on, don't keep the Professor waiting!"
+        }
+      ],
+      "set_flag": "got_shoes"
+    },
+    "mom_before_starter": {
+      "map": "house1",
+      "trigger": "talk to Mom before choosing a starter",
+      "lines": [
+        {
+          "mom": "The lab is the big building east of our house."
+        }
+      ]
+    },
+    "lab_intro": {
+      "map": "lab",
+      "trigger": "talk to the Professor, first time",
+      "lines": [
+        {
+          "professor": "Ah, {player}! Right on time."
+        },
+        {
+          "professor": "This region is home to two hundred kinds of monsters. I study how they grow and evolve."
+        },
+        {
+          "professor": "Three young monsters are waiting in the capsules on that counter."
+        },
+        {
+          "professor": "Choose one to be your partner. Go on, take a look!"
+        }
+      ],
+      "set_flag": "met_prof",
+      "reminder": [
+        {
+          "professor": "Walk up to the counter and look at the capsules to choose your partner."
+        }
+      ]
+    },
+    "rival_in_lab": {
+      "map": "lab",
+      "trigger": "talk to the rival in the lab",
+      "before_starter": [
+        {
+          "rival": "Grandma... I mean, the Professor said I could pick too. You go first, I'm feeling generous."
+        }
+      ],
+      "after_starter": [
+        {
+          "rival": "My monster's way tougher than yours."
+        }
+      ]
+    },
+    "starter_capsules": {
+      "map": "lab",
+      "trigger": "look at a starter capsule",
+      "too_early": [
+        {
+          "narrator": "Monsters are sleeping inside these capsules. Maybe talk to the Professor first."
+        }
+      ],
+      "taken": [
+        {
+          "narrator": "The Professor is looking after this monster."
+        }
+      ],
+      "confirm": [
+        {
+          "professor": "So you want {monster}, the {type}-type monster?"
+        }
+      ],
+      "set_flag": "got_starter"
+    },
+    "rival_takes_starter": {
+      "map": "lab",
+      "trigger": "right after the player chooses",
+      "lines": [
+        {
+          "rival": "Then I'll take this one!"
+        }
+      ],
+      "received": [
+        {
+          "narrator": "{rival} received {monster}!"
+        }
+      ],
+      "challenge": [
+        {
+          "rival": "Wait, {player}! Let's check out our monsters. Come on, I'll take you on!"
+        }
+      ],
+      "battle": "rival_1",
+      "rival_loses": [
+        {
+          "rival": "What? I picked the wrong monster!"
+        }
+      ],
+      "rival_wins": [
+        {
+          "rival": "Yeah! Am I great or what?"
+        }
+      ],
+      "after_battle": [
+        {
+          "rival": "Okay! I'll make my monster fight to toughen it up. {player}! See you on the road!"
+        },
+        {
+          "narrator": "(The Professor healed your monster.)"
+        }
+      ],
+      "set_flag": "beat_rival1"
+    },
+    "starter_kit": {
+      "map": "lab",
+      "trigger": "after the first rival battle",
+      "lines": [
+        {
+          "professor": "Your monster looks happy with you already!"
+        },
+        {
+          "professor": "Here, take these too. Capsules let you catch wild monsters,"
+        },
+        {
+          "professor": "and the Index records every monster you see and catch."
+        }
+      ],
+      "gift": [
+        "capsule x5",
+        "potion x2",
+        "town_map",
+        "badge_case"
+      ],
+      "after_gift": [
+        {
+          "professor": "Weaken a wild monster first, then throw a capsule. Sleep and paralysis help a lot!"
+        },
+        {
+          "professor": "Seven gym wardens guard this region. Earn their badges, and you can challenge the Champion."
+        },
+        {
+          "professor": "Now off you go. Fill that Index for me!"
+        }
+      ],
+      "set_flag": "got_kit"
+    }
+  }
+}

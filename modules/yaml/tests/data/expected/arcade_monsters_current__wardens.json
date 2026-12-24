@@ -1,0 +1,122 @@
+{
+  "scenes": {
+    "warden_fern": {
+      "intro": [
+        {
+          "fern": "Welcome to Mossbrook Gym! I'm Fern."
+        },
+        {
+          "fern": "My grass monsters grow stronger every season. Let's see your roots!"
+        }
+      ],
+      "after_disc": [
+        {
+          "fern": "Teach Cut to one of your monsters from your Bag. The disc never runs out."
+        },
+        {
+          "fern": "And with the Leaf Badge, you can cut down thorny bushes in your way."
+        }
+      ]
+    },
+    "warden_dana": {
+      "intro": [
+        {
+          "dana": "I'm Dana. No tricks, no types to exploit."
+        },
+        {
+          "dana": "Just raw power. Show me yours!"
+        }
+      ],
+      "after_disc": [
+        {
+          "dana": "Teach Strength to one of your monsters from your Bag. The disc never runs out."
+        },
+        {
+          "dana": "And with the Fist Badge, you can push big boulders out of the way."
+        }
+      ]
+    },
+    "warden_maris": {
+      "intro": [
+        {
+          "maris": "The river gives and the river takes. I'm Maris."
+        },
+        {
+          "maris": "Can you swim against my current?"
+        }
+      ],
+      "after_disc": [
+        {
+          "maris": "Surf is a strong water move. Only water monsters can learn it."
+        }
+      ]
+    },
+    "warden_brann": {
+      "intro": [
+        {
+          "brann": "Brann's the name, and fire's the game!"
+        },
+        {
+          "brann": "Let's see if you can take the heat!"
+        }
+      ],
+      "after_disc": [
+        {
+          "brann": "Fly is a powerful dive. Only bird monsters can learn it."
+        }
+      ]
+    },
+    "warden_volta": {
+      "intro": [
+        {
+          "volta": "Bzzt! I'm Volta. I run on lightning."
+        },
+        {
+          "volta": "Let's make this battle electric!"
+        }
+      ]
+    },
+    "warden_nyx": {
+      "intro": [
+        {
+          "nyx": "...You found my gym in the snow. I am Nyx."
+        },
+        {
+          "nyx": "My ghosts have been waiting for you."
+        }
+      ]
+    },
+    "warden_garrick": {
+      "intro": [
+        {
+          "garrick": "Hah! You made it through the Hollow Cave!"
+        },
+        {
+          "garrick": "I'm Garrick. My rock monsters are the last wall before the Champion!"
+        }
+      ]
+    },
+    "warden_common": {
+      "badge_again": [
+        {
+          "warden": "You've earned the {badge}. Keep climbing, challenger!"
+        }
+      ],
+      "lose": [
+        {
+          "warden": "You've earned it."
+        }
+      ],
+      "new_roads": [
+        {
+          "warden": "That badge opens new roads. The guards will let you pass now."
+        }
+      ],
+      "all_badges": [
+        {
+          "warden": "All seven badges! The guard north of Glaciergate will let you climb Starcrest Path."
+        }
+      ]
+    }
+  }
+}

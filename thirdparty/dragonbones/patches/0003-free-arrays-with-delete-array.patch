@@ -1,0 +1,26 @@
+--- a/dragonBones/animation/TimelineState.h
++++ b/dragonBones/animation/TimelineState.h
+@@ -139,9 +139,9 @@ public:
+     {
+         _onClear();
+ 
+-        delete _current;
+-        delete _delta;
+-        delete _result;
++        delete[] _current;
++        delete[] _delta;
++        delete[] _result;
+     }
+ 
+ protected:
+--- a/dragonBones/model/DragonBonesData.cpp
++++ b/dragonBones/model/DragonBonesData.cpp
+@@ -14,7 +14,7 @@ void DragonBonesData::_onClear()
+ 
+     if (binary != nullptr)
+     {
+-        delete binary;
++        delete[] binary; // Blazium: allocated with new[].
+     }
+ 
+     if (userData != nullptr)

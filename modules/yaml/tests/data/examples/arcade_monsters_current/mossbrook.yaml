@@ -1,0 +1,15 @@
+# Mossbrook (map id: town2)
+# Signs are one text; people have a list of lines, shown in order.
+map: town2
+
+text:
+  # sign at 14,17
+  sign: "Mossbrook\nA town grown from the forest floor."
+  # gate guard at 29,9
+  gate:
+    - "The east road is closed to new trainers."
+    - "Show me Mossbrook's Leaf Badge and I'll let you through!"
+  # person at 12,16
+  folk:
+    - "Fern's gym is full of grass monsters."
+    - "Fire beats grass! And rock and water don't like grass at all."

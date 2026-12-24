@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIControllerServer" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Generic AI Controller server speaking the VedalAI Neuro Game API over WebSocket and in-process direct bridges.
+	</brief_description>
+	<description>
+		Accepts multiple simultaneous game clients, tracks per-game registered actions and context history, gates autonomous turns during voiced speech, retries failed forced actions, and delegates decisions to an attached [AIControllerBackend].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="dispatch_action">
+			<return type="String" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="action_name" type="String" />
+			<param index="2" name="data" type="Dictionary" default="{}" />
+			<param index="3" name="custom_id" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="get_backend" qualifiers="const">
+			<return type="AIControllerBackend" />
+			<description>
+			</description>
+		</method>
+		<method name="get_connected_peer_ids" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_peer_actions" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_peer_state" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_status_dict" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="inject_external_context">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="silent" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="is_listening" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="is_peer_speech_active" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="request_graceful_shutdown">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="wants_shutdown" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="request_reregister_all">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="set_backend">
+			<return type="void" />
+			<param index="0" name="backend" type="AIControllerBackend" />
+			<description>
+			</description>
+		</method>
+		<method name="start_listening">
+			<return type="int" enum="Error" />
+			<param index="0" name="port" type="int" default="-1" />
+			<param index="1" name="bind_host" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="stop_listening">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+		<method name="trigger_decision">
+			<return type="void" />
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auth_token" type="String" setter="set_auth_token" getter="get_auth_token" default="&quot;&quot;">
+		</member>
+		<member name="bind_host" type="String" setter="set_bind_host" getter="get_bind_host" default="&quot;127.0.0.1&quot;">
+		</member>
+		<member name="character_display_name" type="String" setter="set_character_display_name" getter="get_character_display_name" default="&quot;Blazium AI&quot;">
+		</member>
+		<member name="character_id" type="String" setter="set_character_id" getter="get_character_id" default="&quot;blazium_ai&quot;">
+		</member>
+		<member name="force_retry_delay_sec" type="float" setter="set_force_retry_delay_sec" getter="get_force_retry_delay_sec" default="0.25">
+		</member>
+		<member name="listen_port" type="int" setter="set_listen_port" getter="get_listen_port" default="8000">
+		</member>
+		<member name="max_force_retries" type="int" setter="set_max_force_retries" getter="get_max_force_retries" default="3">
+		</member>
+		<member name="max_payload_bytes" type="int" setter="set_max_payload_bytes" getter="get_max_payload_bytes" default="1048576">
+		</member>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+	</members>
+	<signals>
+		<signal name="action_result_received">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="id" type="String" />
+			<param index="2" name="success" type="bool" />
+			<param index="3" name="message" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="actions_updated">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="actions" type="Array" />
+			<description>
+			</description>
+		</signal>
+		<signal name="client_connected">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="game" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="client_disconnected">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="game" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="context_received">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="silent" type="bool" />
+			<description>
+			</description>
+		</signal>
+		<signal name="decision_requested">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="game_state" type="Dictionary" />
+			<param index="2" name="actions" type="Array" />
+			<param index="3" name="force_info" type="Dictionary" />
+			<description>
+			</description>
+		</signal>
+		<signal name="force_requested">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="force_info" type="Dictionary" />
+			<description>
+			</description>
+		</signal>
+		<signal name="shutdown_ready_received">
+			<param index="0" name="peer_id" type="int" />
+			<description>
+			</description>
+		</signal>
+		<signal name="speech_state_changed">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="active" type="bool" />
+			<description>
+			</description>
+		</signal>
+	</signals>
+</class>

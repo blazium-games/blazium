@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPErgonomicsTools" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Provides high-level scene, resource, script, UI, animation, and file transfer tools for JustAMCP clients.
+	</brief_description>
+	<description>
+		Registers ergonomics-oriented MCP tool schemas used by [JustAMCPToolExecutor], including filtered node search, collision/shape fitting, shader global management, deduplicated resource inspection, script outlining, safe scene reloading and extraction, declarative UI building, animation presets/tweens, and inline file transfer.
+	</description>
+	<tutorials>
+		<link title="Model Context Protocol (MCP)">https://modelcontextprotocol.io/</link>
+	</tutorials>
+</class>

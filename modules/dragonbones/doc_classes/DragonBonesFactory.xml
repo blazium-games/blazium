@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesFactory" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Holds every parsed DragonBones data set (the [DragonBonesFactory] singleton).
+	</brief_description>
+	<description>
+		Builds armatures that are not attached to a node, for instance to put into a slot with [member DragonBonesSlotRef.child_armature], and swaps skins, slot displays and animations between armatures. An armature built here and never given to a slot is freed with its last handle.
+		[method get_instance] returns the singleton itself, so [code skip-lint]DragonBonesFactory.getInstance()[/code] from ported Cocos code works.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="buildArmature">
+			<return type="DragonBonesArmatureRef" />
+			<param index="0" name="armature_name" type="String" />
+			<param index="1" name="dragon_bones_name" type="String" default="&quot;&quot;" />
+			<param index="2" name="skin_name" type="String" default="&quot;&quot;" />
+			<param index="3" name="atlas_name" type="String" default="&quot;&quot;" />
+			<description>
+				Same as [method build_armature]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="build_armature">
+			<return type="DragonBonesArmatureRef" />
+			<param index="0" name="armature_name" type="String" />
+			<param index="1" name="dragon_bones_name" type="String" default="&quot;&quot;" />
+			<param index="2" name="skin_name" type="String" default="&quot;&quot;" />
+			<param index="3" name="atlas_name" type="String" default="&quot;&quot;" />
+			<description>
+				Builds the armature [param armature_name] from the data loaded as [param dragon_bones_name] (any loaded data if empty), with the skin [param skin_name] (the default skin if empty) and the texture atlas [param atlas_name] (the atlas loaded as [param dragon_bones_name] if empty). The armature has no node of its own: show it by assigning it to [member DragonBonesSlotRef.child_armature]. Returns [code]null[/code] if the armature isn't found.
+			</description>
+		</method>
+		<method name="getArmatureData" qualifiers="const">
+			<return type="DragonBonesArmatureDataRef" />
+			<param index="0" name="armature_name" type="String" />
+			<param index="1" name="dragon_bones_name" type="String" default="&quot;&quot;" />
+			<description>
+				Same as [method get_armature_data]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="getInstance">
+			<return type="Object" />
+			<description>
+				Same as [method get_instance]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="get_armature_data" qualifiers="const">
+			<return type="DragonBonesArmatureDataRef" />
+			<param index="0" name="armature_name" type="String" />
+			<param index="1" name="dragon_bones_name" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the data of the armature [param armature_name] from [param dragon_bones_name] (any loaded data if empty), or [code]null[/code] if it isn't found.
+			</description>
+		</method>
+		<method name="get_dragon_bones_data_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names under which DragonBones data has been loaded.
+			</description>
+		</method>
+		<method name="get_instance">
+			<return type="Object" />
+			<description>
+				Returns this singleton.
+			</description>
+		</method>
+		<method name="replaceAnimation">
+			<return type="bool" />
+			<param index="0" name="armature" type="DragonBonesArmatureRef" />
+			<param index="1" name="data" type="DragonBonesArmatureDataRef" />
+			<param index="2" name="is_replace_all" type="bool" default="true" />
+			<description>
+				Same as [method replace_animation]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="replaceSkin">
+			<return type="bool" />
+			<param index="0" name="armature" type="DragonBonesArmatureRef" />
+			<param index="1" name="skin" type="DragonBonesSkinRef" />
+			<param index="2" name="is_override" type="bool" default="false" />
+			<param index="3" name="exclude" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Same as [method replace_skin]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="replaceSlotDisplay">
+			<return type="bool" />
+			<param index="0" name="dragon_bones_name" type="String" />
+			<param index="1" name="armature_name" type="String" />
+			<param index="2" name="slot_name" type="String" />
+			<param index="3" name="display_name" type="String" />
+			<param index="4" name="slot" type="DragonBonesSlotRef" />
+			<param index="5" name="display_index" type="int" default="-1" />
+			<description>
+				Same as [method replace_slot_display]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="replace_animation">
+			<return type="bool" />
+			<param index="0" name="armature" type="DragonBonesArmatureRef" />
+			<param index="1" name="data" type="DragonBonesArmatureDataRef" />
+			<param index="2" name="is_replace_all" type="bool" default="true" />
+			<description>
+				Replaces the animations of [param armature] with those of [param data]. If [param is_replace_all] is [code]false[/code], animations with other names are kept. Returns [code]true[/code] on success.
+			</description>
+		</method>
+		<method name="replace_skin">
+			<return type="bool" />
+			<param index="0" name="armature" type="DragonBonesArmatureRef" />
+			<param index="1" name="skin" type="DragonBonesSkinRef" />
+			<param index="2" name="is_override" type="bool" default="false" />
+			<param index="3" name="exclude" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Replaces the displays of [param armature] with those of [param skin]. If [param is_override] is [code]true[/code], slots that the skin doesn't have are emptied. Slots named in [param exclude] are left as they are. Returns [code]true[/code] on success.
+			</description>
+		</method>
+		<method name="replace_slot_display">
+			<return type="bool" />
+			<param index="0" name="dragon_bones_name" type="String" />
+			<param index="1" name="armature_name" type="String" />
+			<param index="2" name="slot_name" type="String" />
+			<param index="3" name="display_name" type="String" />
+			<param index="4" name="slot" type="DragonBonesSlotRef" />
+			<param index="5" name="display_index" type="int" default="-1" />
+			<description>
+				Replaces a display of [param slot] with the display [param display_name] of the slot [param slot_name] of the armature [param armature_name] in [param dragon_bones_name]. [param display_index] is the display to replace; a negative value replaces the one shown now. Returns [code]true[/code] on success.
+			</description>
+		</method>
+	</methods>
+</class>

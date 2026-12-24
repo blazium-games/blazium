@@ -1,0 +1,26 @@
+{
+  "explicit_str": "123",
+  "explicit_int": 77,
+  "explicit_float": {
+    "__float": "1.0"
+  },
+  "binary": {
+    "__bytes_base64": "aGVsbG8="
+  },
+  "custom_tag": [
+    3,
+    4
+  ],
+  "set": {
+    "a": null,
+    "b": null
+  },
+  "ordered": [
+    {
+      "x": 1
+    },
+    {
+      "y": 2
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LlamaCppExportPlugin" inherits="EditorExportPlugin" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Bundles the llama.cpp runtime next to exported projects.
+	</brief_description>
+	<description>
+		Runs when a project is exported. It copies the [code]llama[/code], [code]ggml[/code], [code]ggml-base[/code] and backend libraries from the runtime directory set by the [code]llama_cpp/export/bin_dir[/code] project setting (default [code]res://llama_cpp/bin[/code]) next to the exported executable.
+
+		Every binary is checked against the target platform (not the editor host). When a [code]llama-cpp.sha256[/code] manifest is in the runtime directory, every bundled file is verified against it.
+
+		Problems are shown in the export dialog. Set [code]llama_cpp/export/require_runtime[/code] to make a missing or invalid runtime fail the export instead of producing a warning.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

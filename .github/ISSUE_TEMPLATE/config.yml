@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+
+contact_links:
+  - name: Blazium documentation
+    url: https://docs.blazium.app
+    about: Please report issues with documentation on the Blazium docs site or the documentation repository, not here.
+
+  - name: Blazium documentation repository
+    url: https://github.com/blazium-games/blazium-docs
+    about: Please report issues with documentation on the Blazium documentation repository, not here.
+
+  - name: Blazium community
+    url: https://chat.blazium.app
+    about: Please ask for technical support on the Blazium Discord server, not here.

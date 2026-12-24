@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAMLParseResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The result of parsing YAML text, with error details.
+	</brief_description>
+	<description>
+		Returned by [method YAML.parse_detailed] and [method YAML.load_file_detailed]. When [member ok] is [code]false[/code], [member error_message], [member error_line] and [member error_column] say what went wrong and where. Only the first problem is reported.
+		[codeblock]
+		var result := YAML.parse_detailed(FileAccess.get_file_as_string(path), {"source_path": path})
+		if result.ok:
+		    for doc in result.documents:
+		        print(doc)
+		else:
+		    push_error(result.get_error_string()) # res://story/04_mordant.yaml:7:3: bad indentation: ...
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_error_string" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error as [code]"path:line:column: message"[/code], ready to print. The path and position are left out when unknown. Returns an empty string when [member ok] is [code]true[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data" default="null">
+			The first document in the stream, or [code]null[/code] when the text is empty or parsing failed.
+		</member>
+		<member name="documents" type="Array" setter="" getter="get_documents" default="[]">
+			Every document in the stream, in order. Documents are separated by [code]---[/code] lines.
+		</member>
+		<member name="error_column" type="int" setter="" getter="get_error_column" default="0">
+			The 1-based column of the error, or [code]0[/code].
+		</member>
+		<member name="error_line" type="int" setter="" getter="get_error_line" default="0">
+			The 1-based line of the error, or [code]0[/code].
+		</member>
+		<member name="error_message" type="String" setter="" getter="get_error_message" default="&quot;&quot;">
+			What went wrong and what was expected, for example [code]duplicate key 'battle' (first defined on line 4)[/code]. Empty when [member ok] is [code]true[/code].
+		</member>
+		<member name="ok" type="bool" setter="" getter="is_ok" default="true">
+			[code]true[/code] if the text parsed without errors.
+		</member>
+		<member name="source_path" type="String" setter="" getter="get_source_path" default="&quot;&quot;">
+			The path given in the [code skip-lint]source_path[/code] option, or the file path for [method YAML.load_file_detailed].
+		</member>
+	</members>
+</class>

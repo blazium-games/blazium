@@ -1,0 +1,15 @@
+literal: |
+  line one
+  line two
+literal_strip: |-
+  no trailing newline
+literal_keep: |+
+  keep trailing
+
+folded: >
+  folded
+  into one line
+
+  new paragraph
+indented_indicator: |2
+    two extra spaces kept

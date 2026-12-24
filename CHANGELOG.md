@@ -1,0 +1,2118 @@
+# Changelog
+
+This file lists all changes made between the current feature branch and the
+previous feature release. It is equivalent to the listings on our
+[interactive changelog](https://godotengine.github.io/godot-interactive-changelog/).
+
+Changelogs for earlier feature releases are available in their respective Git
+branches, and linked at the [end of this file](#Past-releases).
+
+## 4.8 - 2026-12-10
+
+- [Release announcement](https://godotengine.org/releases/4.8/)
+- [Migration guide](https://docs.godotengine.org/en/4.8/tutorials/migrating/upgrading_to_godot_4.8.html)
+- [Interactive changelog](https://godotengine.github.io/godot-interactive-changelog/#4.8)
+- [Breaking changes](https://github.com/godotengine/godot/pulls?q=is%3Apr+is%3Amerged+label%3A%22breaks+compat%22+milestone%3A4.8)
+
+Table of contents:
+- [2D](#2d)
+- [3D](#3d)
+- [Animation](#animation)
+- [Assetlib](#assetlib)
+- [Audio](#audio)
+- [Buildsystem](#buildsystem)
+- [C#](#c)
+- [Codestyle](#codestyle)
+- [Core](#core)
+- [Documentation](#documentation)
+- [Editor](#editor)
+- [Export](#export)
+- [GDExtension](#gdextension)
+- [GDScript](#gdscript)
+- [GUI](#gui)
+- [I18n](#i18n)
+- [Import](#import)
+- [Input](#input)
+- [Multiplayer](#multiplayer)
+- [Navigation](#navigation)
+- [Network](#network)
+- [Particles](#particles)
+- [Physics](#physics)
+- [Platforms](#platforms)
+- [Plugin](#plugin)
+- [Rendering](#rendering)
+- [Shaders](#shaders)
+- [Tests](#tests)
+- [Thirdparty](#thirdparty)
+- [VFX](#vfx)
+- [XR](#xr)
+
+#### 2D
+
+- Improve editing of 2D polygons ([GH-98417](https://github.com/godotengine/godot/pull/98417)).
+- Add cursor overrides for 2D shape editor ([GH-115039](https://github.com/godotengine/godot/pull/115039)).
+- Fix: CanvasLayer editor workspace not switching ([GH-115981](https://github.com/godotengine/godot/pull/115981)).
+- Expose `ScenePaint2DEditor` ([GH-119052](https://github.com/godotengine/godot/pull/119052)).
+- Add CanvasItemEditor drag and drop for Mesh resources ([GH-119408](https://github.com/godotengine/godot/pull/119408)).
+- Improve 2D editor dropping code ([GH-119418](https://github.com/godotengine/godot/pull/119418)).
+- Fix some 2D editor plugins not updating immediately with certain changes ([GH-120213](https://github.com/godotengine/godot/pull/120213)).
+- Don't create new proxy object for the same tile ([GH-120517](https://github.com/godotengine/godot/pull/120517)).
+- Fix use-after-free crash in `TileSetAtlasSourceEditor` ([GH-120548](https://github.com/godotengine/godot/pull/120548)).
+- Fix missing snap offset for Scene Paint Mode & not overlapping in scaled nodes ([GH-120620](https://github.com/godotengine/godot/pull/120620)).
+- Clean and simplify `2D` toolbar ([GH-121080](https://github.com/godotengine/godot/pull/121080)).
+- Polygon2D: Fix polygon list not being adjusted after vertex deletion ([GH-121111](https://github.com/godotengine/godot/pull/121111)).
+- Add proper instructions for using scene paint 2D ([GH-121227](https://github.com/godotengine/godot/pull/121227)).
+- Use const reference in Node2D to_local and to_global ([GH-121374](https://github.com/godotengine/godot/pull/121374)).
+- Improve 2D editor node paste ([GH-121475](https://github.com/godotengine/godot/pull/121475)).
+- Refactor how 2D editor creates nodes ([GH-121514](https://github.com/godotengine/godot/pull/121514)).
+- Fix `Polygon2D` editor draw line being placed incorrect on first click ([GH-121519](https://github.com/godotengine/godot/pull/121519)).
+- Fix move node(s) here editor action for controls within container ([GH-121972](https://github.com/godotengine/godot/pull/121972)).
+- Fix errors when deleting internal vertices of a `Polygon2D` ([GH-122144](https://github.com/godotengine/godot/pull/122144)).
+- Fix Modifying TileSet texture_region_size to small value on large Atlas tanks editor performance ([GH-122253](https://github.com/godotengine/godot/pull/122253)).
+- Make possible to manipulate `CanvasItem`s in the Game view ([GH-122510](https://github.com/godotengine/godot/pull/122510)).
+- Fix copy / move node position miscalculation ([GH-122635](https://github.com/godotengine/godot/pull/122635)).
+- Add Information and Frame Time panels to the 2D editor ([GH-122848](https://github.com/godotengine/godot/pull/122848)).
+- Add `scene_painted` signal to `ScenePaint2DEditor` ([GH-122981](https://github.com/godotengine/godot/pull/122981)).
+- Cache terrain selection and restore it when TileMapLayer node is selected ([GH-123085](https://github.com/godotengine/godot/pull/123085)).
+- [2D Editor] Fix some incorrect bind/unbind cases ([GH-123410](https://github.com/godotengine/godot/pull/123410)).
+- Fix TileSet loading slowdown from repeated full sorts of ID lists ([GH-123682](https://github.com/godotengine/godot/pull/123682)).
+- Make editor canvas selection take the effective Z-index into account ([GH-123832](https://github.com/godotengine/godot/pull/123832)).
+- Fix `ScenePaint2DEditor.register_scene_provider` crash ([GH-124093](https://github.com/godotengine/godot/pull/124093)).
+- Fix inverted node order in 2D Node List Tool ([GH-124153](https://github.com/godotengine/godot/pull/124153)).
+- editor: Fix integer zoom in 2D editor ([GH-124268](https://github.com/godotengine/godot/pull/124268)).
+- Fix 2D and 3D editor Snap Menu's unresponsive toggles ([GH-124338](https://github.com/godotengine/godot/pull/124338)).
+- Fix CanvasItem manipulation in exported games ([GH-124393](https://github.com/godotengine/godot/pull/124393)).
+- Editor: fix 2D editor places new nodes at the wrong position inside a SubViewport ([GH-124423](https://github.com/godotengine/godot/pull/124423)).
+- Change tiling mode in line3d for consistency with 2d ([GH-124479](https://github.com/godotengine/godot/pull/124479)).
+- Fix box selection of `CanvasItem`s ([GH-124581](https://github.com/godotengine/godot/pull/124581)).
+- Fix control helpers having wrong RTL coords in the canvas editor ([GH-124826](https://github.com/godotengine/godot/pull/124826)).
+- Fix errors when updating tile editors ([GH-124957](https://github.com/godotengine/godot/pull/124957)).
+- Fix temporary pivot centering triggering on every tool switch ([GH-124967](https://github.com/godotengine/godot/pull/124967)).
+- Sprite2D editor plugin: Prettier error message when texture image is null ([GH-125054](https://github.com/godotengine/godot/pull/125054)).
+- Fix doubled grid step on 2D editor startup ([GH-125069](https://github.com/godotengine/godot/pull/125069)).
+- Fix canvas editor's local space toggle starting off but appearing on ([GH-125282](https://github.com/godotengine/godot/pull/125282)).
+- Preserve unfolded inspector sections and scroll when selecting tiles in the `TileSet` editor ([GH-125311](https://github.com/godotengine/godot/pull/125311)).
+- Fix some wrong warning emissions in the `CanvasItemManipulator` ([GH-125440](https://github.com/godotengine/godot/pull/125440)).
+- Fix UndoRedo errors by assigning path to newly created atlas source ([GH-125466](https://github.com/godotengine/godot/pull/125466)).
+- Fix the abnormal behavior that occurs when pressing Shift to cancel the selection ([GH-125500](https://github.com/godotengine/godot/pull/125500)).
+- Fix broken zoom and pan in TileAtlas when editor is using right-to-left layout ([GH-125587](https://github.com/godotengine/godot/pull/125587)).
+- Fix wrong signal argument on `animation_frames_count` change ([GH-125821](https://github.com/godotengine/godot/pull/125821)).
+- Fix issues with the scaling of `CanvasItem` gizmo handles ([GH-125888](https://github.com/godotengine/godot/pull/125888)).
+- Add touch input support to CollisionShape2D editor ([GH-125993](https://github.com/godotengine/godot/pull/125993)).
+
+#### 3D
+
+- Safe `Camera::unproject_position()` ([GH-96063](https://github.com/godotengine/godot/pull/96063)).
+- Organize 3D editor code and rename a few 3D things ([GH-108767](https://github.com/godotengine/godot/pull/108767)).
+- GLTFDocument: don't serialize empty buffers ([GH-109722](https://github.com/godotengine/godot/pull/109722)).
+- Remove undocumented script only enter_world callbacks ([GH-111504](https://github.com/godotengine/godot/pull/111504)).
+- Fix `CSGPolygon3D` gizmo persisting after duplicating node ([GH-116932](https://github.com/godotengine/godot/pull/116932)).
+- Change `Camera3D` Vertical FOV to allow decimal values 0-180 exclusive ([GH-117075](https://github.com/godotengine/godot/pull/117075)).
+- Add option for 3D viewports to override the `GridMap` editor axis ([GH-117569](https://github.com/godotengine/godot/pull/117569)).
+- Add octant visualization to `GridMap` ([GH-118583](https://github.com/godotengine/godot/pull/118583)).
+- Expose `EditorNode3DGizmo::is_selected` ([GH-118790](https://github.com/godotengine/godot/pull/118790)).
+- Improve floor selection tooltip in the GridMap editor ([GH-119143](https://github.com/godotengine/godot/pull/119143)).
+- Fix 3D transform gizmo visibility after node lock/unlock ([GH-119176](https://github.com/godotengine/godot/pull/119176)).
+- Add categories to `MeshLibrary` ([GH-119319](https://github.com/godotengine/godot/pull/119319)).
+- Fix converting v3 mesh normals and tangents ([GH-119595](https://github.com/godotengine/godot/pull/119595)).
+- Improve decal gizmo in the 3D editor ([GH-119605](https://github.com/godotengine/godot/pull/119605)).
+- Adjust transform plane positions based on camera orientation ([GH-120263](https://github.com/godotengine/godot/pull/120263)).
+- Fix `GridMap` editor cursor starting at the wrong position ([GH-120595](https://github.com/godotengine/godot/pull/120595)).
+- Fix `MeshLibrary` editor not properly handling read-only libs ([GH-120655](https://github.com/godotengine/godot/pull/120655)).
+- Fix closed Curve3D first/last point missing in/out control point ([GH-120684](https://github.com/godotengine/godot/pull/120684)).
+- Allow creating a `PanoramaSkyMaterial` automatically when dropping a texture on a sky material field of a `Sky` ([GH-120805](https://github.com/godotengine/godot/pull/120805)).
+- Switch CSG tangent generation to meshopt_generateTangents ([GH-120829](https://github.com/godotengine/godot/pull/120829)).
+- Fix 3D ruler tool tooltip ([GH-120890](https://github.com/godotengine/godot/pull/120890)).
+- Clean and simplify `3D` toolbar ([GH-121065](https://github.com/godotengine/godot/pull/121065)).
+- Ensure key is erased in hashmap `instance_shader_parameters` instead of value ([GH-121259](https://github.com/godotengine/godot/pull/121259)).
+- Fix GridMap octant debug not freeing mesh ([GH-121283](https://github.com/godotengine/godot/pull/121283)).
+- Fix precision issues with 3D editor freelook/panning when far away from the origin ([GH-121477](https://github.com/godotengine/godot/pull/121477)).
+- Re-enable freelook inertia by default in the 3D editor ([GH-121478](https://github.com/godotengine/godot/pull/121478)).
+- Fix Decal gizmo arrow being too tall at certain sizes in the 3D editor ([GH-121507](https://github.com/godotengine/godot/pull/121507)).
+- Fix `_update_transform_gizmo` throwing errors when calling `clear_points` on `Path3D` ([GH-121651](https://github.com/godotengine/godot/pull/121651)).
+- Fix 3D ruler showing leftovers of previous measurements ([GH-122194](https://github.com/godotengine/godot/pull/122194)).
+- Fix Cinematic Preview and Lock View Rotation labels on light theme in the 3D editor ([GH-122669](https://github.com/godotengine/godot/pull/122669)).
+- NoisePreview: Fix preview not updating after "3D" toggle change ([GH-122883](https://github.com/godotengine/godot/pull/122883)).
+- Fix 3D editor visibility problems ([GH-122895](https://github.com/godotengine/godot/pull/122895)).
+- Fix Auto Orthogonal mode being lost when switching editors ([GH-123090](https://github.com/godotengine/godot/pull/123090)).
+- Improve inspector hints in the Trail3D editor ([GH-123120](https://github.com/godotengine/godot/pull/123120)).
+- Fix instance uniform not revertible in 3D ([GH-123133](https://github.com/godotengine/godot/pull/123133)).
+- Make path `CSGPolygon3D` dirty when entering tree ([GH-123148](https://github.com/godotengine/godot/pull/123148)).
+- 3D Editor: Add a new `AABB`-based focusing method ([GH-123411](https://github.com/godotengine/godot/pull/123411)).
+- 3D Editor: Fix several issues with `focus_aabb` ([GH-123777](https://github.com/godotengine/godot/pull/123777)).
+- Fix editor viewport camera snapping back to previous position when it shouldn't ([GH-124175](https://github.com/godotengine/godot/pull/124175)).
+- Fix 3D editor camera position not being reset in newly created scenes ([GH-124207](https://github.com/godotengine/godot/pull/124207)).
+- Fix wrong `Line3D` tiling modes in `ClassDB` ([GH-124487](https://github.com/godotengine/godot/pull/124487)).
+- Don't preserve transform for non-editable children ([GH-124540](https://github.com/godotengine/godot/pull/124540)).
+- Fix `Trail3D` duplicated signal connection ([GH-124616](https://github.com/godotengine/godot/pull/124616)).
+- Allow out-of-bounds reading in property list helper ([GH-124740](https://github.com/godotengine/godot/pull/124740)).
+- Add `LineBase3D` and mark it as abstract ([GH-124741](https://github.com/godotengine/godot/pull/124741)).
+- Fix trails lingering at high fps ([GH-124783](https://github.com/godotengine/godot/pull/124783)).
+- Fix the null check on `mesh2` ([GH-125044](https://github.com/godotengine/godot/pull/125044)).
+- Fix trail stuttering on instancing in running games ([GH-125206](https://github.com/godotengine/godot/pull/125206)).
+- Fix crash by releasing stale gizmo reference after switching scenes ([GH-125302](https://github.com/godotengine/godot/pull/125302)).
+- Fix trail wrongly scaling points ([GH-125394](https://github.com/godotengine/godot/pull/125394)).
+- Fix `Trail3D` updates when process disabled ([GH-125732](https://github.com/godotengine/godot/pull/125732)).
+- Fix typo with the navigation mesh binding in `MeshLibrary` ([GH-126288](https://github.com/godotengine/godot/pull/126288)).
+
+#### Animation
+
+- Optimize performance when selecting and dragging multiple keys ([GH-118383](https://github.com/godotengine/godot/pull/118383)).
+- Add AnimationNodeObservers for signaling animation events ([GH-118789](https://github.com/godotengine/godot/pull/118789)).
+- Stop clearing animation tracks cache on animation stop or empty queue ([GH-118922](https://github.com/godotengine/godot/pull/118922)).
+- Fix `BlendSpace2D` editor toolbar overflow ([GH-119306](https://github.com/godotengine/godot/pull/119306)).
+- Make Bone Follower classes' FTI off as default, add warning ([GH-119509](https://github.com/godotengine/godot/pull/119509)).
+- Make animation folding access cfg only at save/load project time ([GH-120403](https://github.com/godotengine/godot/pull/120403)).
+- Fix `Abort on Reset` functionality in AnimationNodeOneShot ([GH-120478](https://github.com/godotengine/godot/pull/120478)).
+- BoneAttachment3D: Don't save overridden `transform` ([GH-120607](https://github.com/godotengine/godot/pull/120607)).
+- Add `BoneSpaceAdjuster3D` & `skin_scale` property to Bone in Skeleton3D ([GH-120609](https://github.com/godotengine/godot/pull/120609)).
+- Add global option to Copy/ConvertTransformModifier for reference bone ([GH-120610](https://github.com/godotengine/godot/pull/120610)).
+- Use mono-spaced font for Bezier and Blend Shape animation track paths ([GH-121053](https://github.com/godotengine/godot/pull/121053)).
+- Add search to animations menu in AnimationNodeStateMachineEditor ([GH-121063](https://github.com/godotengine/godot/pull/121063)).
+- Add safety check to `Animation::track_move_up` so negative indices don't crash it ([GH-121265](https://github.com/godotengine/godot/pull/121265)).
+- Fix saving manual triangles in BlendSpace2D ([GH-121318](https://github.com/godotengine/godot/pull/121318)).
+- Fix `LookAtModifier3D.is_interpolating()` value is inverted ([GH-121391](https://github.com/godotengine/godot/pull/121391)).
+- Fix gizmo & Add `use_rest_for_limitation` to IterateIK/LookAtModifier ([GH-121394](https://github.com/godotengine/godot/pull/121394)).
+- Fix JacobianIK limitation method and clarify IK tip reachability ([GH-121395](https://github.com/godotengine/godot/pull/121395)).
+- Hide status bar when no errors in `AnimationTree` ([GH-121535](https://github.com/godotengine/godot/pull/121535)).
+- Make BlendSpace toolbar need less width ([GH-121553](https://github.com/godotengine/godot/pull/121553)).
+- Fix inconsistent visibility of animation bar in the canvas editor ([GH-121655](https://github.com/godotengine/godot/pull/121655)).
+- Fix handle mode being dropped for bezier curves in track editor ([GH-122667](https://github.com/godotengine/godot/pull/122667)).
+- Add `copy_bone_skin_scale` to `RetargetModifier3D` ([GH-122729](https://github.com/godotengine/godot/pull/122729)).
+- Fix selected bezier track renders black when filtered out ([GH-122767](https://github.com/godotengine/godot/pull/122767)).
+- Fix local scale application in AnimationMixer ([GH-122879](https://github.com/godotengine/godot/pull/122879)).
+- Rename `BoneSpreader3D` to `BoneSpaceAdjuster3D` ([GH-122888](https://github.com/godotengine/godot/pull/122888)).
+- Fix misalignment of inline BlendSpace name edit ([GH-123092](https://github.com/godotengine/godot/pull/123092)).
+- Allow BlendSpace1D's toolbar to overflow with spacer ([GH-123094](https://github.com/godotengine/godot/pull/123094)).
+- Improve overflow in AnimationTrackEditor's toolbar ([GH-123215](https://github.com/godotengine/godot/pull/123215)).
+- Revert blend weight reference from unsafe to safe when blending ([GH-123441](https://github.com/godotengine/godot/pull/123441)).
+- Fix Track Point Handle Mode Bug ([GH-123571](https://github.com/godotengine/godot/pull/123571)).
+- Add makima interpolation and refactor animation key retrieving partially ([GH-123835](https://github.com/godotengine/godot/pull/123835)).
+- Fix blending in spherical cubic interpolation when from vs to has 180deg gap ([GH-123942](https://github.com/godotengine/godot/pull/123942)).
+- Fix collapsing the time of a bezier track with box scaling creates incorrect undo data ([GH-124433](https://github.com/godotengine/godot/pull/124433)).
+- Make Quaternion cubic/makima interpolation more stable ([GH-124915](https://github.com/godotengine/godot/pull/124915)).
+- Don't auto-insert keys when Animation is not active ([GH-124940](https://github.com/godotengine/godot/pull/124940)).
+- Add supplement for `loop_wrap` & cubic interpolation to docs ([GH-124984](https://github.com/godotengine/godot/pull/124984)).
+- Fix error in sprite frames when no animation exists ([GH-125082](https://github.com/godotengine/godot/pull/125082)).
+- Fix SpringBoneCollision's wrong center space ([GH-125136](https://github.com/godotengine/godot/pull/125136)).
+
+#### Assetlib
+
+- Add editor setting to allow showing incompatible assets in the store ([GH-120158](https://github.com/godotengine/godot/pull/120158)).
+- Honor the symlink flag in zip files when unpacking files ([GH-120350](https://github.com/godotengine/godot/pull/120350)).
+- Fix asset store zoom mode crash in project manager ([GH-120435](https://github.com/godotengine/godot/pull/120435)).
+- Hide pagination in the asset store when there are no assets to list ([GH-120674](https://github.com/godotengine/godot/pull/120674)).
+- Set the Asset Store's default sorting to highest scored ([GH-121112](https://github.com/godotengine/godot/pull/121112)).
+- Remove SVG support from the Asset Store ([GH-121411](https://github.com/godotengine/godot/pull/121411)).
+- Increase thumbnail size in the asset store for easier recognition ([GH-121423](https://github.com/godotengine/godot/pull/121423)).
+- Asset Store: Fix image width on different Editor Scales ([GH-121470](https://github.com/godotengine/godot/pull/121470)).
+- Fix Asset store plugin button ([GH-122384](https://github.com/godotengine/godot/pull/122384)).
+- Allow to pick categories in the Asset Store's template mode ([GH-123075](https://github.com/godotengine/godot/pull/123075)).
+- Set the Asset Store's default sorting back to most relevant ([GH-124749](https://github.com/godotengine/godot/pull/124749)).
+- Expand Thumbnail in the Asset Store Download Panel ([GH-125783](https://github.com/godotengine/godot/pull/125783)).
+
+#### Audio
+
+- Hide Initial Clip property if not relevant in AudioStreamInteractive editor ([GH-95136](https://github.com/godotengine/godot/pull/95136)).
+- Fix `is_playing` on `AudioStreamPlaybackInteractive` when the last clip is done ([GH-97366](https://github.com/godotengine/godot/pull/97366)).
+- AudioStreamPlaylist: Fix doubled sample when switching streams ([GH-100986](https://github.com/godotengine/godot/pull/100986)).
+- WASAPI multi-channel microphone input ([GH-101673](https://github.com/godotengine/godot/pull/101673)).
+- Suppress error when device is invalidated after `IAudioClient::GetBufferSize` ([GH-104839](https://github.com/godotengine/godot/pull/104839)).
+- Make all `AudioStreamPlayer` type `volume_db` sliders cap out at 24dB, add `or_greater` ([GH-109503](https://github.com/godotengine/godot/pull/109503)).
+- Add theme sound items and playback on common UI events ([GH-111455](https://github.com/godotengine/godot/pull/111455)).
+- Start audio playbacks paused when the player node can't process ([GH-114764](https://github.com/godotengine/godot/pull/114764)).
+- Fix `AudioStreamPlayer.get_playback_position()` with `AudioStreamPlaylist` returns 0 regardless of start time ([GH-114867](https://github.com/godotengine/godot/pull/114867)).
+- Allow CoreAudio to sleep and avoid busy work when idling ([GH-117162](https://github.com/godotengine/godot/pull/117162)).
+- Remove data length from audio streams in favor of vector size ([GH-118870](https://github.com/godotengine/godot/pull/118870)).
+- Fix information in advanced stream importer ([GH-119084](https://github.com/godotengine/godot/pull/119084)).
+- Update `qoa.h` to `1bf9bc0467` ([GH-119389](https://github.com/godotengine/godot/pull/119389)).
+- Fix `AudioStreamInteractive` auto-advance ([GH-119423](https://github.com/godotengine/godot/pull/119423)).
+- Interpolate pan in `AudioEffectPanner` to avoid clicks ([GH-119704](https://github.com/godotengine/godot/pull/119704)).
+- Make `AudioStreamPreviewGenerator` use `WorkerThreadPool` ([GH-119875](https://github.com/godotengine/godot/pull/119875)).
+- Improve performance of WAV parsing ([GH-120036](https://github.com/godotengine/godot/pull/120036)).
+- Deprecate `_get_stream_name` ([GH-120242](https://github.com/godotengine/godot/pull/120242)).
+- Modify AudioEffect controls ([GH-120265](https://github.com/godotengine/godot/pull/120265)).
+- Remove Limiter from audio effect list ([GH-120271](https://github.com/godotengine/godot/pull/120271)).
+- Remove base classes from the audio effect list ([GH-120277](https://github.com/godotengine/godot/pull/120277)).
+- Remove unnecessary gain parameters in some audio filters ([GH-120304](https://github.com/godotengine/godot/pull/120304)).
+- Add missing mutex unlock in `AudioDriverPulseAudio` in error state ([GH-120352](https://github.com/godotengine/godot/pull/120352)).
+- Make `AudioFrame` trivially copyable, and remove extraneous warning delints ([GH-120840](https://github.com/godotengine/godot/pull/120840)).
+- Remove `AudioStreamMP3::clear_data()` ([GH-120944](https://github.com/godotengine/godot/pull/120944)).
+- Avoid per-sample copy-on-write checks in audio drivers ([GH-120947](https://github.com/godotengine/godot/pull/120947)).
+- Split AudioServer files and system classes ([GH-121547](https://github.com/godotengine/godot/pull/121547)).
+- Generalize `AudioStream` editor preview support ([GH-121882](https://github.com/godotengine/godot/pull/121882)).
+- Update comments in `AudioStreamPlaybackPlaylist::mix` to make the `fade_buffer` fix clearer ([GH-122097](https://github.com/godotengine/godot/pull/122097)).
+- For EditorAudioBus/EditorAudioBuses, enable processing only when visible in the tree ([GH-122160](https://github.com/godotengine/godot/pull/122160)).
+- Fix "invalid FFT frame size" guard rejecting correct buffer sizes ([GH-122602](https://github.com/godotengine/godot/pull/122602)).
+- Don't freeze window until Preview is generated in `AudioStreamImportSettingsDialog` ([GH-123012](https://github.com/godotengine/godot/pull/123012)).
+- AudioStreamPreview: Use `LocalVector` instead of `Vector` ([GH-123034](https://github.com/godotengine/godot/pull/123034)).
+- Generate missing seek table for MP3 streams ([GH-123209](https://github.com/godotengine/godot/pull/123209)).
+- Fix AudioStreamWAV integer sign sanitizer errors ([GH-123233](https://github.com/godotengine/godot/pull/123233)).
+- Web: Don't wait for audio thread to finish if it never started ([GH-123562](https://github.com/godotengine/godot/pull/123562)).
+- Expose `Control.play_theme_sound()` so that custom controls can play theme audio items ([GH-123867](https://github.com/godotengine/godot/pull/123867)).
+- web: Various fixes to the Sample audio driver ([GH-123996](https://github.com/godotengine/godot/pull/123996)).
+- Fixed fade-in when using filler clip with AudioStreamInteractive ([GH-124163](https://github.com/godotengine/godot/pull/124163)).
+- iOS: fix `on_focus_in()` starting the CoreAudio driver when dummy driver is active ([GH-124173](https://github.com/godotengine/godot/pull/124173)).
+- Fix AudioStreamRandomizer not working in Control theme audio ([GH-124246](https://github.com/godotengine/godot/pull/124246)).
+- web: Don't force dummy audio driver in Project Manager ([GH-124322](https://github.com/godotengine/godot/pull/124322)).
+- AudioServer: Track `VideoStreamPlayer` mix callback state to prevent sleeping ([GH-124772](https://github.com/godotengine/godot/pull/124772)).
+- Fix use-after-free in AudioStreamGeneratorPlayback when a playing generator is freed ([GH-124816](https://github.com/godotengine/godot/pull/124816)).
+- Web: Share sample AudioBuffer instead of copying it on every play ([GH-124857](https://github.com/godotengine/godot/pull/124857)).
+- Reduce the input (microphone) latency on pulse audio to same as output latency ([GH-125333](https://github.com/godotengine/godot/pull/125333)).
+- Update AudioStreamPlayer3D mix count after updating panning ([GH-125347](https://github.com/godotengine/godot/pull/125347)).
+- Only set audio input device active when start succeeds ([GH-125527](https://github.com/godotengine/godot/pull/125527)).
+- Fix volume ramping in AudioStreamPlaybackPolyphonic ([GH-125765](https://github.com/godotengine/godot/pull/125765)).
+
+#### Buildsystem
+
+- Allow disabling 2D when compiling export templates ([GH-47054](https://github.com/godotengine/godot/pull/47054)).
+- SCons: Enable `werror` for non-MSVC linkers ([GH-109312](https://github.com/godotengine/godot/pull/109312)).
+- Fix ar version detection for wider set of Binutils authors ([GH-114361](https://github.com/godotengine/godot/pull/114361)).
+- Core: Migrate regex code to core, remove module ([GH-115474](https://github.com/godotengine/godot/pull/115474)).
+- Pass "-s" flag directly to the linker when building with Emscripten without debug symbols ([GH-117031](https://github.com/godotengine/godot/pull/117031)).
+- Fix some classes being incorrectly marked as 100% documented in `doc_status.py` ([GH-117596](https://github.com/godotengine/godot/pull/117596)).
+- Fix/improve the pretty print for GDB ([GH-118257](https://github.com/godotengine/godot/pull/118257)).
+- Exclude user singletons from `@GlobalScope.xml` ([GH-118410](https://github.com/godotengine/godot/pull/118410)).
+- SCons: Migrate from `os.system` to `subprocess` ([GH-119469](https://github.com/godotengine/godot/pull/119469)).
+- Make templates be compilable when `disable_physics_3d` is enabled ([GH-120127](https://github.com/godotengine/godot/pull/120127)).
+- Vulkan: Fix build with `use_volk=no` ([GH-120362](https://github.com/godotengine/godot/pull/120362)).
+- Add missing components to the pkg-config for system HarfBuzz ([GH-120568](https://github.com/godotengine/godot/pull/120568)).
+- CI: Bump SVGO (3.3.2 → 4.0.1) ([GH-120834](https://github.com/godotengine/godot/pull/120834)).
+- CI: Bump codespell (2.4.1 → 2.4.2) ([GH-120836](https://github.com/godotengine/godot/pull/120836)).
+- CI: Bump various CI hooks ([GH-120838](https://github.com/godotengine/godot/pull/120838)).
+- CI: Fix Wayland breakage in `clangd-tidy` ([GH-120907](https://github.com/godotengine/godot/pull/120907)).
+- Fix build fail when missing `wayland-scanner` ([GH-120936](https://github.com/godotengine/godot/pull/120936)).
+- Use SCons way to detect wayland-scanner ([GH-120955](https://github.com/godotengine/godot/pull/120955)).
+- Bump macOS min. version to 11.0 (Intel) / 13.0 (ARM) and iOS min. version to 15.0 ([GH-121030](https://github.com/godotengine/godot/pull/121030)).
+- CI: Fix Android Instrumented tests timeout issue ([GH-121059](https://github.com/godotengine/godot/pull/121059)).
+- Fix CSG module breaking on disable_physics_3d=yes builds ([GH-121168](https://github.com/godotengine/godot/pull/121168)).
+- SCons: Support for latest Apple build containers ([GH-121255](https://github.com/godotengine/godot/pull/121255)).
+- Fix build error C2327 on `SelfList<CellData>` due to recurring VS bug ([GH-121326](https://github.com/godotengine/godot/pull/121326)).
+- Style: Add clang-tidy rule `readability-identifier-naming` ([GH-121327](https://github.com/godotengine/godot/pull/121327)).
+- Style: Re-activate `modernize-use-default-member-init` ([GH-121339](https://github.com/godotengine/godot/pull/121339)).
+- Convert TileMap(Layer) to a module ([GH-121548](https://github.com/godotengine/godot/pull/121548)).
+- Use `GODOT_SCRIPT_ENCRYPTION_KEY` as a fallback for compiling with PCK encryption key ([GH-121606](https://github.com/godotengine/godot/pull/121606)).
+- Fix TileMap module creating a river on Navigation2D disabled ([GH-121636](https://github.com/godotengine/godot/pull/121636)).
+- SCons: Pass `-mcmodel=medium` on Linux GCC sanitizers ([GH-121647](https://github.com/godotengine/godot/pull/121647)).
+- Windows: Remove custom UIAutomationCore import library ([GH-121668](https://github.com/godotengine/godot/pull/121668)).
+- SCons: Only apply `-mcmodel=medium` to `x86_64` ([GH-121719](https://github.com/godotengine/godot/pull/121719)).
+- CI: Update all GitHub Actions to latest versions ([GH-121767](https://github.com/godotengine/godot/pull/121767)).
+- Install Mold with an explicit flag instead of "proj-test" ([GH-121781](https://github.com/godotengine/godot/pull/121781)).
+- Fix prek checks sometimes checking zero files or failing with too many ([GH-121819](https://github.com/godotengine/godot/pull/121819)).
+- CI: Silence warning about Metal not being supported in macOS x86_64 builds ([GH-121905](https://github.com/godotengine/godot/pull/121905)).
+- CI: Install Perfetto for Android builds ([GH-121906](https://github.com/godotengine/godot/pull/121906)).
+- Ping `master` cache after saving cache ([GH-121973](https://github.com/godotengine/godot/pull/121973)).
+- CI: Expand `copyright-headers` hook to visionOS ([GH-121986](https://github.com/godotengine/godot/pull/121986)).
+- Style: Integrate `pyupgrade` into Ruff linter ([GH-122128](https://github.com/godotengine/godot/pull/122128)).
+- CI: Do not fail Android build if Perfetto download failed ([GH-122157](https://github.com/godotengine/godot/pull/122157)).
+- Remove unused include in X11 Display Server ([GH-122164](https://github.com/godotengine/godot/pull/122164)).
+- Fix building Android Editor with separate arches ([GH-122186](https://github.com/godotengine/godot/pull/122186)).
+- ScriptLanguageExtension: Fix compilation error with `deprecated=no` ([GH-122330](https://github.com/godotengine/godot/pull/122330)).
+- Style: Change `RequiredParam` prefixes from `rp_` to `p_` ([GH-122343](https://github.com/godotengine/godot/pull/122343)).
+- CI: Do not fail Android build if Swappy download failed ([GH-122390](https://github.com/godotengine/godot/pull/122390)).
+- SCons: Bump min compiler requirements to GCC 11 and Clang 9 ([GH-122405](https://github.com/godotengine/godot/pull/122405)).
+- Update Emscripten to 6.0.1 ([GH-122412](https://github.com/godotengine/godot/pull/122412)).
+- [macOS/CI] Disable `fatal_warnings` linker flag for x86-64 macOS build ([GH-122523](https://github.com/godotengine/godot/pull/122523)).
+- Revert "SCons: Enable `wasm64` support on web builds" ([GH-122538](https://github.com/godotengine/godot/pull/122538)).
+- SCons: Fix build with `disable_physics_3d` and disabled navigation ([GH-122594](https://github.com/godotengine/godot/pull/122594)).
+- CI: Bump minimum Python version (3.9 → 3.10) ([GH-122597](https://github.com/godotengine/godot/pull/122597)).
+- CI: Pass GitHub Action prek diffs via `--from-ref` ([GH-122613](https://github.com/godotengine/godot/pull/122613)).
+- CI: Bump SCons version [4.10.1 → 4.11.0] ([GH-122776](https://github.com/godotengine/godot/pull/122776)).
+- CI: Bump Ubuntu versions to next LTS ([GH-122783](https://github.com/godotengine/godot/pull/122783)).
+- Add missing `<memory>` includes in SVG module ([GH-122806](https://github.com/godotengine/godot/pull/122806)).
+- Disable GCC's `-fsanitize=bounds-strict` for HarfBuzz ([GH-122839](https://github.com/godotengine/godot/pull/122839)).
+- Add support for Tracy client address override ([GH-122922](https://github.com/godotengine/godot/pull/122922)).
+- Fix deprecated build after dock changes ([GH-122950](https://github.com/godotengine/godot/pull/122950)).
+- make_rst.py: Escape `[` if it precedes a closing tag ([GH-122987](https://github.com/godotengine/godot/pull/122987)).
+- Enable Curve2D in `disable_2d` builds ([GH-123068](https://github.com/godotengine/godot/pull/123068)).
+- macOS: Add architecture specific `.plist`s to editor template ([GH-123112](https://github.com/godotengine/godot/pull/123112)).
+- CI: Bump SCons version [4.11.0 → 4.11.1] ([GH-123278](https://github.com/godotengine/godot/pull/123278)).
+- web: Update lint deps, fix docs, apply HTML style ([GH-123306](https://github.com/godotengine/godot/pull/123306)).
+- CI: Add prek hook for `clangd-tidy` ([GH-123349](https://github.com/godotengine/godot/pull/123349)).
+- Debugger: Fix building with `disable_3d=true` ([GH-123823](https://github.com/godotengine/godot/pull/123823)).
+- Remove `ContainerTypeValidate` include from resource format text ([GH-123962](https://github.com/godotengine/godot/pull/123962)).
+- De-duplicate LTC lookup tables across compile units by using `inline` instead of `static` (~256kb down) ([GH-123969](https://github.com/godotengine/godot/pull/123969)).
+- mbedtls: Fix MSVC failing light builds (patch) ([GH-124014](https://github.com/godotengine/godot/pull/124014)).
+- Store and check auto-downloaded AccessKit version ([GH-124019](https://github.com/godotengine/godot/pull/124019)).
+- Editor: Use single ZSTD blob for editor translations ([GH-124108](https://github.com/godotengine/godot/pull/124108)).
+- SCons: Fix `format_buffer` implementation ([GH-124202](https://github.com/godotengine/godot/pull/124202)).
+- Harden Linux executables with `PIE` and `RELRO` ([GH-124233](https://github.com/godotengine/godot/pull/124233)).
+- Print an error if trying to run Vulkan SDK macOS install script on other platforms ([GH-124289](https://github.com/godotengine/godot/pull/124289)).
+- CI: Expand CODEOWNERS validation ([GH-124295](https://github.com/godotengine/godot/pull/124295)).
+- Tests: Ensure color output on Windows CI ([GH-124297](https://github.com/godotengine/godot/pull/124297)).
+- Web: Require Emscripten 6.0.12+ for dlink+threads ([GH-124321](https://github.com/godotengine/godot/pull/124321)).
+- macOS: Fix `separate_debug_symbols` when cross-building ([GH-124404](https://github.com/godotengine/godot/pull/124404)).
+- macOS: Fix universal export from separate arch templates ([GH-124408](https://github.com/godotengine/godot/pull/124408)).
+- SCons: Ensure shader includes are properly regenerated if builders change ([GH-124474](https://github.com/godotengine/godot/pull/124474)).
+- SCons: Warn if MinGW-GCC `gcc-ar` needs fallback ([GH-124505](https://github.com/godotengine/godot/pull/124505)).
+- Fix relative symbols on some targets with LTO ([GH-124705](https://github.com/godotengine/godot/pull/124705)).
+- CI: Silence leak report originating in lavapipe ([GH-124720](https://github.com/godotengine/godot/pull/124720)).
+- Fix compilation failure with deprecated=no builds ([GH-124729](https://github.com/godotengine/godot/pull/124729)).
+- CI: Update `make_rst.py` to only write if modified ([GH-124752](https://github.com/godotengine/godot/pull/124752)).
+- CI: Fix `make_rst.py` typo ([GH-124791](https://github.com/godotengine/godot/pull/124791)).
+- SCons: Fix `compress_buffer_zstd()` on Alpine Linux ([GH-125133](https://github.com/godotengine/godot/pull/125133)).
+- CI: Bump prek mypy hook (2.4.0 → 2.4.1) ([GH-125179](https://github.com/godotengine/godot/pull/125179)).
+- Enable build IDs for Linux and Windows builds with debug symbols ([GH-125188](https://github.com/godotengine/godot/pull/125188)).
+- Sync `--help` output with manpage and shell completion scripts ([GH-125201](https://github.com/godotengine/godot/pull/125201)).
+- Fix building with UBSan on Clang 20+ ([GH-125267](https://github.com/godotengine/godot/pull/125267)).
+- Fix building with 2D and 3D disabled ([GH-125279](https://github.com/godotengine/godot/pull/125279)).
+- Upgrade `eslint/js` version to match `eslint` version ([GH-125427](https://github.com/godotengine/godot/pull/125427)).
+- SCons: Fix `clang-cl` compilation ([GH-125439](https://github.com/godotengine/godot/pull/125439)).
+- CI: Bump clang-format and clang-tidy hooks ([GH-125452](https://github.com/godotengine/godot/pull/125452)).
+- Pin pre-commit's node version to LTS ([GH-125483](https://github.com/godotengine/godot/pull/125483)).
+- Style: Integrate simple fixes from clangd ([GH-125583](https://github.com/godotengine/godot/pull/125583)).
+- CI: Only install `zstandard` on Python < 3.14 ([GH-125973](https://github.com/godotengine/godot/pull/125973)).
+
+#### C#
+
+- Fix issue with incomplete property overrides in C# sourcegen ([GH-98396](https://github.com/godotengine/godot/pull/98396)).
+- Optimize C++ to .NET calls with delegate* and hash map lookup ([GH-116300](https://github.com/godotengine/godot/pull/116300)).
+- Add unary plus operations to C# ([GH-117691](https://github.com/godotengine/godot/pull/117691)).
+- Add `IgnoreMember` attribute to exclude members from Godot ([GH-119746](https://github.com/godotengine/godot/pull/119746)).
+- Allow forcing the enum suffix to avoid hiding members ([GH-120395](https://github.com/godotengine/godot/pull/120395)).
+- Cache Array/Vector/String memory alignment information at startup ([GH-121334](https://github.com/godotengine/godot/pull/121334)).
+- Fix clang specific build errors in C# module, related to `_WARN_UNUSED_` ([GH-121565](https://github.com/godotengine/godot/pull/121565)).
+- Remove `p_soft_reload` from `ScriptLanguage` reload callbacks ([GH-121567](https://github.com/godotengine/godot/pull/121567)).
+- Exclude `.a` files from Android exports ([GH-122774](https://github.com/godotengine/godot/pull/122774)).
+- Fix C# Ease documentation ([GH-122866](https://github.com/godotengine/godot/pull/122866)).
+- Fix C# Asinh documentation ([GH-122972](https://github.com/godotengine/godot/pull/122972)).
+- Align C# Mathf.SmoothStep empty-range behavior with Core ([GH-123103](https://github.com/godotengine/godot/pull/123103)).
+- Fix C# PosMod documentation ([GH-123216](https://github.com/godotengine/godot/pull/123216)).
+- Use correct underlying type when marshaling enum `Error` ([GH-123448](https://github.com/godotengine/godot/pull/123448)).
+- Fix serialization of accessor method names in the mono ClassDB JSON dump ([GH-123718](https://github.com/godotengine/godot/pull/123718)).
+- Upgrade packages and minimum TFM required to `net10.0` ([GH-123738](https://github.com/godotengine/godot/pull/123738)).
+- Use StringBuilder to concatenate MSBuild output strings ([GH-123739](https://github.com/godotengine/godot/pull/123739)).
+- Register C# translation plugin as standard to avoid overriding user plugins ([GH-123781](https://github.com/godotengine/godot/pull/123781)).
+- Bump `global.json` sdk version ([GH-123869](https://github.com/godotengine/godot/pull/123869)).
+- Update minimum SDK version in alert to 10 ([GH-123934](https://github.com/godotengine/godot/pull/123934)).
+- Rewrite trampoline lambdas as static functions ([GH-123939](https://github.com/godotengine/godot/pull/123939)).
+- Fix accessing GodotInternal trampoline getter on generic types ([GH-123976](https://github.com/godotengine/godot/pull/123976)).
+- Fix build_assemblies.py incremental build issue ([GH-124234](https://github.com/godotengine/godot/pull/124234)).
+- Always add `class_name` to properties ([GH-124305](https://github.com/godotengine/godot/pull/124305)).
+- C# - Enable Optimize for GodotSharp Debug builds ([GH-124391](https://github.com/godotengine/godot/pull/124391)).
+- Fix copying symbols when exporting C# projects for iOS ([GH-124402](https://github.com/godotengine/godot/pull/124402)).
+- Crypto: Fix resource loader retcode, add tests ([GH-124428](https://github.com/godotengine/godot/pull/124428)).
+- Update exports when the script path changes ([GH-124448](https://github.com/godotengine/godot/pull/124448)).
+- Mono: Update tests System.Security.Cryptography.Pkcs to version 9.0.21 ([GH-124652](https://github.com/godotengine/godot/pull/124652)).
+- Keep instance alive until native call returns ([GH-124714](https://github.com/godotengine/godot/pull/124714)).
+- Add error handling for when dotnet not found ([GH-124858](https://github.com/godotengine/godot/pull/124858)).
+- Upgrade MSBuild locator to 1.6.10 ([GH-125537](https://github.com/godotengine/godot/pull/125537)).
+- Filter stack frames by StackTraceHidden instead of skipping a fixed count ([GH-125839](https://github.com/godotengine/godot/pull/125839)).
+- Avoid calling trampoline methods on legacy classes ([GH-125855](https://github.com/godotengine/godot/pull/125855)).
+- Check `_set` return in fallback path ([GH-126021](https://github.com/godotengine/godot/pull/126021)).
+
+#### Codestyle
+
+- Use float literals and `real_t` consistently around square values ([GH-109800](https://github.com/godotengine/godot/pull/109800)).
+- Refactor Create New options ([GH-111485](https://github.com/godotengine/godot/pull/111485)).
+- Remove description comments from Object enums ([GH-111715](https://github.com/godotengine/godot/pull/111715)).
+- Move `WeakRef` to `CoreBind`, since it shouldn't be (and isn't) used internally ([GH-112470](https://github.com/godotengine/godot/pull/112470)).
+- Remove constructors from MP3 and Ogg Vorbis streams ([GH-118869](https://github.com/godotengine/godot/pull/118869)).
+- Remove excessive `get_pressed_button()` calls in TileMap editor ([GH-120062](https://github.com/godotengine/godot/pull/120062)).
+- Apply `[[gnu::warn_unused]]` to core collections ([GH-120982](https://github.com/godotengine/godot/pull/120982)).
+- Core: Apply `_WARN_UNUSED_` to `String` ([GH-121160](https://github.com/godotengine/godot/pull/121160)).
+- Enforce left qualifier alignment through `clang-format` ([GH-121262](https://github.com/godotengine/godot/pull/121262)).
+- Simplify creating mesh in 2D editor ([GH-121274](https://github.com/godotengine/godot/pull/121274)).
+- Clean up compatibility method internal names ([GH-121317](https://github.com/godotengine/godot/pull/121317)).
+- Style: Trim simple null `memdelete` conditionals ([GH-121417](https://github.com/godotengine/godot/pull/121417)).
+- Apply `_WARN_UNUSED_` to remaining `Variant` types ([GH-121425](https://github.com/godotengine/godot/pull/121425)).
+- Simplify some CMD/CTRL strings ([GH-121447](https://github.com/godotengine/godot/pull/121447)).
+- Don't include `physics_server_2d.h` in `world_2d.h` and same for 3D ([GH-121448](https://github.com/godotengine/godot/pull/121448)).
+- Replace 0x7 mouse button check with explicit value ([GH-121472](https://github.com/godotengine/godot/pull/121472)).
+- Assorted typo fixes ([GH-121473](https://github.com/godotengine/godot/pull/121473)).
+- Rename `p_base` to `r_base` in `Variant::construct` ([GH-121597](https://github.com/godotengine/godot/pull/121597)).
+- Add and apply `RETURN_IF_ERROR` to return an `Error` when it's not `OK` ([GH-121617](https://github.com/godotengine/godot/pull/121617)).
+- Remove unused `_ref(CowData*)` from `CowData` ([GH-121632](https://github.com/godotengine/godot/pull/121632)).
+- Core: Replace `GetSimpleTypeT` with `std::decay_t` ([GH-121638](https://github.com/godotengine/godot/pull/121638)).
+- Fix more MSVC warnings for potential mod by 0 (C4724) ([GH-121746](https://github.com/godotengine/godot/pull/121746)).
+- Small cleanup in VisualShader module ([GH-122120](https://github.com/godotengine/godot/pull/122120)).
+- EditorScript: code fixes ([GH-122124](https://github.com/godotengine/godot/pull/122124)).
+- Resource format text: Replace all instances of `_printerr` with `ERR_PRINT` directly ([GH-122784](https://github.com/godotengine/godot/pull/122784)).
+- Rename `GDType::Property` to `Member`, and `SETGET` to `PROPERTY` ([GH-122851](https://github.com/godotengine/godot/pull/122851)).
+- Further improve resource load errors by using more specific macros ([GH-122863](https://github.com/godotengine/godot/pull/122863)).
+- Replace `p_*` param names with `r_*` names in `script_language.h` ([GH-123047](https://github.com/godotengine/godot/pull/123047)).
+- Mark assumptions of trivial relocatability with comments to avoid regressions ([GH-123276](https://github.com/godotengine/godot/pull/123276)).
+- Use enum values for dock tab style settings ([GH-123334](https://github.com/godotengine/godot/pull/123334)).
+- Rename `ContainerType::builtin_type` and `ContainerTypeValidate::type` to `variant_type` ([GH-123426](https://github.com/godotengine/godot/pull/123426)).
+- Clean up symbol renaming-related code ([GH-123966](https://github.com/godotengine/godot/pull/123966)).
+- Style: Strip `zlib.h` include from `compression.h` ([GH-124181](https://github.com/godotengine/godot/pull/124181)).
+- Remove non-const overload of `ScriptDebugger::get_break_language` ([GH-125476](https://github.com/godotengine/godot/pull/125476)).
+
+#### Core
+
+- Deprecate usage of nested Arrays as key-value pairs in `String.format()` ([GH-86929](https://github.com/godotengine/godot/pull/86929)).
+- Convert simple `math_funcs.h` functions to `constexpr` ([GH-92002](https://github.com/godotengine/godot/pull/92002)).
+- Write Object variants with `\n` between properties ([GH-92102](https://github.com/godotengine/godot/pull/92102)).
+- Expose fuzzy search api to scripting ([GH-107126](https://github.com/godotengine/godot/pull/107126)).
+- Prevent degenerate case in `DynamicBVH` ([GH-109514](https://github.com/godotengine/godot/pull/109514)).
+- Remove debug macro from `ResourceLoaderBinary` that still evaluated arguments ([GH-110402](https://github.com/godotengine/godot/pull/110402)).
+- CanvasItem: Use cached viewport instead of searching the tree ([GH-111086](https://github.com/godotengine/godot/pull/111086)).
+- Optimize `Node::is_ancestor_of` for nodes in tree ([GH-111165](https://github.com/godotengine/godot/pull/111165)).
+- Make conversion from int types to `HashMap` / `AHashMap` / `HashSet` explicit ([GH-112562](https://github.com/godotengine/godot/pull/112562)).
+- Make `NodePath` copy-on-write, to avoid it changing accidentally (through copies) ([GH-113204](https://github.com/godotengine/godot/pull/113204)).
+- Make `GetTypeInfo<>::VARIANT_TYPE` and `GetTypeInfo<>::METADATA` `constexpr` ([GH-113233](https://github.com/godotengine/godot/pull/113233)).
+- Fix `resource_local_to_scene` may fail during instantiating scene ([GH-115557](https://github.com/godotengine/godot/pull/115557)).
+- Migrate enum and int constants to `GDType` for `Variant` ([GH-117451](https://github.com/godotengine/godot/pull/117451)).
+- Move method maps from `ClassDB` to `GDType` ([GH-117599](https://github.com/godotengine/godot/pull/117599)).
+- Remove `DEBUG_ENABLED` condition from null check in `Callable::callp` ([GH-118229](https://github.com/godotengine/godot/pull/118229)).
+- Remove method binds from `VelocityTracker3D` ([GH-118504](https://github.com/godotengine/godot/pull/118504)).
+- Exchange use of `ClassDB::is_parent_class()` with `Object::is_class()` where possible ([GH-118575](https://github.com/godotengine/godot/pull/118575)).
+- Defer resolving node path properties until inherited scene is fully instantiated ([GH-118822](https://github.com/godotengine/godot/pull/118822)).
+- Change `StringName` -> `String` conversion from `operator String()` to `string()` ([GH-118856](https://github.com/godotengine/godot/pull/118856)).
+- macOS crash handler: Move symbolize with atos to its own function ([GH-119305](https://github.com/godotengine/godot/pull/119305)).
+- Change type validation error messages to be more readable ([GH-119834](https://github.com/godotengine/godot/pull/119834)).
+- Forbid negative weights in `RandomPCG::rand_weighted` ([GH-120004](https://github.com/godotengine/godot/pull/120004)).
+- Add Toki Pona to language script list ([GH-120021](https://github.com/godotengine/godot/pull/120021)).
+- Fix Variant double initialization ([GH-120128](https://github.com/godotengine/godot/pull/120128)).
+- Add support for named `[url]` tags in `print_rich()` ANSI conversion ([GH-120154](https://github.com/godotengine/godot/pull/120154)).
+- Fix wrong values when duplicating scene instances with reordered children ([GH-120354](https://github.com/godotengine/godot/pull/120354)).
+- Do not inline `new` operators ([GH-120394](https://github.com/godotengine/godot/pull/120394)).
+- Add lifetime constraint to `StringName` -> `String` conversion, avoiding footguns ([GH-120732](https://github.com/godotengine/godot/pull/120732)).
+- Fix compiling `core/profiling` files with Perfetto profiler ([GH-120733](https://github.com/godotengine/godot/pull/120733)).
+- Make `ptr()` and `span()` lifetime-bound across `CowData` types, and fix lifetime violations with callers ([GH-120746](https://github.com/godotengine/godot/pull/120746)).
+- Add `_LIFETIME_BOUND_` annotations for elements of core containers ([GH-120787](https://github.com/godotengine/godot/pull/120787)).
+- Add `Span` constructor to `Vector` ([GH-120810](https://github.com/godotengine/godot/pull/120810)).
+- Avoid temporary `CowData` `nullptr` state during pointer assignment ([GH-120825](https://github.com/godotengine/godot/pull/120825)).
+- Purge remaining unions in math structs ([GH-120845](https://github.com/godotengine/godot/pull/120845)).
+- Fix ZIPPacker returning OK when zipio_write() fails to write ([GH-120849](https://github.com/godotengine/godot/pull/120849)).
+- Speed up removing many child nodes ([GH-120942](https://github.com/godotengine/godot/pull/120942)).
+- Rename `Script::is_valid` to `is_script_valid` ([GH-120978](https://github.com/godotengine/godot/pull/120978)).
+- DisplayServer: Bind default value for new parameter in display cutouts/safe area methods ([GH-121009](https://github.com/godotengine/godot/pull/121009)).
+- Expose `ResourceLoader::get_resource_type` to scripting ([GH-121076](https://github.com/godotengine/godot/pull/121076)).
+- Android: Play store crash investigations ([GH-121146](https://github.com/godotengine/godot/pull/121146)).
+- Fix MSVC compilation with Tracy ([GH-121182](https://github.com/godotengine/godot/pull/121182)).
+- Fix doctool when passing `--quiet` ([GH-121233](https://github.com/godotengine/godot/pull/121233)).
+- Fix `Color::hash()` hashing the red component twice ([GH-121237](https://github.com/godotengine/godot/pull/121237)).
+- Fix the script of value type of `Dictionary` not being set ([GH-121277](https://github.com/godotengine/godot/pull/121277)).
+- FuzzySearch: Add range checks for setters ([GH-121313](https://github.com/godotengine/godot/pull/121313)).
+- Update `DirAccess::create_temp` to not fail on empty `prefix` parameter ([GH-121315](https://github.com/godotengine/godot/pull/121315)).
+- Optimize `HashMap` lookup ([GH-121342](https://github.com/godotengine/godot/pull/121342)).
+- Add null checks to `memdelete` functions ([GH-121416](https://github.com/godotengine/godot/pull/121416)).
+- Rename `method` parameter to `callable` in many Array methods ([GH-121426](https://github.com/godotengine/godot/pull/121426)).
+- Speed up PNG MovieWriter by saving with `PNG_IMAGE_FLAG_FAST` ([GH-121437](https://github.com/godotengine/godot/pull/121437)).
+- AHashMap: Skip look-up if map was allocated but cleared ([GH-121439](https://github.com/godotengine/godot/pull/121439)).
+- Mark OS.RenderingDriver Enum as Deprecated ([GH-121465](https://github.com/godotengine/godot/pull/121465)).
+- Add a few missing BVH lockguards ([GH-121504](https://github.com/godotengine/godot/pull/121504)).
+- Protect empty `CowData` inits ([GH-121525](https://github.com/godotengine/godot/pull/121525)).
+- Vector: & `LocalVector` ordered_insert uses binary search ([GH-121528](https://github.com/godotengine/godot/pull/121528)).
+- Optimize `Vector.append_array`, and accept `Span` ([GH-121533](https://github.com/godotengine/godot/pull/121533)).
+- Add links from core to the docs, to guide contributors better ([GH-121564](https://github.com/godotengine/godot/pull/121564)).
+- Add `Span` constructor/assignment to `LocalVector` ([GH-121602](https://github.com/godotengine/godot/pull/121602)).
+- Check unsigned index in `LocalVector::remove_unordered` ([GH-121628](https://github.com/godotengine/godot/pull/121628)).
+- `LocalVector::push_back` by const ref for complex types where no resize ([GH-121629](https://github.com/godotengine/godot/pull/121629)).
+- Fix `String.append_utf32_unchecked` undefined behavior with zero span size ([GH-121786](https://github.com/godotengine/godot/pull/121786)).
+- Reduce assignments in Variant Object constructor ([GH-121834](https://github.com/godotengine/godot/pull/121834)).
+- Remove `metadata_properties` to shrink `Object` size ([GH-121889](https://github.com/godotengine/godot/pull/121889)).
+- Fix regressions to the Android editor introduced by #121670 ([GH-121917](https://github.com/godotengine/godot/pull/121917)).
+- Fix crash when failing to open log file for writing ([GH-121926](https://github.com/godotengine/godot/pull/121926)).
+- Image: Fix leftover note in `Image::load_exr_from_buffer` ([GH-121928](https://github.com/godotengine/godot/pull/121928)).
+- Fix `append_utf16` default argument conflict ([GH-121955](https://github.com/godotengine/godot/pull/121955)).
+- Fix local to scene applying on editor time ([GH-121983](https://github.com/godotengine/godot/pull/121983)).
+- Fix hash function for `const char *` producing a pointer-based hash instead of a string-based hash ([GH-122089](https://github.com/godotengine/godot/pull/122089)).
+- Fix SFINAE on `has_hash_method` and `has_is_same_method` ([GH-122162](https://github.com/godotengine/godot/pull/122162)).
+- Fail when trying to use local debugger in release exports ([GH-122213](https://github.com/godotengine/godot/pull/122213)).
+- Remove extra loads when using `compare_exchange_weak` in `SafeNumeric` ([GH-122224](https://github.com/godotengine/godot/pull/122224)).
+- Fix `Object` variant of `String.format` calling every getter ([GH-122274](https://github.com/godotengine/godot/pull/122274)).
+- Delete `operator=(const m_class &p_rval)` on `Object` subclasses ([GH-122316](https://github.com/godotengine/godot/pull/122316)).
+- Fail when attempting to profile in release exports ([GH-122317](https://github.com/godotengine/godot/pull/122317)).
+- Fix alert dialog crash on Android ([GH-122333](https://github.com/godotengine/godot/pull/122333)).
+- BVH: - std::signbit optimization ([GH-122526](https://github.com/godotengine/godot/pull/122526)).
+- Fix ambiguous `PHYSICS_INTERPOLATION_WARNING` parameter ([GH-122540](https://github.com/godotengine/godot/pull/122540)).
+- visionOS: Do not show boot logo in immersive mode ([GH-122570](https://github.com/godotengine/godot/pull/122570)).
+- Remove extra reference to `this` in `Object::emit_signalp` ([GH-122575](https://github.com/godotengine/godot/pull/122575)).
+- Fix engine crash when node is missing a name field in a tscn file and has a type ([GH-122578](https://github.com/godotengine/godot/pull/122578)).
+- Move property maps from `ClassDB` to `GDType`. Accelerate `Object` property access 1.6x ([GH-122596](https://github.com/godotengine/godot/pull/122596)).
+- Improve warning message for ANGLE on macOS ([GH-122619](https://github.com/godotengine/godot/pull/122619)).
+- Move compatibility methods maps from `ClassDB` to `GDType` ([GH-122656](https://github.com/godotengine/godot/pull/122656)).
+- Allow compiling with min macOS version up to 14 ([GH-122685](https://github.com/godotengine/godot/pull/122685)).
+- Make `get_object_class_name_or_empty` return reference for use in typed containers ([GH-122690](https://github.com/godotengine/godot/pull/122690)).
+- Simplify `GDType` by storing all properties in a single unified map. Save ~12mb runtime RAM ([GH-122751](https://github.com/godotengine/godot/pull/122751)).
+- Add missing `_printerr()`s in error handlers ([GH-122773](https://github.com/godotengine/godot/pull/122773)).
+- Don't register creator for internal classes ([GH-122840](https://github.com/godotengine/godot/pull/122840)).
+- metal: ensure subpass N is dependent on N-1 ([GH-123063](https://github.com/godotengine/godot/pull/123063)).
+- Fix unsigned integer underflow with LocalVector size ([GH-123235](https://github.com/godotengine/godot/pull/123235)).
+- Add iterators and range-for support to `SelfList` ([GH-123241](https://github.com/godotengine/godot/pull/123241)).
+- Make `SafeNumeric` and `SafeFlag` initialize as `constexpr` ([GH-123291](https://github.com/godotengine/godot/pull/123291)).
+- Fix uri decoding with lower case digits ([GH-123431](https://github.com/godotengine/godot/pull/123431)).
+- Optimize `Dictionary::assign` by avoiding a copy (~2x faster) ([GH-123490](https://github.com/godotengine/godot/pull/123490)).
+- Add `inverse()` to `Vector2` ([GH-123501](https://github.com/godotengine/godot/pull/123501)).
+- Expose `ClassDB::is_class_exposed` ([GH-123519](https://github.com/godotengine/godot/pull/123519)).
+- Optimize `Array` and `Dictionary` with smarter type checks (e.g. `append_array` is ~20% faster) ([GH-123531](https://github.com/godotengine/godot/pull/123531)).
+- Fix ClassDB default property value race condition ([GH-123546](https://github.com/godotengine/godot/pull/123546)).
+- Fix `LocalVector<T>::clear` when `T` has no default constructor ([GH-123581](https://github.com/godotengine/godot/pull/123581)).
+- Introduce `Variant.to<Type>()` as a replacement to implicit conversions from `Variant` ([GH-123600](https://github.com/godotengine/godot/pull/123600)).
+- Add `p_original` to `get_path_to calls` ([GH-123617](https://github.com/godotengine/godot/pull/123617)).
+- Fix use-after-free in `bind_method` error path ([GH-123752](https://github.com/godotengine/godot/pull/123752)).
+- Optimize Dictionary `get` and `get_or_add` ([GH-123788](https://github.com/godotengine/godot/pull/123788)).
+- Remove unintended intermediate conversion to `Variant` in `VariantInternalAccessor<Ref<T>>::get` ([GH-123809](https://github.com/godotengine/godot/pull/123809)).
+- Fix memory leak when falling back to a different display or accessibility server ([GH-123813](https://github.com/godotengine/godot/pull/123813)).
+- Move `StringName::Table` data into zero-fill sections to save ~512kb ([GH-123960](https://github.com/godotengine/godot/pull/123960)).
+- De-template constant registration, to save on binary size (~1.7mb off) ([GH-123968](https://github.com/godotengine/godot/pull/123968)).
+- Out-line the `configured` check of `~StringName()`, to save binary size. 4mb off macOS, ~750kb off web ([GH-123984](https://github.com/godotengine/godot/pull/123984)).
+- Fix inconsistent hashing of CallableCustomMethodPointers ([GH-123998](https://github.com/godotengine/godot/pull/123998)).
+- Move `MethodInfo` and `PropertyInfo` destructors to their `.cpp` file (1.3mb web) ([GH-124025](https://github.com/godotengine/godot/pull/124025)).
+- Destruct `~MethodDefinition` out of line, to save on binary space in debug binaries (~1.8mb macOS, ~600kb web) ([GH-124027](https://github.com/godotengine/godot/pull/124027)).
+- Use `std::forward()` on `Ref<T>::instantiate()` arguments ([GH-124033](https://github.com/godotengine/godot/pull/124033)).
+- Out-line GDVIRTUAL code to save on binary space (~350kb down) ([GH-124039](https://github.com/godotengine/godot/pull/124039)).
+- Out-line `Object::_get_property_list_inner` to save on binary size (~400kb down) ([GH-124043](https://github.com/godotengine/godot/pull/124043)).
+- Don't inline `MethodBind` to save on binary space on LTO (~450kb web) ([GH-124044](https://github.com/godotengine/godot/pull/124044)).
+- Add missing AABB constructor with 6 `real_t` values ([GH-124240](https://github.com/godotengine/godot/pull/124240)).
+- Properly encode `EncodedObjectAsID` objects ([GH-124262](https://github.com/godotengine/godot/pull/124262)).
+- Add `String::EMPTY` and `StringName::EMPTY` to save on binary size ([GH-124410](https://github.com/godotengine/godot/pull/124410)).
+- Fix half-float sRGB conversion in `Image` ([GH-124545](https://github.com/godotengine/godot/pull/124545)).
+- Speed up scene duplication by replacing `get_path_to` with `get_name` ([GH-124672](https://github.com/godotengine/godot/pull/124672)).
+- Fix heap overflow with invalid string length in binary resources ([GH-124699](https://github.com/godotengine/godot/pull/124699)).
+- Fix out-of-bounds reads with corrupt OptimizedTranslation data ([GH-124701](https://github.com/godotengine/godot/pull/124701)).
+- Don't notify about property list in ImageTexture ([GH-124710](https://github.com/godotengine/godot/pull/124710)).
+- Fix RID validator collision with freed sentinel ([GH-124819](https://github.com/godotengine/godot/pull/124819)).
+- core: Nest Instruments signpost zones under a single interval name ([GH-124831](https://github.com/godotengine/godot/pull/124831)).
+- Allow UndoRedo without object ([GH-124836](https://github.com/godotengine/godot/pull/124836)).
+- Fix deadlock in `ClassDB::class_get_default_property_value` ([GH-124892](https://github.com/godotengine/godot/pull/124892)).
+- Fix use-after-free in typed `Array::append_array` with converting sources ([GH-124900](https://github.com/godotengine/godot/pull/124900)).
+- Ensure that T is a complete type before using `Ref<T>::operator Variant()` ([GH-124968](https://github.com/godotengine/godot/pull/124968)).
+- macOS: Release leaked CGEventSource, window list and display mode refs ([GH-125007](https://github.com/godotengine/godot/pull/125007)).
+- Fix broken double-checked locks in `Object` ([GH-125012](https://github.com/godotengine/godot/pull/125012)).
+- Don't advertise support for some unsupported DAP features ([GH-125024](https://github.com/godotengine/godot/pull/125024)).
+- macOS: Fix mouseMoved events for multiple displays; reduce IPC calls ([GH-125091](https://github.com/godotengine/godot/pull/125091)).
+- Fix `*HashMap::replace_key` comparison ([GH-125108](https://github.com/godotengine/godot/pull/125108)).
+- Add `-q` option to CLI `--help` ([GH-125192](https://github.com/godotengine/godot/pull/125192)).
+- Fix double inputs when shortcut propagation is enabled ([GH-125205](https://github.com/godotengine/godot/pull/125205)).
+- Avoid UB by making `p_len` a requirement when using `Image(const uint8_t *p_mem_png_jpg, int p_len)` ([GH-125264](https://github.com/godotengine/godot/pull/125264)).
+- Amend `ProjectSettings::global_class_list` instead of replacing it when a new `.pck` is mounted ([GH-125306](https://github.com/godotengine/godot/pull/125306)).
+- Return null on failed static call in `ClassDB::class_call_static` with more descriptive errors ([GH-125353](https://github.com/godotengine/godot/pull/125353)).
+- Fix incorrect eof when reading using `FileAccessCompressed` ([GH-125388](https://github.com/godotengine/godot/pull/125388)).
+- SortArray: Fix `introselect` faulty output when max depth is reached ([GH-125449](https://github.com/godotengine/godot/pull/125449)).
+- macOS: Fix `r_error` not being set when failing to create main window ([GH-125617](https://github.com/godotengine/godot/pull/125617)).
+- Compare floating-point spans by value ([GH-125833](https://github.com/godotengine/godot/pull/125833)).
+- Initialize `PerfettoScriptTracer` variables ([GH-125951](https://github.com/godotengine/godot/pull/125951)).
+
+#### Documentation
+
+- Improve `Skin` documentation ([GH-108603](https://github.com/godotengine/godot/pull/108603)).
+- Docs: Proofreading for grammar and spelling ([GH-112123](https://github.com/godotengine/godot/pull/112123)).
+- Clarify input propagation with Y sorting ([GH-114375](https://github.com/godotengine/godot/pull/114375)).
+- Various `Input` class documentation fixes ([GH-114990](https://github.com/godotengine/godot/pull/114990)).
+- Fix typos in WebXRInterface documentation ([GH-115320](https://github.com/godotengine/godot/pull/115320)).
+- Clarify that `map_to_local` returns the position of the center of the cell in GridMap ([GH-116461](https://github.com/godotengine/godot/pull/116461)).
+- Fix misleading physics picking doc in `Viewport` ([GH-116777](https://github.com/godotengine/godot/pull/116777)).
+- Class reference: add description to `ScriptNameCasing` enum ([GH-117068](https://github.com/godotengine/godot/pull/117068)).
+- Clarify that `maximize_disabled` and `minimize_disabled` are supported on Linux X11 ([GH-117485](https://github.com/godotengine/godot/pull/117485)).
+- Improve documentation on scale-based oversampling in CanvasItem ([GH-120034](https://github.com/godotengine/godot/pull/120034)).
+- Fix Note tag typos in class docs ([GH-120179](https://github.com/godotengine/godot/pull/120179)).
+- Docs: Add note about signals emitted by native file dialog ([GH-120544](https://github.com/godotengine/godot/pull/120544)).
+- Fix and improve Light3D bake mode descriptions ([GH-120599](https://github.com/godotengine/godot/pull/120599)).
+- Improve documentation on `_input_event` 2d and 3d ([GH-120659](https://github.com/godotengine/godot/pull/120659)).
+- Move "gridmap" search keyword from TileMap to TileMapLayer ([GH-120676](https://github.com/godotengine/godot/pull/120676)).
+- Update doc for `OptionButton.fit_to_longest_item` ([GH-120741](https://github.com/godotengine/godot/pull/120741)).
+- Add note to TextEdit docs about using zero-based line and column numbers ([GH-120789](https://github.com/godotengine/godot/pull/120789)).
+- Improve documentation on `PackedByteArray()` Array constructor ([GH-120844](https://github.com/godotengine/godot/pull/120844)).
+- Docs: Add missing C# examples for Tween ([GH-120887](https://github.com/godotengine/godot/pull/120887)).
+- Add a simple example for `_get_line_syntax_highlighting` ([GH-120928](https://github.com/godotengine/godot/pull/120928)).
+- Docs: Remove `;` from GDScript example of `EditorContextMenuPlugin` class reference ([GH-120940](https://github.com/godotengine/godot/pull/120940)).
+- Fix sRGB conversion note in drawable texture format docs ([GH-121049](https://github.com/godotengine/godot/pull/121049)).
+- Fix forgotten bracket typo ([GH-121135](https://github.com/godotengine/godot/pull/121135)).
+- Docs: Fix `Tween` documentation using `>` instead of `&gt` ([GH-121139](https://github.com/godotengine/godot/pull/121139)).
+- Improve `JSON.stringify()` documentation ([GH-121150](https://github.com/godotengine/godot/pull/121150)).
+- Change LineEdit documentation to say 'W' not 'M' ([GH-121552](https://github.com/godotengine/godot/pull/121552)).
+- Document that `Packed*Array`s' `remove_at` method cannot take negative indices ([GH-121671](https://github.com/godotengine/godot/pull/121671)).
+- Standardize `×` across the class reference ([GH-121798](https://github.com/godotengine/godot/pull/121798)).
+- Document casting `INF`/`NAN` to `int` is undefined behavior ([GH-121812](https://github.com/godotengine/godot/pull/121812)).
+- Fix documentation of `Script.get_property_default_value` ([GH-121825](https://github.com/godotengine/godot/pull/121825)).
+- Document `image.blend_rect(image, ...)` gives unexpected results ([GH-121886](https://github.com/godotengine/godot/pull/121886)).
+- Fix description of toolbox icon location ([GH-121991](https://github.com/godotengine/godot/pull/121991)).
+- Tweak reference to GodotPhysics3D being the default physics engine ([GH-122072](https://github.com/godotengine/godot/pull/122072)).
+- Docs: fix missing word in `Resource` docs ([GH-122104](https://github.com/godotengine/godot/pull/122104)).
+- Expand enum/bitfield validation ([GH-122130](https://github.com/godotengine/godot/pull/122130)).
+- Fix incorrect note about `DisplayServer.screen_get_max_scale()` only working on macOS ([GH-122139](https://github.com/godotengine/godot/pull/122139)).
+- Update reference to Control offset properties in SubViewportContainer documentation ([GH-122307](https://github.com/godotengine/godot/pull/122307)).
+- TextEdit: Correct wrong `clear()` documentation text ([GH-122318](https://github.com/godotengine/godot/pull/122318)).
+- Fix `update_maximum_size` docs ([GH-122383](https://github.com/godotengine/godot/pull/122383)).
+- Update older link of Truck Town to the new version in the asset store ([GH-122550](https://github.com/godotengine/godot/pull/122550)).
+- Replace references to one-click deploy with remote deploy ([GH-122858](https://github.com/godotengine/godot/pull/122858)).
+- Apple: Some documentation fixes ([GH-122877](https://github.com/godotengine/godot/pull/122877)).
+- Clarify that multi_bounce_occlusion is supported in Forward+ only ([GH-122896](https://github.com/godotengine/godot/pull/122896)).
+- Docs: Use Unicode box drawing characters instead of plus and minus ([GH-122912](https://github.com/godotengine/godot/pull/122912)).
+- Update demo links to up-to-date Asset Store versions in the class reference ([GH-122939](https://github.com/godotengine/godot/pull/122939)).
+- Make direction_to() consistent for all vector classes ([GH-123023](https://github.com/godotengine/godot/pull/123023)).
+- Fix some typos and grammar in the class documentation ([GH-123053](https://github.com/godotengine/godot/pull/123053)).
+- Replace indentation spaces with tabs in codeblocks ([GH-123074](https://github.com/godotengine/godot/pull/123074)).
+- Add mention of the Asset Store in the README ([GH-123108](https://github.com/godotengine/godot/pull/123108)).
+- Clarify how the changed signal work for tile map layers ([GH-123195](https://github.com/godotengine/godot/pull/123195)).
+- Update links to PCRE2 website in the RegEx class reference ([GH-123198](https://github.com/godotengine/godot/pull/123198)).
+- Document that `AcceptDialog` buttons ignore `custom_minimum_size` ([GH-123477](https://github.com/godotengine/godot/pull/123477)).
+- Fix contributing docs links after site nav refactor ([GH-123516](https://github.com/godotengine/godot/pull/123516)).
+- Improve documentation on collision/visibility layer setter methods ([GH-123523](https://github.com/godotengine/godot/pull/123523)).
+- Fix `RenderingDevice.get_captured_timestamp_gpu_time` documented time unit ([GH-123591](https://github.com/godotengine/godot/pull/123591)).
+- TextEdit: Fix docs for `get_word_at_pos` ([GH-123796](https://github.com/godotengine/godot/pull/123796)).
+- Document captured mouse mode still being able to press centered buttons ([GH-123840](https://github.com/godotengine/godot/pull/123840)).
+- Improve `RichTextLabel` docs grammar ([GH-123849](https://github.com/godotengine/godot/pull/123849)).
+- Fix description of 2D panning strength project setting ([GH-123937](https://github.com/godotengine/godot/pull/123937)).
+- web: Sync generated JS classref with docs repository ([GH-124008](https://github.com/godotengine/godot/pull/124008)).
+- Clarify LightmapGI always generating some lightmap probes in class reference ([GH-124032](https://github.com/godotengine/godot/pull/124032)).
+- Fix Skeleton3D bone pose position coordinate space description ([GH-124221](https://github.com/godotengine/godot/pull/124221)).
+- Document coil whine when running with uncapped framerate ([GH-124249](https://github.com/godotengine/godot/pull/124249)).
+- Add missing information for the `LineEdit.icon_expand_mode` doc ([GH-124418](https://github.com/godotengine/godot/pull/124418)).
+- Update physics query objects docs to reflect intended usage ([GH-124483](https://github.com/godotengine/godot/pull/124483)).
+- Add doc note that `override.cfg` is only used at runtime ([GH-124626](https://github.com/godotengine/godot/pull/124626)).
+- Clarify Signal and `Object.connect()` error returns in the class reference ([GH-124678](https://github.com/godotengine/godot/pull/124678)).
+- Clarify initial version of UndoRedo ([GH-124814](https://github.com/godotengine/godot/pull/124814)).
+- Fix incorrect parent mouse_filter statement in Control._gui_input docs ([GH-124876](https://github.com/godotengine/godot/pull/124876)).
+- Correct "area" to "body" in `PhysicsServer3D.body_attach_object_instance_id` documentation ([GH-125008](https://github.com/godotengine/godot/pull/125008)).
+- Update misleading `VideoStreamPlayer` documentation ([GH-125046](https://github.com/godotengine/godot/pull/125046)).
+- Add description for `GPUParticles3D.draw_skin` ([GH-125057](https://github.com/godotengine/godot/pull/125057)).
+- Fix incorrect documentation of parameter `pos` of `CanvasItem.draw_multiline_string` ([GH-125078](https://github.com/godotengine/godot/pull/125078)).
+- Correct `SpinBox` text displayed on invalid format ([GH-125175](https://github.com/godotengine/godot/pull/125175)).
+- Remove outdated note in Theme doc ([GH-125398](https://github.com/godotengine/godot/pull/125398)).
+- Mention TextureRect minimum size in the description ([GH-125559](https://github.com/godotengine/godot/pull/125559)).
+- Add description to StatusIndicator ([GH-125606](https://github.com/godotengine/godot/pull/125606)).
+- Fix broken GLTFNode tutorial link ([GH-125936](https://github.com/godotengine/godot/pull/125936)).
+- Document `Color(int)` constructor in the class reference ([GH-125995](https://github.com/godotengine/godot/pull/125995)).
+- Clarify the behavior of Light3D static bake mode ([GH-126004](https://github.com/godotengine/godot/pull/126004)).
+
+#### Editor
+
+- Toggle fullscreen mode when pressing Alt + Enter by default ([GH-39708](https://github.com/godotengine/godot/pull/39708)).
+- Add icons to certain main menu items ([GH-65229](https://github.com/godotengine/godot/pull/65229)).
+- Allow to open multiple files in external program ([GH-75811](https://github.com/godotengine/godot/pull/75811)).
+- Automatically create default resources in the editor for many objects ([GH-88647](https://github.com/godotengine/godot/pull/88647)).
+- Automatically expand a resource after creating it in the inspector ([GH-99725](https://github.com/godotengine/godot/pull/99725)).
+- Show enum integer values in inspector tooltips ([GH-102734](https://github.com/godotengine/godot/pull/102734)).
+- Make "Show Node in Tree" button more user friendly ([GH-104456](https://github.com/godotengine/godot/pull/104456)).
+- Highlight mouse buttons in the input map editor icons ([GH-105243](https://github.com/godotengine/godot/pull/105243)).
+- Don't disable popup button of readonly NodePath property ([GH-105309](https://github.com/godotengine/godot/pull/105309)).
+- Fix evaluator does not run inside static functions ([GH-107791](https://github.com/godotengine/godot/pull/107791)).
+- Add `is_exiting` to the `EditorInterface` ([GH-107861](https://github.com/godotengine/godot/pull/107861)).
+- Fix metadata formatting in inspector ([GH-108878](https://github.com/godotengine/godot/pull/108878)).
+- Improve connection bind deletion ([GH-108900](https://github.com/godotengine/godot/pull/108900)).
+- Unify Script Editor color pickers ([GH-109104](https://github.com/godotengine/godot/pull/109104)).
+- Improve plugin autoloads ([GH-109863](https://github.com/godotengine/godot/pull/109863)).
+- Move `search_in_file_extensions` to EditorSettings ([GH-110388](https://github.com/godotengine/godot/pull/110388)).
+- Use VHS Circle as the default editor color picker shape ([GH-110615](https://github.com/godotengine/godot/pull/110615)).
+- Improve Make Sub-Resources Unique with toaster ([GH-111065](https://github.com/godotengine/godot/pull/111065)).
+- Disconnect `ScriptEditor` script list from `tree_changed` signal ([GH-111309](https://github.com/godotengine/godot/pull/111309)).
+- Add admonition/callout support to editor help and make_rst.py ([GH-111375](https://github.com/godotengine/godot/pull/111375)).
+- Add `Play Scene` option to file system context menu ([GH-111941](https://github.com/godotengine/godot/pull/111941)).
+- Add undo support to editor setting overrides ([GH-112526](https://github.com/godotengine/godot/pull/112526)).
+- Change main screen plugins into docks ([GH-113051](https://github.com/godotengine/godot/pull/113051)).
+- Implement adding child nodes for each node selected in the Scene tree dock ([GH-113562](https://github.com/godotengine/godot/pull/113562)).
+- `Find and Replace` on unsaved changes (non-built-in GDScript and GDShader code) ([GH-114300](https://github.com/godotengine/godot/pull/114300)).
+- Don't navigate to source when clicking on `FindInFilesResultsPanel` replace checkboxes ([GH-114369](https://github.com/godotengine/godot/pull/114369)).
+- Round scaled values inside theme files ([GH-115070](https://github.com/godotengine/godot/pull/115070)).
+- Guard against non-main-thread emission of EditorFileSystem changed signal ([GH-115083](https://github.com/godotengine/godot/pull/115083)).
+- Initialize EditorAbout on demand ([GH-115101](https://github.com/godotengine/godot/pull/115101)).
+- Extract DocumentOutline from ScriptEditor ([GH-115346](https://github.com/godotengine/godot/pull/115346)).
+- Add support for dropping a Script file to create a new node in the 2D/3D editor ([GH-115819](https://github.com/godotengine/godot/pull/115819)).
+- Editor Help: Change the default icon for inheritance hierarchy to `Object` ([GH-115845](https://github.com/godotengine/godot/pull/115845)).
+- Refactor `ShaderEditorPlugin` to use `ScriptEditor` ([GH-115998](https://github.com/godotengine/godot/pull/115998)).
+- Extract `DocumentList` from `ScriptEditor` ([GH-116490](https://github.com/godotengine/godot/pull/116490)).
+- Fix error when no pattern is selected in the TileMap editor ([GH-116496](https://github.com/godotengine/godot/pull/116496)).
+- Move `FindInFilesDialog` to `FindInFilesContainer` ([GH-116560](https://github.com/godotengine/godot/pull/116560)).
+- Make Instant Preview work for first selection after being enabled ([GH-116651](https://github.com/godotengine/godot/pull/116651)).
+- Fix corner cases related to scroll hints across the editor ([GH-117080](https://github.com/godotengine/godot/pull/117080)).
+- Fix evaluate button being enabled when expression evaluator is empty ([GH-117183](https://github.com/godotengine/godot/pull/117183)).
+- Add toggle button for texture preview metadata overlay ([GH-117216](https://github.com/godotengine/godot/pull/117216)).
+- Fix new resource locked when created via editable children in inspector ([GH-117220](https://github.com/godotengine/godot/pull/117220)).
+- Fix find next (f3) match line behind find bar ([GH-117261](https://github.com/godotengine/godot/pull/117261)).
+- Clean and simplify `Inspector` header ([GH-117499](https://github.com/godotengine/godot/pull/117499)).
+- Make some improvements to the right-click menu for checkable inspector sections ([GH-117767](https://github.com/godotengine/godot/pull/117767)).
+- Fix accept/confirmation dialogs being resizable ([GH-117849](https://github.com/godotengine/godot/pull/117849)).
+- Add simple symbol renaming ([GH-117949](https://github.com/godotengine/godot/pull/117949)).
+- Prioritize exact filename start matches in fuzzy search ([GH-117983](https://github.com/godotengine/godot/pull/117983)).
+- Add resumable download with retry for export templates ([GH-118226](https://github.com/godotengine/godot/pull/118226)).
+- Fix Visual Profiler cursor not appearing when graph is partially filled ([GH-118294](https://github.com/godotengine/godot/pull/118294)).
+- Use class from the value for remote objects when possible ([GH-118416](https://github.com/godotengine/godot/pull/118416)).
+- Limit `OccluderInstance3D` editor inspector hack to the edited scene ([GH-118486](https://github.com/godotengine/godot/pull/118486)).
+- Ignore non-Scene resources in the "Quick Open Scene..." context ([GH-118631](https://github.com/godotengine/godot/pull/118631)).
+- Add ability to drag-toggle visibility in scene tree editor ([GH-118634](https://github.com/godotengine/godot/pull/118634)).
+- Clean and simplify `Game Embed` toolbar ([GH-118664](https://github.com/godotengine/godot/pull/118664)).
+- Add Addons tab to project settings editor ([GH-118883](https://github.com/godotengine/godot/pull/118883)).
+- Fix updating of closed script files ([GH-118955](https://github.com/godotengine/godot/pull/118955)).
+- Fix jumping to definition does not set proper return point if the definition is very close ([GH-119047](https://github.com/godotengine/godot/pull/119047)).
+- Show renaming dialog when autoload auto name is invalid ([GH-119086](https://github.com/godotengine/godot/pull/119086)).
+- Add support for half-float Linear/sRGB conversion, use it for editor screenshots ([GH-119093](https://github.com/godotengine/godot/pull/119093)).
+- Add various `FileSystem` QoL features ([GH-119103](https://github.com/godotengine/godot/pull/119103)).
+- Memdelete breakpoint `TreeItem`s when breakpoint is disabled ([GH-119153](https://github.com/godotengine/godot/pull/119153)).
+- Android editor: Update game menu bar to match desktop editor ([GH-119156](https://github.com/godotengine/godot/pull/119156)).
+- Replace `show_accept()` with `show_warning()` ([GH-119281](https://github.com/godotengine/godot/pull/119281)).
+- Add support for more items to the context menu of multi-selected instances ([GH-119347](https://github.com/godotengine/godot/pull/119347)).
+- Improve Audio dock layout ([GH-119399](https://github.com/godotengine/godot/pull/119399)).
+- Add an editor setting to hide property setters/getters in the class reference to save space ([GH-119454](https://github.com/godotengine/godot/pull/119454)).
+- Add an option to run the project upgrade tool when updating to a new Godot version ([GH-119466](https://github.com/godotengine/godot/pull/119466)).
+- Split `Node3DEditorViewport` into a dedicated file ([GH-119529](https://github.com/godotengine/godot/pull/119529)).
+- Wrap Long Project Title ([GH-119580](https://github.com/godotengine/godot/pull/119580)).
+- Add ability to fold categories in Profiler ([GH-119586](https://github.com/godotengine/godot/pull/119586)).
+- Unify dock split registration ([GH-119590](https://github.com/godotengine/godot/pull/119590)).
+- Fix possible freeze when running project with floating script editor ([GH-119614](https://github.com/godotengine/godot/pull/119614)).
+- Make `MeshLibrary` use `PropertyListHelper` internally ([GH-119616](https://github.com/godotengine/godot/pull/119616)).
+- Fix "Rename" and "Batch Rename" ignoring non-top-level nodes and editing foreign nodes ([GH-119617](https://github.com/godotengine/godot/pull/119617)).
+- Fix missing "Clear Inheritance" and "Open in Editor" context menu buttons in unsaved inherited scene root ([GH-119638](https://github.com/godotengine/godot/pull/119638)).
+- Add indeterminate to popup menu ([GH-119669](https://github.com/godotengine/godot/pull/119669)).
+- Fix ownership issues when pasting as replacement ([GH-119790](https://github.com/godotengine/godot/pull/119790)).
+- Optimize the size of TexturePreview ([GH-119797](https://github.com/godotengine/godot/pull/119797)).
+- Highlight dock slot hovered in the popup ([GH-119813](https://github.com/godotengine/godot/pull/119813)).
+- Allow showing/hiding debug collision shapes at runtime ([GH-119816](https://github.com/godotengine/godot/pull/119816)).
+- Ensure renaming an Autoload removes the old name from code suggestions ([GH-119876](https://github.com/godotengine/godot/pull/119876)).
+- Fix Incorrect Implementation in "Editor: Fix Tag Overrun Behavior" ([GH-119893](https://github.com/godotengine/godot/pull/119893)).
+- Add default shortcuts for Project Settings and Editor Settings ([GH-119967](https://github.com/godotengine/godot/pull/119967)).
+- Move "Batch Rename" closer to "Rename" and fix undercounting ([GH-119978](https://github.com/godotengine/godot/pull/119978)).
+- Clean Up `x` position calculation of the `AudioStream` filename in the Inspector ([GH-119995](https://github.com/godotengine/godot/pull/119995)).
+- Add tooltips to Theme editor type tabs ([GH-120053](https://github.com/godotengine/godot/pull/120053)).
+- Show toast when copying version ([GH-120056](https://github.com/godotengine/godot/pull/120056)).
+- Add Clear Project Cache option ([GH-120093](https://github.com/godotengine/godot/pull/120093)).
+- Tweak casing of "OK" in editor immediate confirmation dialog ([GH-120122](https://github.com/godotengine/godot/pull/120122)).
+- Show favorited inspector properties in their original spot ([GH-120125](https://github.com/godotengine/godot/pull/120125)).
+- Fix empty `AudioStream` name in the resource picker ([GH-120181](https://github.com/godotengine/godot/pull/120181)).
+- Fix visibility bugs in `SceneTreeDock._update_create_root_dialog` ([GH-120285](https://github.com/godotengine/godot/pull/120285)).
+- Add margin drop support for dock slots ([GH-120320](https://github.com/godotengine/godot/pull/120320)).
+- Don't edit current object after changing scene ([GH-120360](https://github.com/godotengine/godot/pull/120360)).
+- Fix broken icons when moving the FileSystem dock to the bottom ([GH-120366](https://github.com/godotengine/godot/pull/120366)).
+- Fix `.godot` file icon saturation in editor file dialogs ([GH-120376](https://github.com/godotengine/godot/pull/120376)).
+- Add search to ResourcePreloaderEditor ([GH-120411](https://github.com/godotengine/godot/pull/120411)).
+- Show categories inside sub-inspectors ([GH-120464](https://github.com/godotengine/godot/pull/120464)).
+- Add signals to ResourcePreloader, connect to ResourcePreloaderEditor ([GH-120469](https://github.com/godotengine/godot/pull/120469)).
+- Fix context menu not opening favorite sections in Editor Inspector ([GH-120481](https://github.com/godotengine/godot/pull/120481)).
+- Fix scene tab titles not updating on language change ([GH-120554](https://github.com/godotengine/godot/pull/120554)).
+- Fix Vector types not being shown horizontally for `Variant` properties ([GH-120590](https://github.com/godotengine/godot/pull/120590)).
+- [Asset Store][Editor Main Plugins] Rename Asset Store shortcut key ([GH-120592](https://github.com/godotengine/godot/pull/120592)).
+- Fix private enum constants being visible in documentation ([GH-120593](https://github.com/godotengine/godot/pull/120593)).
+- Properly show negative `ObjectID` properties ([GH-120644](https://github.com/godotengine/godot/pull/120644)).
+- Fix "Remove" button in `MeshLibrary` editor being enabled when it shouldn't ([GH-120672](https://github.com/godotengine/godot/pull/120672)).
+- Fix crash in spriteframes editor ([GH-120687](https://github.com/godotengine/godot/pull/120687)).
+- Fix crash when closing all script editor tabs ([GH-120696](https://github.com/godotengine/godot/pull/120696)).
+- Embed the game view in the main editor window as the default ([GH-120736](https://github.com/godotengine/godot/pull/120736)).
+- Fix project settings margins in editor modern theme ([GH-120737](https://github.com/godotengine/godot/pull/120737)).
+- Fix error when saving a modified script that you're about to close ([GH-120744](https://github.com/godotengine/godot/pull/120744)).
+- Fix various actions causing code autocompletion to desync ([GH-120760](https://github.com/godotengine/godot/pull/120760)).
+- Make build profile editor show a toast for errors when hidden ([GH-120776](https://github.com/godotengine/godot/pull/120776)).
+- Fix a potential crash on `TOOL_TOGGLE_SCENE_UNIQUE_NAME` handling ([GH-120785](https://github.com/godotengine/godot/pull/120785)).
+- Reset dock slot margin index when hover ends ([GH-120791](https://github.com/godotengine/godot/pull/120791)).
+- Fix godot crash in SpriteFrames in the AnimatedSprite2D and 3D ([GH-120792](https://github.com/godotengine/godot/pull/120792)).
+- Enable scroll hint in the "Create New *" dialog for aesthetics ([GH-120795](https://github.com/godotengine/godot/pull/120795)).
+- Enable search bar in the Theme Editor Type drop down ([GH-120814](https://github.com/godotengine/godot/pull/120814)).
+- Fix scene not requesting save for `Load as Placeholder` ([GH-120823](https://github.com/godotengine/godot/pull/120823)).
+- Fix editor margins with modern theme and low spacing ([GH-120865](https://github.com/godotengine/godot/pull/120865)).
+- Use `int` for `DockTabContainer`'s slot ([GH-120869](https://github.com/godotengine/godot/pull/120869)).
+- Fix crash in Project Settings when an autoload has been freed ([GH-120874](https://github.com/godotengine/godot/pull/120874)).
+- Hide 'Edit Now' checkbox in the 'Create New Project' dialog ([GH-120882](https://github.com/godotengine/godot/pull/120882)).
+- Fix incorrect non-unique resource indicator ([GH-120886](https://github.com/godotengine/godot/pull/120886)).
+- Set up macro benchmarking for the Android editor ([GH-120912](https://github.com/godotengine/godot/pull/120912)).
+- Project Manager: Add Search Bar to the language selector in Quick Settings ([GH-120930](https://github.com/godotengine/godot/pull/120930)).
+- Work around crash when creating new scenes ([GH-120938](https://github.com/godotengine/godot/pull/120938)).
+- Fix "missing directory on disk" check in `editor_file_system.cpp` not working for folder renames ([GH-120949](https://github.com/godotengine/godot/pull/120949)).
+- Avoid full project list reload in `ProjectList::_notification()` on language change ([GH-120958](https://github.com/godotengine/godot/pull/120958)).
+- Disable sticky header in `Skeleton3D` joint tree ([GH-121000](https://github.com/godotengine/godot/pull/121000)).
+- Fix `ItemList` items showing focus when they shouldn't ([GH-121019](https://github.com/godotengine/godot/pull/121019)).
+- Fix leaks from expanded Array and Dict from parentless buttons on invisible slots ([GH-121036](https://github.com/godotengine/godot/pull/121036)).
+- Cache modified time of projects ([GH-121043](https://github.com/godotengine/godot/pull/121043)).
+- Fix Editor crashing on Android 8 and lower ([GH-121058](https://github.com/godotengine/godot/pull/121058)).
+- Fix `EditorContextMenuPluginManager` crash in Project Manager ([GH-121120](https://github.com/godotengine/godot/pull/121120)).
+- Hide the ScriptEditor minimap in portrait mode on Android ([GH-121134](https://github.com/godotengine/godot/pull/121134)).
+- Fix Output filter buttons width ([GH-121149](https://github.com/godotengine/godot/pull/121149)).
+- Make profile management in the Build Profile editor less convoluted ([GH-121177](https://github.com/godotengine/godot/pull/121177)).
+- Remove unneeded `MarginContainer` from the FileSystem dock ([GH-121180](https://github.com/godotengine/godot/pull/121180)).
+- Reselect the edited node after drop without scrolling to it ([GH-121198](https://github.com/godotengine/godot/pull/121198)).
+- Add background panels to the VCS editor ([GH-121200](https://github.com/godotengine/godot/pull/121200)).
+- Fix axis inversion setting for 3D navigation ([GH-121212](https://github.com/godotengine/godot/pull/121212)).
+- Fix editor font registration for Japanese ([GH-121224](https://github.com/godotengine/godot/pull/121224)).
+- Fix always true condition in `editor/debugger/script_editor_debugger.cpp` ([GH-121232](https://github.com/godotengine/godot/pull/121232)).
+- Fix certain Node shortcuts not functioning ([GH-121243](https://github.com/godotengine/godot/pull/121243)).
+- Fix Script Editor zoom factor not being applied on editor start ([GH-121251](https://github.com/godotengine/godot/pull/121251)).
+- Show doc tooltips in quick settings ([GH-121278](https://github.com/godotengine/godot/pull/121278)).
+- Deprecate `ScriptEditorBase` signals ([GH-121291](https://github.com/godotengine/godot/pull/121291)).
+- Use "Standard" syntax highlighter in CodeEditorBase instead of "Plain Text" ([GH-121292](https://github.com/godotengine/godot/pull/121292)).
+- Fix Script Editor tab name for translated class ref ([GH-121333](https://github.com/godotengine/godot/pull/121333)).
+- Show inspector warning on deprecated properties ([GH-121364](https://github.com/godotengine/godot/pull/121364)).
+- Fix "unknown version" string being translated for no reason ([GH-121367](https://github.com/godotengine/godot/pull/121367)).
+- Fix bottom border in the animation track ([GH-121377](https://github.com/godotengine/godot/pull/121377)).
+- Fix FindInFiles handling of unicode identifiers ([GH-121385](https://github.com/godotengine/godot/pull/121385)).
+- Android editor: Enable screen orientation change on large screens and in Project Manager ([GH-121387](https://github.com/godotengine/godot/pull/121387)).
+- Fix headless mode detection in EditorNode ([GH-121403](https://github.com/godotengine/godot/pull/121403)).
+- Move last setting out of `interface/editors` ([GH-121427](https://github.com/godotengine/godot/pull/121427)).
+- Fix time limit in `EditorResourcePreview::_idle_callback` ([GH-121459](https://github.com/godotengine/godot/pull/121459)).
+- Replace few hardcoded `Alt` strings with `keycode_get_string(KeyModifierMask::ALT)` ([GH-121489](https://github.com/godotengine/godot/pull/121489)).
+- Clear `EditorHelp` docs upon exiting the Project Manager ([GH-121495](https://github.com/godotengine/godot/pull/121495)).
+- Fix incorrect freed autoload check ([GH-121509](https://github.com/godotengine/godot/pull/121509)).
+- Fix error when creating new scene ([GH-121532](https://github.com/godotengine/godot/pull/121532)).
+- Turn the script method outline into a `Tree` ([GH-121534](https://github.com/godotengine/godot/pull/121534)).
+- EditorProperty: Fix Bottom Editor vertical separation logic ([GH-121550](https://github.com/godotengine/godot/pull/121550)).
+- Do not disable path overrides in tools build ([GH-121593](https://github.com/godotengine/godot/pull/121593)).
+- Project Manager: Fix button sidebar size on different editor scales ([GH-121598](https://github.com/godotengine/godot/pull/121598)).
+- Make key EditorProperty pass mouse events without fully deactivating mouse input but without the hackiness ([GH-121622](https://github.com/godotengine/godot/pull/121622)).
+- Don't open files in external editor when using and debugging with external editor ([GH-121666](https://github.com/godotengine/godot/pull/121666)).
+- Change icon for reordering of array elements in inspector ([GH-121675](https://github.com/godotengine/godot/pull/121675)).
+- Pressing Tab in exported Array and Dictionary fix ([GH-121685](https://github.com/godotengine/godot/pull/121685)).
+- Gray out drag handle icon to make it stand out less ([GH-121691](https://github.com/godotengine/godot/pull/121691)).
+- Remove `script_editor/window_move_up` and `down` default keybinds and rename them ([GH-121692](https://github.com/godotengine/godot/pull/121692)).
+- Move `ScriptEditor` gui to `DocumentEditorContainer` ([GH-121699](https://github.com/godotengine/godot/pull/121699)).
+- Fix inspector properties overlapping their left containers ([GH-121703](https://github.com/godotengine/godot/pull/121703)).
+- Deduplicate context and file menu options ([GH-121709](https://github.com/godotengine/godot/pull/121709)).
+- Fix window wrapper disabling prematurely on close request ([GH-121714](https://github.com/godotengine/godot/pull/121714)).
+- Switch display scale to 'Custom' when custom display scale changes ([GH-121715](https://github.com/godotengine/godot/pull/121715)).
+- Make extra adjustments to the minsize of inspector properties ([GH-121732](https://github.com/godotengine/godot/pull/121732)).
+- Move `toggle_files_button` to `ScriptEditor` / menu bar ([GH-121758](https://github.com/godotengine/godot/pull/121758)).
+- Update Add Action button Disabled Status when Removing any action ([GH-121766](https://github.com/godotengine/godot/pull/121766)).
+- Fix possible reads from a null DockTabContainer in EditorDockManager ([GH-121784](https://github.com/godotengine/godot/pull/121784)).
+- Fix moving/duplicating file stored in the root `res://` folder ([GH-121795](https://github.com/godotengine/godot/pull/121795)).
+- Avoid possible divisions by zero in `View3DController` ([GH-121826](https://github.com/godotengine/godot/pull/121826)).
+- Restrict editor minimum size to screen size ([GH-121874](https://github.com/godotengine/godot/pull/121874)).
+- Optimize Gizmo updates ([GH-121879](https://github.com/godotengine/godot/pull/121879)).
+- Android Editor: Expand Portrait Mode support and fix related issues ([GH-121892](https://github.com/godotengine/godot/pull/121892)).
+- Fix `SignalsDock` tree not updating ([GH-121908](https://github.com/godotengine/godot/pull/121908)).
+- Don't defer `child_entered_tree` in `ScriptEditor` ([GH-121916](https://github.com/godotengine/godot/pull/121916)).
+- Fix incorrect gizmo positions in the canvas editor ([GH-121948](https://github.com/godotengine/godot/pull/121948)).
+- Don't use `get_item_idx_from_text()` to disable items ([GH-121951](https://github.com/godotengine/godot/pull/121951)).
+- TouchActionsPanel: Add a TAB button and move it to bottom in portrait mode ([GH-121957](https://github.com/godotengine/godot/pull/121957)).
+- Fix "Attempting to make child window exclusive" error when instantiating scene ([GH-121959](https://github.com/godotengine/godot/pull/121959)).
+- Fix plain black/white background in the Profiler and Visual Profiler when using modern theme ([GH-121981](https://github.com/godotengine/godot/pull/121981)).
+- Update color of the debugger tab on theme change ([GH-121994](https://github.com/godotengine/godot/pull/121994)).
+- Android: Fix error spam on right-clicking file system dock ([GH-122034](https://github.com/godotengine/godot/pull/122034)).
+- Remove `emscripten_cancel_main_loop` from web `exit_callback` ([GH-122056](https://github.com/godotengine/godot/pull/122056)).
+- Various Fixes for Project Title Wrapping ([GH-122095](https://github.com/godotengine/godot/pull/122095)).
+- Auto-switch debugger sessions when remote nodes are selected ([GH-122103](https://github.com/godotengine/godot/pull/122103)).
+- Fix wrong common class logic for inspected remote nodes ([GH-122107](https://github.com/godotengine/godot/pull/122107)).
+- Use automatic display scale on the web editor ([GH-122110](https://github.com/godotengine/godot/pull/122110)).
+- Fix project settings dialog size when opened from `LocalizationEditor` ([GH-122123](https://github.com/godotengine/godot/pull/122123)).
+- Fix Shader Editor crash when theme doesn't use `StyleBoxFlat` ([GH-122175](https://github.com/godotengine/godot/pull/122175)).
+- Add `AudioEffect` icon ([GH-122195](https://github.com/godotengine/godot/pull/122195)).
+- Fix: Inspector Should Not Collapse On Resource Save ([GH-122201](https://github.com/godotengine/godot/pull/122201)).
+- Fix `FileSystem` history navigation ([GH-122245](https://github.com/godotengine/godot/pull/122245)).
+- Allow dragging any script resources onto a node in the SceneTreeEditor ([GH-122246](https://github.com/godotengine/godot/pull/122246)).
+- Fix crash on closing all scenes ([GH-122254](https://github.com/godotengine/godot/pull/122254)).
+- Don't auto-translate favorite nodes ([GH-122260](https://github.com/godotengine/godot/pull/122260)).
+- Add icons for Light2D and Light3D ([GH-122263](https://github.com/godotengine/godot/pull/122263)).
+- Add scroll hints to the Project and Editor Settings dialogs ([GH-122270](https://github.com/godotengine/godot/pull/122270)).
+- Remove extra margin from favorites in the "Create New *" dialog ([GH-122272](https://github.com/godotengine/godot/pull/122272)).
+- Deduplicate context menu plugin data creation ([GH-122277](https://github.com/godotengine/godot/pull/122277)).
+- Fix `TextEdit` underline swap line edge case and don't return `Vector` ([GH-122286](https://github.com/godotengine/godot/pull/122286)).
+- Fix signal connect dialog crashes ([GH-122334](https://github.com/godotengine/godot/pull/122334)).
+- Fix variable name typo in `EditorProperty` for "separation" ([GH-122347](https://github.com/godotengine/godot/pull/122347)).
+- Fix redundant resource scans in scene tree updates ([GH-122395](https://github.com/godotengine/godot/pull/122395)).
+- Prevent overwriting loaded scene state when opening a scene from an empty tab ([GH-122420](https://github.com/godotengine/godot/pull/122420)).
+- Small cleanup in inspector code ([GH-122421](https://github.com/godotengine/godot/pull/122421)).
+- Fix and improve `EditorObjectSelector`'s tooltip ([GH-122423](https://github.com/godotengine/godot/pull/122423)).
+- Fix shortcuts for menu options only in the context menu ([GH-122424](https://github.com/godotengine/godot/pull/122424)).
+- Make native classes without assigned icons in the "Inherited By" or "Inherits" sections show their base class's icon in the class reference doc ([GH-122430](https://github.com/godotengine/godot/pull/122430)).
+- Make the command palette rebuild when open ([GH-122447](https://github.com/godotengine/godot/pull/122447)).
+- Fix Remote Debugger Tree Item Text Trimming ([GH-122464](https://github.com/godotengine/godot/pull/122464)).
+- Allow creating directories in Create Script/Shader Dialog ([GH-122482](https://github.com/godotengine/godot/pull/122482)).
+- Remove `Nonfavorite` editor icon in favor of near-identical `Unfavorite` ([GH-122483](https://github.com/godotengine/godot/pull/122483)).
+- Fix inspector object selector min size ([GH-122505](https://github.com/godotengine/godot/pull/122505)).
+- Store `show_files_panel` per `ScriptEditor` ([GH-122535](https://github.com/godotengine/godot/pull/122535)).
+- Fix and add more scroll hints in the editor ([GH-122574](https://github.com/godotengine/godot/pull/122574)).
+- Fix Find in Files shader editor focus ([GH-122603](https://github.com/godotengine/godot/pull/122603)).
+- Fix selected folder erroneously unfolding in the FileSystem dock ([GH-122609](https://github.com/godotengine/godot/pull/122609)).
+- Lazy Editor Setting Saving ([GH-122618](https://github.com/godotengine/godot/pull/122618)).
+- Show a proper error when there is invalid input in `EditorPropertyNodePath` ([GH-122624](https://github.com/godotengine/godot/pull/122624)).
+- Add replace preview to Find in Files ([GH-122659](https://github.com/godotengine/godot/pull/122659)).
+- Fix broken build when `deprecated` is disabled ([GH-122670](https://github.com/godotengine/godot/pull/122670)).
+- Hide folder collapsing options when right-clicking the second view ([GH-122709](https://github.com/godotengine/godot/pull/122709)).
+- Reduce `Search Help` update threshold ([GH-122719](https://github.com/godotengine/godot/pull/122719)).
+- Improve various dynamic method usages ([GH-122739](https://github.com/godotengine/godot/pull/122739)).
+- Remove unused `AcceptDialog` in `ScriptEditorDebugger` ([GH-122759](https://github.com/godotengine/godot/pull/122759)).
+- Fix empty click context options for file list ([GH-122760](https://github.com/godotengine/godot/pull/122760)).
+- Fix scroll hints in the Quick Open dialog ([GH-122771](https://github.com/godotengine/godot/pull/122771)).
+- Send Nodes instead of NodePaths in SceneTreeDock signals ([GH-122785](https://github.com/godotengine/godot/pull/122785)).
+- Fix issue where certain types could not be edited from remote or multi-node edit ([GH-122786](https://github.com/godotengine/godot/pull/122786)).
+- Add EditorDock property for switching main screen ([GH-122802](https://github.com/godotengine/godot/pull/122802)).
+- List monitor resolutions and refresh rates in editor Copy System Info ([GH-122809](https://github.com/godotengine/godot/pull/122809)).
+- Fix broken camera override panning with certain stretch modes ([GH-122820](https://github.com/godotengine/godot/pull/122820)).
+- Fix memory leak of a `ScannedDirectory` instance in `EditorFileSystem` ([GH-122829](https://github.com/godotengine/godot/pull/122829)).
+- Fix uninitialized `DockLayout` in `EditorDock` ([GH-122831](https://github.com/godotengine/godot/pull/122831)).
+- Fix remote tree/object update and timer issues ([GH-122857](https://github.com/godotengine/godot/pull/122857)).
+- Improve dock tab focus ([GH-122878](https://github.com/godotengine/godot/pull/122878)).
+- Fix main screen container index on Android ([GH-122884](https://github.com/godotengine/godot/pull/122884)).
+- Fix AssetStore crash in Project Manager ([GH-122893](https://github.com/godotengine/godot/pull/122893)).
+- [Android editor] Minor editor settings polish ([GH-122900](https://github.com/godotengine/godot/pull/122900)).
+- Make main screen dock colors more readable ([GH-122903](https://github.com/godotengine/godot/pull/122903)).
+- Suppress item selection events when updating script outline ([GH-122924](https://github.com/godotengine/godot/pull/122924)).
+- Hide Textures button when texture streaming is disabled ([GH-122938](https://github.com/godotengine/godot/pull/122938)).
+- Remove idle debugger tabs (inactive sessions) ([GH-122943](https://github.com/godotengine/godot/pull/122943)).
+- Fix duplicate Toggle Comment context option ([GH-122945](https://github.com/godotengine/godot/pull/122945)).
+- Make dock color and spacing closer to 4.7 ([GH-122947](https://github.com/godotengine/godot/pull/122947)).
+- Fix other types ignored when quick open includes PackedScene ([GH-122964](https://github.com/godotengine/godot/pull/122964)).
+- Android Editor: Fix internal error shown when running project in editor ([GH-122968](https://github.com/godotengine/godot/pull/122968)).
+- Fix crash when inspecting node in empty scene ([GH-123019](https://github.com/godotengine/godot/pull/123019)).
+- Keep copy of UID cache for lookup during scan ([GH-123024](https://github.com/godotengine/godot/pull/123024)).
+- Fix crash when hovering node ([GH-123028](https://github.com/godotengine/godot/pull/123028)).
+- Android editor: Show the StatusBar when in portrait mode ([GH-123039](https://github.com/godotengine/godot/pull/123039)).
+- Script Editor: Make override indicators for inner class methods be relative to their parent class ([GH-123041](https://github.com/godotengine/godot/pull/123041)).
+- Fix font in Project Manager tabs not being bold ([GH-123049](https://github.com/godotengine/godot/pull/123049)).
+- Fix main dock tabs on right-to-left layout ([GH-123058](https://github.com/godotengine/godot/pull/123058)).
+- Fix `EDSCALE_RND` macro ([GH-123065](https://github.com/godotengine/godot/pull/123065)).
+- Show the indicator even at the end of audio in `AudioStreamImportSettingsDialog` ([GH-123073](https://github.com/godotengine/godot/pull/123073)).
+- Fix Tree drop indicator color across all themes ([GH-123096](https://github.com/godotengine/godot/pull/123096)).
+- Add String/StringName property hint for audio bus selection ([GH-123106](https://github.com/godotengine/godot/pull/123106)).
+- Fix main screen shortcuts in distraction-free mode ([GH-123138](https://github.com/godotengine/godot/pull/123138)).
+- Don't reload built-in live scripts when connecting signals ([GH-123161](https://github.com/godotengine/godot/pull/123161)).
+- Have the editor maintain scene resource information (scene type, properties, metadata, etc) on scene save ([GH-123163](https://github.com/godotengine/godot/pull/123163)).
+- Fix bookmark and breakpoint issues when navigating through history ([GH-123165](https://github.com/godotengine/godot/pull/123165)).
+- Fix metadata not being deletable ([GH-123188](https://github.com/godotengine/godot/pull/123188)).
+- Disable the "Open Documentation" when nothing is selected or is a text file ([GH-123196](https://github.com/godotengine/godot/pull/123196)).
+- Fix index out of bounds error in multiple search tabs ([GH-123224](https://github.com/godotengine/godot/pull/123224)).
+- Make `lookup_symbol` grab focus in documentation ([GH-123226](https://github.com/godotengine/godot/pull/123226)).
+- EngineUpdateLabel: Cancel HTTP request when switching to Offline mode ([GH-123230](https://github.com/godotengine/godot/pull/123230)).
+- Fix code completion is not suggesting the subclass for inherited class ([GH-123243](https://github.com/godotengine/godot/pull/123243)).
+- TileSet Editor: Make hints for creating tiles display correct keybind ([GH-123267](https://github.com/godotengine/godot/pull/123267)).
+- Move the Directional Shadow group below Sky Mode in DirectionalLight3D inspector ([GH-123293](https://github.com/godotengine/godot/pull/123293)).
+- Project Manager: Make capitalization of checkbox labels consistent and improve wording of a tooltip ([GH-123297](https://github.com/godotengine/godot/pull/123297)).
+- Fix crash when reloading imported scene ([GH-123301](https://github.com/godotengine/godot/pull/123301)).
+- Android: Replace deprecated `getDefaultSharedPreferences` usage ([GH-123314](https://github.com/godotengine/godot/pull/123314)).
+- Improve performance for GDScript Syntax Highlighting ([GH-123320](https://github.com/godotengine/godot/pull/123320)).
+- Fix bottom dock panel top margin being larger than bottom margin ([GH-123328](https://github.com/godotengine/godot/pull/123328)).
+- Fix system theme update ([GH-123373](https://github.com/godotengine/godot/pull/123373)).
+- Remove `ScriptServer` fallbacks from `ClassDB` ([GH-123379](https://github.com/godotengine/godot/pull/123379)).
+- Remove outdated comment about closed PR in `EditorResourcePicker` ([GH-123397](https://github.com/godotengine/godot/pull/123397)).
+- Respect multiline selection indentation when toggling comments ([GH-123402](https://github.com/godotengine/godot/pull/123402)).
+- Prevent Scene crash during import ([GH-123403](https://github.com/godotengine/godot/pull/123403)).
+- Always update the editor inspector on translation change ([GH-123435](https://github.com/godotengine/godot/pull/123435)).
+- List project settings in file owners ([GH-123466](https://github.com/godotengine/godot/pull/123466)).
+- Fix ambiguous renaming in FileSystem dock ([GH-123483](https://github.com/godotengine/godot/pull/123483)).
+- web: Refactor Web Editor using iframes ([GH-123485](https://github.com/godotengine/godot/pull/123485)).
+- Improve reliability of recent scenes ([GH-123491](https://github.com/godotengine/godot/pull/123491)).
+- Fix Version Control dock visibility problems ([GH-123518](https://github.com/godotengine/godot/pull/123518)).
+- Reuse cached scene resource if already opened in editor when creating autoloads ([GH-123532](https://github.com/godotengine/godot/pull/123532)).
+- Fix Asset Store not displaying the last page ([GH-123538](https://github.com/godotengine/godot/pull/123538)).
+- Focus Script Editor text on dock focus and click ([GH-123564](https://github.com/godotengine/godot/pull/123564)).
+- Properly deprecate `_has_main_screen()` method ([GH-123604](https://github.com/godotengine/godot/pull/123604)).
+- EditorHelp: Remove empty `_class_desc_input()` ([GH-123612](https://github.com/godotengine/godot/pull/123612)).
+- [ObjectDB Profiler] Make easier to identify objects in the Snapshot Object View ([GH-123619](https://github.com/godotengine/godot/pull/123619)).
+- Text improvements in Theme editor ([GH-123636](https://github.com/godotengine/godot/pull/123636)).
+- Fix node name casing before child name validation ([GH-123637](https://github.com/godotengine/godot/pull/123637)).
+- Use ObjectID in Connections and Inspector docks ([GH-123693](https://github.com/godotengine/godot/pull/123693)).
+- Script Editor: When docs in tooltip is disabled, only display tooltip if diagnostics exist ([GH-123698](https://github.com/godotengine/godot/pull/123698)).
+- Force-show Game screen when embedding is active ([GH-123705](https://github.com/godotengine/godot/pull/123705)).
+- Fix toolbars from not being centered on non-standard font sizes ([GH-123724](https://github.com/godotengine/godot/pull/123724)).
+- Optimize selecting files in the FileSystem dock ([GH-123728](https://github.com/godotengine/godot/pull/123728)).
+- Fix remote tree update timer getting stuck ([GH-123730](https://github.com/godotengine/godot/pull/123730)).
+- Fix FileSystem dock not unfolding subfolders to show nested files ([GH-123734](https://github.com/godotengine/godot/pull/123734)).
+- Improve resizing of components inside "Manage Editor Features" dialog ([GH-123759](https://github.com/godotengine/godot/pull/123759)).
+- Fix text wrap in tooltip ([GH-123764](https://github.com/godotengine/godot/pull/123764)).
+- GDScript Editor: Fix diagnostic underlines not displaying when range extends past EOF ([GH-123769](https://github.com/godotengine/godot/pull/123769)).
+- Fix import dock not ignoring directories with a gdignore ([GH-123789](https://github.com/godotengine/godot/pull/123789)).
+- ScriptEditor: Make `toggle_files_button` flat ([GH-123824](https://github.com/godotengine/godot/pull/123824)).
+- Remove "Local Space" button from the tools group in the Game view ([GH-123838](https://github.com/godotengine/godot/pull/123838)).
+- Fix regressions with the new `CanvasItemManipulator` ([GH-123865](https://github.com/godotengine/godot/pull/123865)).
+- Fix `EditorToolbarGroup` being squished at higher editor scales ([GH-123880](https://github.com/godotengine/godot/pull/123880)).
+- Don't allow showing Game dock when it's empty ([GH-123916](https://github.com/godotengine/godot/pull/123916)).
+- Fix name casing regression for built-in nodes ([GH-123933](https://github.com/godotengine/godot/pull/123933)).
+- Make temporary pivot centering shortcut work in the Game view ([GH-123944](https://github.com/godotengine/godot/pull/123944)).
+- Create EditorIconManager in ProjectManager ([GH-123967](https://github.com/godotengine/godot/pull/123967)).
+- Fix wrongly updated symbol rename tab ([GH-124028](https://github.com/godotengine/godot/pull/124028)).
+- Fix "Ignore external changes" overwriting other scenes with the current one ([GH-124048](https://github.com/godotengine/godot/pull/124048)).
+- Fix export template window scaling bug ([GH-124051](https://github.com/godotengine/godot/pull/124051)).
+- Disable text selection in script editor diagnostic tooltips ([GH-124054](https://github.com/godotengine/godot/pull/124054)).
+- Fix performance regression with sub-inspectors ([GH-124081](https://github.com/godotengine/godot/pull/124081)).
+- Fix navigation bug when going to help ([GH-124100](https://github.com/godotengine/godot/pull/124100)).
+- Fix errors appearing when opening quick settings ([GH-124102](https://github.com/godotengine/godot/pull/124102)).
+- Prevent recursive update of scan actions ([GH-124112](https://github.com/godotengine/godot/pull/124112)).
+- Fix remote shortcuts triggering unwanted inputs ([GH-124114](https://github.com/godotengine/godot/pull/124114)).
+- Fix TouchActionsPanel hiding behind virtual keyboard when in portrait ([GH-124140](https://github.com/godotengine/godot/pull/124140)).
+- Fix inspector menu shortcut handling ([GH-124155](https://github.com/godotengine/godot/pull/124155)).
+- Check for focus before opening project with enter ([GH-124156](https://github.com/godotengine/godot/pull/124156)).
+- Fix script tooltip appearing outside script editor ([GH-124170](https://github.com/godotengine/godot/pull/124170)).
+- Fix errors when dragging non-file data onto path properties ([GH-124174](https://github.com/godotengine/godot/pull/124174)).
+- Fix error on quick open search with no possible options ([GH-124184](https://github.com/godotengine/godot/pull/124184)).
+- Fix favorites not remembering folding state in the FileSystem dock ([GH-124185](https://github.com/godotengine/godot/pull/124185)).
+- Fix scrolling to node item after moving ([GH-124222](https://github.com/godotengine/godot/pull/124222)).
+- Fix some issues with editor tooltips ([GH-124244](https://github.com/godotengine/godot/pull/124244)).
+- Fix crash when opening ShaderEditorDock with a VisualShader open ([GH-124245](https://github.com/godotengine/godot/pull/124245)).
+- Check if a remote resource exists locally before handling it ([GH-124272](https://github.com/godotengine/godot/pull/124272)).
+- Fix `ScriptEditor` and `TabContainer` margins ([GH-124299](https://github.com/godotengine/godot/pull/124299)).
+- Allow symbol renaming only when caret is visible ([GH-124304](https://github.com/godotengine/godot/pull/124304)).
+- Prevent project title label from going behind main dock tab bar ([GH-124328](https://github.com/godotengine/godot/pull/124328)).
+- [Project Manager] Fix Memory leak when resizing ([GH-124436](https://github.com/godotengine/godot/pull/124436)).
+- ImportDock: Update `freq` when searching for most common value ([GH-124438](https://github.com/godotengine/godot/pull/124438)).
+- Fix renaming symbol in files with unsaved changes ([GH-124442](https://github.com/godotengine/godot/pull/124442)).
+- Fix instantiating scenes with no selection ([GH-124468](https://github.com/godotengine/godot/pull/124468)).
+- Fix for not being able to scroll Custom Theme Preview ([GH-124482](https://github.com/godotengine/godot/pull/124482)).
+- [Android editor] Update the behavior of the Game dock for the Android editor ([GH-124486](https://github.com/godotengine/godot/pull/124486)).
+- Clear filter when jumping to setting override ([GH-124513](https://github.com/godotengine/godot/pull/124513)).
+- Fix unchecked checkbox visibility in 3D editor viewport ([GH-124524](https://github.com/godotengine/godot/pull/124524)).
+- Disable `CanvasItem` manipulation for native debug builds ([GH-124549](https://github.com/godotengine/godot/pull/124549)).
+- Move FileSystem's grid button to the very bottom ([GH-124562](https://github.com/godotengine/godot/pull/124562)).
+- Fix dropping files on floating docks not adding files to project ([GH-124565](https://github.com/godotengine/godot/pull/124565)).
+- Fix shortcut crash in project manager ([GH-124583](https://github.com/godotengine/godot/pull/124583)).
+- Fix highlight of hovered node ([GH-124590](https://github.com/godotengine/godot/pull/124590)).
+- Fix theme doesn't change for parts of the debugger window(s) ([GH-124613](https://github.com/godotengine/godot/pull/124613)).
+- Prevent errors when main screen has no tabs ([GH-124617](https://github.com/godotengine/godot/pull/124617)).
+- Prevent repeated resource counting when changing scene ([GH-124653](https://github.com/godotengine/godot/pull/124653)).
+- Fix bottom dock behavior when its TabBar has no Tabs ([GH-124657](https://github.com/godotengine/godot/pull/124657)).
+- Fix issues when disabling the Game view feature ([GH-124666](https://github.com/godotengine/godot/pull/124666)).
+- Fix type of `control_state` property in `EditorSpinSlider` ([GH-124683](https://github.com/godotengine/godot/pull/124683)).
+- Fix font preview drawing text outside of itself ([GH-124709](https://github.com/godotengine/godot/pull/124709)).
+- Fix script editor opening instead of external editor on second click ([GH-124728](https://github.com/godotengine/godot/pull/124728)).
+- Fix script editor header changes its size when a script or a doc page is open ([GH-124738](https://github.com/godotengine/godot/pull/124738)).
+- Fix error and warning count on debugger toggle button ([GH-124756](https://github.com/godotengine/godot/pull/124756)).
+- Fix resource reference count not updating when resetting a property ([GH-124789](https://github.com/godotengine/godot/pull/124789)).
+- Fix resize handle radius not adapting to the current scale ([GH-124821](https://github.com/godotengine/godot/pull/124821)).
+- Fix reordering of children of an instanced node ([GH-124852](https://github.com/godotengine/godot/pull/124852)).
+- Fix broken `EditorPropertyArray` type changing and removal on Remote Inspector ([GH-124870](https://github.com/godotengine/godot/pull/124870)).
+- Fix "Save on Focus Loss" recreating deleted open scenes ([GH-124931](https://github.com/godotengine/godot/pull/124931)).
+- Mark external script path/flags editor settings as basic ([GH-124941](https://github.com/godotengine/godot/pull/124941)).
+- Fix integer zoom with fractional display scales ([GH-124942](https://github.com/godotengine/godot/pull/124942)).
+- Fix the editor toolbar button size with larger base spacing ([GH-124949](https://github.com/godotengine/godot/pull/124949)).
+- EditorBuildProfile: Fix loading options disabled by default ([GH-124961](https://github.com/godotengine/godot/pull/124961)).
+- Fix disambiguated filenames not updating on tab closure ([GH-124977](https://github.com/godotengine/godot/pull/124977)).
+- Don't re-save saved script ([GH-124980](https://github.com/godotengine/godot/pull/124980)).
+- Exclude InputEventShortcut from Shortcut events type hint ([GH-125031](https://github.com/godotengine/godot/pull/125031)).
+- Fix for ThemeEditor Crash added in 4.8 ([GH-125032](https://github.com/godotengine/godot/pull/125032)).
+- Fix the icon is not centered in GuiTabDropMark.svg ([GH-125123](https://github.com/godotengine/godot/pull/125123)).
+- Show Game dock when continuing execution ([GH-125134](https://github.com/godotengine/godot/pull/125134)).
+- Adjust tooltip margins to avoid extra borders in doc tooltips ([GH-125157](https://github.com/godotengine/godot/pull/125157)).
+- Fix built-in scripts and shaders not saving with auto-format on save enabled ([GH-125180](https://github.com/godotengine/godot/pull/125180)).
+- Fix removing autoloads using plugin ([GH-125213](https://github.com/godotengine/godot/pull/125213)).
+- Stop node editing when reloading the scene ([GH-125223](https://github.com/godotengine/godot/pull/125223)).
+- Fix bugs with remote `CanvasItem`s interactions due to embedding and scale ([GH-125229](https://github.com/godotengine/godot/pull/125229)).
+- Clear inspector when object was invalidated ([GH-125284](https://github.com/godotengine/godot/pull/125284)).
+- Defer OpenXR alert ([GH-125363](https://github.com/godotengine/godot/pull/125363)).
+- Update array page when out of bounds ([GH-125373](https://github.com/godotengine/godot/pull/125373)).
+- Select Scene nodes immediately on right-click ([GH-125412](https://github.com/godotengine/godot/pull/125412)).
+- Check in `QuickOpenResultContainer::init` if `selected_history` exists before using it ([GH-125444](https://github.com/godotengine/godot/pull/125444)).
+- Add null checks to address a series of debugger crashes ([GH-125459](https://github.com/godotengine/godot/pull/125459)).
+- Android editor: Fix orientation switch when auto-rotate is disabled ([GH-125469](https://github.com/godotengine/godot/pull/125469)).
+- Fix title of rename tab not initialized ([GH-125484](https://github.com/godotengine/godot/pull/125484)).
+- Fix FindInFiles altering unexpected settings while renaming ([GH-125530](https://github.com/godotengine/godot/pull/125530)).
+- Fix children of instanced nodes not being reset when editing is disabled ([GH-125531](https://github.com/godotengine/godot/pull/125531)).
+- Use OS-specific string for "Open in File Manager" label in more places ([GH-125540](https://github.com/godotengine/godot/pull/125540)).
+- Fix left dock width shrinking after toggling distraction free mode ([GH-125544](https://github.com/godotengine/godot/pull/125544)).
+- Add instance placeholder toggle to the undo history ([GH-125575](https://github.com/godotengine/godot/pull/125575)).
+- Fix Find in Files not copying filters ([GH-125602](https://github.com/godotengine/godot/pull/125602)).
+- Fix subfolder validation problems in the plugin dialog ([GH-125647](https://github.com/godotengine/godot/pull/125647)).
+- [Android editor] Fix the use of custom feature tags ([GH-125654](https://github.com/godotengine/godot/pull/125654)).
+- [Android editor] Fix regression causing crash when running a project ([GH-125661](https://github.com/godotengine/godot/pull/125661)).
+- Fix runtime selection drawing layer ([GH-125753](https://github.com/godotengine/godot/pull/125753)).
+- Don't duplicate default resource when reverting property ([GH-125788](https://github.com/godotengine/godot/pull/125788)).
+- Don't hide model scenes when quick instantiating ([GH-125797](https://github.com/godotengine/godot/pull/125797)).
+- Fix FileSystem selecting wrong file when multiple files have the same name ([GH-125812](https://github.com/godotengine/godot/pull/125812)).
+- Prevent inspector from duplicating builtin resources in cases it shouldn't ([GH-125882](https://github.com/godotengine/godot/pull/125882)).
+- Fix project manager top buttons collapsing to the left ([GH-125945](https://github.com/godotengine/godot/pull/125945)).
+- Only handle remote shortcuts if the Game view is currently selected ([GH-125949](https://github.com/godotengine/godot/pull/125949)).
+- Fix regressions with shortcuts in the Game view ([GH-126041](https://github.com/godotengine/godot/pull/126041)).
+- Disable sticky tree items by default on Android editor ([GH-126056](https://github.com/godotengine/godot/pull/126056)).
+- [Android editor] Fix crashing regression when running a project receiving keyboard input ([GH-126217](https://github.com/godotengine/godot/pull/126217)).
+
+#### Export
+
+- iOS: Use unique splash image set name to avoid caching ([GH-110075](https://github.com/godotengine/godot/pull/110075)).
+- Clean up argument passing for export callbacks ([GH-112764](https://github.com/godotengine/godot/pull/112764)).
+- Fix incorrect alignment padding calculation for PCK header in embedded export ([GH-112813](https://github.com/godotengine/godot/pull/112813)).
+- Linux, Windows: Support exporting with debug symbols ([GH-114924](https://github.com/godotengine/godot/pull/114924)).
+- Add SPM support for Apple Embedded plugins (.gdip) ([GH-116939](https://github.com/godotengine/godot/pull/116939)).
+- Editor: Add Filter to Project Export → Options tab ([GH-118898](https://github.com/godotengine/godot/pull/118898)).
+- macOS: Add architecture selector to the export options ([GH-119708](https://github.com/godotengine/godot/pull/119708)).
+- Android: Improve gradle build flow by automatically setting up the build directory ([GH-119771](https://github.com/godotengine/godot/pull/119771)).
+- Suppress duplicate texture format errors in UI and add missing in console mode ([GH-119806](https://github.com/godotengine/godot/pull/119806)).
+- Do not serialize export options that do not have the `PROPERTY_USAGE_STORAGE` flag ([GH-120721](https://github.com/godotengine/godot/pull/120721)).
+- Fix incorrect per-instance shader parameters when exporting in headless mode ([GH-120794](https://github.com/godotengine/godot/pull/120794)).
+- Make shader compiler float constant formatting deterministic ([GH-120968](https://github.com/godotengine/godot/pull/120968)).
+- Automate Android & Java SDK setup ([GH-121849](https://github.com/godotengine/godot/pull/121849)).
+- SCons option to enable S3TC and ETC compression in export templates ([GH-121979](https://github.com/godotengine/godot/pull/121979)).
+- Android Editor: Add copy button to Gradle export dialog ([GH-122188](https://github.com/godotengine/godot/pull/122188)).
+- Android: Do not apply directory encryption if PCK encryption is disabled ([GH-122234](https://github.com/godotengine/godot/pull/122234)).
+- macOS: Fix texture format check ([GH-122381](https://github.com/godotengine/godot/pull/122381)).
+- Apple Embedded platforms: Move app-icon export to shared abstract platform; add visionOS layered icon support ([GH-122558](https://github.com/godotengine/godot/pull/122558)).
+- Editor: Add visionOS templates to download manager ([GH-122559](https://github.com/godotengine/godot/pull/122559)).
+- macOS: Support exporting with debug symbols ([GH-122874](https://github.com/godotengine/godot/pull/122874)).
+- Use paths for autoload export dependencies ([GH-122932](https://github.com/godotengine/godot/pull/122932)).
+- Android: Update the logic to validate the Android SDK setup ([GH-123044](https://github.com/godotengine/godot/pull/123044)).
+- Android: Update the default Android SDK path ([GH-123079](https://github.com/godotengine/godot/pull/123079)).
+- Android: Add export option for R8 code minification and obfuscation in Gradle builds ([GH-123234](https://github.com/godotengine/godot/pull/123234)).
+- web: Fix `files_dropped` implementation ([GH-123543](https://github.com/godotengine/godot/pull/123543)).
+- Android: Export project as an Android Archive (AAR) ([GH-123574](https://github.com/godotengine/godot/pull/123574)).
+- Fix the creation of the debug keystore after setup of the Java SDK ([GH-123585](https://github.com/godotengine/godot/pull/123585)).
+- Android: Fix the icons and names update logic ([GH-123951](https://github.com/godotengine/godot/pull/123951)).
+- web: Build dlink main module with wasm-except ([GH-124118](https://github.com/godotengine/godot/pull/124118)).
+- AccessKit: fix broken Xcode project for visionOS ([GH-124241](https://github.com/godotengine/godot/pull/124241)).
+- macOS: Fix lipo not writing full files ([GH-124385](https://github.com/godotengine/godot/pull/124385)).
+- macOS: Fix ASN.1 size encoding ([GH-124386](https://github.com/godotengine/godot/pull/124386)).
+- web: Enable closure compiler warnings for engine files ([GH-124431](https://github.com/godotengine/godot/pull/124431)).
+- iOS: Fix crash on export ([GH-124547](https://github.com/godotengine/godot/pull/124547)).
+- export: Linux, Windows: Warn if debug symbols weren't found ([GH-124604](https://github.com/godotengine/godot/pull/124604)).
+- iOS: Fix splash screen mode not fully applied on export ([GH-124631](https://github.com/godotengine/godot/pull/124631)).
+- macOS: Fix wrong release/debug template used for universal templates ([GH-124757](https://github.com/godotengine/godot/pull/124757)).
+- iOS: Fix building and exporting for iOS without MoltenVK ([GH-124879](https://github.com/godotengine/godot/pull/124879)).
+- visionOS `p_preset->has()` fix ([GH-125018](https://github.com/godotengine/godot/pull/125018)).
+- Android: Clean up generation of the export template ([GH-125019](https://github.com/godotengine/godot/pull/125019)).
+- Check debug IDs when exporting with debug symbols ([GH-125317](https://github.com/godotengine/godot/pull/125317)).
+- Remove two `print_string` calls in build-id export check ([GH-125447](https://github.com/godotengine/godot/pull/125447)).
+- Fix LipO crash when binary size aligned with page size ([GH-125595](https://github.com/godotengine/godot/pull/125595)).
+- Temporarily set `export_debug_symbols` default value to `No` ([GH-126227](https://github.com/godotengine/godot/pull/126227)).
+
+#### GDExtension
+
+- CI: Fix API validation of removed dummy methods ([GH-120643](https://github.com/godotengine/godot/pull/120643)).
+- Remove `GDExtensionConstPtr` in favor of `GDExtensionPtr<const T>` ([GH-120749](https://github.com/godotengine/godot/pull/120749)).
+- Avoid transient null virtual method store during lazy init ([GH-120796](https://github.com/godotengine/godot/pull/120796)).
+- Fix `register_extension_class` never iterating parents for exposed checks ([GH-120985](https://github.com/godotengine/godot/pull/120985)).
+- GDExt: Allow specifying inclusion/exclusion tags ([GH-121575](https://github.com/godotengine/godot/pull/121575)).
+- Fix GDExtension interface type mismatch between source file and JSON file about script instance ([GH-121642](https://github.com/godotengine/godot/pull/121642)).
+- Detect duplicate types/functions in `gdextension_interface.json` ([GH-121733](https://github.com/godotengine/godot/pull/121733)).
+- CI: treat JSON files as build inputs ([GH-121734](https://github.com/godotengine/godot/pull/121734)).
+- Fix editor hanging when a GDExtension library is missing for the platform ([GH-122935](https://github.com/godotengine/godot/pull/122935)).
+- Remove redundant PR numbers from validation files ([GH-123252](https://github.com/godotengine/godot/pull/123252)).
+- LibGodot: Godot cleanup fixes ([GH-123717](https://github.com/godotengine/godot/pull/123717)).
+- Export method metadata in ClassDB method information ([GH-124007](https://github.com/godotengine/godot/pull/124007)).
+- Clear held objects from `GDType` to allow GDExtensions to properly deinit ([GH-125303](https://github.com/godotengine/godot/pull/125303)).
+
+#### GDScript
+
+- `type_from_property`: correctly parse global classes ([GH-93304](https://github.com/godotengine/godot/pull/93304)).
+- GDScriptFunction: Fix wrong file in errors ([GH-93325](https://github.com/godotengine/godot/pull/93325)).
+- Account for relative extends paths in a GDScript utility function ([GH-104014](https://github.com/godotengine/godot/pull/104014)).
+- LSP: Handle JSONRPC responses ([GH-110517](https://github.com/godotengine/godot/pull/110517)).
+- Require constant metatypes for type nodes ([GH-113101](https://github.com/godotengine/godot/pull/113101)).
+- LSP: Remove boilerplate for some unimplemented methods ([GH-114533](https://github.com/godotengine/godot/pull/114533)).
+- Prevent function states from leaking into typed temporaries, when overwriting with coroutines ([GH-115461](https://github.com/godotengine/godot/pull/115461)).
+- Fix Tool Script behaviors requiring restart ([GH-116368](https://github.com/godotengine/godot/pull/116368)).
+- Expose bool `<=` and `>=` operators ([GH-117280](https://github.com/godotengine/godot/pull/117280)).
+- Reduce memory overhead from hot reloading ([GH-117438](https://github.com/godotengine/godot/pull/117438)).
+- Fix inconsistent tooltip for `@GlobalScope` constants ([GH-117545](https://github.com/godotengine/godot/pull/117545)).
+- Use `TightLocalVector` for `members` ([GH-117666](https://github.com/godotengine/godot/pull/117666)).
+- Initialize language when generating test output ([GH-117821](https://github.com/godotengine/godot/pull/117821)).
+- Introduce `EditorLanguage` and move `ScriptLanguage::complete_code` into it ([GH-117946](https://github.com/godotengine/godot/pull/117946)).
+- Clear base script in `GDScript::clear` ([GH-117991](https://github.com/godotengine/godot/pull/117991)).
+- Autocompletion: Remove unnecessary `HashMap` copy ([GH-118221](https://github.com/godotengine/godot/pull/118221)).
+- Fix incorrect line number passed to external editor from `EditorLog` ([GH-118245](https://github.com/godotengine/godot/pull/118245)).
+- Use function's header as range for UNTYPED_DECLARATION warning ([GH-118552](https://github.com/godotengine/godot/pull/118552)).
+- GDScript LSP: Convert `[color]` BBCode to `<span>` HTML for capable clients ([GH-118598](https://github.com/godotengine/godot/pull/118598)).
+- Fix TreePrinter for match dictionary pattern with no value ([GH-118616](https://github.com/godotengine/godot/pull/118616)).
+- Optimize multi-threaded debug calls ([GH-118808](https://github.com/godotengine/godot/pull/118808)).
+- Reduce changes in refcounts in GDScript VM ([GH-118813](https://github.com/godotengine/godot/pull/118813)).
+- Remove redundant `ClearData` struct from `GDScript` ([GH-118957](https://github.com/godotengine/godot/pull/118957)).
+- Improve custom iterator performance ([GH-119080](https://github.com/godotengine/godot/pull/119080)).
+- Underline GDScript warnings and errors in editor ([GH-119588](https://github.com/godotengine/godot/pull/119588)).
+- Remove unused code in `GDScriptFunctionState` ([GH-119931](https://github.com/godotengine/godot/pull/119931)).
+- Add missing runtime checks for abstract class instantiation ([GH-119932](https://github.com/godotengine/godot/pull/119932)).
+- Don't register unexposed classes as constants ([GH-119936](https://github.com/godotengine/godot/pull/119936)).
+- Use `GDSOFTCLASS` for some internal classes ([GH-119940](https://github.com/godotengine/godot/pull/119940)).
+- LSP: Fix `gdscript_client/changeWorkspace` notification ([GH-120139](https://github.com/godotengine/godot/pull/120139)).
+- Prevent error spam during compile-time evaluation of some functions ([GH-120191](https://github.com/godotengine/godot/pull/120191)).
+- Add all early-applied annotations to outer class annotation list ([GH-120208](https://github.com/godotengine/godot/pull/120208)).
+- Use extends line as range for MISSING_TOOL warning ([GH-120212](https://github.com/godotengine/godot/pull/120212)).
+- Fix incorrect detection of base doc class name ([GH-120453](https://github.com/godotengine/godot/pull/120453)).
+- Move `lookup_code` into `EditorLanguage` ([GH-120487](https://github.com/godotengine/godot/pull/120487)).
+- Display warnings and errors in editor tooltip ([GH-120726](https://github.com/godotengine/godot/pull/120726)).
+- Fix attribute access falsely counting as local usage ([GH-120891](https://github.com/godotengine/godot/pull/120891)).
+- Remove temporary when calling void function or uncaptured return value ([GH-120971](https://github.com/godotengine/godot/pull/120971)).
+- Make language shutdown more crash resilient ([GH-120976](https://github.com/godotengine/godot/pull/120976)).
+- Replace AST Node `datatype` with subtype specific fields ([GH-121064](https://github.com/godotengine/godot/pull/121064)).
+- Show a proper error for the invalid ".." operator ([GH-121133](https://github.com/godotengine/godot/pull/121133)).
+- Fix `gdscript_analyzer.cpp` compilation with `deprecated=no` ([GH-121141](https://github.com/godotengine/godot/pull/121141)).
+- Remove unused `err_text` in release build function calls ([GH-121157](https://github.com/godotengine/godot/pull/121157)).
+- Remove type constraint from `PatternNode` ([GH-121164](https://github.com/godotengine/godot/pull/121164)).
+- Forbid scripts from inheriting their own inner classes ([GH-121171](https://github.com/godotengine/godot/pull/121171)).
+- Move `find_function` to `EditorLanguage` ([GH-121319](https://github.com/godotengine/godot/pull/121319)).
+- Check for soft function return types in various places ([GH-121322](https://github.com/godotengine/godot/pull/121322)).
+- Fix not releasing `RefCounted` temporary at end of statement ([GH-121371](https://github.com/godotengine/godot/pull/121371)).
+- Remove unused `write_call_script_function` ([GH-121398](https://github.com/godotengine/godot/pull/121398)).
+- Editor: Fix autocomplete icon for `CODE_COMPLETION_KIND_CLASS` ([GH-121466](https://github.com/godotengine/godot/pull/121466)).
+- Always set error.start_line in `GDScriptTokenizerText::string()` ([GH-121560](https://github.com/godotengine/godot/pull/121560)).
+- Add a few more tests related to name conflicts ([GH-121577](https://github.com/godotengine/godot/pull/121577)).
+- Fix `GDScriptFunction::return_type` is invalid for coroutines ([GH-121634](https://github.com/godotengine/godot/pull/121634)).
+- Fix broken links in `modules/gdscript/README.md` ([GH-121673](https://github.com/godotengine/godot/pull/121673)).
+- Allow implicit conversion for `preload()` argument ([GH-121677](https://github.com/godotengine/godot/pull/121677)).
+- Allow `StringName`s to be used in `@export_enum` ([GH-121684](https://github.com/godotengine/godot/pull/121684)).
+- fix unhandled division / modulo quotient overflow causes crash ([GH-121740](https://github.com/godotengine/godot/pull/121740)).
+- Fix shutdown crash when `ScriptInstance` references its owner ([GH-121762](https://github.com/godotengine/godot/pull/121762)).
+- [GDScriptAnalyzer] Don't error on subscript access for `Dictionary` with `Variant`-typed key ([GH-121789](https://github.com/godotengine/godot/pull/121789)).
+- Disallow strings as comments ([GH-121833](https://github.com/godotengine/godot/pull/121833)).
+- Remove second `UNTYPED_DECLARATION` warning for rest parameters ([GH-121839](https://github.com/godotengine/godot/pull/121839)).
+- Cover not validated native static calls in the test suite ([GH-121887](https://github.com/godotengine/godot/pull/121887)).
+- Test implicit conversion on member variables ([GH-121893](https://github.com/godotengine/godot/pull/121893)).
+- Change all `TileSet` and `TileSet.TileShape` references in tests to `Mesh` and `Mesh.ArrayType` to prevent module dependency ([GH-121922](https://github.com/godotengine/godot/pull/121922)).
+- Don't use soft type for default container type ([GH-121946](https://github.com/godotengine/godot/pull/121946)).
+- Remove unnecessary include in `gdscript_function.h` ([GH-122012](https://github.com/godotengine/godot/pull/122012)).
+- Do not translate errors from GDScript's utility functions ([GH-122101](https://github.com/godotengine/godot/pull/122101)).
+- ScriptLanguage: Remove `get_recognized_extensions` in favor of `get_extension` ([GH-122166](https://github.com/godotengine/godot/pull/122166)).
+- De-bloat `export_annotations` template ([GH-122208](https://github.com/godotengine/godot/pull/122208)).
+- Move `ScriptLanguage::validate` to `EditorLanguage` ([GH-122279](https://github.com/godotengine/godot/pull/122279)).
+- Make range for "not all code paths" error span return type ([GH-122281](https://github.com/godotengine/godot/pull/122281)).
+- Remove `ScriptLanguage::get_core_type_words` ([GH-122282](https://github.com/godotengine/godot/pull/122282)).
+- Move `ScriptLanguage::auto_indent_code` to `EditorLanguage::format_code` ([GH-122301](https://github.com/godotengine/godot/pull/122301)).
+- Move `ScriptLanguage::CodeCompletionOption` to `CodeEdit` and `EditorLanguage` ([GH-122308](https://github.com/godotengine/godot/pull/122308)).
+- Fix broken early return in GDScript auto indent ([GH-122313](https://github.com/godotengine/godot/pull/122313)).
+- Remove GDScript specific RPC Callable in favor of unified implementation ([GH-122422](https://github.com/godotengine/godot/pull/122422)).
+- Replace `Vector` with `LocalVector` in GDScript AST ([GH-122465](https://github.com/godotengine/godot/pull/122465)).
+- Fix use-after-free by reordering members ([GH-122533](https://github.com/godotengine/godot/pull/122533)).
+- Update `argument_options.tscn` to load `AnimationPlayer` libraries in the most recent format ([GH-122634](https://github.com/godotengine/godot/pull/122634)).
+- Fix reflection for `_init()` and `_static_init()` ([GH-122646](https://github.com/godotengine/godot/pull/122646)).
+- GDScript VM: Reduce lookups in `_profile_count_as_native` ([GH-122706](https://github.com/godotengine/godot/pull/122706)).
+- Do not suggest `.new()` for abstract classes ([GH-122711](https://github.com/godotengine/godot/pull/122711)).
+- LSP: Display warning code in diagnostic "code" field instead of message ([GH-122756](https://github.com/godotengine/godot/pull/122756)).
+- Prevent code completion from suggesting enum values on global enum value ([GH-122772](https://github.com/godotengine/godot/pull/122772)).
+- Suppress `-Wdangling-pointer` warning for Linux Arm64 release templates ([GH-122789](https://github.com/godotengine/godot/pull/122789)).
+- GDScriptDocGen: Don't use `GDType` as an alias of `GDScriptParser::DataType` ([GH-122855](https://github.com/godotengine/godot/pull/122855)).
+- Remove outdated TODOs in parser ([GH-122993](https://github.com/godotengine/godot/pull/122993)).
+- Remove `GDScript::get_native` ([GH-123036](https://github.com/godotengine/godot/pull/123036)).
+- Discard outdated diagnostics in `GDScriptEditorLanguage::validate` ([GH-123037](https://github.com/godotengine/godot/pull/123037)).
+- Work around empty class errors resulting from `get_global_class_name` limitation ([GH-123066](https://github.com/godotengine/godot/pull/123066)).
+- Fix missing `@export_range` autocomplete options for `extra_hints` ([GH-123199](https://github.com/godotengine/godot/pull/123199)).
+- Introduce dedicated lint pass for GDScript to isolate warnings ([GH-123232](https://github.com/godotengine/godot/pull/123232)).
+- Add warning for cast anti-pattern in @onready vars ([GH-123248](https://github.com/godotengine/godot/pull/123248)).
+- Fix @rpc completion suggestions ([GH-123290](https://github.com/godotengine/godot/pull/123290)).
+- Error when code calls `self.free()` ([GH-123316](https://github.com/godotengine/godot/pull/123316)).
+- Add `\n` to doc comments on empty line ([GH-123357](https://github.com/godotengine/godot/pull/123357)).
+- Remove unused `GDScriptInstance::set_path` and apply `override` ([GH-123371](https://github.com/godotengine/godot/pull/123371)).
+- Reduce code duplication around container types ([GH-123497](https://github.com/godotengine/godot/pull/123497)).
+- Remove `DEBUG_ENABLED` from `GDScriptEditorLanguage::validate` ([GH-123603](https://github.com/godotengine/godot/pull/123603)).
+- Remove Variant copy in `set` ([GH-123701](https://github.com/godotengine/godot/pull/123701)).
+- Speed up Script comparisons in `ContainerTypeValidate` and `GDScript::set` ([GH-123810](https://github.com/godotengine/godot/pull/123810)).
+- GDScript make error due to SIOF destruction more clear ([GH-123822](https://github.com/godotengine/godot/pull/123822)).
+- Fix GDScript completion tests depending on user editor settings ([GH-124059](https://github.com/godotengine/godot/pull/124059)).
+- Fix formatting of GDScript code examples in LSP documentation ([GH-124152](https://github.com/godotengine/godot/pull/124152)).
+- Fix "Cannot assign a new value to a constant." error ([GH-124274](https://github.com/godotengine/godot/pull/124274)).
+- Fix crash when changing variable type in hot reload ([GH-124419](https://github.com/godotengine/godot/pull/124419)).
+- Reduce abstract base class methods not implemented error range highlighting ([GH-124462](https://github.com/godotengine/godot/pull/124462)).
+- Apply `COMPLETION_DECLARATION` to `for` variables ([GH-124885](https://github.com/godotengine/godot/pull/124885)).
+- Don't try parsing C# base classes ([GH-124891](https://github.com/godotengine/godot/pull/124891)).
+- Fix code editor wrong property tooltips ([GH-125020](https://github.com/godotengine/godot/pull/125020)).
+- Fix double free when constructor call fails ([GH-125327](https://github.com/godotengine/godot/pull/125327)).
+- Detach orphaned lambdas when their script is destroyed ([GH-126173](https://github.com/godotengine/godot/pull/126173)).
+- Fix null dereference in iterator error message ([GH-126253](https://github.com/godotengine/godot/pull/126253)).
+
+#### GUI
+
+- Use human-readable unique names for GraphEdit's internal nodes ([GH-76563](https://github.com/godotengine/godot/pull/76563)).
+- Fix Window clamping to embedder on resize ([GH-99946](https://github.com/godotengine/godot/pull/99946)).
+- Improve `ScrollContainer::ensure_control_visible` ([GH-102923](https://github.com/godotengine/godot/pull/102923)).
+- Add `format` property to SpinBox and deprecate `prefix`/`suffix` ([GH-103998](https://github.com/godotengine/godot/pull/103998)).
+- Rework dialog default titles ([GH-105550](https://github.com/godotengine/godot/pull/105550)).
+- Fix SpinBox not calling base Range::_value_changed ([GH-105963](https://github.com/godotengine/godot/pull/105963)).
+- Add auto-translate mode to SpinBox's format ([GH-107205](https://github.com/godotengine/godot/pull/107205)).
+- Restore Anchors Only preset mode ([GH-108403](https://github.com/godotengine/godot/pull/108403)).
+- Add font color and StyleBox customization for disabled items in ItemList ([GH-109352](https://github.com/godotengine/godot/pull/109352)).
+- Add `TextServer.get_short_name()` and use it in `--text-driver` ([GH-111047](https://github.com/godotengine/godot/pull/111047)).
+- Allow buttons to be pressed programmatically ([GH-113074](https://github.com/godotengine/godot/pull/113074)).
+- Editor: Reduce width of script gutters ([GH-113230](https://github.com/godotengine/godot/pull/113230)).
+- Range: Don't use min for snap offset when it's too big ([GH-113380](https://github.com/godotengine/godot/pull/113380)).
+- TabBar: Add options for tab sizing strategy ([GH-113385](https://github.com/godotengine/godot/pull/113385)).
+- Fix wrong tab when TabContainer was not in tree ([GH-113404](https://github.com/godotengine/godot/pull/113404)).
+- Emit `item_selected` in `Tree` after `selected_col` is set when in `SELECT_ROW` mode ([GH-114368](https://github.com/godotengine/godot/pull/114368)).
+- Reset caret blink timer in some `CodeEdit` `gui_input` cases ([GH-114415](https://github.com/godotengine/godot/pull/114415)).
+- Make the OptionButton match the width of the pop-up menu ([GH-114870](https://github.com/godotengine/godot/pull/114870)).
+- Add sticky tree item support ([GH-115697](https://github.com/godotengine/godot/pull/115697)).
+- Fix Tree item edit canceled instantly on scroll ([GH-115760](https://github.com/godotengine/godot/pull/115760)).
+- Add reverse sorting to `BoxContainer` ([GH-116164](https://github.com/godotengine/godot/pull/116164)).
+- Fix tree `ui_down` error ([GH-116252](https://github.com/godotengine/godot/pull/116252)).
+- Fix `set_offsets_preset` ([GH-116330](https://github.com/godotengine/godot/pull/116330)).
+- Make `Window.move_to_center()` use `DisplayServer.screen_get_usable_rect()` ([GH-116494](https://github.com/godotengine/godot/pull/116494)).
+- Add Click Margin Theme Constant for `BaseButton` ([GH-116763](https://github.com/godotengine/godot/pull/116763)).
+- Add resize font to fit option to `Label` and `RichTextLabel` ([GH-116791](https://github.com/godotengine/godot/pull/116791)).
+- Add EditorIconManager ([GH-116974](https://github.com/godotengine/godot/pull/116974)).
+- Android: Add initial AccessKit support ([GH-117785](https://github.com/godotengine/godot/pull/117785)).
+- Add `SIZE_MAXIMIZE` size flag ([GH-118309](https://github.com/godotengine/godot/pull/118309)).
+- Fix `ScrollContainer` and `Tree` autoscrolling when dragging tabs to them ([GH-119072](https://github.com/godotengine/godot/pull/119072)).
+- Add more scroll hint modes to `ScrollContainer` ([GH-119216](https://github.com/godotengine/godot/pull/119216)).
+- Add `grabber_max_size` theme item to Slider ([GH-119490](https://github.com/godotengine/godot/pull/119490)).
+- Add touch support to `TextEdit` ([GH-119706](https://github.com/godotengine/godot/pull/119706)).
+- LineEdit: Fix `LineEdit::EXPAND_MODE_FIT_TO_LINE_EDIT` behavior ([GH-119736](https://github.com/godotengine/godot/pull/119736)).
+- Add getter methods for title bar controls in FoldableContainer ([GH-119789](https://github.com/godotengine/godot/pull/119789)).
+- macOS: Align all menu items ([GH-119810](https://github.com/godotengine/godot/pull/119810)).
+- Fix `PopupMenu`s keeping old size when `GraphNode` scale is changed ([GH-119820](https://github.com/godotengine/godot/pull/119820)).
+- Add `icon_max_size` theme constant to `ScrollBar` ([GH-119990](https://github.com/godotengine/godot/pull/119990)).
+- Prevent stale updates to parent maximum size cache ([GH-120002](https://github.com/godotengine/godot/pull/120002)).
+- Allow negative indices in TreeItem's `set_button_*()` methods ([GH-120055](https://github.com/godotengine/godot/pull/120055)).
+- Make `GraphEdit`'s snap distance take the editor scale into account ([GH-120086](https://github.com/godotengine/godot/pull/120086)).
+- Add `icon_max_width` theme constant to `FoldableContainer` ([GH-120141](https://github.com/godotengine/godot/pull/120141)).
+- Add `icon_max_width` to `SpinBox` ([GH-120159](https://github.com/godotengine/godot/pull/120159)).
+- MenuBar: Fix popup scale handling ([GH-120180](https://github.com/godotengine/godot/pull/120180)).
+- TextServer: Fix some emoji sequences with skin tone modifier not rendered correctly ([GH-120185](https://github.com/godotengine/godot/pull/120185)).
+- FileDialog: Sync "show hidden file" button state when toggled by shortcut ([GH-120207](https://github.com/godotengine/godot/pull/120207)).
+- RTL: Improve `img=` and `font=` tags parsing ([GH-120286](https://github.com/godotengine/godot/pull/120286)).
+- ItemList, Tree: Fix analog stick moving through many items at once ([GH-120316](https://github.com/godotengine/godot/pull/120316)).
+- Fix `BoxContainer` not using `get_bound_minimum_size` when calculating layout ([GH-120351](https://github.com/godotengine/godot/pull/120351)).
+- Fix scene tab menu not detecting hovered tab ([GH-120389](https://github.com/godotengine/godot/pull/120389)).
+- Fix growth directions not being respected when resizing `Control` nodes ([GH-120418](https://github.com/godotengine/godot/pull/120418)).
+- Add empty icons for file dialog menu to the default theme ([GH-120449](https://github.com/godotengine/godot/pull/120449)).
+- Fix scene tree drag-n-drop regression on touchscreens ([GH-120456](https://github.com/godotengine/godot/pull/120456)).
+- Fix visual glitch with connection lines in `GraphEdit` ([GH-120488](https://github.com/godotengine/godot/pull/120488)).
+- Fix issues in some `Container` types related to maximum size ([GH-120500](https://github.com/godotengine/godot/pull/120500)).
+- Fix crash in `Tree::_get_item_focus_rect` ([GH-120538](https://github.com/godotengine/godot/pull/120538)).
+- Add new default algorithm of automatic focus strategy for `Control` nodes ([GH-120631](https://github.com/godotengine/godot/pull/120631)).
+- Fix issues with desired size system ([GH-120640](https://github.com/godotengine/godot/pull/120640)).
+- Set SpinBox's internal node's `use_parent_material` to true ([GH-120714](https://github.com/godotengine/godot/pull/120714)).
+- Fix double free of `custom_ci` RID in `Tree` destructor ([GH-120731](https://github.com/godotengine/godot/pull/120731)).
+- Don't automatically open virtual keyboard when popup menu shows ([GH-120768](https://github.com/godotengine/godot/pull/120768)).
+- Fix `VScrollBar` of `ItemList` being too close to the left ([GH-120782](https://github.com/godotengine/godot/pull/120782)).
+- Add Home and End keyboard shortcuts to Tree ([GH-120861](https://github.com/godotengine/godot/pull/120861)).
+- Fix duplicated button press event on touch input ([GH-120864](https://github.com/godotengine/godot/pull/120864)).
+- Fix desired size space allocation not respecting minimum sizes correctly ([GH-120913](https://github.com/godotengine/godot/pull/120913)).
+- Fix `BaseButton` input when `enable_long_press_as_right_click` is true ([GH-120962](https://github.com/godotengine/godot/pull/120962)).
+- Fix children's `parent_maximum_size_cache` unable to update twice in a frame ([GH-120984](https://github.com/godotengine/godot/pull/120984)).
+- Fix `TextEdit` max scroll when size isn't an integer ([GH-121014](https://github.com/godotengine/godot/pull/121014)).
+- [Project Manager] Fix `EngineUpdateLabel` processing text outside tree ([GH-121041](https://github.com/godotengine/godot/pull/121041)).
+- Fix wrong accessibility name for next and previous button of EditorPaginator ([GH-121101](https://github.com/godotengine/godot/pull/121101)).
+- Add search bar to AnimationPlayer PopupMenus ([GH-121121](https://github.com/godotengine/godot/pull/121121)).
+- Fix `Tree` custom drawn content overlapping sticky items ([GH-121128](https://github.com/godotengine/godot/pull/121128)).
+- Fix RichTextLabel BBCode img height percent ([GH-121226](https://github.com/godotengine/godot/pull/121226)).
+- Dismiss Symbol Tooltip on Key Press & Don't Show Symbol Tooltips from Behind Code Completion Popup ([GH-121311](https://github.com/godotengine/godot/pull/121311)).
+- Font: Add index / ensure_rid checks ([GH-121357](https://github.com/godotengine/godot/pull/121357)).
+- TabContainer: Add resize/index checks ([GH-121358](https://github.com/godotengine/godot/pull/121358)).
+- Hide sticky TreeItems when dragging in `Tree` ([GH-121420](https://github.com/godotengine/godot/pull/121420)).
+- Fix editor custom font variation resetting to defaults randomly ([GH-121432](https://github.com/godotengine/godot/pull/121432)).
+- Add theme items to define scroll margins in `ItemList` ([GH-121480](https://github.com/godotengine/godot/pull/121480)).
+- Use OS taskbar progress when `ProgressDialog` is shown ([GH-121505](https://github.com/godotengine/godot/pull/121505)).
+- Fix antialiasing artifacts in StyleBoxFlat ([GH-121536](https://github.com/godotengine/godot/pull/121536)).
+- Fix incorrect kerning offset in fallback text server ([GH-121546](https://github.com/godotengine/godot/pull/121546)).
+- Fix `RichTextLabel` nesting with `[font_size][p]` ([GH-121588](https://github.com/godotengine/godot/pull/121588)).
+- Fix BoxContainer not notifying about minimum_size change when resorting ([GH-121679](https://github.com/godotengine/godot/pull/121679)).
+- Redraw owners in `Range::set_exp_ratio` ([GH-121773](https://github.com/godotengine/godot/pull/121773)).
+- Prevent viewport size getting out of sync in X11 ([GH-121820](https://github.com/godotengine/godot/pull/121820)).
+- Fix Open button incorrect state in FileDialog ([GH-121881](https://github.com/godotengine/godot/pull/121881)).
+- Tree: Fix CELL_MODE_RANGE auto-tooltip showing all comma-separated options ([GH-121911](https://github.com/godotengine/godot/pull/121911)).
+- Add theme items to define scroll margins in `ScrollContainer` ([GH-121913](https://github.com/godotengine/godot/pull/121913)).
+- FileDialog: Ignore filename edit `text_submitted` action when "Open" button is disabled ([GH-121971](https://github.com/godotengine/godot/pull/121971)).
+- TextEdit: Fix `lines_edited_from` signal in `clear()` ([GH-121988](https://github.com/godotengine/godot/pull/121988)).
+- FIX: RichTextLabel - Maintain proportional scroll position on resize ([GH-121999](https://github.com/godotengine/godot/pull/121999)).
+- CodeEdit: Clamp code completion popup pos to the left edge ([GH-122085](https://github.com/godotengine/godot/pull/122085)).
+- TextEdit: Make scrolling & zooming while selecting more responsive ([GH-122149](https://github.com/godotengine/godot/pull/122149)).
+- A child control is considered valid when it is visible in the tree for `SplitContainer` ([GH-122198](https://github.com/godotengine/godot/pull/122198)).
+- Use `LocalVector` in `TextEdit` ([GH-122199](https://github.com/godotengine/godot/pull/122199)).
+- TabContainer: Fix visible popup button when `tabs_visible` is false ([GH-122203](https://github.com/godotengine/godot/pull/122203)).
+- TextEdit: Reduce redraws when selecting ([GH-122222](https://github.com/godotengine/godot/pull/122222)).
+- ScrollBar: Fix drag scrolling interfering with mouse on touchscreen ([GH-122255](https://github.com/godotengine/godot/pull/122255)).
+- Make `get_minimum_size()` public in some GUI Nodes ([GH-122294](https://github.com/godotengine/godot/pull/122294)).
+- TextServer: Shape adjacent spans with same font/language properties as one ([GH-122402](https://github.com/godotengine/godot/pull/122402)).
+- Fix first `PopupMenu` item being highlighted when clicking unselectable items ([GH-122620](https://github.com/godotengine/godot/pull/122620)).
+- Implement window-raise for wayland ([GH-122673](https://github.com/godotengine/godot/pull/122673)).
+- Linux: Don't send an octet-stream MIME type for the "All Files" filter ([GH-122725](https://github.com/godotengine/godot/pull/122725)).
+- Fix tooltip reappearing after being dismissed with Escape ([GH-122755](https://github.com/godotengine/godot/pull/122755)).
+- Use `SIZE_SHRINK_BEGIN` instead of `0` in `set_*_size_flags` calls ([GH-122768](https://github.com/godotengine/godot/pull/122768)).
+- RTL: Add property to limit locations BBCode can load resources from ([GH-122822](https://github.com/godotengine/godot/pull/122822)).
+- Add native touch support to `TabBar` ([GH-122960](https://github.com/godotengine/godot/pull/122960)).
+- Fix `is_ancestor_of` returning `true` when called on self ([GH-122997](https://github.com/godotengine/godot/pull/122997)).
+- BaseButton: Check visible viewport rect when handling touch events ([GH-123008](https://github.com/godotengine/godot/pull/123008)).
+- Expand theme cache of EditorSpinSlider ([GH-123069](https://github.com/godotengine/godot/pull/123069)).
+- Make UI drag previews match their source ([GH-123087](https://github.com/godotengine/godot/pull/123087)).
+- Fix issues when clicking on an empty area in a `PopupMenu` ([GH-123114](https://github.com/godotengine/godot/pull/123114)).
+- Fix 26.6 fixed point conversion in MSDF outline decomposition ([GH-123115](https://github.com/godotengine/godot/pull/123115)).
+- Fix missing focus style in EditorSpinSlider ([GH-123118](https://github.com/godotengine/godot/pull/123118)).
+- Fix MSDF glyph quad anchor mismatched with its rasterized bitmap ([GH-123159](https://github.com/godotengine/godot/pull/123159)).
+- Fix balloon focus issues for controls with no separation ([GH-123192](https://github.com/godotengine/godot/pull/123192)).
+- Fix Tree issue where stickied items would show unexpected collapse behavior ([GH-123245](https://github.com/godotengine/godot/pull/123245)).
+- Add more customization to FileDialog ([GH-123271](https://github.com/godotengine/godot/pull/123271)).
+- Fix anchor preset panel layout in Right-to-Left ([GH-123280](https://github.com/godotengine/godot/pull/123280)).
+- Fix popup menu opening when submitting path ([GH-123338](https://github.com/godotengine/godot/pull/123338)).
+- Fix `TabContainer`'s popup button not updating on theme change ([GH-123344](https://github.com/godotengine/godot/pull/123344)).
+- Use popup_file_dialog() in ColorPicker ([GH-123404](https://github.com/godotengine/godot/pull/123404)).
+- Remove `Container` level `get_minimum_size` override ([GH-123415](https://github.com/godotengine/godot/pull/123415)).
+- Fix editor's bottom panel top margin when switching to an RTL language ([GH-123433](https://github.com/godotengine/godot/pull/123433)).
+- Fix `GraphNode` storing cache too early ([GH-123447](https://github.com/godotengine/godot/pull/123447)).
+- Remove parent cache setting in layout containers ([GH-123452](https://github.com/godotengine/godot/pull/123452)).
+- Add native touch support to `PopupMenu` ([GH-123576](https://github.com/godotengine/godot/pull/123576)).
+- Fix CompressedTexture2D mipmap reporting ([GH-123602](https://github.com/godotengine/godot/pull/123602)).
+- Fix `Tree` margin that is too wide ([GH-123625](https://github.com/godotengine/godot/pull/123625)).
+- TreeItem: Fix text width in `CELL_MODE_CHECK` ([GH-123629](https://github.com/godotengine/godot/pull/123629)).
+- Add desired size tests ([GH-123689](https://github.com/godotengine/godot/pull/123689)).
+- Source default theme items from ThemeDB ([GH-123725](https://github.com/godotengine/godot/pull/123725)).
+- GDScript Editor: Offset diagnostic underlines by line spacing to avoid overlapping other lines ([GH-123770](https://github.com/godotengine/godot/pull/123770)).
+- Fix RTL issues with `ItemList` ([GH-123815](https://github.com/godotengine/godot/pull/123815)).
+- Fix MenuBar popup alignment in RTL layout ([GH-123818](https://github.com/godotengine/godot/pull/123818)).
+- Linux: Implement `window_set_mouse_passthrough` and `WINDOW_FLAG_MOUSE_PASSTHROUGH` flag support on Wayland ([GH-123907](https://github.com/godotengine/godot/pull/123907)).
+- Restore update window size when making it ([GH-123929](https://github.com/godotengine/godot/pull/123929)).
+- Fix MenuBar item can't click at top or left edge ([GH-123954](https://github.com/godotengine/godot/pull/123954)).
+- Fix ItemList margins including scrollbar width when it's hidden ([GH-123975](https://github.com/godotengine/godot/pull/123975)).
+- Fix a couple of issues with `ItemList` ([GH-123987](https://github.com/godotengine/godot/pull/123987)).
+- TabBar: Fix tab selection sound playback for touch input ([GH-124052](https://github.com/godotengine/godot/pull/124052)).
+- Fix non-embedded `Window` not drawing ([GH-124347](https://github.com/godotengine/godot/pull/124347)).
+- TextServer: Fix font face selection and name update ([GH-124361](https://github.com/godotengine/godot/pull/124361)).
+- Fix the clear button size of LineEdit when icon expand mode isn't original ([GH-124377](https://github.com/godotengine/godot/pull/124377)).
+- Fix `TextEdit` scrolling too far vertically ([GH-124380](https://github.com/godotengine/godot/pull/124380)).
+- Fix MenuBar regression affecting touch input ([GH-124416](https://github.com/godotengine/godot/pull/124416)).
+- macOS: Add missing native menu object checks ([GH-124424](https://github.com/godotengine/godot/pull/124424)).
+- Add missing `span_index` field to the `Glyph` struct for godot-cpp ([GH-124451](https://github.com/godotengine/godot/pull/124451)).
+- Do not queue accessibility updates if it is not supported ([GH-124453](https://github.com/godotengine/godot/pull/124453)).
+- RichTextLabel: Fix `get_line_range` for the last line ([GH-124456](https://github.com/godotengine/godot/pull/124456)).
+- RTL: Fix visible rect calculation for glyphs with negative advance ([GH-124475](https://github.com/godotengine/godot/pull/124475)).
+- Fix pasting a full line from one TextEdit to another ([GH-124478](https://github.com/godotengine/godot/pull/124478)).
+- TextServer: Add missing FreeType module preprocessor check ([GH-124518](https://github.com/godotengine/godot/pull/124518)).
+- ColorPicker: Fix native picker in deferred mode ([GH-124529](https://github.com/godotengine/godot/pull/124529)).
+- Apply cross axis sizing before measuring minimum sizes in box container ([GH-124577](https://github.com/godotengine/godot/pull/124577)).
+- Prevent sticky TreeItems from being considered during drag ([GH-124598](https://github.com/godotengine/godot/pull/124598)).
+- Fix error messages appearing when dragging a Dock tab to an empty `DockTabContainer` ([GH-124609](https://github.com/godotengine/godot/pull/124609)).
+- Fix virtual joystick not releasing on exit tree ([GH-124615](https://github.com/godotengine/godot/pull/124615)).
+- Fix some issues with `Tree` ([GH-124748](https://github.com/godotengine/godot/pull/124748)).
+- Fix invalidation of desired size when maximum size is updated ([GH-124781](https://github.com/godotengine/godot/pull/124781)).
+- Fix TreeItem child cache getting out of sync after moving items ([GH-124833](https://github.com/godotengine/godot/pull/124833)).
+- Return X11 focus to parent popup when closing a nested popup with active IME ([GH-124841](https://github.com/godotengine/godot/pull/124841)).
+- Fix `ItemList` arrow keys doing nothing after incremental search ([GH-124943](https://github.com/godotengine/godot/pull/124943)).
+- Remove unnecessary calls in `PopupMenu`'s constructor ([GH-124953](https://github.com/godotengine/godot/pull/124953)).
+- Fix Dragging tree items in a dialog may scroll Scene dock ([GH-125025](https://github.com/godotengine/godot/pull/125025)).
+- Fix editor stuck in drag state after dragging rename selection ([GH-125050](https://github.com/godotengine/godot/pull/125050)).
+- TextServer: Update embedded object offsets after justification ([GH-125142](https://github.com/godotengine/godot/pull/125142)).
+- Add warning for `%s` mismatch in `SpinBox` ([GH-125204](https://github.com/godotengine/godot/pull/125204)).
+- Fix the minimap offset when TextEdit has content margins ([GH-125321](https://github.com/godotengine/godot/pull/125321)).
+- Fix Local to Scene ViewportTexture not loading properly on editor time ([GH-125323](https://github.com/godotengine/godot/pull/125323)).
+- Fix permission label appearing when creating files in folders with Unicode characters ([GH-125362](https://github.com/godotengine/godot/pull/125362)).
+- Don't allow setting a theme type's base type as itself ([GH-125397](https://github.com/godotengine/godot/pull/125397)).
+- Fix editing `Control` nodes with RTL layout when the parent has a negative rect position ([GH-125425](https://github.com/godotengine/godot/pull/125425)).
+- TextEdit: Reset pan event state on scroll wheel events ([GH-125430](https://github.com/godotengine/godot/pull/125430)).
+- Fix TextEdit minimap 2px offset ([GH-125496](https://github.com/godotengine/godot/pull/125496)).
+- [Text Server] Fix uninitialized parentheses stack and emoji stack or reallocation ([GH-125526](https://github.com/godotengine/godot/pull/125526)).
+- Fix parameter "fd" is `null` errors when setting theme's default font to a new `FontVariation` if contents of `Label` is empty ([GH-125694](https://github.com/godotengine/godot/pull/125694)).
+- Fix scaled button touch detection ([GH-125723](https://github.com/godotengine/godot/pull/125723)).
+- SplitContainerDragger: Fix mouse dragging when accessibility is active ([GH-125772](https://github.com/godotengine/godot/pull/125772)).
+- Save window size in `DisplayServerHeadless` ([GH-125828](https://github.com/godotengine/godot/pull/125828)).
+- Fix `LineEdit` not drawing the last character in some cases ([GH-125911](https://github.com/godotengine/godot/pull/125911)).
+- ScrollContainer: Allow dragging with emulated touch ([GH-126179](https://github.com/godotengine/godot/pull/126179)).
+- macOS: Round window size up to the nearest DPI pixel ([GH-126181](https://github.com/godotengine/godot/pull/126181)).
+- macOS: Do not print errors for sub-window progress bars ([GH-126229](https://github.com/godotengine/godot/pull/126229)).
+- Revert changes to `SubViewportContainer::get_minimum_size()` ([GH-126306](https://github.com/godotengine/godot/pull/126306)).
+
+#### I18n
+
+- Add Quick Open to POT generator ([GH-103216](https://github.com/godotengine/godot/pull/103216)).
+- Improve auto-translation of Scene dock ([GH-113987](https://github.com/godotengine/godot/pull/113987)).
+- Add checkbox to exclude title from translation template ([GH-117995](https://github.com/godotengine/godot/pull/117995)).
+- Add pseudolocalization preview to the editor ([GH-119443](https://github.com/godotengine/godot/pull/119443)).
+- Fix auto-translation of EngineUpdateLabel ([GH-119606](https://github.com/godotengine/godot/pull/119606)).
+- Allow metadata names of Object type to support Unicode identifiers ([GH-119807](https://github.com/godotengine/godot/pull/119807)).
+- Fix incorrect TTRN usage in the editor ([GH-120012](https://github.com/godotengine/godot/pull/120012)).
+- Editor: Fix multiple issues with preferred locale list ([GH-120530](https://github.com/godotengine/godot/pull/120530)).
+- Editor: Clear `EditorHelpBit` cache when changing locale ([GH-120549](https://github.com/godotengine/godot/pull/120549)).
+- Improve auto-translation of Control and Theme editors ([GH-121872](https://github.com/godotengine/godot/pull/121872)).
+- Editor: Load both exact match and base language translations ([GH-121961](https://github.com/godotengine/godot/pull/121961)).
+- Remove duplicate property translations in TileSet editor ([GH-121990](https://github.com/godotengine/godot/pull/121990)).
+- MultiMeshEditor: Improve Auto-Translation ([GH-122380](https://github.com/godotengine/godot/pull/122380)).
+- Fix `FindInFilesSearchPanel` `find_label` ([GH-122442](https://github.com/godotengine/godot/pull/122442)).
+- Clear translation domains when switching to English ([GH-122736](https://github.com/godotengine/godot/pull/122736)).
+- Fix GroupsEditor localization problems ([GH-122919](https://github.com/godotengine/godot/pull/122919)).
+- Fix property array sections not translated ([GH-123366](https://github.com/godotengine/godot/pull/123366)).
+- Remove TTRGET ([GH-123381](https://github.com/godotengine/godot/pull/123381)).
+- Fix/Improve auto-translation of `EditorFeatureProfileManager` ([GH-123644](https://github.com/godotengine/godot/pull/123644)).
+- Fix inconsistent text format for sound items ([GH-123825](https://github.com/godotengine/godot/pull/123825)).
+- Improve some translated strings in Android SDK manager ([GH-125465](https://github.com/godotengine/godot/pull/125465)).
+- Fix mirror names not picked by translation extraction scripts ([GH-125637](https://github.com/godotengine/godot/pull/125637)).
+
+#### Import
+
+- Add import option to preserve alpha test coverage ([GH-104289](https://github.com/godotengine/godot/pull/104289)).
+- Fix: Reset simplify_with_attrib_func in uninitialize_meshoptimizer_module ([GH-108327](https://github.com/godotengine/godot/pull/108327)).
+- Improve VRAM compression format in Detect 3D editor message ([GH-111888](https://github.com/godotengine/godot/pull/111888)).
+- Use nearest-neighbor scaling to align textures to the next block size for VRAM compression ([GH-113185](https://github.com/godotengine/godot/pull/113185)).
+- Implement texture mip-level streaming ([GH-113429](https://github.com/godotengine/godot/pull/113429)).
+- DDS: Fix loading 3D textures with mipmaps ([GH-117999](https://github.com/godotengine/godot/pull/117999)).
+- Use all GeometryInstance3D nodes when calculating a scene AABB ([GH-118690](https://github.com/godotengine/godot/pull/118690)).
+- GLTF: Use p_state parameter directly ([GH-119071](https://github.com/godotengine/godot/pull/119071)).
+- Improve tangent space generation ([GH-119161](https://github.com/godotengine/godot/pull/119161)).
+- Remove alignment check during astc decompression ([GH-119668](https://github.com/godotengine/godot/pull/119668)).
+- Add missing range to `zstd_supercompression_level` setting ([GH-119830](https://github.com/godotengine/godot/pull/119830)).
+- Don't force power-of-2 resolution for VRAM-compressed layered textures ([GH-120009](https://github.com/godotengine/godot/pull/120009)).
+- Rearrange BasisUniversal transcode format order ([GH-120031](https://github.com/godotengine/godot/pull/120031)).
+- Add support for CUSTOM3 shader built-in when importing glTF files, and related improvements ([GH-120040](https://github.com/godotengine/godot/pull/120040)).
+- GLTF: Fix blend shape weights and value tracks not being exported ([GH-120303](https://github.com/godotengine/godot/pull/120303)).
+- Fix OBJ importer ignoring vertex color alpha channel ([GH-120388](https://github.com/godotengine/godot/pull/120388)).
+- GLTF: Fix spotlight angle attenuation and handle equal inner and outer angles ([GH-120391](https://github.com/godotengine/godot/pull/120391)).
+- GLTF: Mutex guard `all_document_extensions` ([GH-120466](https://github.com/godotengine/godot/pull/120466)).
+- GLTF: Don't unnecessarily pass around the path internally ([GH-120519](https://github.com/godotengine/godot/pull/120519)).
+- Hide `High Quality Mode` import setting when compress mode is not `VRAM Compressed` ([GH-120602](https://github.com/godotengine/godot/pull/120602)).
+- GLTF: Fix compressed image names being empty during export ([GH-120651](https://github.com/godotengine/godot/pull/120651)).
+- Allow to auto create categories when importing a file into a `MeshLibrary` ([GH-120784](https://github.com/godotengine/godot/pull/120784)).
+- Fix extracting materials without a per-material override ([GH-120870](https://github.com/godotengine/godot/pull/120870)).
+- Fix "-rigid" not being stripped from node name when importing a mesh flagged as a rigid body ([GH-121118](https://github.com/godotengine/godot/pull/121118)).
+- Fix FBX TGA loading fallback ([GH-121222](https://github.com/godotengine/godot/pull/121222)).
+- Fix FBX material color alpha value ([GH-121223](https://github.com/godotengine/godot/pull/121223)).
+- Fix crash in `GLTFNode.get_scene_node_path` ([GH-121296](https://github.com/godotengine/godot/pull/121296)).
+- Fix `GLTFDocument.import_object_model_property` crash ([GH-121304](https://github.com/godotengine/godot/pull/121304)).
+- DDS: add a check for unsupported formats during saving ([GH-121320](https://github.com/godotengine/godot/pull/121320)).
+- Add null fail condition to append_gltf_node ([GH-121360](https://github.com/godotengine/godot/pull/121360)).
+- Import Dock: Fix incorrect behavior when editing multiple files ([GH-121557](https://github.com/godotengine/godot/pull/121557)).
+- Fix: Vertex color not applying regardless of GLTF exporter flags ([GH-122315](https://github.com/godotengine/godot/pull/122315)).
+- Betsy: Use proper division rounding for work group count ([GH-122492](https://github.com/godotengine/godot/pull/122492)).
+- Fix bug in insertion of lightmap caches into unwrap_cache ([GH-122494](https://github.com/godotengine/godot/pull/122494)).
+- Fix: Scene importer does not correctly load custom global classes from its Root Type property ([GH-122579](https://github.com/godotengine/godot/pull/122579)).
+- Add Windows Arm64 COFF headers to `ResourceImporterOBJ` ([GH-122676](https://github.com/godotengine/godot/pull/122676)).
+- Betsy: Optimize and improve for certain source image formats ([GH-122703](https://github.com/godotengine/godot/pull/122703)).
+- CompressedTexture: Remove old incomplete texture streaming implementation ([GH-122940](https://github.com/godotengine/godot/pull/122940)).
+- Fix 2D DDS files with mipmaps ([GH-122971](https://github.com/godotengine/godot/pull/122971)).
+- WebGL: Check for ETC2 compression support ([GH-123030](https://github.com/godotengine/godot/pull/123030)).
+- Fix bitwise NOT integer type in GLTFDocument ([GH-123231](https://github.com/godotengine/godot/pull/123231)).
+- Fix GLTF decoding accessors as packed arrays ([GH-123240](https://github.com/godotengine/godot/pull/123240)).
+- Set name for placeholder materials during gltf import ([GH-123475](https://github.com/godotengine/godot/pull/123475)).
+- Import collisions and navigation from scenes to `MeshLibrary` ([GH-123520](https://github.com/godotengine/godot/pull/123520)).
+- Fix creating VRAM-compressed 3D textures with mipmaps ([GH-123545](https://github.com/godotengine/godot/pull/123545)).
+- Replace CompressBc1Dither with CompressBc1 ([GH-123940](https://github.com/godotengine/godot/pull/123940)).
+- GLTF: Fix `set_wrap_t` setting the wrong variable ([GH-123985](https://github.com/godotengine/godot/pull/123985)).
+- Fix 3.x mesh conversion when vertex count == 65536 ([GH-124412](https://github.com/godotengine/godot/pull/124412)).
+- Limit JPEG loader to the `Image::MAX_PIXELS` before decoding ([GH-124650](https://github.com/godotengine/godot/pull/124650)).
+- Fix out-of-bounds write when loading corrupt HDR images ([GH-124697](https://github.com/godotengine/godot/pull/124697)).
+- ImportDock: Various fixes for the `dirty` state ([GH-124866](https://github.com/godotengine/godot/pull/124866)).
+- FileSystemDock: Check `_get_import_files()` return value in `_update_import_dock()` ([GH-124867](https://github.com/godotengine/godot/pull/124867)).
+- Font: Validate and fail invalid dynamic font imports ([GH-125076](https://github.com/godotengine/godot/pull/125076)).
+- Optimize astcenc in debug builds ([GH-125257](https://github.com/godotengine/godot/pull/125257)).
+- GLTF: Separate converting importer mesh logic into its own function ([GH-125263](https://github.com/godotengine/godot/pull/125263)).
+- GLTF: Fix core parse errors not failing import ([GH-125275](https://github.com/godotengine/godot/pull/125275)).
+- GLTF: Handle image decompression failures ([GH-125470](https://github.com/godotengine/godot/pull/125470)).
+- Fix ".mesh" not being listed as a valid extension to save as inside the "Advanced Import Settings" window ([GH-125488](https://github.com/godotengine/godot/pull/125488)).
+- basis_universal: Fix -Wunused-value warnings in module glue ([GH-125561](https://github.com/godotengine/godot/pull/125561)).
+- Fix category creation on import for `MeshLibrary` being inverted ([GH-126133](https://github.com/godotengine/godot/pull/126133)).
+
+#### Input
+
+- Fix performance issues when moving the mouse with high polling rate on Windows ([GH-109639](https://github.com/godotengine/godot/pull/109639)).
+- Add support for joypad touchpads ([GH-111714](https://github.com/godotengine/godot/pull/111714)).
+- Add touch support to the `ScrollContainer` ([GH-118655](https://github.com/godotengine/godot/pull/118655)).
+- Add `Input.get_device_orientation()` returning hardware-fused quaternion ([GH-119142](https://github.com/godotengine/godot/pull/119142)).
+- Fix backspace being unable to delete pre-existing text in any input field when using a soft keyboard on Android ([GH-119798](https://github.com/godotengine/godot/pull/119798)).
+- Fix simultaneous shift release ([GH-120327](https://github.com/godotengine/godot/pull/120327)).
+- Ignore joypads on unfocused window by default for new projects ([GH-120399](https://github.com/godotengine/godot/pull/120399)).
+- Small joypad touchpad API fixes ([GH-120578](https://github.com/godotengine/godot/pull/120578)).
+- Fix sticky Ctrl/Cmd grid snap in 3D editor ([GH-120695](https://github.com/godotengine/godot/pull/120695)).
+- Android: Fix EditorSettings not instantiated error when running game ([GH-120723](https://github.com/godotengine/godot/pull/120723)).
+- Fix Tree node mouse dragging regression on touchscreens ([GH-120728](https://github.com/godotengine/godot/pull/120728)).
+- Fix doc tooltip disappears after IME input ([GH-120763](https://github.com/godotengine/godot/pull/120763)).
+- Windows: Fix IME activation and processing for non-focusable popups ([GH-121033](https://github.com/godotengine/godot/pull/121033)).
+- Assign shortcut context for tile polygon shortcuts ([GH-121131](https://github.com/godotengine/godot/pull/121131)).
+- Add support for gamepad gyro auto-calibration ([GH-121487](https://github.com/godotengine/godot/pull/121487)).
+- Wayland: Fix IME popup position under fractional scaling on KDE Plasma ([GH-121571](https://github.com/godotengine/godot/pull/121571)).
+- Fix Duplicate Keyboard Entries inside Input Event Configuration Dialog ([GH-121658](https://github.com/godotengine/godot/pull/121658)).
+- Fix behavior of `find_keycode_from_string()` being platform-specific ([GH-122057](https://github.com/godotengine/godot/pull/122057)).
+- Windows: Fix Shift key handling by detaching it from raw input ([GH-122569](https://github.com/godotengine/godot/pull/122569)).
+- macOS: Fix removal of last key down event before IME activation ([GH-122799](https://github.com/godotengine/godot/pull/122799)).
+- Windows: Process all `WM_(NC)MOUSEMOVE` messages when touch screen/pen input is detected ([GH-122825](https://github.com/godotengine/godot/pull/122825)).
+- macOS: Do not overwrite inverse scancode map entries ([GH-122826](https://github.com/godotengine/godot/pull/122826)).
+- Add `long_press` property to InputEventScreenTouch ([GH-122865](https://github.com/godotengine/godot/pull/122865)).
+- macOS: Fix precise scrolling ([GH-123072](https://github.com/godotengine/godot/pull/123072)).
+- Windows: Fix IME message handling ([GH-123274](https://github.com/godotengine/godot/pull/123274)).
+- Clear joypad touchpad info after disconnecting ([GH-123672](https://github.com/godotengine/godot/pull/123672)).
+- Fix mouse error on startup on platforms without mouse support ([GH-124042](https://github.com/godotengine/godot/pull/124042)).
+- DisplayServer: Add method to set IME exclusion rectangle ([GH-124381](https://github.com/godotengine/godot/pull/124381)).
+- Fix mouse motion overrides controller input in menus ([GH-124735](https://github.com/godotengine/godot/pull/124735)).
+- iOS: Set `double_tap` in the touch release events ([GH-124770](https://github.com/godotengine/godot/pull/124770)).
+- Allow Backspace to delete GraphNodes on macOS in the default input map ([GH-124954](https://github.com/godotengine/godot/pull/124954)).
+- Android Editor: Fix touchpad scrolling on Googlebooks ([GH-125027](https://github.com/godotengine/godot/pull/125027)).
+- Font: Add range checks to bitmap font importers ([GH-125075](https://github.com/godotengine/godot/pull/125075)).
+- macOS: Use `NSWindow setMouseConfinementRect:` for mouse confinement ([GH-125207](https://github.com/godotengine/godot/pull/125207)).
+- Fix base button viewport rect check for touch input ([GH-125261](https://github.com/godotengine/godot/pull/125261)).
+- Prevent long presses from reactivating buttons ([GH-125262](https://github.com/godotengine/godot/pull/125262)).
+- Android: Fix hover events dispatch to the engine ([GH-125343](https://github.com/godotengine/godot/pull/125343)).
+- macOS: Fix mouse precise scrolling ([GH-125383](https://github.com/godotengine/godot/pull/125383)).
+- Add project setting to disable raw input bulk processing ([GH-125429](https://github.com/godotengine/godot/pull/125429)).
+- VirtualJoystick: Support mouse input when `is_emulating_touch_from_mouse` is not set ([GH-125513](https://github.com/godotengine/godot/pull/125513)).
+- iOS: Set `canceled` flag for canceled touches ([GH-125517](https://github.com/godotengine/godot/pull/125517)).
+- Set WindowID of emulated InputEventScreenDrag events ([GH-125741](https://github.com/godotengine/godot/pull/125741)).
+
+#### Multiplayer
+
+- Fix peers stopping replication on deleting node they spawned with MultiplayerSpawner ([GH-109864](https://github.com/godotengine/godot/pull/109864)).
+
+#### Navigation
+
+- Improve error message for unreachable polygon case ([GH-113923](https://github.com/godotengine/godot/pull/113923)).
+- Remove physics process update from NavigationRegions ([GH-119361](https://github.com/godotengine/godot/pull/119361)).
+- Remove physics process update from NavigationLink ([GH-119370](https://github.com/godotengine/godot/pull/119370)).
+- Fix debug `NavigationRegion3D` colors not updating until project re-start ([GH-120939](https://github.com/godotengine/godot/pull/120939)).
+- Fix `MeshLibrary` breaking on `disable_navigation_3d` builds ([GH-121497](https://github.com/godotengine/godot/pull/121497)).
+- Move NavigationServerManager out of server file ([GH-121498](https://github.com/godotengine/godot/pull/121498)).
+- Allow NavigationMesh to exist even when 2D module is disabled ([GH-124266](https://github.com/godotengine/godot/pull/124266)).
+
+#### Network
+
+- Use `GDSOFTCLASS` for internal `IP` implementations ([GH-119959](https://github.com/godotengine/godot/pull/119959)).
+- Set inited=false on `CookieContextMbedTLS::clear` to avoid accidental double destruction ([GH-120371](https://github.com/godotengine/godot/pull/120371)).
+- mbedTLS: Update to 4.1.0, PSA Crypto ([GH-120725](https://github.com/godotengine/godot/pull/120725)).
+- mbedTLS: Update to 4.1.1 ([GH-121050](https://github.com/godotengine/godot/pull/121050)).
+- mbedTLS: Ignore TLSv1.3 session ticket during poll/handshake ([GH-121770](https://github.com/godotengine/godot/pull/121770)).
+- Fix invalid character in `X509Certificate.save_to_string()` ([GH-123014](https://github.com/godotengine/godot/pull/123014)).
+- Fix a webrtc config typo from "maxPacketLifetime" to "maxPacketLifeTime" ([GH-124397](https://github.com/godotengine/godot/pull/124397)).
+- Fix `ENetMultiplayerPeer.create_server()` using channel count as incoming bandwidth ([GH-124620](https://github.com/godotengine/godot/pull/124620)).
+- macOS: Add SO_ERROR check to NetSocketUnix inet connect ([GH-124878](https://github.com/godotengine/godot/pull/124878)).
+- Fix WebSocketPeer pending message state not reset when reusing peer ([GH-125237](https://github.com/godotengine/godot/pull/125237)).
+- Mark `Multiplayer*Extension` and `WebRTCDataChannelExtension` as virtual ([GH-125495](https://github.com/godotengine/godot/pull/125495)).
+- mbedTLS: Update to 4.1.2, TF-PSA-Crypto 1.1.2 ([GH-125607](https://github.com/godotengine/godot/pull/125607)).
+
+#### Particles
+
+- Rendering: Skip shadow rendering for inactive particles ([GH-118449](https://github.com/godotengine/godot/pull/118449)).
+- Fix `GPUParticles*` `finished` signals ignoring `speed_scale` ([GH-119720](https://github.com/godotengine/godot/pull/119720)).
+- Add a flag to preserve color in particle process ([GH-120764](https://github.com/godotengine/godot/pull/120764)).
+- Separate particles animation from particles billboard ([GH-120786](https://github.com/godotengine/godot/pull/120786)).
+- Update particles before retrieving their instance buffer uniform set ([GH-122006](https://github.com/godotengine/godot/pull/122006)).
+- Fix billboard in GPU particles ([GH-122873](https://github.com/godotengine/godot/pull/122873)).
+- Fix particle billboard ignoring scale ([GH-123561](https://github.com/godotengine/godot/pull/123561)).
+- Change default curve range for particle angles to [-1, 1] ([GH-123959](https://github.com/godotengine/godot/pull/123959)).
+- Update configuration warning for 3D particles ([GH-124284](https://github.com/godotengine/godot/pull/124284)).
+- Fix particles erasing emission buffer after emission with mismatched userdata ([GH-124463](https://github.com/godotengine/godot/pull/124463)).
+
+#### Physics
+
+- Generic6DOFJoint3D: Rename FLAG_ENABLE_MOTOR to FLAG_ENABLE_ANGULAR_MOTOR ([GH-96458](https://github.com/godotengine/godot/pull/96458)).
+- Replace `NOTIFICATION_DEBUG_COLLISIONS_HINT_CHANGED` with a signal ([GH-102963](https://github.com/godotengine/godot/pull/102963)).
+- Expose mesh vertex count in SoftBody3D ([GH-110331](https://github.com/godotengine/godot/pull/110331)).
+- Add `get_joint_rid()` to `PhysicalBone3D` ([GH-112002](https://github.com/godotengine/godot/pull/112002)).
+- PhysicsDirectSpaceState2D: `3D`: Add non-allocating query methods ([GH-113970](https://github.com/godotengine/godot/pull/113970)).
+- Replace `Callable::is_valid` with `is_null` in Jolt module ([GH-118227](https://github.com/godotengine/godot/pull/118227)).
+- Make `JoltContactListener3D` lockless ([GH-118236](https://github.com/godotengine/godot/pull/118236)).
+- Add quaternion targets to `Generic6DOFJoint3D` ([GH-118997](https://github.com/godotengine/godot/pull/118997)).
+- Add angular spring max torque and linear max force to Generic6DOFJoint3D ([GH-119332](https://github.com/godotengine/godot/pull/119332)).
+- Add `solver_priority` to Jolt constraint priority ([GH-119976](https://github.com/godotengine/godot/pull/119976)).
+- Jolt Physics: intersect_shape detects duplicate collisions when colliding with ConcavePolygonShape3D ([GH-120267](https://github.com/godotengine/godot/pull/120267)).
+- Fix crash when clicking via the Game view API created collisions ([GH-120826](https://github.com/godotengine/godot/pull/120826)).
+- Fix crash when assigning more than 2047 MiB to Jolt temp buffer ([GH-120895](https://github.com/godotengine/godot/pull/120895)).
+- Move PhysicsServer enums, structs and sub-objects to dedicated files ([GH-120983](https://github.com/godotengine/godot/pull/120983)).
+- Fix `character_body_2d.cpp` compilation with `deprecated=no` ([GH-121026](https://github.com/godotengine/godot/pull/121026)).
+- Fix `GodotPhysicsDirectBodyState2D::get_velocity_at_local_position()` ignoring custom `center_of_mass` ([GH-121100](https://github.com/godotengine/godot/pull/121100)).
+- Add `get_velocity_at_(local)_position()` to `RigidBody3D` ([GH-121122](https://github.com/godotengine/godot/pull/121122)).
+- Add `get_velocity_at_(local)_position()` to `RigidBody2D` ([GH-121142](https://github.com/godotengine/godot/pull/121142)).
+- Fix CharacterBody2D BVH performance issue ([GH-121446](https://github.com/godotengine/godot/pull/121446)).
+- Move PhysicsServer largely out of main.cpp ([GH-121483](https://github.com/godotengine/godot/pull/121483)).
+- Jolt Physics: MinGW32 defines `__STDCPP_DEFAULT_NEW_ALIGNMENT__` as 16 but its allocations are 8 byte aligned ([GH-121974](https://github.com/godotengine/godot/pull/121974)).
+- Deprecate internal `collider` field on physics query results ([GH-122745](https://github.com/godotengine/godot/pull/122745)).
+- Hide Shape3D properties when they have no effect on the current physics engine ([GH-122849](https://github.com/godotengine/godot/pull/122849)).
+- Jolt: Use `PositionAndVelocity` motor state when motor and spring are both enabled ([GH-122996](https://github.com/godotengine/godot/pull/122996)).
+- Move deprecated `collider` handling to helper methods ([GH-123303](https://github.com/godotengine/godot/pull/123303)).
+- Fix missing suffix units in `Physics > 2D/3D` project settings ([GH-123559](https://github.com/godotengine/godot/pull/123559)).
+- Fix incorrect joint type check in `slider_joint_get_param()` ([GH-123790](https://github.com/godotengine/godot/pull/123790)).
+- SceneTree: Add missing checks for disabled physics ([GH-123952](https://github.com/godotengine/godot/pull/123952)).
+- GodotPhysics: Pass SAT cast and margin flags at runtime instead of as template parameters ([GH-124062](https://github.com/godotengine/godot/pull/124062)).
+- Consolidate Jolt decorator shapes into one and make it a leaf shape ([GH-124080](https://github.com/godotengine/godot/pull/124080)).
+- Fix CharacterBody3D BVH performance issue ([GH-124315](https://github.com/godotengine/godot/pull/124315)).
+- Fix race when multiple threads are flushing `CommandQueueMT` ([GH-124990](https://github.com/godotengine/godot/pull/124990)).
+- Allow setting PhysicalBone3D `mass` with one gram of precision ([GH-125300](https://github.com/godotengine/godot/pull/125300)).
+- Fix PhysicalBone3D joint constraints revert ([GH-125360](https://github.com/godotengine/godot/pull/125360)).
+
+#### Platforms
+
+- Windows: Make GPU preference symbols configurable at build time ([GH-113225](https://github.com/godotengine/godot/pull/113225)).
+- [macOS/iOS/Windows] Add method to get full list of user preferred locales and use it for the editor locale selection ([GH-118767](https://github.com/godotengine/godot/pull/118767)).
+- Add macOS support for display cutouts ([GH-119196](https://github.com/godotengine/godot/pull/119196)).
+- iOS: Add AccessKit screen reader support ([GH-119750](https://github.com/godotengine/godot/pull/119750)).
+- Windows: Fix `DirAccess::is_equivalent` for external and network drives ([GH-120087](https://github.com/godotengine/godot/pull/120087)).
+- macOS: Fix initial window flags ([GH-120533](https://github.com/godotengine/godot/pull/120533)).
+- Metal: Fix data race when loading shader containers ([GH-120545](https://github.com/godotengine/godot/pull/120545)).
+- Fix `StringName` temporary loss in macOS export plugin, potentially leading to crashes ([GH-120584](https://github.com/godotengine/godot/pull/120584)).
+- Fix translate being used as a reference, leading to a possible crash, in apple editor export ([GH-120591](https://github.com/godotengine/godot/pull/120591)).
+- Wayland: Improve pointer constraining ([GH-120647](https://github.com/godotengine/godot/pull/120647)).
+- Add `add_apple_embedded_platform_spm_package` method to `EditorExportPlugin` ([GH-120686](https://github.com/godotengine/godot/pull/120686)).
+- Android: Make `OS.alert()` blocking ([GH-120800](https://github.com/godotengine/godot/pull/120800)).
+- Add iPhone 17e (`iPhone18,5`) to the Apple SoC model list and DPI list ([GH-120853](https://github.com/godotengine/godot/pull/120853)).
+- Implement `OS::get_processor_name()` for Android ([GH-120896](https://github.com/godotengine/godot/pull/120896)).
+- Fix wayland-scanner detection ([GH-120898](https://github.com/godotengine/godot/pull/120898)).
+- Fix Wayland image clipboard ([GH-121090](https://github.com/godotengine/godot/pull/121090)).
+- Wayland Embedder: Restore tablet support ([GH-121148](https://github.com/godotengine/godot/pull/121148)).
+- Fix crash in org.godotengine.godot.GodotActivity.updatePiPParams ([GH-121155](https://github.com/godotengine/godot/pull/121155)).
+- Make it impossible to have more than one main thread, and don't release unnecessarily ([GH-121161](https://github.com/godotengine/godot/pull/121161)).
+- Avoid running `GetVolumeInformationW` on network drives ([GH-121192](https://github.com/godotengine/godot/pull/121192)).
+- Fix copy paste error in macos mediaKeyEvent handler ([GH-121225](https://github.com/godotengine/godot/pull/121225)).
+- Fix typo in `CameraFeedLinux._request_buffers()` rollback ([GH-121348](https://github.com/godotengine/godot/pull/121348)).
+- Fix `DirAccessWindows::list_dir_begin()` for listing contents of root dirs of virtual drives ([GH-121549](https://github.com/godotengine/godot/pull/121549)).
+- Metal: Fix Forward+ light clustering black squares ([GH-121610](https://github.com/godotengine/godot/pull/121610)).
+- Replace WinRT/C++ dependency with custom COM+ code ([GH-121633](https://github.com/godotengine/godot/pull/121633)).
+- Windows: Implement support for desktop toast notifications (no WinRT/C++) ([GH-121711](https://github.com/godotengine/godot/pull/121711)).
+- OS: Move get_entropy implementation out of OS_Unix ([GH-121764](https://github.com/godotengine/godot/pull/121764)).
+- LinuxBSD: Fix missing FontConfig FcConfigSetCurrent call ([GH-121810](https://github.com/godotengine/godot/pull/121810)).
+- Android: Reset virtual keyboard height on WindowInsets change ([GH-121823](https://github.com/godotengine/godot/pull/121823)).
+- Expand environment variables in `FileDialog` folder/file path fields ([GH-121844](https://github.com/godotengine/godot/pull/121844)).
+- Windows: Clean WinRT window data pointer when it is erased ([GH-121858](https://github.com/godotengine/godot/pull/121858)).
+- DisplayServer: Add enum for screen sensor orientation ([GH-121895](https://github.com/godotengine/godot/pull/121895)).
+- Implement `DisplayServer.screen_get_scale()` on Windows ([GH-122069](https://github.com/godotengine/godot/pull/122069)).
+- Fix unconditional logging of haptic engine vibration errors on iOS ([GH-122076](https://github.com/godotengine/godot/pull/122076)).
+- Implement `DisplayServer.screen_get_scale()` on Linux/X11 ([GH-122109](https://github.com/godotengine/godot/pull/122109)).
+- Windows: Apply `y` offset to OpenGL blit to screen when using transparent border in full-screen ([GH-122119](https://github.com/godotengine/godot/pull/122119)).
+- Update Android distribution identifiers ([GH-122403](https://github.com/godotengine/godot/pull/122403)).
+- macOS: Fix OS::alert in embedded and headless mode ([GH-122525](https://github.com/godotengine/godot/pull/122525)).
+- Apple Embedded platforms: Decouple audio interruptions from app focus; visionOS: workaround audio issue ([GH-122611](https://github.com/godotengine/godot/pull/122611)).
+- [macOS 27] Fix missing menu icons ([GH-122717](https://github.com/godotengine/godot/pull/122717)).
+- Linux, Windows: Expand `.debugsymbols` search in crash handler ([GH-122764](https://github.com/godotengine/godot/pull/122764)).
+- Make `GDType` store an owning thread instead of assuming the main thread ([GH-122916](https://github.com/godotengine/godot/pull/122916)).
+- Add access for instance properties and fields on `JavaObject` ([GH-123016](https://github.com/godotengine/godot/pull/123016)).
+- Fix "Cannot remove" error when deleting files in the Web Editor ([GH-123035](https://github.com/godotengine/godot/pull/123035)).
+- Vulkan: Fix swapped swappy_mode cases in swap chain resize ([GH-123300](https://github.com/godotengine/godot/pull/123300)).
+- Android: Update the logic to retrieve the fields for classes wrapped by `JavaClassWrapper` ([GH-123318](https://github.com/godotengine/godot/pull/123318)).
+- web: Implement Web Editor debugger via MessagePort ([GH-123327](https://github.com/godotengine/godot/pull/123327)).
+- metal: fix incorrect state and reduce Metal API validation warnings ([GH-123471](https://github.com/godotengine/godot/pull/123471)).
+- Android: Minor bug fixes for the Android XR editor ([GH-123474](https://github.com/godotengine/godot/pull/123474)).
+- [Web Editor] Make easier to download files from the project ([GH-123525](https://github.com/godotengine/godot/pull/123525)).
+- Make the Perfetto `HashSet` `thread_local` to support sub threaded scripts ([GH-123549](https://github.com/godotengine/godot/pull/123549)).
+- Wayland: Ensure popup size is at least 1x1 ([GH-123580](https://github.com/godotengine/godot/pull/123580)).
+- Add support for Spatial pinch input on visionOS ([GH-123732](https://github.com/godotengine/godot/pull/123732)).
+- Fix visionOS exports containing iOS-specific device capabilities in Info.plist ([GH-123801](https://github.com/godotengine/godot/pull/123801)).
+- SDL: fix linker error for iOS platforms ([GH-123899](https://github.com/godotengine/godot/pull/123899)).
+- iOS: Fix `SDL_IsIPad` and `SDL_IsAppleTV` linking ([GH-123903](https://github.com/godotengine/godot/pull/123903)).
+- Properly define `SDL_getenv_unsafe` to fix Steam controls ([GH-124017](https://github.com/godotengine/godot/pull/124017)).
+- macOS: Validate additional required arguments and debug server connection in embedded mode ([GH-124020](https://github.com/godotengine/godot/pull/124020)).
+- web: Add option to "serve" HTTPS ([GH-124109](https://github.com/godotengine/godot/pull/124109)).
+- Android: Fix stale sensor rotation cache for 180 flips ([GH-124126](https://github.com/godotengine/godot/pull/124126)).
+- Fix X11 maximized always-on-top window unmaximizing ([GH-124148](https://github.com/godotengine/godot/pull/124148)).
+- macOS: Force reset main menu on app activation ([GH-124172](https://github.com/godotengine/godot/pull/124172)).
+- Android: Prevent activity recreation for font scale and weight changes ([GH-124176](https://github.com/godotengine/godot/pull/124176)).
+- Fix Windows window icon after fullscreen ([GH-124198](https://github.com/godotengine/godot/pull/124198)).
+- Change 'Download Project Source' to 'Download Project' for consistency and clarity ([GH-124467](https://github.com/godotengine/godot/pull/124467)).
+- Metal: Fix texture memory underflow from views and imported textures ([GH-124497](https://github.com/godotengine/godot/pull/124497)).
+- Wayland: Destroy attention tokens alongside their windows ([GH-124510](https://github.com/godotengine/godot/pull/124510)).
+- Fix segfault when x11 fails and falls back to wayland ([GH-124527](https://github.com/godotengine/godot/pull/124527)).
+- MacOS: Disable app restoration ([GH-124624](https://github.com/godotengine/godot/pull/124624)).
+- iOS: Fix splash screen scaling ([GH-124630](https://github.com/godotengine/godot/pull/124630)).
+- X11: Fix double free of move cursor image on exit ([GH-124635](https://github.com/godotengine/godot/pull/124635)).
+- Fix msaa FBO being reallocated if scaling and MSAA is used (OpenGL) ([GH-124643](https://github.com/godotengine/godot/pull/124643)).
+- X11: Defensively initialize all members ([GH-124734](https://github.com/godotengine/godot/pull/124734)).
+- iOS: Update device CPU and metrics list ([GH-124936](https://github.com/godotengine/godot/pull/124936)).
+- Metal: Fix crash when a shared event can't be created ([GH-125037](https://github.com/godotengine/godot/pull/125037)).
+- Add language selector to Quick Settings for Android ([GH-125045](https://github.com/godotengine/godot/pull/125045)).
+- Wayland: Add XKB compose table/state checks ([GH-125048](https://github.com/godotengine/godot/pull/125048)).
+- Fix custom cursor leak at exit ([GH-125110](https://github.com/godotengine/godot/pull/125110)).
+- Wine: Silently handle "class not registered" WinRT errors ([GH-125145](https://github.com/godotengine/godot/pull/125145)).
+- Windows: Fix exiting fullscreen, when initial window rect matches screen rect ([GH-125149](https://github.com/godotengine/godot/pull/125149)).
+- visionOS: Reuse wrapped Compositor Services textures within a frame ([GH-125167](https://github.com/godotengine/godot/pull/125167)).
+- Android: Fix cloud providers not visible in native file picker dialog ([GH-125182](https://github.com/godotengine/godot/pull/125182)).
+- Fix minor memory leak when switching cursors on Linux X11 ([GH-125280](https://github.com/godotengine/godot/pull/125280)).
+- Android: Fix stack overflow bug when trying to load unconfigured class components ([GH-125313](https://github.com/godotengine/godot/pull/125313)).
+- Android: Fix Android SDK Manager setup issues on Windows ([GH-125319](https://github.com/godotengine/godot/pull/125319)).
+- Recognize macOS 27 as "Golden Gate" instead of "Unknown" when getting system info ([GH-125379](https://github.com/godotengine/godot/pull/125379)).
+- Display name of unknown macOS version with major version number ([GH-125408](https://github.com/godotengine/godot/pull/125408)).
+- Android: Fix portrait mode startup detection ([GH-125442](https://github.com/godotengine/godot/pull/125442)).
+- Fix "bninary" typo in export_plugin.cpp ([GH-125493](https://github.com/godotengine/godot/pull/125493)).
+- web: Fix frame delay regression ([GH-125510](https://github.com/godotengine/godot/pull/125510)).
+- iOS: Dispatch orientation change signal on start ([GH-125512](https://github.com/godotengine/godot/pull/125512)).
+- Don't cancel previous event when triggering a long press ([GH-125516](https://github.com/godotengine/godot/pull/125516)).
+- Fix DisplayServerX11 destructor inserting `MAIN_WINDOW_ID` if it does not exist ([GH-125624](https://github.com/godotengine/godot/pull/125624)).
+- Windows: Add null checks to NVAPI init ([GH-125628](https://github.com/godotengine/godot/pull/125628)).
+- Windows: Detach non-editor child processes from console wrapper job ([GH-125716](https://github.com/godotengine/godot/pull/125716)).
+- Windows: Restore offsets when fullscreen window is moved to another screen by external source ([GH-125769](https://github.com/godotengine/godot/pull/125769)).
+- macOS: Fall back to Metal/Vulkan if other driver failed or missing ([GH-125918](https://github.com/godotengine/godot/pull/125918)).
+- Windows: Guard `renderer_compositor_rd.h` include with `RD_ENABLED` ([GH-126049](https://github.com/godotengine/godot/pull/126049)).
+
+#### Plugin
+
+- Expose the property clipboard ([GH-87087](https://github.com/godotengine/godot/pull/87087)).
+- Rework `EditorContextMenuPlugin` ([GH-118569](https://github.com/godotengine/godot/pull/118569)).
+- Fix EditorContextMenuPlugin shortcut support ([GH-118585](https://github.com/godotengine/godot/pull/118585)).
+- Fix regression with `_update_layout()` breaking plugins ([GH-121013](https://github.com/godotengine/godot/pull/121013)).
+
+#### Rendering
+
+- Allow disabling `RenderingDevice` and/or its renderers while compiling ([GH-103100](https://github.com/godotengine/godot/pull/103100)).
+- LightmapGI: Limit the texture size based on the total pixel count ([GH-107658](https://github.com/godotengine/godot/pull/107658)).
+- Use non-volumetric fog in WorldEnvironment sky reflections ([GH-107958](https://github.com/godotengine/godot/pull/107958)).
+- Return `INVALID_ID` when `vertex_format_create` `driver_id` is invalid ([GH-108819](https://github.com/godotengine/godot/pull/108819)).
+- Fix subtract blend mode on Compatibility 3D ([GH-109404](https://github.com/godotengine/godot/pull/109404)).
+- Add directional lightmap specular light ([GH-109737](https://github.com/godotengine/godot/pull/109737)).
+- Apply sky brightness multiplier in correct color space ([GH-110911](https://github.com/godotengine/godot/pull/110911)).
+- Draw correct background when using fog and clear color / color in Compatibility ([GH-110956](https://github.com/godotengine/godot/pull/110956)).
+- Apply luminance multiplier when not drawing sky in Compatibility ([GH-111045](https://github.com/godotengine/godot/pull/111045)).
+- Rename glsl variables in glow effect ([GH-111333](https://github.com/godotengine/godot/pull/111333)).
+- Fix black reflections when using a plain color as reflection source ([GH-112178](https://github.com/godotengine/godot/pull/112178)).
+- Fix VoxelGI rendering outside of non-uniform bounds ([GH-112522](https://github.com/godotengine/godot/pull/112522)).
+- Image: Properly round floating point values to integers ([GH-112541](https://github.com/godotengine/godot/pull/112541)).
+- Extract bicubic lightmap filtering functions to their own file ([GH-114158](https://github.com/godotengine/godot/pull/114158)).
+- Add support for ASTC 6x6 and high quality compression profiles ([GH-115003](https://github.com/godotengine/godot/pull/115003)).
+- Implement multi-bounce ambient occlusion approximation ([GH-115426](https://github.com/godotengine/godot/pull/115426)).
+- Replace ReflectionProbe probe RID with base RID ([GH-115535](https://github.com/godotengine/godot/pull/115535)).
+- Add function to update Atlases (such as DecalAtlas) with changes to individual textures ([GH-115653](https://github.com/godotengine/godot/pull/115653)).
+- Use correct texture sizes for SMAA when using temporal upscaling ([GH-116082](https://github.com/godotengine/godot/pull/116082)).
+- Implement multi-layer projection camera ([GH-116424](https://github.com/godotengine/godot/pull/116424)).
+- Change native MultiMesh buffer manipulation methods accessibility to `public` ([GH-117078](https://github.com/godotengine/godot/pull/117078)).
+- Fix materials with inverted depth always being invisible with proximity fade ([GH-117270](https://github.com/godotengine/godot/pull/117270)).
+- Add screen space contact shadows for directional lights ([GH-118045](https://github.com/godotengine/godot/pull/118045)).
+- Add decal support to compatibility renderer ([GH-118070](https://github.com/godotengine/godot/pull/118070)).
+- Add buffer device address support to D3D12 driver ([GH-118073](https://github.com/godotengine/godot/pull/118073)).
+- Improve movie writer low disk space: check is specific to path instead of filesystem ([GH-118924](https://github.com/godotengine/godot/pull/118924)).
+- Expose mesh surface RD buffer RIDs to GDExtension ([GH-118973](https://github.com/godotengine/godot/pull/118973)).
+- Allow shader containers to be loaded in parallel ([GH-119123](https://github.com/godotengine/godot/pull/119123)).
+- Use Vector4 storage for tangents in SurfaceTool for consistency ([GH-119145](https://github.com/godotengine/godot/pull/119145)).
+- Add error checks for texture type and storage format mismatches ([GH-119342](https://github.com/godotengine/godot/pull/119342)).
+- Fix flickering lighting on mesh-instances with non-uniform scale ([GH-119784](https://github.com/godotengine/godot/pull/119784)).
+- Seek past skipped shader variant payloads to avoid reading incorrect data ([GH-119792](https://github.com/godotengine/godot/pull/119792)).
+- Fix previous transform getting remembered for 2 frames after the instance stops moving ([GH-119941](https://github.com/godotengine/godot/pull/119941)).
+- Zero out the memory of disabled directional lights ([GH-119994](https://github.com/godotengine/godot/pull/119994)).
+- Track buffer/memory usage using safe numerics ([GH-120030](https://github.com/godotengine/godot/pull/120030)).
+- Implement GPU mappable buffers ([GH-120088](https://github.com/godotengine/godot/pull/120088)).
+- Fix memory leak in ConstantNode ([GH-120126](https://github.com/godotengine/godot/pull/120126)).
+- Initialize multimesh buffers to 0 ([GH-120230](https://github.com/godotengine/godot/pull/120230)).
+- Metal: Add depth resolve to the Metal rendering driver ([GH-120231](https://github.com/godotengine/godot/pull/120231)).
+- Fix SSR inverted reflections in VR ([GH-120305](https://github.com/godotengine/godot/pull/120305)).
+- Vulkan: Silence loader warning about incompatible drivers ([GH-120393](https://github.com/godotengine/godot/pull/120393)).
+- Remove dead `RA to RG` conversion code from TextureStorage ([GH-120400](https://github.com/godotengine/godot/pull/120400)).
+- Fix `hint_default_transparent` used with `sampler2DArray` ([GH-120433](https://github.com/godotengine/godot/pull/120433)).
+- Fix input attachments triggering the texture type validation ([GH-120443](https://github.com/godotengine/godot/pull/120443)).
+- Fix RDG treating intersecting read-only slices as self dependency ([GH-120555](https://github.com/godotengine/godot/pull/120555)).
+- Metal: Fix buffer overrun ([GH-120589](https://github.com/godotengine/godot/pull/120589)).
+- Fix orthographic camera directional shadow culling ([GH-120711](https://github.com/godotengine/godot/pull/120711)).
+- Fix PCSS shadows using shadow range begin in the wrong space ([GH-120774](https://github.com/godotengine/godot/pull/120774)).
+- Remove cloth BRDF from DFG LUT ([GH-120777](https://github.com/godotengine/godot/pull/120777)).
+- Render: Crash Fix use-after-return instance shader parameter lists ([GH-120858](https://github.com/godotengine/godot/pull/120858)).
+- Fix local billboard particles running copy twice ([GH-120859](https://github.com/godotengine/godot/pull/120859)).
+- Fix texture checks if stereo rendering is enabled ([GH-120876](https://github.com/godotengine/godot/pull/120876)).
+- Texture type validation fixes ([GH-120902](https://github.com/godotengine/godot/pull/120902)).
+- Fix tangent transformation for meshes with non-uniform scale ([GH-121012](https://github.com/godotengine/godot/pull/121012)).
+- Don't always duplicate the image when validating the format ([GH-121020](https://github.com/godotengine/godot/pull/121020)).
+- Remove clamping from `linear_to_srgb` functions of drawable textures ([GH-121054](https://github.com/godotengine/godot/pull/121054)).
+- Add premultiplied alpha blend mode to drawable textures ([GH-121071](https://github.com/godotengine/godot/pull/121071)).
+- Fix K2 lens distortion coefficient in GLES3 blit ([GH-121138](https://github.com/godotengine/godot/pull/121138)).
+- Do not warn about unsupported RGB texture formats ([GH-121147](https://github.com/godotengine/godot/pull/121147)).
+- Add support for index buffers as storage buffers in uniform sets ([GH-121165](https://github.com/godotengine/godot/pull/121165)).
+- Fix real-time sky radiance filter on mobile renderer ([GH-121363](https://github.com/godotengine/godot/pull/121363)).
+- metal: fix various issues with Metal rendering; improve presentation ([GH-121392](https://github.com/godotengine/godot/pull/121392)).
+- Remove `AreaLight3D` samplers to reduce sampler count ([GH-121404](https://github.com/godotengine/godot/pull/121404)).
+- Fix combination of MSAA 2D, screen-space AA and bilinear upscaling breaking 3D rendering ([GH-121453](https://github.com/godotengine/godot/pull/121453)).
+- Fix non-float `ARRAY_CUSTOM*` discarding green and blue channels in compatibility renderer ([GH-121530](https://github.com/godotengine/godot/pull/121530)).
+- Fix unfreed command buffer for multimesh ([GH-121641](https://github.com/godotengine/godot/pull/121641)).
+- Android: Fix issue causing the engine to crash when starting while the screen is off ([GH-121670](https://github.com/godotengine/godot/pull/121670)).
+- Fix sky shader `SCREEN_UV` builtin in Compatibility renderer ([GH-121676](https://github.com/godotengine/godot/pull/121676)).
+- Vulkan: Fix Swappy frame pacing black screen on Android Emulator ([GH-121701](https://github.com/godotengine/godot/pull/121701)).
+- Fix AO Light Affect in Compatibility renderer ([GH-121718](https://github.com/godotengine/godot/pull/121718)).
+- Fix directional shadow culling for orthogonal cameras ([GH-121775](https://github.com/godotengine/godot/pull/121775)).
+- Fix solid angle texel calculation in importance sampling ([GH-121829](https://github.com/godotengine/godot/pull/121829)).
+- renderer: Improve SPIR-V reflection performance ([GH-121835](https://github.com/godotengine/godot/pull/121835)).
+- Fix PSSM shadows with 2 splits, blend enabled, and angular distance > 0 ([GH-121852](https://github.com/godotengine/godot/pull/121852)).
+- Style: Auto-inherit parent config in `clang_format_glsl.yml` ([GH-121859](https://github.com/godotengine/godot/pull/121859)).
+- Implement workaround for `STORE_OP_DONT_CARE` crash in NVIDIA drivers ([GH-121891](https://github.com/godotengine/godot/pull/121891)).
+- Add ClassDB binding for `TEXTURE_SLICE_2D_ARRAY` ([GH-121937](https://github.com/godotengine/godot/pull/121937)).
+- Fix crash when setting the root Viewport's World3D to null ([GH-121940](https://github.com/godotengine/godot/pull/121940)).
+- Make RID_Owners threadsafe in the Dummy Renderer ([GH-121958](https://github.com/godotengine/godot/pull/121958)).
+- Metal: fix crash using `texture_create_from_extension` ([GH-121995](https://github.com/godotengine/godot/pull/121995)).
+- Fix various raytracing issues ([GH-122051](https://github.com/godotengine/godot/pull/122051)).
+- Fix lights not getting unpaired when setting geometry layer mask ([GH-122064](https://github.com/godotengine/godot/pull/122064)).
+- Fix opengl3_angle renderer crashing if render thread is enabled ([GH-122122](https://github.com/godotengine/godot/pull/122122)).
+- Fix physical static baked light energy ([GH-122131](https://github.com/godotengine/godot/pull/122131)).
+- Fix missing vertex data for compressed meshes with no normals ([GH-122155](https://github.com/godotengine/godot/pull/122155)).
+- Disable fog when using Unshaded debug draw mode in Compatibility renderer ([GH-122178](https://github.com/godotengine/godot/pull/122178)).
+- Fix reflection probe ambient light blend factor in Compatibility renderer ([GH-122236](https://github.com/godotengine/godot/pull/122236)).
+- Get sky material data retrieval logic in GLES3 and RD renderers to previous shape before regression ([GH-122268](https://github.com/godotengine/godot/pull/122268)).
+- Fix minor issues in `GLES3::TextureStorage` ([GH-122271](https://github.com/godotengine/godot/pull/122271)).
+- Fix mobile renderer not using templated pass mode everywhere in render list function ([GH-122345](https://github.com/godotengine/godot/pull/122345)).
+- Remove character skipping in Label3D ([GH-122441](https://github.com/godotengine/godot/pull/122441)).
+- OpenXR: Only recreate the main swapchain if it gets bigger ([GH-122512](https://github.com/godotengine/godot/pull/122512)).
+- Fix texture type mismatch in "bake_panorama" when using radiance array with one layer ([GH-122548](https://github.com/godotengine/godot/pull/122548)).
+- Fix crash on quit with CanvasTexture leaks ([GH-122653](https://github.com/godotengine/godot/pull/122653)).
+- renderer: texture is used for atomic operations, so set atomic bit ([GH-122675](https://github.com/godotengine/godot/pull/122675)).
+- Make `LightmapData` smaller and manually pack `uses_lightmap_specular` into element info ([GH-122693](https://github.com/godotengine/godot/pull/122693)).
+- Fix divide by zero in scale check in RenderGeometryInstanceBase ([GH-122841](https://github.com/godotengine/godot/pull/122841)).
+- Initialize area light fallback values to vec3 since that is what they are in the user shader ([GH-122864](https://github.com/godotengine/godot/pull/122864)).
+- Initialize area light variables with correct type ([GH-122914](https://github.com/godotengine/godot/pull/122914)).
+- Add shader uniform hints `no_storage` and `no_editor` ([GH-122931](https://github.com/godotengine/godot/pull/122931)).
+- Fix texture streaming setting warnings ([GH-122959](https://github.com/godotengine/godot/pull/122959)).
+- RenderingDevice: Fix the optional second argument in `_shader_create_from_spirv()` not being passed to `shader_create_from_spirv()` ([GH-122998](https://github.com/godotengine/godot/pull/122998)).
+- RenderingServer: Improve `has_os_feature` docs and autocomplete ([GH-123032](https://github.com/godotengine/godot/pull/123032)).
+- Correct hardware reference luminance on iOS ([GH-123082](https://github.com/godotengine/godot/pull/123082)).
+- Add missing RD preprocessor check ([GH-123117](https://github.com/godotengine/godot/pull/123117)).
+- Disable line antialiasing on D3D12 ([GH-123142](https://github.com/godotengine/godot/pull/123142)).
+- Reduce Forward Mobile singleton mutex scope to prevent shader compilation deadlock ([GH-123312](https://github.com/godotengine/godot/pull/123312)).
+- Metal: Fix crash on startup ([GH-123439](https://github.com/godotengine/godot/pull/123439)).
+- Fix crash when attempting to update pipeline cache even when it's disabled on Android ([GH-123556](https://github.com/godotengine/godot/pull/123556)).
+- Implement workaround for PowerVR Rogue shader compiler crashes ([GH-123614](https://github.com/godotengine/godot/pull/123614)).
+- Fix texture streaming uniform buffer binding index ([GH-123656](https://github.com/godotengine/godot/pull/123656)).
+- Fix triplanar texturing streaming and other custom feedback ([GH-123662](https://github.com/godotengine/godot/pull/123662)).
+- Fix reflection probe incorrect blending ([GH-123733](https://github.com/godotengine/godot/pull/123733)).
+- XR: Check if the rendering device singleton is null in `make_vrs_texture` ([GH-123795](https://github.com/godotengine/godot/pull/123795)).
+- Remove `shadow_contact_shadows_opacity` from contact shadows ([GH-123814](https://github.com/godotengine/godot/pull/123814)).
+- Fix transmittance material shader compiler error ([GH-123882](https://github.com/godotengine/godot/pull/123882)).
+- Fix DX12 crash when clearing buffer with non 16 aligned offset ([GH-123889](https://github.com/godotengine/godot/pull/123889)).
+- Fix trail not updating and broken normals ([GH-123938](https://github.com/godotengine/godot/pull/123938)).
+- WebXR: Fix error spam when MSAA isn't supported ([GH-123990](https://github.com/godotengine/godot/pull/123990)).
+- WebXR: Don't use `GL_DEPTH_STENCIL_ATTACHMENT` on depth buffer with MSAA ([GH-123991](https://github.com/godotengine/godot/pull/123991)).
+- Fix issue with decals lit with point lights using shadows ([GH-124009](https://github.com/godotengine/godot/pull/124009)).
+- Fix lightmap sky sampling being incorrectly rotated by 180 degrees around Y axis ([GH-124047](https://github.com/godotengine/godot/pull/124047)).
+- Compress embedded RD and GLES3 shader code to reduce binary size ([GH-124058](https://github.com/godotengine/godot/pull/124058)).
+- Fix area lights on mobile renderer ([GH-124096](https://github.com/godotengine/godot/pull/124096)).
+- Fix sscs_index of directional SSCS ([GH-124111](https://github.com/godotengine/godot/pull/124111)).
+- Fix wrong bit offsets for mobile soft shadow sample counts in Forward Mobile ([GH-124132](https://github.com/godotengine/godot/pull/124132)).
+- Fix: allow `no_storage` and `no_editor` for array uniforms as well ([GH-124168](https://github.com/godotengine/godot/pull/124168)).
+- Fix duplicate variable names when refraction and proximity fade are enabled in BaseMaterial3D ([GH-124201](https://github.com/godotengine/godot/pull/124201)).
+- Use bulk-copy `memcpy` call in `_copy_region` ([GH-124212](https://github.com/godotengine/godot/pull/124212)).
+- Clear collider heightfield before rendering in Mobile renderer ([GH-124267](https://github.com/godotengine/godot/pull/124267)).
+- Don't upscale the stencil component of the depth/stencil buffer in the Compatibility renderer ([GH-124310](https://github.com/godotengine/godot/pull/124310)).
+- Switch to using a texture for global shader parameters in the Compatibility renderer ([GH-124336](https://github.com/godotengine/godot/pull/124336)).
+- Tex blit globals ([GH-124339](https://github.com/godotengine/godot/pull/124339)).
+- metal: Fix cache invalidation when directly binding push constants ([GH-124341](https://github.com/godotengine/godot/pull/124341)).
+- Avoid copying stencil buffer when blitting depth to the backbuffer in the Compatibility renderer ([GH-124342](https://github.com/godotengine/godot/pull/124342)).
+- OpenXR: Fix issues with foveation enabled but VRS mode not set to XR ([GH-124344](https://github.com/godotengine/godot/pull/124344)).
+- Fix shadow acne when soft shadow blur is small ([GH-124348](https://github.com/godotengine/godot/pull/124348)).
+- Vulkan: Fix acceleration struct descriptor writes after skipped bindings ([GH-124370](https://github.com/godotengine/godot/pull/124370)).
+- Use the 2D default texture for unassigned samplerExternalOES uniforms in RD ([GH-124374](https://github.com/godotengine/godot/pull/124374)).
+- Forward+: skip post-transparent MSAA resolve when not needed ([GH-124378](https://github.com/godotengine/godot/pull/124378)).
+- Metal: ensure push constant state is cleared when shader differs ([GH-124444](https://github.com/godotengine/godot/pull/124444)).
+- renderer: fix MSAA resolve when driver lowers the sample count ([GH-124449](https://github.com/godotengine/godot/pull/124449)).
+- Fix engine crash when attempting to read an invalid `VkDebugUtilsObjectNameInfoEXT` struct ([GH-124471](https://github.com/godotengine/godot/pull/124471)).
+- Fix particle material UBO binding in GLES3 Compatibility renderer ([GH-124484](https://github.com/godotengine/godot/pull/124484)).
+- Invalidate compute pipeline sets, if new push constants range is different ([GH-124500](https://github.com/godotengine/godot/pull/124500)).
+- Apply max texture size to the final lightmap instead of the supersampled textures ([GH-124557](https://github.com/godotengine/godot/pull/124557)).
+- Fix additive blending accumulating alpha in Compatibility renderer ([GH-124693](https://github.com/godotengine/godot/pull/124693)).
+- Force depth prepass in Forward+ when screen space effects are enabled ([GH-124702](https://github.com/godotengine/godot/pull/124702)).
+- Fix advanced shader group not getting enabled when there are no visible lightmapped surfaces ([GH-124706](https://github.com/godotengine/godot/pull/124706)).
+- Fix reflection probes leaking the color buffer ([GH-124743](https://github.com/godotengine/godot/pull/124743)).
+- Move globals texture from binding slot 13 to binding slot 1 to make texture binding collisions less likely ([GH-124750](https://github.com/godotengine/godot/pull/124750)).
+- Use the element buffer binding point for index buffers when calling `mesh_surface_update_index_region` ([GH-124764](https://github.com/godotengine/godot/pull/124764)).
+- Fix texture type validation error when using auto exposure with XR ([GH-124778](https://github.com/godotengine/godot/pull/124778)).
+- Fix VoxelGI texture type validation error in XR ([GH-124810](https://github.com/godotengine/godot/pull/124810)).
+- Use SPIRV 1.4 only for raytracing stages on Vulkan ([GH-124812](https://github.com/godotengine/godot/pull/124812)).
+- Fix multiply blending being too dark in Compatibility ([GH-124838](https://github.com/godotengine/godot/pull/124838)).
+- Fix scaling 3D in XR projects ([GH-124895](https://github.com/godotengine/godot/pull/124895)).
+- Fix sky reflections on materials with negative anisotropy in Mobile renderer ([GH-125043](https://github.com/godotengine/godot/pull/125043)).
+- Do not apply linear to sRGB conversion in movie writer with Compatibility ([GH-125128](https://github.com/godotengine/godot/pull/125128)).
+- Ignore `maxMemoryAllocationCount` on integrated AMD GPUs ([GH-125146](https://github.com/godotengine/godot/pull/125146)).
+- GLES3: Fix swapped binormal and tangent in light computations ([GH-125160](https://github.com/godotengine/godot/pull/125160)).
+- visionOS: fix XR render region check rejecting rasterization rate map regions ([GH-125184](https://github.com/godotengine/godot/pull/125184)).
+- metal: Fix GPU timestamps reading high ([GH-125196](https://github.com/godotengine/godot/pull/125196)).
+- Android: Fix unused variable warning when building without OpenGL 3 ([GH-125549](https://github.com/godotengine/godot/pull/125549)).
+- Fix compatibility specular lightmap vertex shading ([GH-125638](https://github.com/godotengine/godot/pull/125638)).
+- Metal: ensure synchronization fences carry across command buffers ([GH-125656](https://github.com/godotengine/godot/pull/125656)).
+- EGL: Explicitly specify EGL_RENDERABLE_TYPE ([GH-125663](https://github.com/godotengine/godot/pull/125663)).
+- Metal: Fix jitter offset units and sign for MetalFX temporal upscaling ([GH-125680](https://github.com/godotengine/godot/pull/125680)).
+- macOS: Force HazardTracking sync mode in macOS VM ([GH-125737](https://github.com/godotengine/godot/pull/125737)).
+- Fix `Mobile` shader using wrong type in double precision builds ([GH-125792](https://github.com/godotengine/godot/pull/125792)).
+- Metal: Clear buffer binding caches when a render pipeline switches between argument buffers and direct binding ([GH-125864](https://github.com/godotengine/godot/pull/125864)).
+- Expose `RenderingServer.get_video_adapter_*` functions even without `RenderingDevice` ([GH-126018](https://github.com/godotengine/godot/pull/126018)).
+- Fix shaders not getting recompiled when the cache fails to load ([GH-126086](https://github.com/godotengine/godot/pull/126086)).
+- Metal: Surface should take ownership of the layer ([GH-126137](https://github.com/godotengine/godot/pull/126137)).
+- Fix `StreamedTexture2D` getting freed during a reload operation ([GH-126175](https://github.com/godotengine/godot/pull/126175)).
+
+#### Shaders
+
+- Implement VisualShader Node Groups/Subgraphs ([GH-99404](https://github.com/godotengine/godot/pull/99404)).
+- Fix `ShaderPreprocessor.consume_line_continuations()` skipping characters ([GH-112490](https://github.com/godotengine/godot/pull/112490)).
+- ShaderEditor: Change custom minimum size to prevent overflow in editor at its minimum size ([GH-116619](https://github.com/godotengine/godot/pull/116619)).
+- Fix shader parsing of unary minus inside unbracketed math expressions ([GH-119604](https://github.com/godotengine/godot/pull/119604)).
+- Fix PI and TAU in hint_range numeric expressions ([GH-119905](https://github.com/godotengine/godot/pull/119905)).
+- Suppress warning about missing mesh tangents if TANGENT is assigned in the shader ([GH-119989](https://github.com/godotengine/godot/pull/119989)).
+- GDShader: Add implicit conversion of `bool` constants to `float`, `int`, and `uint` ([GH-120715](https://github.com/godotengine/godot/pull/120715)).
+- Fix incorrect op in `ShaderLanguage::_eval_vector_transform` ([GH-121163](https://github.com/godotengine/godot/pull/121163)).
+- Fix struct comparison crash in shaders ([GH-121409](https://github.com/godotengine/godot/pull/121409)).
+- Some fixes for boolean conversion in shaders ([GH-121512](https://github.com/godotengine/godot/pull/121512)).
+- Prevent using struct with name of an existing function in shaders ([GH-121661](https://github.com/godotengine/godot/pull/121661)).
+- Fix uninitialized memory in ShaderLanguage::FunctionNode::Argument ([GH-121785](https://github.com/godotengine/godot/pull/121785)).
+- Don't do code completion in shader comments ([GH-122033](https://github.com/godotengine/godot/pull/122033)).
+- Expose Shader::set_include_path to GDScript ([GH-122936](https://github.com/godotengine/godot/pull/122936)).
+- glslang: Reduce CPU usage parsing glslang ([GH-123319](https://github.com/godotengine/godot/pull/123319)).
+- Allow creating a VisualShader node group from a selection ([GH-123773](https://github.com/godotengine/godot/pull/123773)).
+- Fix incorrect icons being shown for shader parameters after opening visual shader editor ([GH-124572](https://github.com/godotengine/godot/pull/124572)).
+- Add light vertex input in the VisualShader output node ([GH-124917](https://github.com/godotengine/godot/pull/124917)).
+- Visual Shader: Restore parameter validation ([GH-124979](https://github.com/godotengine/godot/pull/124979)).
+- Fix live editing of VisualShader ([GH-125064](https://github.com/godotengine/godot/pull/125064)).
+- Fix VisualShader port preview regressions ([GH-126313](https://github.com/godotengine/godot/pull/126313)).
+
+#### Tests
+
+- Fix some division by zero UB issues found in tests ([GH-114662](https://github.com/godotengine/godot/pull/114662)).
+- Fix GDScriptCache test failing when run by itself ([GH-114664](https://github.com/godotengine/godot/pull/114664)).
+- Crypto: Add tests for AESContext ([GH-120847](https://github.com/godotengine/godot/pull/120847)).
+- Crypto: Add sign/verify and encrypt/decrypt tests ([GH-120903](https://github.com/godotengine/godot/pull/120903)).
+- Core: Add some tests for `PlaceholderScriptInstance` ([GH-121408](https://github.com/godotengine/godot/pull/121408)).
+- Fix `tests/core/io/test_image.cpp` tests failing when the `exr` module is disabled ([GH-121924](https://github.com/godotengine/godot/pull/121924)).
+- Core: Improve enum/bitfield constant binding, support enum class ([GH-122352](https://github.com/godotengine/godot/pull/122352)).
+- Fix crash while running gdscript tests with 0 optimization ([GH-122448](https://github.com/godotengine/godot/pull/122448)).
+- Allow running tests from `bin`, exit early if no test data found ([GH-123329](https://github.com/godotengine/godot/pull/123329)).
+- Fix [MethodBind] check bound enums test case failing when run alone ([GH-123332](https://github.com/godotengine/godot/pull/123332)).
+- Fix VisualShader unit tests not running by converting test file to header ([GH-123919](https://github.com/godotengine/godot/pull/123919)).
+
+#### Thirdparty
+
+- certs: Sync with Mozilla bundle as of Aug 11, 2026 ([GH-118915](https://github.com/godotengine/godot/pull/118915)).
+- clipper2: Update to 2.0.1 ([GH-118978](https://github.com/godotengine/godot/pull/118978)).
+- meshoptimizer: Update to 1.1.1 ([GH-120016](https://github.com/godotengine/godot/pull/120016)).
+- manifold: Update to 3.5.2 ([GH-120018](https://github.com/godotengine/godot/pull/120018)).
+- sdl: Update to 3.4.16 ([GH-120373](https://github.com/godotengine/godot/pull/120373)).
+- doctest: Update to 2.5.3 ([GH-120563](https://github.com/godotengine/godot/pull/120563)).
+- thirdparty: Update meshoptimizer to 1.2 ([GH-120775](https://github.com/godotengine/godot/pull/120775)).
+- Remove now-unused thirdparty mikktspace.c ([GH-120974](https://github.com/godotengine/godot/pull/120974)).
+- Update to Jolt Physics 5.6.0 ([GH-121260](https://github.com/godotengine/godot/pull/121260)).
+- Update AccessKit to 0.22.3 ([GH-121393](https://github.com/godotengine/godot/pull/121393)).
+- Update AccessKit release to 0.22.3-1 ([GH-122328](https://github.com/godotengine/godot/pull/122328)).
+- tinyexr: Update to 3.2.0 ([GH-122588](https://github.com/godotengine/godot/pull/122588)).
+- ufbx: Update to 0.23.0 ([GH-122589](https://github.com/godotengine/godot/pull/122589)).
+- harfbuzz: Update to 14.4.0 ([GH-123144](https://github.com/godotengine/godot/pull/123144)).
+- SDL: Define `HAVE_STDLIB_H` for all platforms ([GH-123500](https://github.com/godotengine/godot/pull/123500)).
+- Update various Unicode-related files to version 18.0.0 ([GH-123567](https://github.com/godotengine/godot/pull/123567)).
+- SDL: Expand configuration macros, update patches ([GH-123710](https://github.com/godotengine/godot/pull/123710)).
+- Update AccessKit to 0.23.1 ([GH-123870](https://github.com/godotengine/godot/pull/123870)).
+- thirdparty: Update meshoptimizer to v1.3 ([GH-123970](https://github.com/godotengine/godot/pull/123970)).
+- Core: Only perform static assert for zstd if constant exists ([GH-124231](https://github.com/godotengine/godot/pull/124231)).
+- tinyexr: Fix heap OOB read in multipart header parsing ([GH-124638](https://github.com/godotengine/godot/pull/124638)).
+- graphite: Update to 1.3.15 ([GH-124644](https://github.com/godotengine/godot/pull/124644)).
+- freetype: Update to 2.15.0 ([GH-124645](https://github.com/godotengine/godot/pull/124645)).
+- thorvg: Update to 1.1.3 ([GH-124646](https://github.com/godotengine/godot/pull/124646)).
+- ufbx: Update to 0.23.1 ([GH-124649](https://github.com/godotengine/godot/pull/124649)).
+- pcre2: Update to 10.49 ([GH-124654](https://github.com/godotengine/godot/pull/124654)).
+- libpng: Update to 1.6.59 ([GH-124688](https://github.com/godotengine/godot/pull/124688)).
+- certs: Sync with Mozilla bundle as of Oct 20, 2026 ([GH-124724](https://github.com/godotengine/godot/pull/124724)).
+- r128: Update to 1.6.2 ([GH-124763](https://github.com/godotengine/godot/pull/124763)).
+- brotli: Update to 1.2.1 ([GH-124775](https://github.com/godotengine/godot/pull/124775)).
+- Update ICU4C to 79.1 ([GH-124792](https://github.com/godotengine/godot/pull/124792)).
+- Update Angle to chromium/8118 ([GH-124813](https://github.com/godotengine/godot/pull/124813)).
+- Update HarfBuzz to 15.0.0 ([GH-124840](https://github.com/godotengine/godot/pull/124840)).
+- Update bundled ANGLE headers and README entry ([GH-124951](https://github.com/godotengine/godot/pull/124951)).
+- miniupnpc: Backport minixml fixes for CVE-2026-110655 and CVE-2026-110656 ([GH-124962](https://github.com/godotengine/godot/pull/124962)).
+- dr_mp3: Update to 0.7.4 ([GH-125098](https://github.com/godotengine/godot/pull/125098)).
+- Sync docs and patches with actual vendored state ([GH-125150](https://github.com/godotengine/godot/pull/125150)).
+- SDL: Update to 3.4.20 ([GH-125173](https://github.com/godotengine/godot/pull/125173)).
+- bcdec: Sync with upstream 80859ed ([GH-125250](https://github.com/godotengine/godot/pull/125250)).
+- etcpak: Update to 2.1 ([GH-125252](https://github.com/godotengine/godot/pull/125252)).
+- Update Angle to chromium/8118.1 ([GH-125276](https://github.com/godotengine/godot/pull/125276)).
+- R128: Fix uint32_t sum overflow ([GH-125958](https://github.com/godotengine/godot/pull/125958)).
+- Patch xatlas with missing `<stdlib.h>` header ([GH-126238](https://github.com/godotengine/godot/pull/126238)).
+
+#### VFX
+
+- Add `Trail3D` class ([GH-117107](https://github.com/godotengine/godot/pull/117107)).
+- Fix alignment issues with local aligned trail ([GH-124435](https://github.com/godotengine/godot/pull/124435)).
+- Fix trail crash in rare edge case ([GH-125768](https://github.com/godotengine/godot/pull/125768)).
+
+#### XR
+
+- visionOS XR module ([GH-109975](https://github.com/godotengine/godot/pull/109975)).
+- OpenXR: Add support for Foveated Inset ([GH-118511](https://github.com/godotengine/godot/pull/118511)).
+- OpenXR: Allow flipping Y direction of motion vectors for frame synthesis ([GH-119056](https://github.com/godotengine/godot/pull/119056)).
+- OpenGL: Emulate multiview when it's not supported ([GH-120558](https://github.com/godotengine/godot/pull/120558)).
+- Update thirdparty OpenXR to 1.1.60 ([GH-120626](https://github.com/godotengine/godot/pull/120626)).
+- OpenXR: Improve built-in marker tracking ([GH-121123](https://github.com/godotengine/godot/pull/121123)).
+- OpenXR: Check buffer ID with plane tracking ([GH-121488](https://github.com/godotengine/godot/pull/121488)).
+- OpenXR use proper spatial entity NULL constant ([GH-121815](https://github.com/godotengine/godot/pull/121815)).
+- Fix bug in `OpenXRUtil::string_from_xruuid` ([GH-122098](https://github.com/godotengine/godot/pull/122098)).
+- Add binding for `OpenXRStructureBase::get_header()` ([GH-122147](https://github.com/godotengine/godot/pull/122147)).
+- Metal,XR: Fix extension texture creation and API usage ([GH-122248](https://github.com/godotengine/godot/pull/122248)).
+- [Android editor] Add support for eye aiming on Android XR ([GH-122358](https://github.com/godotengine/godot/pull/122358)).
+- OpenXR: Don't give warning about Vulkan subsampled images on OpenGL ([GH-122429](https://github.com/godotengine/godot/pull/122429)).
+- [Android editor] Enable multi instance runs on standalone XR devices ([GH-122487](https://github.com/godotengine/godot/pull/122487)).
+- visionOS XR module: Fix error when using MSAA on visionOS ([GH-122515](https://github.com/godotengine/godot/pull/122515)).
+- visionOS XR: Add support for hand tracking and PSVR2 controllers on Apple Vision Pro ([GH-122567](https://github.com/godotengine/godot/pull/122567)).
+- visionOS XR: Add keyboard input through GameController framework ([GH-122573](https://github.com/godotengine/godot/pull/122573)).
+- visionOS XR: Scale a copy of origin_from_head in `get_camera_transform()` ([GH-122607](https://github.com/godotengine/godot/pull/122607)).
+- visionOS: Implement additional visionOS 26+ features ([GH-122782](https://github.com/godotengine/godot/pull/122782)).
+- Update thirdparty OpenXR to 1.1.63 ([GH-123123](https://github.com/godotengine/godot/pull/123123)).
+- OpenXR Spatial Container integration ([GH-123124](https://github.com/godotengine/godot/pull/123124)).
+- Remove experimental manifest meta-data ([GH-123367](https://github.com/godotengine/godot/pull/123367)).
+- Fix OpenXR spatial container camera offset issue ([GH-123418](https://github.com/godotengine/godot/pull/123418)).
+- OpenXR: Fix composition layer fallback mesh not created without OpenXR ([GH-123522](https://github.com/godotengine/godot/pull/123522)).
+- OpenXR: Fix error in editor when composition layer is the root of a scene ([GH-123527](https://github.com/godotengine/godot/pull/123527)).
+- WebXR: No longer require the WebXR Layers API ([GH-123642](https://github.com/godotengine/godot/pull/123642)).
+- Rename "bumper" inputs to "shoulder" in OpenXR Steam Frame interaction profile ([GH-123699](https://github.com/godotengine/godot/pull/123699)).
+- OpenXR: Use normal play space with spatial containers in immersive mode ([GH-123736](https://github.com/godotengine/godot/pull/123736)).
+- On session destroy, check if signal is connected before disconnecting it ([GH-123908](https://github.com/godotengine/godot/pull/123908)).
+- SteamVR: Fix controllers not working if application name contains a slash ([GH-123945](https://github.com/godotengine/godot/pull/123945)).
+- Spatial container bug fixes and polish ([GH-124382](https://github.com/godotengine/godot/pull/124382)).
+- Remove deprecated calls to XR `get_projection_for_view()` ([GH-124569](https://github.com/godotengine/godot/pull/124569)).
+- Improve error message when using a Camera3D on an XR viewport ([GH-124680](https://github.com/godotengine/godot/pull/124680)).
+- Fix support for the `org.godotengine.xr.hybrid.SPATIAL` category ([GH-124704](https://github.com/godotengine/godot/pull/124704)).
+- OpenXR: Enabling subsampled images should have no effect if foveation is disabled ([GH-124747](https://github.com/godotengine/godot/pull/124747)).
+- Update the XR editor to version 5.2 of the OpenXR Vendors plugin ([GH-124754](https://github.com/godotengine/godot/pull/124754)).
+- Fix OpenXR exit crash ([GH-124776](https://github.com/godotengine/godot/pull/124776)).
+- OpenXR: Eye-tracked foveated rendering does not depend on eye-gaze interaction ([GH-124787](https://github.com/godotengine/godot/pull/124787)).
+- Fix `XRServer.camera_locked_to_origin` ([GH-124825](https://github.com/godotengine/godot/pull/124825)).
+- WebXR: Use the same check for WebXR Layers as the polyfill ([GH-125215](https://github.com/godotengine/godot/pull/125215)).
+- Fix XR desktop window resizing ([GH-125270](https://github.com/godotengine/godot/pull/125270)).
+- [Android XR] Fix issue with transitioning from Full space (FSM) to Home space (HSM) ([GH-125274](https://github.com/godotengine/godot/pull/125274)).
+- Update the XR editor to the stable version of the OpenXR Vendors plugin ([GH-125334](https://github.com/godotengine/godot/pull/125334)).
+- OpenXR: Only chain eye-tracked foveation properties when the extension is enabled ([GH-125556](https://github.com/godotengine/godot/pull/125556)).
+- OpenXR: Stop repeating frame loop errors every frame ([GH-125557](https://github.com/godotengine/godot/pull/125557)).
+- OpenXR: Check hand joint velocity flags instead of location flags ([GH-125563](https://github.com/godotengine/godot/pull/125563)).
+- XRHandTracker: Zero-initialize hand joint flags ([GH-125564](https://github.com/godotengine/godot/pull/125564)).
+- OpenXR: Keep destroying spatial containers even if there is an error ([GH-125615](https://github.com/godotengine/godot/pull/125615)).
+- Clear render region when `Viewport.use_xr` is set to `false` ([GH-126025](https://github.com/godotengine/godot/pull/126025)).
+- Update godot_openxr_vendors (used by Android editor) to 5.2.1-stable ([GH-126245](https://github.com/godotengine/godot/pull/126245)).
+
+## Past releases
+
+- [4.7](https://github.com/godotengine/godot/blob/4.7-stable/CHANGELOG.md)
+- [4.6](https://github.com/godotengine/godot/blob/4.6-stable/CHANGELOG.md)
+- [4.5](https://github.com/godotengine/godot/blob/4.5-stable/CHANGELOG.md)
+- [4.4](https://github.com/godotengine/godot/blob/4.4-stable/CHANGELOG.md)
+- [4.3](https://github.com/godotengine/godot/blob/4.3-stable/CHANGELOG.md)
+- [4.2](https://github.com/godotengine/godot/blob/4.2-stable/CHANGELOG.md)
+- [4.1](https://github.com/godotengine/godot/blob/4.1-stable/CHANGELOG.md)
+- [4.0](https://github.com/godotengine/godot/blob/4.0-stable/CHANGELOG.md)
+- [3.5](https://github.com/godotengine/godot/blob/3.5-stable/CHANGELOG.md)
+- [3.4](https://github.com/godotengine/godot/blob/3.4-stable/CHANGELOG.md)
+- [3.3](https://github.com/godotengine/godot/blob/3.3-stable/CHANGELOG.md)
+- [3.2](https://github.com/godotengine/godot/blob/3.2-stable/CHANGELOG.md)
+- [3.1](https://github.com/godotengine/godot/blob/3.1-stable/CHANGELOG.md)
+- [3.0](https://github.com/godotengine/godot/blob/f2e19a26f556c42b7202072296dc072aaac2007c/CHANGELOG.md)

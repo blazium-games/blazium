@@ -1,0 +1,148 @@
+{
+  "chapter": 5,
+  "title": "After the Hall of Fame",
+  "scenes": {
+    "radio_news": {
+      "map": "house1",
+      "trigger": "check the radio at home after becoming Champion",
+      "raid_today": [
+        {
+          "narrator": "Bzzt... This is Radio Sproutvale with a news flash!"
+        },
+        {
+          "narrator": "Gloom Gang stragglers are marching on {town} with a pack of {types} monsters around level {level}!"
+        },
+        {
+          "narrator": "{defender} is calling for trainers at the {town} Care Center. Can anyone help?"
+        }
+      ],
+      "raid_cleared": [
+        {
+          "narrator": "Bzzt... ...and in today's news, the Gloom Gang raid on {town} was driven off by {player}!"
+        },
+        {
+          "narrator": "Stay tuned to Radio Sproutvale. We'll report the next sighting tomorrow!"
+        }
+      ]
+    },
+    "event_raid": {
+      "map": "the raided town's Care Center",
+      "trigger": "talk to the town's defender on a raid day",
+      "lines": [
+        {
+          "defender": "{player}! You heard the radio?"
+        },
+        {
+          "defender": "The Gloom Gang's stragglers are on their way to {town}. We hold them on the road into town."
+        },
+        {
+          "defender": "Ten waves, around level {level}. Your monsters are safe on the pads, as always."
+        }
+      ],
+      "confirm": [
+        {
+          "defender": "Defend {town} now?"
+        }
+      ],
+      "not_yet": [
+        {
+          "defender": "Hurry! I'll be here."
+        }
+      ],
+      "lost": [
+        {
+          "defender": "They got through... We pushed them back in the end, but they'll come again."
+        },
+        {
+          "defender": "Catch your breath and try again whenever you're ready."
+        }
+      ],
+      "won": [
+        {
+          "defender": "{town} is safe! {kos} raiders knocked out, {caught} caught in Capsules."
+        },
+        {
+          "defender": "Thank you, Champion. Here, you've earned this."
+        }
+      ],
+      "after_prize": [
+        {
+          "defender": "Raids won: {won}. Keep listening to the radio. The Gang will show up somewhere else tomorrow!"
+        }
+      ]
+    },
+    "ferry": {
+      "map": "harbor",
+      "trigger": "talk to Captain Reed at Sproutvale Pier or on Haven Isle",
+      "champions_only": [
+        {
+          "reed": "Ahoy there! This here ferry sails to Haven Isle."
+        },
+        {
+          "reed": "Only Champions may board, mind. Come back once you're in the Hall of Fame!"
+        }
+      ],
+      "to_isle": [
+        {
+          "reed": "All aboard for Haven Isle?"
+        }
+      ],
+      "to_mainland": [
+        {
+          "reed": "Ready to sail back to Sproutvale?"
+        }
+      ],
+      "not_now": [
+        {
+          "reed": "Right you are. I'll be here."
+        }
+      ],
+      "arrival": [
+        {
+          "reed": "Land ho! Welcome to Haven Isle."
+        },
+        {
+          "reed": "Rancher Hollis keeps the Monster Ranch in the house to the west."
+        },
+        {
+          "reed": "Folks leave strong monsters here for others to battle. Best training around!"
+        }
+      ],
+      "set_flag": "haven_arrived"
+    },
+    "monster_ranch": {
+      "map": "haven_ranch",
+      "trigger": "talk to Rancher Hollis at the desk",
+      "lines": [
+        {
+          "hollis": "Howdy! I'm Hollis. Welcome to the Haven Isle Monster Ranch."
+        },
+        {
+          "hollis": "Trainers release strong monsters here, in herds of up to three. Visitors can battle them, but nobody can catch them."
+        },
+        {
+          "hollis": "Herds go into a pen by level: Meadow Pen from 50 to 64, Canyon Pen from 65 to 79, and the Summit Pen from 80 up."
+        },
+        {
+          "hollis": "Battling herds is the best training in the region. Your monsters learn half again as fast!"
+        }
+      ],
+      "set_flag": "ranch_met",
+      "menu": [
+        {
+          "hollis": "What can I do for you?"
+        }
+      ],
+      "no_herds": [
+        {
+          "hollis": "You haven't released any herds yet."
+        }
+      ],
+      "goodbye": [
+        {
+          "hollis": "Happy trails!"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "base": {
+    "hp": 10,
+    "atk": 5
+  },
+  "copy_of_base": {
+    "hp": 10,
+    "atk": 5
+  },
+  "alias_scalar": "Emberkit",
+  "again": "Emberkit",
+  "list_anchor": [
+    "ember",
+    "scratch"
+  ],
+  "copy": [
+    "ember",
+    "scratch"
+  ],
+  "plain_key": {
+    "<<": "just a string key"
+  }
+}

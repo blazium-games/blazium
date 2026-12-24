@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JustAMCPSkillDialog" inherits="AcceptDialog" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor dialog for installing and managing Blazium AI agent skills.
+	</brief_description>
+	<description>
+		Opened from [b]Project &gt; Tools &gt; Install AI Agent Skills...[/b], this dialog invokes [code]blazium-cli skill[/code] to list, install, update, or remove Blazium skill packs across supported AI coding agents and inspect installation drift.
+	</description>
+	<tutorials>
+		<link title="Model Context Protocol (MCP)">https://modelcontextprotocol.io/</link>
+	</tutorials>
+	<members>
+		<member name="min_size" type="Vector2i" setter="set_min_size" getter="get_min_size" overrides="Window" default="Vector2i(720, 480)" />
+		<member name="size" type="Vector2i" setter="set_size" getter="get_size" overrides="Window" default="Vector2i(720, 480)" />
+		<member name="title" type="String" setter="set_title" getter="get_title" overrides="Window" default="&quot;Install AI Agent Skills&quot;" />
+	</members>
+</class>

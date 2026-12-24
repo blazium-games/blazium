@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesAnimationRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A handle to the animation player of a DragonBones armature.
+	</brief_description>
+	<description>
+		Mirrors the DragonBones [code skip-lint]Animation[/code] API: play, fade in and seek animations, and get the states that are playing.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="fadeIn">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="fade_in_time" type="float" default="-1" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<param index="3" name="layer" type="int" default="0" />
+			<param index="4" name="group" type="String" default="&quot;&quot;" />
+			<param index="5" name="fade_out_mode" type="int" default="3" />
+			<description>
+				Same as [method fade_in]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="fade_in">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="fade_in_time" type="float" default="-1" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<param index="3" name="layer" type="int" default="0" />
+			<param index="4" name="group" type="String" default="&quot;&quot;" />
+			<param index="5" name="fade_out_mode" type="int" default="3" />
+			<description>
+				Fades in the animation [param name] over [param fade_in_time] seconds and returns its state. A negative [param fade_in_time] uses the time set in the animation data; a negative [param play_times] uses the play count from the data, and [code]0[/code] loops forever. States on [param layer] and in [param group] are faded out according to [param fade_out_mode].
+				[param fade_out_mode] is the DragonBones [code skip-lint]AnimationFadeOutMode[/code]: 0 none, 1 same layer, 2 same group, 3 same layer and group (the default), 4 all, 5 single.
+			</description>
+		</method>
+		<method name="getState" qualifiers="const">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Same as [method get_state]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="get_state" qualifiers="const">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the playing state of the animation [param name], or [code]null[/code] if it isn't playing.
+			</description>
+		</method>
+		<method name="gotoAndPlayByFrame">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="frame" type="int" default="0" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<description>
+				Same as [method goto_and_play_by_frame]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="gotoAndPlayByProgress">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="progress" type="float" default="0" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<description>
+				Same as [method goto_and_play_by_progress]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="gotoAndPlayByTime">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="time" type="float" default="0" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<description>
+				Same as [method goto_and_play_by_time]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="gotoAndStopByFrame">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="frame" type="int" default="0" />
+			<description>
+				Same as [method goto_and_stop_by_frame]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="gotoAndStopByProgress">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="progress" type="float" default="0" />
+			<description>
+				Same as [method goto_and_stop_by_progress]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="gotoAndStopByTime">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="time" type="float" default="0" />
+			<description>
+				Same as [method goto_and_stop_by_time]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="goto_and_play_by_frame">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="frame" type="int" default="0" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<description>
+				Plays the animation [param name] from frame [param frame], [param play_times] times. Returns its state.
+			</description>
+		</method>
+		<method name="goto_and_play_by_progress">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="progress" type="float" default="0" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<description>
+				Plays the animation [param name] from [param progress], a value from [code]0.0[/code] (start) to [code]1.0[/code] (end), [param play_times] times. Returns its state.
+			</description>
+		</method>
+		<method name="goto_and_play_by_time">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="time" type="float" default="0" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<description>
+				Plays the animation [param name] from [param time] seconds, [param play_times] times. Returns its state.
+			</description>
+		</method>
+		<method name="goto_and_stop_by_frame">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="frame" type="int" default="0" />
+			<description>
+				Shows frame [param frame] of the animation [param name] and stops there. Returns its state.
+			</description>
+		</method>
+		<method name="goto_and_stop_by_progress">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="progress" type="float" default="0" />
+			<description>
+				Shows the animation [param name] at [param progress] ([code]0.0[/code] to [code]1.0[/code]) and stops there. Returns its state.
+			</description>
+		</method>
+		<method name="goto_and_stop_by_time">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="time" type="float" default="0" />
+			<description>
+				Shows the animation [param name] at [param time] seconds and stops there. Returns its state.
+			</description>
+		</method>
+		<method name="hasAnimation" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Same as [method has_animation]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="has_animation" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if the armature has an animation called [param name].
+			</description>
+		</method>
+		<method name="isCompleted" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_completed]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="isPlaying" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_playing]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="is_completed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if every playing animation has finished its play count.
+			</description>
+		</method>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if any animation is playing.
+			</description>
+		</method>
+		<method name="play">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<param index="1" name="play_times" type="int" default="-1" />
+			<description>
+				Plays the animation [param name] [param play_times] times and returns its state. An empty [param name] resumes the last animation, or plays the default one. A negative [param play_times] uses the play count from the data, and [code]0[/code] loops forever. Returns [code]null[/code] if there is no such animation.
+			</description>
+		</method>
+		<method name="reset">
+			<return type="void" />
+			<description>
+				Stops and removes every animation state. The armature keeps its current pose until another animation plays.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<description>
+				Pauses the animation [param name]. An empty [param name] pauses every animation.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animationNames" type="PackedStringArray" setter="" getter="get_animation_names">
+			Same as [member animation_names]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="animation_names" type="PackedStringArray" setter="" getter="get_animation_names">
+			The names of the armature's animations.
+		</member>
+		<member name="lastAnimationName" type="String" setter="" getter="get_last_animation_name">
+			Same as [member last_animation_name]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="lastAnimationState" type="DragonBonesAnimationStateRef" setter="" getter="get_last_animation_state">
+			Same as [member last_animation_state]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="last_animation_name" type="String" setter="" getter="get_last_animation_name">
+			The name of the animation that was played last, or an empty string once it has faded out.
+		</member>
+		<member name="last_animation_state" type="DragonBonesAnimationStateRef" setter="" getter="get_last_animation_state">
+			The state of the animation that was played last.
+		</member>
+		<member name="timeScale" type="float" setter="set_time_scale" getter="get_time_scale">
+			Same as [member time_scale]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="time_scale" type="float" setter="set_time_scale" getter="get_time_scale">
+			The playback speed of every animation of the armature. [code]1.0[/code] is normal speed.
+		</member>
+	</members>
+</class>

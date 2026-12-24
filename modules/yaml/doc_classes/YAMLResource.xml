@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAMLResource" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A resource holding parsed YAML data. [code].yaml[/code] and [code].yml[/code] project files are imported as this.
+	</brief_description>
+	<description>
+		Every [code].yaml[/code] or [code].yml[/code] file in a project is imported by [ResourceImporterYAML], so [method @GDScript.load] returns a [YAMLResource] whose [member data] is the parsed value:
+		[codeblock]
+		var scene: YAMLResource = load("res://story/04_mordant.yaml")
+		print(scene.data["scene"]) # mordant_showdown
+		for line in scene.data["lines"]:
+		    var speaker: String = line.keys()[0]
+		    print(speaker, ": ", line[speaker])
+		[/codeblock]
+		The file is parsed and checked when it is imported, so a broken file shows an import error with its file, line and column in the editor, not at runtime.
+		[b]Storage: baked binary or YAML text.[/b] The project setting [member ProjectSettings.yaml/import/use_binary_resources] (off by default) decides what the import stores, and each file's [code]storage[/code] import option can override it:
+		- [b]Off[/b] (text): the YAML text is stored and parsed when the resource loads. The text ships with the game, so players and modders who unpack it can read it.
+		- [b]On[/b] (binary): the parsed values are baked into a binary resource. The exported game contains no YAML text (comments are gone) and never parses YAML when loading.
+		Game code works the same way in both modes: [member data] is identical. Changing the setting re-imports the affected files automatically.
+		[b]Single-file builds:[/b] to have every [YAMLResource] (and the rest of the project) inside the executable, enable [b]Embed PCK[/b] ([code]binary_format/embed_pck[/code]) in the export preset. This works with both storage modes.
+		[YAMLResource] can also be created in code and saved with [method ResourceSaver.save] to a [code].yaml[/code] file (it writes YAML text) or to a [code].res[/code]/[code].tres[/code] file. YAML files outside the project (for example in [code]user://[/code]) can be loaded with [method @GDScript.load] or [method YAML.load_file].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error from the last time [member source_text] was parsed, as [code]"path:line:column: message"[/code], or an empty string.
+			</description>
+		</method>
+		<method name="is_text_storage" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this resource stores YAML text (parsed on load) rather than baked values.
+			</description>
+		</method>
+		<method name="parse_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Parses [param text] with the given parse [param options] (see [YAML]) and keeps it as [member source_text]. Set [code]"multi_document": "all"[/code] in [param options] to also fill [member documents]. Returns [constant OK], or [constant ERR_PARSE_ERROR] (see [method get_last_error]).
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="data" type="Variant" setter="set_data" getter="get_data" default="null">
+			The parsed value of the first document: usually a [Dictionary] or an [Array]. Setting it discards [member source_text], so the resource then stores baked values.
+		</member>
+		<member name="documents" type="Array" setter="set_documents" getter="get_documents" default="[]">
+			Every document of a multi-document file (documents separated by [code]---[/code]). Only filled when the file was imported with [code]multi_document = "all"[/code], or loaded outside the project.
+		</member>
+		<member name="parse_options" type="Dictionary" setter="set_parse_options" getter="get_parse_options">
+			The parse options used for [member source_text] (see [YAML]).
+		</member>
+		<member name="source_text" type="String" setter="set_source_text" getter="get_source_text">
+			The YAML text, in text storage mode. Setting it parses it with [member parse_options] and updates [member data]. Empty for baked resources.
+		</member>
+	</members>
+</class>

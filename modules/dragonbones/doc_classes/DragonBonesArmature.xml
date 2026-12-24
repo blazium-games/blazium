@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesArmature" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Plays an armature from a DragonBones export.
+	</brief_description>
+	<description>
+		Draws and animates one armature of a [DragonBonesResource]: bones, image and mesh slots (with skinning and free-form deformation), nested armatures, blend modes, tints, animation blending by layer and group, and events.
+		Set [member resource] and [member armature_name], then [member animation] to play one in the editor and at runtime. From code, use [method play] or [method fade_in], or [method get_armature] for the full DragonBones runtime API.
+		Every armature shares the state of the DragonBones runtime. Use this node, its handles and [DragonBonesFactory] only from the main thread, not from a [Thread] or in a node with a sub-thread [member Node.process_thread_group]. Loading and instantiating a scene on a thread is fine, as the skeleton is only parsed when the node enters the tree.
+		[b]Note:[/b] The slots draw on canvas items of their own. [member CanvasItem.modulate], [member CanvasItem.texture_filter] and [member CanvasItem.texture_repeat] apply to them, but [member CanvasItem.self_modulate], [member CanvasItem.material] and [member CanvasItem.light_mask] don't.
+		[codeblock]
+		var armature = $DragonBonesArmature
+		armature.play("walk")
+		armature.animation_finished.connect(func(event): print(event.animation_state.name))
+		armature.get_armature().animation.fade_in("aim_up", 0.2, -1, 0, "aim")
+		[/codeblock]
+		Methods and properties named in camelCase ([method playAnimation], [member armatureName]...) mirror the Cocos Creator [code]ArmatureDisplay[/code] component, so code ported from Cocos keeps working.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="addEventListener">
+			<return type="void" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="listener" type="Callable" />
+			<param index="2" name="target" type="Variant" default="null" />
+			<description>
+				Same as [method add_event_listener]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="add_event_listener">
+			<return type="void" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="listener" type="Callable" />
+			<param index="2" name="target" type="Variant" default="null" />
+			<description>
+				Calls [param listener] with a [DragonBonesEvent] when an event of [param type] happens. [param target] is ignored (kept for ported code).
+			</description>
+		</method>
+		<method name="advance">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Advances the armature by [param delta] seconds. If several loops pass at once, [signal animation_looped] and the events in the loop are sent only once.
+			</description>
+		</method>
+		<method name="armature">
+			<return type="DragonBonesArmatureRef" />
+			<description>
+				Same as [method get_armature]; the Cocos Creator name.
+			</description>
+		</method>
+		<method name="buildArmature" qualifiers="const">
+			<return type="DragonBonesArmature" />
+			<param index="0" name="armature_name" type="String" />
+			<description>
+				Same as [method build_armature]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="build_armature" qualifiers="const">
+			<return type="DragonBonesArmature" />
+			<param index="0" name="armature_name" type="String" />
+			<description>
+				Returns a new [DragonBonesArmature] showing the armature [param armature_name] of the same [member resource], with the same [member time_scale] and [member process_callback]. The new node isn't in the scene tree: add it with [method Node.add_child] or free it. Returns [code]null[/code] if [member resource] isn't set or has no armature by that name.
+			</description>
+		</method>
+		<method name="fade_in">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="fade_in_time" type="float" default="0.3" />
+			<param index="2" name="play_times" type="int" default="-1" />
+			<param index="3" name="layer" type="int" default="0" />
+			<param index="4" name="group" type="String" default="&quot;&quot;" />
+			<param index="5" name="fade_out_mode" type="int" default="3" />
+			<description>
+				Fades an animation in over [param fade_in_time] seconds, blending with the others. Animations on a higher [param layer] take weight first; [param group] and [param fade_out_mode] (a DragonBones [code]AnimationFadeOutMode[/code]: 0 none, 1 same layer, 2 same group, 3 same layer and group, 4 all, 5 single) choose which playing animations fade out.
+			</description>
+		</method>
+		<method name="getAnimationNames" qualifiers="const">
+			<return type="PackedStringArray" />
+			<param index="0" name="armature" type="String" default="&quot;&quot;" />
+			<description>
+				Same as [method get_animation_names]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="getArmatureKey" qualifiers="const">
+			<return type="String" />
+			<description>
+				Same as [method get_armature_key]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="getArmatureNames" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Same as [method get_armature_names]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="get_animation_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<param index="0" name="armature" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the animations of [param armature] ([member armature_name] when empty).
+			</description>
+		</method>
+		<method name="get_armature">
+			<return type="DragonBonesArmatureRef" />
+			<description>
+				Returns the runtime armature, for the full DragonBones API.
+			</description>
+		</method>
+		<method name="get_armature_key" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name the resource's data is registered under in [DragonBonesFactory].
+			</description>
+		</method>
+		<method name="get_armature_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the armatures in [member resource].
+			</description>
+		</method>
+		<method name="get_bone">
+			<return type="DragonBonesBoneRef" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the bone named [param name], or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_bone_transform">
+			<return type="Transform2D" />
+			<param index="0" name="bone" type="String" />
+			<description>
+				Returns the transform of bone [param bone] relative to this node.
+			</description>
+		</method>
+		<method name="get_bounds">
+			<return type="Rect2" />
+			<description>
+				Returns the rectangle covered by the visible slots, relative to this node.
+			</description>
+		</method>
+		<method name="get_current_animation" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the last animation played, or an empty string once it has faded out.
+			</description>
+		</method>
+		<method name="get_slot">
+			<return type="DragonBonesSlotRef" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the slot named [param name], or [code]null[/code].
+			</description>
+		</method>
+		<method name="hasEventListener">
+			<return type="bool" />
+			<param index="0" name="type" type="String" />
+			<description>
+				Same as [method has_event_listener]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="has_animation" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if the armature has an animation named [param name].
+			</description>
+		</method>
+		<method name="has_event_listener">
+			<return type="bool" />
+			<param index="0" name="type" type="String" />
+			<description>
+				Returns [code]true[/code] if a listener is registered for [param type].
+			</description>
+		</method>
+		<method name="play">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<param index="1" name="play_times" type="int" default="-1" />
+			<description>
+				Plays an animation ([member animation] when [param name] is empty) and returns its state. [param play_times] as in [member play_times], which it changes. Returns [code]null[/code] if there is no such animation.
+			</description>
+		</method>
+		<method name="playAnimation">
+			<return type="DragonBonesAnimationStateRef" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<param index="1" name="play_times" type="int" default="-1" />
+			<description>
+				Same as [method play]; the Cocos Creator name.
+			</description>
+		</method>
+		<method name="removeEventListener">
+			<return type="void" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="listener" type="Callable" default="Callable()" />
+			<param index="2" name="target" type="Variant" default="null" />
+			<description>
+				Same as [method remove_event_listener]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="remove_event_listener">
+			<return type="void" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="listener" type="Callable" default="Callable()" />
+			<param index="2" name="target" type="Variant" default="null" />
+			<description>
+				Removes [param listener], or every listener of [param type] when it is not given.
+			</description>
+		</method>
+		<method name="setAnimationCacheMode">
+			<return type="void" />
+			<param index="0" name="mode" type="int" />
+			<description>
+				Does nothing: armatures always animate in real time. Kept for ported Cocos code.
+			</description>
+		</method>
+		<method name="set_slot_display_index">
+			<return type="void" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="index" type="int" />
+			<description>
+				Shows display [param index] of slot [param slot] ([code]-1[/code] hides it).
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<description>
+				Stops the animation named [param name], or all of them when empty.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animation" type="String" setter="set_animation" getter="get_animation" default="&quot;&quot;">
+			The animation played when the armature is built. Setting it plays that animation.
+		</member>
+		<member name="animationName" type="String" setter="set_animation" getter="get_animation">
+			Same as [member animation]; the Cocos Creator name.
+		</member>
+		<member name="armatureName" type="String" setter="set_armature_name" getter="get_armature_name">
+			Same as [member armature_name]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="armature_name" type="String" setter="set_armature_name" getter="get_armature_name" default="&quot;&quot;">
+			The armature of [member resource] to show. When empty, the main armature is used: the one named like the export or its file, else the first.
+		</member>
+		<member name="debugBones" type="bool" setter="set_debug_bones" getter="get_debug_bones">
+			Same as [member debug_bones]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="debug_bones" type="bool" setter="set_debug_bones" getter="get_debug_bones" default="false">
+			Draws the bones over the armature.
+		</member>
+		<member name="flip_x" type="bool" setter="set_flip_x" getter="get_flip_x" default="false">
+			Mirrors the armature horizontally.
+		</member>
+		<member name="flip_y" type="bool" setter="set_flip_y" getter="get_flip_y" default="false">
+			Mirrors the armature vertically.
+		</member>
+		<member name="playTimes" type="int" setter="set_play_times" getter="get_play_times">
+			Same as [member play_times]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="play_times" type="int" setter="set_play_times" getter="get_play_times" default="-1">
+			How many times [member animation] plays: [code]-1[/code] uses the count stored in the animation, [code]0[/code] loops forever.
+		</member>
+		<member name="playing" type="bool" setter="set_playing" getter="is_playing" default="true">
+			If [code]true[/code], animations advance every frame (in the editor too).
+		</member>
+		<member name="process_callback" type="int" setter="set_process_callback" getter="get_process_callback" enum="DragonBonesArmature.ProcessCallback" default="1">
+			When the armature advances. With [constant PROCESS_MANUAL], call [method advance].
+		</member>
+		<member name="resource" type="DragonBonesResource" setter="set_resource" getter="get_resource">
+			The DragonBones export to play.
+		</member>
+		<member name="skin_name" type="String" setter="set_skin_name" getter="get_skin_name" default="&quot;&quot;">
+			The skin to build the armature with. When empty, the default skin.
+		</member>
+		<member name="timeScale" type="float" setter="set_time_scale" getter="get_time_scale">
+			Same as [member time_scale]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="time_scale" type="float" setter="set_time_scale" getter="get_time_scale" default="1.0">
+			Speed of every animation of the armature.
+		</member>
+	</members>
+	<signals>
+		<signal name="animation_finished">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation finishes all its loops.
+			</description>
+		</signal>
+		<signal name="animation_looped">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation finishes a loop.
+			</description>
+		</signal>
+		<signal name="animation_started">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation starts.
+			</description>
+		</signal>
+		<signal name="fade_in_finished">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation has faded in.
+			</description>
+		</signal>
+		<signal name="fade_in_started">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation starts fading in.
+			</description>
+		</signal>
+		<signal name="fade_out_finished">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation has faded out.
+			</description>
+		</signal>
+		<signal name="fade_out_started">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted when an animation starts fading out.
+			</description>
+		</signal>
+		<signal name="frame_event">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted for a frame event of an animation; [member DragonBonesEvent.name] is its name.
+			</description>
+		</signal>
+		<signal name="sound_event">
+			<param index="0" name="event" type="DragonBonesEvent" />
+			<description>
+				Emitted for a sound event of an animation; [member DragonBonesEvent.name] is the sound name.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="PROCESS_PHYSICS" value="0" enum="ProcessCallback">
+			The armature advances during the physics process ([method Node._physics_process]).
+		</constant>
+		<constant name="PROCESS_IDLE" value="1" enum="ProcessCallback">
+			The armature advances during the process ([method Node._process]).
+		</constant>
+		<constant name="PROCESS_MANUAL" value="2" enum="ProcessCallback">
+			The armature doesn't advance by itself. Call [method advance].
+		</constant>
+	</constants>
+</class>

@@ -1,0 +1,33 @@
+# Several scenes in one file, using a list of documents-in-a-map.
+chapter: 1
+title: "Prologue"
+scenes:
+  - scene: wake_up
+    map: sproutvale_home
+    trigger: new_game
+    lines:
+      - mom: "Oh, {player}! Today's the day!"
+      - mom: "Professor Willowby is expecting you at her lab, just east of here."
+    set_flag: woke_up
+
+  - scene: pick_starter
+    map: sproutvale_lab
+    trigger: talk_professor
+    requires: [woke_up]
+    choice:
+      prompt: "Which monster will you choose?"
+      options: [emberkit, puddlet, sproutle]
+      store_as: starter
+    lines:
+      - rival: "Grandma... I mean, the Professor said I could pick too. You go first, I'm feeling generous."
+    set_flag: has_starter
+
+  - scene: rival_battle_1
+    map: sproutvale_lab
+    trigger: after:pick_starter
+    battle: rival_1
+    after_win:
+      - rival: "Not bad... I'll beat you next time!"
+    after_lose:
+      - rival: "Ha! Better luck next time."
+    heal_after: true

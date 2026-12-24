@@ -1,0 +1,55 @@
+{
+  "map": "town1",
+  "text": {
+    "sign": "Sproutvale\nWhere every journey begins.",
+    "gate": [
+      "Wait! Wild monsters live in the tall grass.",
+      "Go see Professor Willowby in the lab first!"
+    ],
+    "folk": [
+      "The Professor's lab is the big building with the dish on top.",
+      "She studies how monsters grow and evolve."
+    ],
+    "home_sign": "Your house"
+  },
+  "scenes": {
+    "berry_farmer": {
+      "first_time": [
+        {
+          "berry_farmer": "Hello there! I grow berries."
+        },
+        {
+          "berry_farmer": "Plant a berry in soft soil like this, and it grows into a bush."
+        },
+        {
+          "berry_farmer": "Walk around a while and it'll bloom, then you can pick a whole bunch of the same berry!"
+        },
+        {
+          "berry_farmer": "Here, have some to start with."
+        }
+      ],
+      "gift": [
+        "mend_berry x2",
+        "wake_berry x1",
+        "zap_berry x1"
+      ],
+      "after_gift": [
+        {
+          "berry_farmer": "You'll find wild berry bushes out on the routes too. Pick them, then plant one back!"
+        }
+      ],
+      "set_flag": "got_berries",
+      "later": [
+        {
+          "berry_farmer": "Berries heal your monsters, just like medicine."
+        },
+        {
+          "berry_farmer": "Give one to a monster to hold, and it'll eat it in battle the moment it needs it!"
+        },
+        {
+          "berry_farmer": "And plant one, and you'll get two to five back. Not a bad trade!"
+        }
+      ]
+    }
+  }
+}
