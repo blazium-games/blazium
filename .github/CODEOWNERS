@@ -483,6 +483,7 @@
 /modules/llama_cpp/editor/                    @blazium-games @godotengine/editor
 /modules/llama_cpp/tests/                     @blazium-games @godotengine/tests
 /modules/luau_module/                         @blazium-games
+/modules/luau_module/tests/                   @blazium-games @godotengine/tests
 /modules/multiuser_editor/                    @blazium-games
 /modules/navimesh_export/                     @blazium-games
 /modules/obsclient/                           @blazium-games
