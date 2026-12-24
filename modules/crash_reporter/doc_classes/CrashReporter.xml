@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="CrashReporter" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="CrashReporter" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Engine singleton for crash dump detection, sidecar launch, and optional in-engine upload.
 	</brief_description>
@@ -19,10 +19,24 @@
 				Records a short action when [code]application/crash_reporter/capture_context[/code] is enabled. Call on the main thread. The last 50 actions are kept. Use non-sensitive labels, e.g. [code]"Inventory opened"[/code].
 			</description>
 		</method>
+		<method name="apply_telemetry_consent">
+			<return type="void" />
+			<description>
+				Reapplies persisted telemetry consent choices for [code]crashes[/code], [code]errors[/code], and [code]performance[/code], disabling Breakpad and deleting local reports immediately when a category is declined or the session is restricted.
+			</description>
+		</method>
 		<method name="cancel_upload">
 			<return type="void" />
 			<description>
 				Requests cancellation of an in-progress in-engine upload.
+			</description>
+		</method>
+		<method name="clear_pending_reports">
+			<return type="int" enum="Error" />
+			<param index="0" name="include_crashes" type="bool" default="true" />
+			<param index="1" name="include_errors" type="bool" default="true" />
+			<description>
+				Deletes pending local native crash reports ([param include_crashes]) and/or script error reports ([param include_errors]) along with their sidecar metadata, log tails, and state files.
 			</description>
 		</method>
 		<method name="discard_report">
@@ -140,16 +154,34 @@
 				Returns [code]true[/code] when Breakpad dump generation was compiled in ([code]USE_BREAKPAD[/code]).
 			</description>
 		</method>
+		<method name="is_crashes_allowed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the [code]crashes[/code] telemetry category is permitted under current consent and session restrictions.
+			</description>
+		</method>
 		<method name="is_enabled" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns the resolved master switch. When [code]false[/code], dumps may still be written but spawn and upload are skipped.
+				Returns the resolved master switch. When [code]false[/code], Breakpad is disabled and no crash dumps are written, spawned, or uploaded.
+			</description>
+		</method>
+		<method name="is_errors_allowed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the [code]errors[/code] telemetry category is permitted under current consent and session restrictions.
 			</description>
 		</method>
 		<method name="is_http_upload_available" qualifiers="const">
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] in export templates built with [code]crash_reporter=yes[/code]. Always [code]false[/code] in the editor.
+			</description>
+		</method>
+		<method name="is_performance_allowed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the [code]performance[/code] telemetry category is permitted under current consent and session restrictions.
 			</description>
 		</method>
 		<method name="is_uploading" qualifiers="const">
@@ -170,6 +202,13 @@
 			<param index="0" name="id" type="String" />
 			<description>
 				Marks [param id] as submitted so it is no longer pending.
+			</description>
+		</method>
+		<method name="set_enabled">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Enables or disables crash reporting at runtime and immediately reapplies Breakpad and local report cleanup rules.
 			</description>
 		</method>
 		<method name="set_preview_consent">

@@ -37,6 +37,11 @@ void test_analytics_anonymous_omits_device_uid();
 void test_analytics_identified_install_privacy();
 void test_analytics_payload_shape();
 void test_analytics_shared_identity();
+void test_analytics_four_choices_persist_across_restart();
+void test_analytics_zero_network_and_files_when_declined();
+void test_analytics_restricted_session_blocks_all();
+void test_analytics_field_inventory_allowlist();
+void test_telemetry_consent_dialog();
 
 TEST_CASE("[Modules][Analytics] queue JSONL roundtrip") {
 	test_analytics_queue_roundtrip();
@@ -60,4 +65,24 @@ TEST_CASE("[Modules][Analytics] payload identity envelope") {
 
 TEST_CASE("[Modules][Analytics] shared app_id and build_id") {
 	test_analytics_shared_identity();
+}
+
+TEST_CASE("[Modules][Analytics] four telemetry choices persist across restart") {
+	test_analytics_four_choices_persist_across_restart();
+}
+
+TEST_CASE("[Modules][Analytics] zero network traffic and zero queue files when declined") {
+	test_analytics_zero_network_and_files_when_declined();
+}
+
+TEST_CASE("[Modules][Analytics] restricted school or child session blocks all telemetry") {
+	test_analytics_restricted_session_blocks_all();
+}
+
+TEST_CASE("[Modules][Analytics] payload keys match documented field inventory") {
+	test_analytics_field_inventory_allowlist();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] TelemetryConsentDialog saves and reloads four choices") {
+	test_telemetry_consent_dialog();
 }
