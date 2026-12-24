@@ -34,22 +34,26 @@
 #include "core/os/os.h"
 
 // Answers one request with a status such as "403 Forbidden". p_step runs the
-// sender for a moment and returns true when the test has seen enough. Returns
-// the start of the request, or nothing if none came.
+// sender for a moment and returns true when the test has seen enough. Without
+// that, it waits until the sender has read the answer and hung up. Returns the
+// start of the request, or nothing if one of them did not happen.
 template <typename Step>
 static String analytics_answer_once(const Ref<TCPServer> &p_server, const String &p_status, Step p_step) {
 	Ref<StreamPeerTCP> peer;
 	String head;
-	int after = 0;
-	for (int i = 0; i < 1000 && after < 60; i++) {
+	bool answered = false;
+	for (int i = 0; i < 2000; i++) {
 		if (p_step()) {
-			break;
+			return answered ? head : String();
 		}
 		if (peer.is_null() && p_server->is_connection_available()) {
 			peer = p_server->take_connection();
 		}
-		if (peer.is_valid() && after == 0) {
+		if (peer.is_valid()) {
 			peer->poll();
+			if (answered && peer->get_status() != StreamPeerTCP::STATUS_CONNECTED) {
+				return head;
+			}
 			const int available = peer->get_available_bytes();
 			if (available > 0) {
 				Vector<uint8_t> data;
@@ -58,15 +62,13 @@ static String analytics_answer_once(const Ref<TCPServer> &p_server, const String
 				peer->get_partial_data(data.ptrw(), available, received);
 				head += String::utf8((const char *)data.ptr(), received);
 			}
-		}
-		if (after > 0) {
-			after++;
-		} else if (head.contains("\r\n\r\n")) {
-			const CharString answer = ("HTTP/1.1 " + p_status + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}").utf8();
-			peer->put_data((const uint8_t *)answer.get_data(), answer.length());
-			after = 1;
+			if (!answered && head.contains("\r\n\r\n")) {
+				const CharString answer = ("HTTP/1.1 " + p_status + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}").utf8();
+				peer->put_data((const uint8_t *)answer.get_data(), answer.length());
+				answered = true;
+			}
 		}
 		OS::get_singleton()->delay_usec(5000);
 	}
-	return after > 0 ? head : String();
+	return String();
 }

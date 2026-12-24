@@ -152,6 +152,7 @@ bool AnalyticsHTTP::advance() {
 		return false;
 	}
 	if (sent && status == HTTPClient::STATUS_BODY) {
+		code = client->get_response_code(); // Known even if the rest never arrives.
 		const Vector<uint8_t> chunk = client->read_response_body_chunk();
 		if (reply.size() + chunk.size() > 65536) {
 			message = "Analytics response is too large.";
