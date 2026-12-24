@@ -312,3 +312,30 @@ void test_analytics_shared_identity() {
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif
 }
+
+#ifdef TOOLS_ENABLED
+#include "modules/analytics/analytics_editor_export_plugin.h"
+
+void test_analytics_editor_export() {
+	using namespace AnalyticsBuild;
+	CHECK(valid_app("e7fb54b8-46cc-468f-8a94-db3dc7544201"));
+	CHECK(!valid_app("editor"));
+	CHECK(!valid_app("00000000-0000-0000-0000-000000000000"));
+	CHECK(!valid_app("e7fb54b8-46cc-468f-8a94-db3dc754420z"));
+	CHECK(valid_pass("test.pass.abc_-"));
+	CHECK(!valid_pass("test..abc"));
+	CHECK(!valid_pass("test.pass.abc\r\nX-Build-Id: other"));
+	CHECK(!valid_pass("test.pass." + String("a").repeat(1024)));
+	CHECK(valid_field("1.0.0+build-22", 64));
+	CHECK(!valid_field("-id", 64));
+	CHECK(!valid_field(String("a").repeat(65), 64));
+	CHECK(!valid_field("1\nextra", 64));
+	const String yaml = manifest("New\n  extra: true", "0.1.0", "0.1.0", "windows", "x86_64", "stable");
+	CHECK(yaml.contains("external_id: \"0.1.0\""));
+	CHECK(yaml.contains("version: \"0.1.0\""));
+	CHECK(yaml.contains("channel: \"stable\""));
+	CHECK(!yaml.contains("\n  extra:"));
+	CHECK(manifest("Game", String("a").repeat(33), "v1", "windows", "x86_64", "stable").is_empty());
+	CHECK(manifest("Game", "0.2.0", "", "web", "wasm32", "stable").is_empty());
+}
+#endif

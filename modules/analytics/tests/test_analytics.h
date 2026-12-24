@@ -66,3 +66,10 @@ TEST_CASE("[Modules][Analytics] payload identity envelope") {
 TEST_CASE("[Modules][Analytics] shared app_id and build_id") {
 	test_analytics_shared_identity();
 }
+
+#ifdef TOOLS_ENABLED
+void test_analytics_editor_export();
+TEST_CASE("[Modules][Analytics] registered game manifest and test report inputs") {
+	test_analytics_editor_export();
+}
+#endif
