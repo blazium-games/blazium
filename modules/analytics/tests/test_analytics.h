@@ -86,3 +86,10 @@ TEST_CASE("[Modules][Analytics] payload keys match documented field inventory") 
 TEST_CASE("[SceneTree][Modules][Analytics] TelemetryConsentDialog saves and reloads four choices") {
 	test_telemetry_consent_dialog();
 }
+
+#ifdef TOOLS_ENABLED
+void test_analytics_editor_export();
+TEST_CASE("[Modules][Analytics] registered game manifest, crash reporter bundling, and test report inputs") {
+	test_analytics_editor_export();
+}
+#endif
