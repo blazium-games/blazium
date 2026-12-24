@@ -29,6 +29,8 @@
 
 #include "test_performance_metrics.h"
 
+#include "analytics_test_server.h"
+
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
@@ -40,6 +42,7 @@
 #include "core/os/os.h"
 
 #include "modules/analytics/analytics.h"
+#include "modules/analytics/analytics_http.h"
 #include "modules/analytics/analytics_queue.h"
 #include "modules/analytics/performance_metrics.h"
 
@@ -370,6 +373,61 @@ void test_performance_consent() {
 	test.metrics.close_window(test.now, true);
 	REQUIRE(test.rows().size() == 1);
 	CHECK(int(PerformanceFixture::find(test.rows()[0], "frame_time")["count"]) <= 100);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_refused() {
+#ifdef ANALYTICS_ENABLED
+	for (int code : { 400, 401, 403, 404, 410, 413 }) {
+		CHECK(AnalyticsHTTP::is_final_refusal(code));
+	}
+	for (int code : { 0, 202, 302, 408, 425, 429, 500, 503 }) {
+		CHECK(!AnalyticsHTTP::is_final_refusal(code));
+	}
+
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	PerformanceFixture test("performance_refused", true);
+	PerformanceFixture::set("endpoint", vformat("http://127.0.0.1:%d/v1/events", server->get_local_port()));
+	// A build with a fixed endpoint must not send test data there.
+	REQUIRE(Analytics::get_singleton()->get_endpoint().begins_with("http://127.0.0.1:"));
+	test.metrics.refresh(test.now);
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+
+	// A limit passes, so the window waits for another try.
+	const auto step = [&test]() {
+		test.frames(1, 1);
+		return test.metrics.get_groups() == 0;
+	};
+	test.metrics.send(test.now);
+	CHECK(analytics_answer_once(server, "429 Too Many Requests", step).begins_with("POST /v1/metrics HTTP/1.1"));
+	CHECK(test.metrics.get_groups() != 0);
+	CHECK(test.rows().size() == 1);
+
+	// 403 stays the same: a school project does not become another one.
+	test.metrics.cancel_send();
+	test.metrics.send(test.now);
+	ERR_PRINT_OFF;
+	CHECK(analytics_answer_once(server, "403 Forbidden", step).begins_with("POST /v1/metrics HTTP/1.1"));
+	ERR_PRINT_ON;
+	CHECK(test.metrics.get_groups() == 0);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+
+	// Nothing starts again in this run, even if the player chooses again.
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.frames(20000, 1);
+	CHECK(test.metrics.get_groups() == 0);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	OS::get_singleton()->delay_usec(50000);
+	CHECK(!server->is_connection_available());
+	server->stop();
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif

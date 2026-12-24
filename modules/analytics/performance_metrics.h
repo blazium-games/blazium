@@ -69,6 +69,7 @@ private:
 	int groups = 0;
 	bool started = false;
 	bool stopped = false;
+	bool refused = false; // The service said no. Ask again at the next start.
 	bool first_frame_seen = false;
 	bool measuring_viewport = false;
 	uint64_t next_tick = 0;
