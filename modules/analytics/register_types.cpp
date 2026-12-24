@@ -38,13 +38,9 @@
 
 #ifdef TOOLS_ENABLED
 #include "analytics_editor_export_plugin.h"
-#include "editor/export/editor_export.h"
 #endif
 
 static Analytics *analytics = nullptr;
-#ifdef TOOLS_ENABLED
-static Ref<AnalyticsEditorExportPlugin> analytics_export_plugin;
-#endif
 
 void initialize_analytics_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
@@ -63,10 +59,7 @@ void initialize_analytics_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		analytics_register_editor_settings();
-		if (EditorExport::get_singleton()) {
-			analytics_export_plugin.instantiate();
-			EditorExport::get_singleton()->add_export_plugin(analytics_export_plugin);
-		}
+		EditorPlugins::add_by_type<AnalyticsToolsPlugin>();
 		if (analytics) {
 			analytics->notify_editor_ready();
 		}
@@ -80,10 +73,6 @@ void uninitialize_analytics_module(ModuleInitializationLevel p_level) {
 		if (analytics) {
 			analytics->notify_shutdown();
 		}
-		if (analytics_export_plugin.is_valid() && EditorExport::get_singleton()) {
-			EditorExport::get_singleton()->remove_export_plugin(analytics_export_plugin);
-		}
-		analytics_export_plugin.unref();
 		return;
 	}
 #endif
