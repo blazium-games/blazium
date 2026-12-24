@@ -31,8 +31,6 @@
 
 #pragma once
 
-#include "thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h"
-
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
@@ -45,6 +43,8 @@
 #include "modules/blazium_games/blazium_games_analytics.h"
 #include "modules/blazium_games/blazium_games_loader.h"
 #include "modules/blazium_games/blazium_games_web.h"
+
+#include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
 
 namespace TestBlaziumGames {
 

@@ -375,7 +375,7 @@
 				{"usage": true, "errors": true, "crashes": false, "performance": false}
 				[/codeblock]
 				Only [code]true[/code] allows. Any other value declines, and a choice that is left out does not change. An unknown name, or a text that is not a JSON object, declines everything and returns the code [code]bad_request[/code].
-				This is the same saved choice that [TelemetryConsentDialog] and the [code]Analytics[/code] singleton use, and a change made there is followed here. While [code]application/analytics/require_user_consent[/code] is on, which is the default, nothing is sent before the player has chosen. [code]application/crash_reporter/require_user_consent[/code] does the same for errors and crashes.
+				This is the same saved choice that [TelemetryConsentDialog] and the [Analytics] singleton use, and a change made there is followed here. While [code]application/analytics/require_user_consent[/code] is on, which is the default, nothing is sent before the player has chosen. [code]application/crash_reporter/require_user_consent[/code] does the same for errors and crashes.
 				An analytics call that is not allowed returns [code]ok[/code] with [code]queued[/code] set to [code]false[/code] and [code]reason[/code] set to [code]consent_required[/code]. [code]consent[/code] in the result of this method has what is allowed now.
 			</description>
 		</method>
