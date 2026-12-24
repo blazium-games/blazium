@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/os/os.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/scroll_container.h"
 
@@ -49,6 +50,7 @@ class ProjectList;
 class QuickSettingsDialog;
 class RichTextLabel;
 class TabContainer;
+class Timer;
 class VBoxContainer;
 
 class ProjectManager : public Control {
@@ -185,6 +187,32 @@ class ProjectManager : public Control {
 	ConfirmationDialog *open_recovery_mode_ask = nullptr;
 
 	ProjectDialog *project_dialog = nullptr;
+
+	// Import from another engine (see ProjectConverter).
+	PopupMenu *import_menu = nullptr;
+	EditorFileDialog *convert_source_dialog = nullptr;
+	ConfirmationDialog *convert_dest_dialog = nullptr;
+	Label *convert_dest_label = nullptr;
+	LineEdit *convert_dest_path = nullptr;
+	EditorFileDialog *convert_dest_browse = nullptr;
+	AcceptDialog *convert_progress = nullptr;
+	Timer *convert_timer = nullptr;
+	int convert_index = -1;
+	String convert_source;
+	String convert_temp_dir;
+	String convert_dest;
+	ProcessID convert_pid = 0;
+	uint64_t convert_started_msec = 0;
+
+	void _import_pressed(Control *p_button);
+	void _import_menu_id(int p_id);
+	void _convert_source_selected(const String &p_path);
+	void _convert_dest_browse_pressed();
+	void _convert_dest_dir_selected(const String &p_dir);
+	void _convert_confirmed();
+	void _convert_poll();
+	void _convert_finish(const String &p_message, bool p_ok);
+	void _convert_cleanup_temp();
 
 	void _scan_projects();
 	void _run_project();
