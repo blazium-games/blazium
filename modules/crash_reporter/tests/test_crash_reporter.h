@@ -38,6 +38,8 @@ void test_crash_reporter_shared_identity();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
 void test_crash_reporter_consent_and_cleanup();
+void test_crash_reporter_two_step_upload();
+void test_crash_reporter_two_step_incomplete_answer();
 
 TEST_CASE("[Modules][CrashReporter] multipart body") {
 	test_crash_reporter_multipart();
@@ -65,4 +67,12 @@ TEST_CASE("[Modules][CrashReporter] dump APIs") {
 
 TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {
 	test_crash_reporter_consent_and_cleanup();
+}
+
+TEST_CASE("[Modules][CrashReporter] two-step upload sends the files to the offered addresses") {
+	test_crash_reporter_two_step_upload();
+}
+
+TEST_CASE("[Modules][CrashReporter] an incomplete answer keeps the report") {
+	test_crash_reporter_two_step_incomplete_answer();
 }

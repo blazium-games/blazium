@@ -38,7 +38,8 @@ bool CrashReporterHTTP::is_blazium_games_endpoint(const String &p_endpoint) {
 	return p_endpoint.to_lower().contains("/api/v1/public/crashes");
 }
 
-#if defined(CRASH_REPORTER_ENABLED) && !defined(TOOLS_ENABLED)
+// Test builds compile the client too, so it can be tested against a local server.
+#if (defined(CRASH_REPORTER_ENABLED) && !defined(TOOLS_ENABLED)) || defined(TESTS_ENABLED)
 
 static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, const String &p_content_type, int p_timeout_sec, bool p_verify_tls, const SafeFlag *r_cancel) {
 	CrashReporterHTTPResult result;
@@ -308,25 +309,36 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report_two_step(const String &
 		return last;
 	}
 
-	Variant parsed = JSON::parse_string(resp_body);
+	// Without a readable answer the upload addresses are unknown. Keep the files:
+	// the next try sends the same report id and gets addresses for what is missing.
+	const Variant parsed = JSON::parse_string(resp_body);
 	if (parsed.get_type() != Variant::DICTIONARY) {
+		last.error = ERR_PARSE_ERROR;
+		last.message = "The answer to the crash report could not be read.";
 		return last;
 	}
 	Dictionary root = parsed;
 	Dictionary uploads = root.get("uploads", Dictionary());
+	// An answer to a repeated report leaves out the files that have arrived, and a
+	// setup test takes no files. Any other missing address means a file is not stored.
+	const bool files_settled = !root.has("uploads_refused") && (bool(root.get("repeated", false)) || String(root.get("origin", String())) == "test");
 
 	auto put_artifact = [&](const String &p_key, const Vector<uint8_t> &p_bytes, const String &p_ct) -> CrashReporterHTTPResult {
 		CrashReporterHTTPResult ok_res;
 		ok_res.error = OK;
 		ok_res.response_code = 200;
 		ok_res.message = "OK";
-		if (p_bytes.is_empty() || !uploads.has(p_key)) {
+		if (p_bytes.is_empty() || (files_settled && !uploads.has(p_key))) {
 			return ok_res;
 		}
-		Dictionary spec = uploads[p_key];
+		Dictionary spec = uploads.get(p_key, Dictionary());
 		String url = spec.get("url", "");
 		if (url.is_empty()) {
-			return ok_res;
+			CrashReporterHTTPResult missing;
+			missing.error = ERR_UNAVAILABLE;
+			missing.response_code = last.response_code;
+			missing.message = vformat("The service gave no upload address for the %s.", p_key);
+			return missing;
 		}
 		Vector<String> put_headers;
 		put_headers.push_back("Content-Type: " + p_ct);
