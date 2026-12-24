@@ -96,3 +96,29 @@ S_API const char *S_CALLTYPE BlaziumGameServer_UnlockAchievement(const char *ser
 S_API const char *S_CALLTYPE BlaziumGameServer_SetStat(const char *server_key, const char *user_uid, const char *slug, int64_t value);
 S_API const char *S_CALLTYPE BlaziumGameServer_RecordEvent(const char *server_key, const char *user_uid, const char *name);
 S_API const char *S_CALLTYPE BlaziumAPI_ServerProgressRead(const char *server_key, const char *user_uid);
+
+// ---- Analytics: typed events, persistent queue, sessions, and consent ----------------------------
+// Appended at the end of the flat export table to preserve binary compatibility with earlier SDKs.
+// Works both with and without the Blazium launcher. fields_json and choices_json accept a JSON
+// object (or NULL/empty for none). Each call returns JSON valid across the last eight calls on the
+// calling thread.
+S_API const char *S_CALLTYPE BlaziumAPI_TrackEvent(const char *name, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_LevelStart(const char *level, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_LevelComplete(const char *level, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_LevelFail(const char *level, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_CurrencyEarned(const char *currency, double amount, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_CurrencySpent(const char *currency, double amount, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_ItemAcquired(const char *item_id, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_ItemUsed(const char *item_id, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_Purchase(const char *currency, int64_t amount_cents, const char *item_id, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_AdEvent(const char *action, const char *ad_type, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_ErrorEvent(const char *severity, const char *message, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_Screen(const char *screen_name, const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_SetGlobalFields(const char *fields_json);
+S_API const char *S_CALLTYPE BlaziumAPI_SetPlayerGroup(const char *group, const char *value);
+S_API const char *S_CALLTYPE BlaziumAPI_StartSession();
+S_API const char *S_CALLTYPE BlaziumAPI_EndSession();
+S_API const char *S_CALLTYPE BlaziumAPI_SetConsent(const char *choices_json);
+S_API const char *S_CALLTYPE BlaziumAPI_FlushEvents();
+S_API const char *S_CALLTYPE BlaziumAPI_ResetInstallId();
+S_API const char *S_CALLTYPE BlaziumAPI_DeleteMyData();

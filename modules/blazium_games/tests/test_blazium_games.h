@@ -60,6 +60,11 @@ TEST_CASE("[BlaziumGames] loader binds every flat export") {
 	CHECK(bound.size() == BlaziumGamesLoader::symbol_count());
 	CHECK(bound.has("BlaziumAPI_InitFlat"));
 	CHECK(bound.has("BlaziumAPI_RequestToken"));
+	CHECK(bound.has("BlaziumAPI_TrackEvent"));
+	CHECK(bound.has("BlaziumAPI_LevelComplete"));
+	CHECK(bound.has("BlaziumAPI_SetConsent"));
+	CHECK(bound.has("BlaziumAPI_FlushEvents"));
+	CHECK(bound.has("BlaziumAPI_ResetInstallId"));
 	CHECK(bound.has("blazium_ownership_verify"));
 	CHECK(bound.has("blazium_ownership_sign"));
 
