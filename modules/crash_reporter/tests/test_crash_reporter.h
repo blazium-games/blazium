@@ -37,6 +37,7 @@ void test_crash_reporter_metadata_json();
 void test_crash_reporter_shared_identity();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
+void test_crash_reporter_consent_and_cleanup();
 
 TEST_CASE("[Modules][CrashReporter] multipart body") {
 	test_crash_reporter_multipart();
@@ -60,4 +61,8 @@ TEST_CASE("[Modules][CrashReporter] sidecar SHA-256 match") {
 
 TEST_CASE("[Modules][CrashReporter] dump APIs") {
 	test_crash_reporter_dump_apis();
+}
+
+TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {
+	test_crash_reporter_consent_and_cleanup();
 }

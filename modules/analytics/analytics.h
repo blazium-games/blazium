@@ -85,7 +85,11 @@ private:
 	bool _setting_bool(const String &p_key, bool p_fallback) const;
 	bool _is_editor_context() const;
 	bool _can_queue() const;
+	bool _can_queue_event(const String &p_event) const;
+	bool _can_flush() const;
 	bool _install_health_enabled() const;
+	void _apply_consent_side_effects();
+	void _warn_consent_setting_if_needed() const;
 	String _install_id() const;
 	void _prepare_crash_event();
 	String _baked_editor(const String &p_macro_value, const String &p_fallback) const;
@@ -112,6 +116,15 @@ public:
 	bool is_enabled() const;
 	String get_consent() const;
 	void set_consent(bool p_accepted);
+	Dictionary get_telemetry_consent() const;
+	Error set_telemetry_consent(const Dictionary &p_choices);
+	String get_category_consent(const String &p_category) const;
+	Error set_category_consent(const String &p_category, bool p_accepted);
+	bool has_consent_choice() const;
+	bool is_category_allowed(const String &p_category) const;
+	void set_restricted_session(bool p_restricted);
+	bool is_restricted_session() const;
+	void reload_consent();
 	bool is_anonymous() const;
 	void set_anonymous(bool p_anonymous);
 
@@ -120,6 +133,7 @@ public:
 	String get_app_version() const;
 	String get_build_channel() const;
 	String get_device_uid() const;
+	String get_install_id() const;
 	Error reset_install_id();
 	String get_endpoint() const;
 	String get_queue_directory() const;
