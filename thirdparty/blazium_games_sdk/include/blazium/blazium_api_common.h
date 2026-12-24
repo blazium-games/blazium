@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define BLAZIUM_SDK_VERSION "2.2.0"
+#define BLAZIUM_SDK_VERSION "2.4.0"
 #define BLAZIUM_PIPE_NAME_WIN "\\\\.\\pipe\\blazium"
 #define BLAZIUM_PIPE_LEAF "blazium.sock"
 
