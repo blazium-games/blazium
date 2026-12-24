@@ -724,7 +724,7 @@ void test_analytics_typed_events_and_contract() {
 
 	Dictionary err_fields;
 	err_fields["where"] = "res://scenes/dungeon.gd:84";
-	a->error_event(Analytics::ERROR_SEVERITY_WARNING, "Texture cache fallback used", err_fields);
+	a->error_event(Analytics::SEVERITY_WARNING, "Texture cache fallback used", err_fields);
 
 	a->screen("inventory");
 
@@ -809,7 +809,7 @@ void test_analytics_typed_events_and_contract() {
 	// Verify error_event respects the `errors` consent category independently.
 	CHECK(a->set_category_consent("errors", false) == OK);
 	const int before_err_declined = a->get_queue_size();
-	a->error_event(Analytics::ERROR_SEVERITY_ERROR, "Should be blocked when errors declined");
+	a->error_event(Analytics::SEVERITY_ERROR, "Should be blocked when errors declined");
 	CHECK(a->get_queue_size() == before_err_declined);
 #else
 	CHECK(Analytics::get_singleton() != nullptr);

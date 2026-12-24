@@ -104,8 +104,7 @@ Analytics *Analytics::get_singleton() {
 
 static String _make_session_id() {
 	uint8_t bytes[16];
-	CryptoCore::RandomGenerator rng;
-	if (rng.init() != OK || rng.get_random_bytes(bytes, sizeof(bytes)) != OK) {
+	if (CryptoCore::generate_random(bytes, sizeof(bytes)) != OK) {
 		return String();
 	}
 	return String::hex_encode_buffer(bytes, sizeof(bytes));
@@ -224,15 +223,15 @@ String Analytics::_ad_type_name(AdType p_ad_type) {
 
 String Analytics::_error_severity_name(ErrorSeverity p_severity) {
 	switch (p_severity) {
-		case ERROR_SEVERITY_DEBUG:
+		case SEVERITY_DEBUG:
 			return "debug";
-		case ERROR_SEVERITY_INFO:
+		case SEVERITY_INFO:
 			return "info";
-		case ERROR_SEVERITY_WARNING:
+		case SEVERITY_WARNING:
 			return "warning";
-		case ERROR_SEVERITY_ERROR:
+		case SEVERITY_ERROR:
 			return "error";
-		case ERROR_SEVERITY_CRITICAL:
+		case SEVERITY_CRITICAL:
 			return "critical";
 	}
 	return String();
@@ -2731,9 +2730,9 @@ void Analytics::_bind_methods() {
 	BIND_ENUM_CONSTANT(AD_TYPE_BANNER);
 	BIND_ENUM_CONSTANT(AD_TYPE_APP_OPEN);
 
-	BIND_ENUM_CONSTANT(ERROR_SEVERITY_DEBUG);
-	BIND_ENUM_CONSTANT(ERROR_SEVERITY_INFO);
-	BIND_ENUM_CONSTANT(ERROR_SEVERITY_WARNING);
-	BIND_ENUM_CONSTANT(ERROR_SEVERITY_ERROR);
-	BIND_ENUM_CONSTANT(ERROR_SEVERITY_CRITICAL);
+	BIND_ENUM_CONSTANT(SEVERITY_DEBUG);
+	BIND_ENUM_CONSTANT(SEVERITY_INFO);
+	BIND_ENUM_CONSTANT(SEVERITY_WARNING);
+	BIND_ENUM_CONSTANT(SEVERITY_ERROR);
+	BIND_ENUM_CONSTANT(SEVERITY_CRITICAL);
 }
