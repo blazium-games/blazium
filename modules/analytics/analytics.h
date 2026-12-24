@@ -68,6 +68,9 @@ private:
 	bool _setting_bool(const String &p_key, bool p_fallback) const;
 	bool _is_editor_context() const;
 	bool _can_queue() const;
+	bool _install_health_enabled() const;
+	String _install_id() const;
+	void _prepare_crash_event();
 	String _baked_editor(const String &p_macro_value, const String &p_fallback) const;
 	String _iso_timestamp() const;
 	String _size_string(const Size2i &p_size) const;
@@ -98,6 +101,7 @@ public:
 	String get_app_version() const;
 	String get_build_channel() const;
 	String get_device_uid() const;
+	Error reset_install_id();
 	String get_endpoint() const;
 	String get_queue_directory() const;
 

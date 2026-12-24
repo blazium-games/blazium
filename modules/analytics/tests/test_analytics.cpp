@@ -39,6 +39,7 @@
 #include "core/config/app_identity.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/version.h"
 
@@ -131,7 +132,7 @@ void test_analytics_anonymous_omits_device_uid() {
 #endif
 }
 
-void test_analytics_identified_includes_device_uid() {
+void test_analytics_identified_install_privacy() {
 #ifdef ANALYTICS_ENABLED
 	Analytics *a = Analytics::get_singleton();
 	REQUIRE(a != nullptr);
@@ -145,11 +146,35 @@ void test_analytics_identified_includes_device_uid() {
 	REQUIRE(loaded.size() >= 1);
 	const Dictionary row = loaded[loaded.size() - 1];
 	CHECK(bool(row.get("anonymous", true)) == false);
-	REQUIRE(row.has("device_uid"));
-	const String uid = String(row.get("device_uid", String()));
-	CHECK(!uid.is_empty());
-	CHECK(uid == OS::get_singleton()->get_unique_id());
-	CHECK(a->get_device_uid() == uid);
+	CHECK(!row.has("device_uid"));
+	CHECK(!row.has("install_id"));
+	CHECK(!row.has("_install_health"));
+	CHECK(a->get_device_uid().is_empty());
+	const String path = dir.path_join("install_id");
+	CHECK(a->reset_install_id() == OK);
+	CHECK(!FileAccess::exists(path));
+	a->track("unrelated");
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+	a->track("boot_ok");
+	REQUIRE(FileAccess::exists(path));
+	CHECK(a->get_queue_size() == 2);
+	const String first = FileAccess::get_file_as_string(path);
+	CHECK(first.length() == 32);
+	CHECK(first.is_valid_hex_number(false));
+	CHECK(!FileAccess::get_file_as_string(AnalyticsQueue::events_path(dir)).contains(first));
+	a->track("first_input");
+	CHECK(first == FileAccess::get_file_as_string(path));
+	CHECK(a->reset_install_id() == OK);
+	CHECK(a->get_queue_size() == 0);
+	CHECK(!FileAccess::exists(path));
+	a->set_anonymous(true);
+	a->track("boot_ok");
+	CHECK(first != FileAccess::get_file_as_string(path));
+	a->set_consent(false);
+	CHECK(!FileAccess::exists(path));
+	CHECK(a->get_queue_size() == 0);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+	a->set_consent(true);
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif
