@@ -225,7 +225,4 @@ void CrashHandler::initialize() {
 	signal(SIGFPE, CrashHandlerException);
 	signal(SIGILL, CrashHandlerException);
 #endif
-#ifdef USE_BREAKPAD
-	initialize_breakpad(false);
-#endif
 }

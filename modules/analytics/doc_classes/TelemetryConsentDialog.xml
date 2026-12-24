@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TelemetryConsentDialog" inherits="Control" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Themeable, translatable, gamepad- and phone-friendly telemetry consent dialog.
+	</brief_description>
+	<description>
+		[TelemetryConsentDialog] presents the four independent Blazium telemetry choices ([code]crashes[/code], [code]errors[/code], [code]performance[/code], and [code]usage[/code]) using standard [Control] nodes so games can restyle it with their own [Theme], translate every string, navigate with a controller or keyboard, and display cleanly on narrow mobile viewports.
+		Drop it into a startup scene to ask on first launch via [method open_dialog], and reuse the same node from a settings menu via [method open_for_settings].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="accept_all_and_close">
+			<return type="void" />
+			<description>
+				Enables all four categories (unless the session is restricted), saves them via [method Analytics.set_telemetry_consent], hides the dialog, and emits [signal choices_saved].
+			</description>
+		</method>
+		<method name="apply_and_close">
+			<return type="void" />
+			<description>
+				Saves the currently toggled choices via [method Analytics.set_telemetry_consent], hides the dialog, and emits [signal choices_saved].
+			</description>
+		</method>
+		<method name="decline_all_and_close">
+			<return type="void" />
+			<description>
+				Disables all four categories, saves them via [method Analytics.set_telemetry_consent] (immediately removing local queues and stored reports), hides the dialog, and emits [signal choices_saved].
+			</description>
+		</method>
+		<method name="get_selected_choices" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary mapping [code]crashes[/code], [code]errors[/code], [code]performance[/code], and [code]usage[/code] to their current boolean toggle states.
+			</description>
+		</method>
+		<method name="open_dialog">
+			<return type="void" />
+			<param index="0" name="settings_mode" type="bool" default="false" />
+			<description>
+				Loads the player's saved telemetry choices, shows the dialog, updates responsive sizing, and focuses the first control for controller and keyboard navigation. Pass [code]true[/code] for [param settings_mode] to show the Cancel button and allow [code]ui_cancel[/code] dismissal.
+			</description>
+		</method>
+		<method name="open_for_settings">
+			<return type="void" />
+			<description>
+				Convenience wrapper for [code]open_dialog(true)[/code] when opening telemetry preferences from a settings menu.
+			</description>
+		</method>
+		<method name="set_selected_choices">
+			<return type="void" />
+			<param index="0" name="choices" type="Dictionary" />
+			<description>
+				Updates the four dialog toggles programmatically from boolean entries in [param choices] without saving to disk until [method apply_and_close] is called.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="allow_cancel" type="bool" setter="set_allow_cancel" getter="is_allow_cancel" default="false">
+			If [code]true[/code], displays a Cancel button and allows closing the dialog with [code]ui_cancel[/code] without changing saved preferences.
+		</member>
+		<member name="intro_text" type="String" setter="set_intro_text" getter="get_intro_text" default="&quot;Choose what optional data this game may send to help improve stability and performance. You can change these choices anytime in Settings.&quot;">
+			Explanatory text shown below the dialog title. Translated through [TranslationServer].
+		</member>
+		<member name="max_panel_width" type="int" setter="set_max_panel_width" getter="get_max_panel_width" default="560">
+			Maximum width in pixels of the centered dialog panel on wide viewports. On narrow screens the panel shrinks automatically to fit with padding.
+		</member>
+		<member name="privacy_policy_url" type="String" setter="set_privacy_policy_url" getter="get_privacy_policy_url" default="&quot;&quot;">
+			Optional HTTP/HTTPS privacy policy URL displayed as a [LinkButton]. Falls back to [method CrashReporter.get_privacy_policy_url] when empty.
+		</member>
+		<member name="title_text" type="String" setter="set_title_text" getter="get_title_text" default="&quot;Diagnostic &amp; Usage Data&quot;">
+			Dialog heading text. Translated through [TranslationServer].
+		</member>
+	</members>
+	<signals>
+		<signal name="cancelled">
+			<description>
+				Emitted when the player cancels the dialog while [member allow_cancel] is [code]true[/code].
+			</description>
+		</signal>
+		<signal name="choices_saved">
+			<param index="0" name="choices" type="Dictionary" />
+			<description>
+				Emitted after telemetry choices are persisted and applied.
+			</description>
+		</signal>
+	</signals>
+</class>

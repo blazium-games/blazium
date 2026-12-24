@@ -263,7 +263,4 @@ void CrashHandler::disable() {
 }
 
 void CrashHandler::initialize() {
-#ifdef USE_BREAKPAD
-	initialize_breakpad(false);
-#endif
 }
