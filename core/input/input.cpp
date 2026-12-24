@@ -1639,6 +1639,10 @@ void Input::parse_input_event(RequiredParam<InputEvent> p_event) {
 
 	EXTRACT_PARAM_OR_FAIL(event, p_event);
 
+	if (OS::get_singleton() && event->get_device() != InputEvent::DEVICE_ID_INTERNAL) {
+		last_input_event_usec = OS::get_singleton()->get_ticks_usec();
+	}
+
 #ifdef DEBUG_ENABLED
 	uint64_t curr_frame = Engine::get_singleton()->get_process_frames();
 	if (curr_frame != last_parsed_frame) {

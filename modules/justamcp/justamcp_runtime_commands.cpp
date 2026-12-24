@@ -28,6 +28,7 @@
 /**************************************************************************/
 
 #include "justamcp_analytics_watch.h"
+#include "justamcp_perf_collector.h"
 #include "justamcp_play_clock.h"
 #include "justamcp_project_registry.h"
 #include "justamcp_read_limits.h"
@@ -302,6 +303,10 @@ Dictionary JustAMCPRuntime::execute_command(const String &p_command, const Dicti
 		return _cmd_auth_info(p_params);
 	} else if (p_command == "performance" || p_command == "blazium_performance" || p_command == "get_performance_metrics") {
 		return _cmd_get_metrics(p_params);
+	} else if (p_command == "perf_capture_start" || p_command == "perf_capture_poll" || p_command == "perf_capture_stop" ||
+			p_command == "profiler_capture_start" || p_command == "profiler_capture_poll" || p_command == "profiler_capture_stop" ||
+			p_command == "feel_metrics") {
+		return JustAMCPPerfCollector::execute_runtime_perf_command(p_command, p_params);
 	} else if (p_command == "tool_call") {
 		return _cmd_tool_call(p_params);
 	} else if (p_command == "list_tools") {

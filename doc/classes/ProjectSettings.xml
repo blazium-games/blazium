@@ -987,6 +987,9 @@
 		<member name="blazium/justamcp/prompts/project_info" type="bool" setter="" getter="" default="true">
 			Read-only MCP prompt template registered as [code]project_info[/code]. Description: Retrieves the core Godot Project metadata natively.
 		</member>
+		<member name="blazium/justamcp/prompts/reproduce_slow_build" type="bool" setter="" getter="" default="true">
+			Read-only MCP prompt template registered as [code]reproduce_slow_build[/code]. Description: Guides reproducing a slow scene or build locally, capturing baseline game frame timings with [code]runtime_perf_capture[/code] and [code]profiler_capture[/code], applying a fix, and comparing before and after with [code]runtime_perf_compare[/code].
+		</member>
 		<member name="blazium/justamcp/protocol_version" type="String" setter="" getter="" default="&quot;2026-07-28&quot;">
 			Advertised latest MCP protocol version. [code]2026-07-28[/code] is the modern/stateless revision; [code]initialize[/code] still negotiates a legacy date ([code]2025-11-25[/code] and earlier) for Cursor and other handshake clients. Override with [code]--mcp-protocol-version[/code].
 		</member>
@@ -2312,17 +2315,35 @@
 		<member name="blazium/justamcp/tools/profiling_tools" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the Profiling Tools tool family for JustAMCP MCP clients. Individual tools under [code]blazium/justamcp/tools/profiling_tools/[/code] can be toggled separately.
 		</member>
+		<member name="blazium/justamcp/tools/profiling_tools/blazium_crash_list_local" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_crash_list_local[/code] tool from the Profiling Tools family to MCP clients. Lists waiting local crash reports with strict separation between project and editor crash directories.
+		</member>
+		<member name="blazium/justamcp/tools/profiling_tools/blazium_crash_read_local" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_crash_read_local[/code] tool from the Profiling Tools family to MCP clients. Reads redacted metadata and a redacted log tail for a waiting local crash report without returning raw minidump bytes or auto-uploading.
+		</member>
 		<member name="blazium/justamcp/tools/profiling_tools/blazium_get_editor_performance" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_get_editor_performance[/code] tool from the Profiling Tools family to MCP clients. Retrieves a compact structural overview of the performance footprint of the godot editor process.
 		</member>
 		<member name="blazium/justamcp/tools/profiling_tools/blazium_get_performance_monitors" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_get_performance_monitors[/code] tool from the Profiling Tools family to MCP clients. Retrieves all performance monitors related to memory, FPS, navigation, rendering.
 		</member>
+		<member name="blazium/justamcp/tools/profiling_tools/blazium_profiler_capture" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_profiler_capture[/code] tool from the Profiling Tools family to MCP clients. Profiles script execution in the running game process and returns top script functions for the slowest frames.
+		</member>
 		<member name="blazium/justamcp/tools/profiling_tools/blazium_profiling_detect_bottlenecks" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_profiling_detect_bottlenecks[/code] tool from the Profiling Tools family to MCP clients. Analyzes current Performance counters for common bottlenecks.
 		</member>
 		<member name="blazium/justamcp/tools/profiling_tools/blazium_profiling_monitor" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], exposes the [code]blazium_profiling_monitor[/code] tool from the Profiling Tools family to MCP clients. Compares current Performance counters against caller-provided thresholds.
+		</member>
+		<member name="blazium/justamcp/tools/profiling_tools/blazium_runtime_perf_capture" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_perf_capture[/code] tool from the Profiling Tools family to MCP clients. Records per-frame timings, hitches, nearby errors, and a 402-bucket frame-time histogram in the running game process.
+		</member>
+		<member name="blazium/justamcp/tools/profiling_tools/blazium_runtime_perf_compare" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_runtime_perf_compare[/code] tool from the Profiling Tools family to MCP clients. Compares two captured performance runs side-by-side with deltas and a regression or improvement verdict.
+		</member>
+		<member name="blazium/justamcp/tools/profiling_tools/blazium_telemetry_status" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], exposes the [code]blazium_telemetry_status[/code] tool from the Profiling Tools family to MCP clients. Reports built-in telemetry module flags, consent state, upload mode, queue size, pending local crash counts, last service responses, and missing settings.
 		</member>
 		<member name="blazium/justamcp/tools/project_tools" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enables the Project Tools tool family for JustAMCP MCP clients. Enabled by default because this category is part of the core JustAMCP workflow. Individual tools under [code]blazium/justamcp/tools/project_tools/[/code] can be toggled separately.

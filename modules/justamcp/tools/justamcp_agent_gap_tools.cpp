@@ -32,8 +32,10 @@
 #include "justamcp_agent_gap_tools.h"
 
 #include "../justamcp_editor_scene_access.h"
+#include "../justamcp_perf_collector.h"
 #include "../justamcp_server.h"
 #include "justamcp_agent_policy.h"
+#include "justamcp_profiling_tools.h"
 #include "justamcp_tool_executor.h"
 
 #include "core/config/project_settings.h"
@@ -330,20 +332,42 @@ static int _editor_error_count() {
 	return count;
 }
 
-static Dictionary _feel_metrics() {
-	Dictionary metrics;
-	Performance *performance = Performance::get_singleton();
-	if (!performance) {
-		metrics["available"] = false;
-		metrics["frame_ms"] = Variant();
-		metrics["physics_frame_ms"] = Variant();
-		metrics["input_latency_available"] = false;
-		return metrics;
+static Dictionary _feel_metrics(const Dictionary &p_args = Dictionary(), Dictionary *r_error = nullptr) {
+	const String requested = String(p_args.get("target", "")).strip_edges().to_lower();
+	if (!requested.is_empty() && requested != "game" && requested != "editor") {
+		if (r_error) {
+			*r_error = _err("Parameter 'target' must be 'game' or 'editor'.");
+		}
+		return Dictionary();
 	}
-	metrics["available"] = true;
-	metrics["frame_ms"] = performance->get_monitor(Performance::TIME_PROCESS) * 1000.0;
-	metrics["physics_frame_ms"] = performance->get_monitor(Performance::TIME_PHYSICS_PROCESS) * 1000.0;
-	metrics["input_latency_available"] = false;
+	const bool game_running = JustAMCPProfilingTools::is_game_running();
+	const String target = requested.is_empty() ? (game_running ? String("game") : String("editor")) : requested;
+	if (target == "game") {
+		if (!game_running) {
+			if (r_error) {
+				*r_error = _err("No running game session. Start Play Mode or pass target='editor' to inspect the editor process.");
+			}
+			return Dictionary();
+		}
+		Dictionary reply;
+		String err_msg;
+		if (!JustAMCPProfilingTools::send_game_command("feel_metrics", p_args, 5000, reply, err_msg, nullptr)) {
+			if (r_error) {
+				*r_error = _err(err_msg.is_empty() ? "Failed to query feel metrics from running game." : err_msg);
+			}
+			return Dictionary();
+		}
+		if (reply.has("metrics") && reply["metrics"].get_type() == Variant::DICTIONARY) {
+			Dictionary m = Dictionary(reply["metrics"]).duplicate(true);
+			m["measured_process"] = String(reply.get("measured_process", "game"));
+			return m;
+		}
+		Dictionary m = reply.duplicate(true);
+		m["measured_process"] = "game";
+		return m;
+	}
+	Dictionary metrics = JustAMCPPerfCollector::get_feel_metrics_snapshot();
+	metrics["measured_process"] = "editor";
 	return metrics;
 }
 
@@ -899,9 +923,15 @@ Dictionary JustAMCPAgentGapTools::execute(const String &p_tool_name, const Dicti
 		return result;
 	}
 	if (p_tool_name == "runtime_feel_metrics") {
+		Dictionary err;
+		Dictionary metrics = _feel_metrics(p_args, &err);
+		if (!err.is_empty()) {
+			return err;
+		}
 		Dictionary result;
 		result["ok"] = true;
-		result["metrics"] = _feel_metrics();
+		result["measured_process"] = metrics.get("measured_process", "editor");
+		result["metrics"] = metrics;
 		return result;
 	}
 	if (p_tool_name == "runtime_integration_report") {

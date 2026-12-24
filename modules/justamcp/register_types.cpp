@@ -30,6 +30,7 @@
 #include "register_types.h"
 
 #include "justamcp_cli_args.h"
+#include "justamcp_perf_collector.h"
 #include "justamcp_project_registry.h"
 #include "justamcp_project_settings.h"
 #include "justamcp_runtime.h"
@@ -228,6 +229,8 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 			Engine::get_singleton()->add_singleton(Engine::Singleton("JustAMCP", runtime));
 			runtime->set_enabled(true);
 		}
+		JustAMCPPerfCollector::register_debugger_capture();
+		JustAMCPPerfCollector::attach_telemetry_observers();
 	}
 
 #ifdef TOOLS_ENABLED
@@ -409,6 +412,8 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 
 void uninitialize_justamcp_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		JustAMCPPerfCollector::detach_telemetry_observers();
+		JustAMCPPerfCollector::unregister_debugger_capture();
 		if (Engine::get_singleton()->has_singleton("JustAMCP")) {
 			Engine::get_singleton()->remove_singleton("JustAMCP");
 		}
@@ -425,6 +430,7 @@ void uninitialize_justamcp_module(ModuleInitializationLevel p_level) {
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		JustAMCPDebuggerBridge::shutdown_shared();
 		if (Engine::get_singleton() && Engine::get_singleton()->has_singleton("JustAMCPMCPClientBridge")) {
 			Engine::get_singleton()->remove_singleton("JustAMCPMCPClientBridge");
 		}
