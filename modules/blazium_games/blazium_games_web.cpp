@@ -38,6 +38,17 @@
 #include "platform/web/api/javascript_bridge_singleton.h"
 #endif
 
+#ifdef WEB_ENABLED
+
+void BlaziumGamesWeb::set_fake_host(FakeHost, const String &) {
+}
+
+bool BlaziumGamesWeb::active() {
+	return true;
+}
+
+#else
+
 static BlaziumGamesWeb::FakeHost fake_host = nullptr;
 static String fake_version;
 
@@ -47,12 +58,10 @@ void BlaziumGamesWeb::set_fake_host(FakeHost p_host, const String &p_version) {
 }
 
 bool BlaziumGamesWeb::active() {
-#ifdef WEB_ENABLED
-	return true;
-#else
 	return fake_host != nullptr;
-#endif
 }
+
+#endif
 
 Dictionary BlaziumGamesWeb::refused(const String &p_code) {
 	Dictionary error;
