@@ -1,0 +1,370 @@
+--- a/dragonBones/animation/TimelineState.cpp
++++ b/dragonBones/animation/TimelineState.cpp
+@@ -858,7 +858,13 @@ void DeformTimelineState::init(Armature* armature, AnimationState* animationStat
+         _deformCount = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformCount];
+         _valueCount = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformValueCount];
+         _valueOffset = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformValueOffset];
+-        _frameFloatOffset = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformFloatOffset] + _animationData->frameFloatOffset;
++        int frameFloatOffset = _frameIntArray[frameIntOffset + (unsigned)BinaryOffset::DeformFloatOffset];
++        if (frameFloatOffset < 0)
++        {
++            frameFloatOffset += 65536; // Blazium: as for the vertex offset.
++        }
++
++        _frameFloatOffset = frameFloatOffset + _animationData->frameFloatOffset;
+     }
+     else 
+     {
+@@ -887,7 +893,7 @@ void DeformTimelineState::update(float passedTime)
+     {
+         return;
+     }
+-    else if (_timelineData != nullptr && _dragonBonesData != deformVertices->verticesData->data) 
++    else if (_timelineData != nullptr && (_dragonBonesData != deformVertices->verticesData->data || deformVertices->vertices.size() < _deformCount)) // Blazium: the size.
+     {
+         return;
+     }
+--- a/dragonBones/armature/DeformVertices.cpp
++++ b/dragonBones/armature/DeformVertices.cpp
+@@ -43,10 +43,7 @@ void DeformVertices::init(const VerticesData* verticesDataValue, Armature* armat
+             for (std::size_t i = 0, l = verticesData->weight->bones.size(); i < l; ++i)
+             {
+                 const auto bone = armature->getBone(verticesData->weight->bones[i]->name);
+-                if (bone != nullptr)
+-                {
+-                    bones.push_back(bone);
+-                }
++                bones.push_back(bone); // Blazium: null too, the weights refer to their positions.
+             }
+         }
+     }
+--- a/dragonBones/model/DisplayData.h
++++ b/dragonBones/model/DisplayData.h
+@@ -34,6 +34,8 @@ DRAGONBONES_NAMESPACE_BEGIN
+ class VerticesData
+ {
+ public:
++    static constexpr unsigned INVALID_OFFSET = 0xFFFFFFFF; // Blazium: the vertices are missing or damaged.
++
+     bool isShared;
+     bool inheritDeform;
+     unsigned offset;
+--- a/dragonBones/model/DragonBonesData.cpp
++++ b/dragonBones/model/DragonBonesData.cpp
+@@ -1,4 +1,6 @@
+ #include "DragonBonesData.h"
++#include <algorithm>
++#include <iterator>
+ #include "UserData.h"
+ #include "ArmatureData.h"
+ 
+@@ -37,6 +39,7 @@ void DragonBonesData::_onClear()
+     frameFloatArray = nullptr;
+     frameArray = nullptr;
+     timelineArray = nullptr;
++    std::fill(std::begin(arraySizes), std::end(arraySizes), 0);
+     userData = nullptr;
+ }
+ 
+--- a/dragonBones/model/DragonBonesData.h
++++ b/dragonBones/model/DragonBonesData.h
+@@ -136,6 +136,7 @@ public:
+      * @internal
+      */
+     const uint16_t* timelineArray;
++    std::size_t arraySizes[6]; // Blazium: elements in each of the arrays above, in that order.
+     /**
+      * @private
+      */
+--- a/dragonBones/parser/BinaryDataParser.cpp
++++ b/dragonBones/parser/BinaryDataParser.cpp
+@@ -10,8 +10,19 @@ TimelineData* BinaryDataParser::_parseBinaryTimeline(TimelineType type, unsigned
+ 
+     _timeline = timeline;
+ 
+-    const auto keyFrameCount = (unsigned)_timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount];
+-    if (keyFrameCount == 1) 
++    // Blazium: the data may be damaged. What is skipped here is reported once
++    // everything is parsed, by the check of the whole data.
++    const auto frameArraySize = _data->arraySizes[4];
++    const auto timelineArraySize = _data->arraySizes[5];
++    const auto framesOffset = (std::size_t)offset + (unsigned)BinaryOffset::TimelineFrameOffset;
++    const auto keyFrameCount = framesOffset <= timelineArraySize ? (unsigned)_timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount] : 0;
++    auto isValid = keyFrameCount > 0 && framesOffset + keyFrameCount <= timelineArraySize;
++    for (std::size_t i = 0; isValid && i < keyFrameCount; ++i)
++    {
++        isValid = (std::size_t)_animation->frameOffset + _timelineArray[framesOffset + i] < frameArraySize;
++    }
++
++    if (keyFrameCount == 1 || !isValid) 
+     {
+         timeline->frameIndicesOffset = -1;
+     }
+@@ -55,15 +66,65 @@ TimelineData* BinaryDataParser::_parseBinaryTimeline(TimelineType type, unsigned
+     return timeline;
+ }
+ 
++bool BinaryDataParser::_isWeightValid(unsigned offset, unsigned vertexCount) const
++{
++    const auto intArraySize = _data->arraySizes[0];
++    auto end = (std::size_t)offset + (unsigned)BinaryOffset::WeigthBoneIndices;
++    if (end > intArraySize)
++    {
++        return false;
++    }
++
++    const auto boneCount = _intArray[offset + (unsigned)BinaryOffset::WeigthBoneCount];
++    if (boneCount < 0 || end + boneCount > intArraySize)
++    {
++        return false;
++    }
++
++    for (int i = 0; i < boneCount; ++i)
++    {
++        const auto boneIndex = _intArray[end + i];
++        if (boneIndex < 0 || (std::size_t)boneIndex >= _rawBones.size())
++        {
++            return false;
++        }
++    }
++
++    end += boneCount;
++    for (unsigned i = 0; i < vertexCount; ++i)
++    {
++        if (end >= intArraySize || _intArray[end] < 0)
++        {
++            return false;
++        }
++
++        end += 1 + _intArray[end];
++    }
++
++    return end <= intArraySize;
++}
++
+ void BinaryDataParser::_parseVertices(const rapidjson::Value& rawData, VerticesData& vertices)
+ {
+-    vertices.offset = rawData[OFFSET].GetUint();
++    // Blazium: the data may be damaged.
++    const auto offset = rawData[OFFSET].GetUint();
++    const auto intArraySize = _data->arraySizes[0];
++    vertices.offset = VerticesData::INVALID_OFFSET;
++    if ((std::size_t)offset + (unsigned)BinaryOffset::MeshVertexIndices > intArraySize)
++    {
++        return;
++    }
+ 
+-    const auto weightOffset = _intArray[vertices.offset + (unsigned)BinaryOffset::MeshWeightOffset];
++    const auto weightOffset = _intArray[offset + (unsigned)BinaryOffset::MeshWeightOffset];
+     if (weightOffset >= 0)
+     {
++        const auto vertexCount = _intArray[offset + (unsigned)BinaryOffset::MeshVertexCount];
++        if (vertexCount < 0 || !_isWeightValid(weightOffset, vertexCount))
++        {
++            return;
++        }
++
+         const auto weight = BaseObject::borrowObject<WeightData>();
+-        const auto vertexCount = _intArray[vertices.offset + (unsigned)BinaryOffset::MeshVertexCount];
+         const auto boneCount = (unsigned)_intArray[weightOffset + (unsigned)BinaryOffset::WeigthBoneCount];
+         weight->offset = weightOffset;
+ 
+@@ -85,6 +146,8 @@ void BinaryDataParser::_parseVertices(const rapidjson::Value& rawData, VerticesD
+         weight->count = weightCount;
+         vertices.weight = weight;
+     }
++
++    vertices.offset = offset;
+ }
+ 
+ void BinaryDataParser::_parseMesh(const rapidjson::Value& rawData, MeshDisplayData& mesh)
+@@ -206,6 +269,13 @@ void BinaryDataParser::_parseArray(const rapidjson::Value& rawData)
+     _data->frameFloatArray = _frameFloatArray = (float*)(_binary + _binaryOffset + offsets[6].GetUint());
+     _data->frameArray = _frameArray = (int16_t*)(_binary + _binaryOffset + offsets[8].GetUint());
+     _data->timelineArray = _timelineArray = (uint16_t*)(_binary + _binaryOffset + offsets[10].GetUint());
++
++    // Blazium: the lengths are in bytes.
++    const std::size_t elementSizes[] = { 2, 4, 2, 4, 2, 2 };
++    for (std::size_t i = 0; i < 6; ++i)
++    {
++        _data->arraySizes[i] = offsets[i * 2 + 1].GetUint() / elementSizes[i];
++    }
+ }
+ 
+ DragonBonesData* BinaryDataParser::parseDragonBonesData(const char* rawData, float scale)
+--- a/dragonBones/parser/BinaryDataParser.h
++++ b/dragonBones/parser/BinaryDataParser.h
+@@ -45,6 +45,7 @@ private:
+     const uint16_t* _timelineArray;
+ 
+     TimelineData* _parseBinaryTimeline(TimelineType type, unsigned offset, TimelineData* timelineData = nullptr);
++    bool _isWeightValid(unsigned offset, unsigned vertexCount) const; // Blazium.
+     void _parseVertices(const rapidjson::Value& rawData, VerticesData& vertices);
+ 
+ protected:
+--- a/dragonBones/parser/JSONDataParser.cpp
++++ b/dragonBones/parser/JSONDataParser.cpp
+@@ -145,6 +145,31 @@ unsigned JSONDataParser::_parseCacheActionFrame(ActionFrame& frame)
+     return frameOffset;
+ }
+ 
++static MeshDisplayData* _findShareMesh(const SkinData* skin, const std::string& meshName)
++{
++    if (skin == nullptr)
++    {
++        return nullptr;
++    }
++
++    for (const auto& pair : skin->displays)
++    {
++        for (const auto display : pair.second)
++        {
++            if (display != nullptr && display->type == DisplayType::Mesh && display->name == meshName)
++            {
++                const auto mesh = static_cast<MeshDisplayData*>(display);
++                if (mesh->vertices.offset != VerticesData::INVALID_OFFSET)
++                {
++                    return mesh;
++                }
++            }
++        }
++    }
++
++    return nullptr;
++}
++
+ ArmatureData* JSONDataParser::_parseArmature(const rapidjson::Value& rawData, float scale)
+ {
+     const auto armature = BaseObject::borrowObject<ArmatureData>();
+@@ -278,12 +303,17 @@ ArmatureData* JSONDataParser::_parseArmature(const rapidjson::Value& rawData, fl
+             skinName = DEFAULT_NAME;
+         }
+ 
+-        const auto shareMesh = armature->getMesh(skinName, "", shareName); // TODO slot;
++        // Blazium: the slot isn't known, so search in all of them.
++        const auto mesh = _cacheMeshes[i];
++        auto shareMesh = _findShareMesh(armature->getSkin(skinName), shareName);
++        if (shareMesh == nullptr) {
++            shareMesh = _findShareMesh(mesh->parent, shareName);
++        }
++
+         if (shareMesh == nullptr) {
+             continue; // Error.
+         }
+ 
+-        const auto mesh = _cacheMeshes[i];
+         mesh->vertices.shareFrom(shareMesh->vertices);
+     }
+ 
+@@ -553,6 +583,7 @@ DisplayData* JSONDataParser::_parseDisplay(const rapidjson::Value& rawData)
+             {
+                 _cacheRawMeshes.push_back(&rawData);
+                 _cacheMeshes.push_back(meshDisplay);
++                meshDisplay->vertices.offset = VerticesData::INVALID_OFFSET; // Blazium: until it is linked.
+             }
+             else
+             {
+@@ -612,7 +643,7 @@ void JSONDataParser::_parseMesh(const rapidjson::Value& rawData, MeshDisplayData
+     const auto vertexOffset = _floatArray.size();
+     const auto uvOffset = vertexOffset + vertexCount * 2;
+     const auto meshOffset = _intArray.size();
+-    const auto meshName = _skin->name + "_" + _slot->name + "_" + mesh.name;  // Cache pose data.
++    const auto meshName = std::to_string(meshOffset); // Cache pose data. Blazium: by offset, which meshes that share it have too.
+ 
+     mesh.vertices.offset = meshOffset;
+     _intArray.resize(_intArray.size() + 1 + 1 + 1 + 1 + triangleCount * 3);
+@@ -763,9 +794,10 @@ PolygonBoundingBoxData* JSONDataParser::_parsePolygonBoundingBox(const rapidjson
+         const auto& rawVertices = rawData[VERTICES];
+         auto& vertices = polygonBoundingBox->vertices;
+ 
+-        polygonBoundingBox->vertices.resize(rawVertices.Size());
++        const std::size_t vertexValueCount = rawVertices.Size() / 2 * 2; // Blazium: in pairs.
++        polygonBoundingBox->vertices.resize(vertexValueCount);
+ 
+-        for (std::size_t i = 0, l = rawVertices.Size(); i < l; i += 2)
++        for (std::size_t i = 0, l = vertexValueCount; i < l; i += 2)
+         {
+             const auto x = rawVertices[i].GetDouble();
+             const auto y = rawVertices[i + 1].GetDouble();
+@@ -893,7 +925,7 @@ AnimationData* JSONDataParser::_parseAnimation(const rapidjson::Value& rawData)
+ 
+             _slot = _armature->getSlot(slotName);
+             _mesh = _armature->getMesh(skinName, slotName, displayName);
+-            if (_slot == nullptr || _mesh == nullptr)
++            if (_slot == nullptr || _mesh == nullptr || _mesh->vertices.offset == VerticesData::INVALID_OFFSET) // Blazium.
+             {
+                 continue;
+             }
+@@ -966,6 +998,7 @@ AnimationData* JSONDataParser::_parseAnimation(const rapidjson::Value& rawData)
+             auto& frameIndices = _data->frameIndices;
+             timeline->frameIndicesOffset = frameIndices.size();
+             frameIndices.resize(frameIndices.size() + totalFrameCount);
++            std::size_t reachedCount = 0;
+ 
+             for (
+                 std::size_t i = 0, iK = 0, frameStart = 0, frameCount = 0;
+@@ -990,7 +1023,11 @@ AnimationData* JSONDataParser::_parseAnimation(const rapidjson::Value& rawData)
+                 }
+ 
+                 frameIndices[timeline->frameIndicesOffset + i] = iK - 1;
++                reachedCount = iK;
+             }
++
++            // Blazium: frames that start after the end aren't parsed.
++            _timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount] = reachedCount;
+         }
+ 
+         _timeline = nullptr;
+@@ -1055,6 +1092,7 @@ TimelineData* JSONDataParser::_parseTimeline(
+         frameIndicesOffset = frameIndices.size();
+         frameIndices.resize(frameIndicesOffset + totalFrameCount);
+         timeline->frameIndicesOffset = frameIndicesOffset;
++        std::size_t reachedCount = 0;
+ 
+         for (
+             std::size_t i = 0, iK = 0, frameStart = 0, frameCount = 0;
+@@ -1067,7 +1105,7 @@ TimelineData* JSONDataParser::_parseTimeline(
+                 const auto&  rawFrame = rawFrames[iK];
+                 frameStart = i;
+                 frameCount = _getNumber(rawFrame, DURATION, (unsigned)1);
+-                if (iK == keyFrameCount - 1) 
++                if (iK == keyFrameCount - 1 || frameCount > _animation->frameCount - frameStart) // Blazium: not past the end.
+                 {
+                     frameCount = _animation->frameCount - frameStart;
+                 }
+@@ -1077,7 +1115,11 @@ TimelineData* JSONDataParser::_parseTimeline(
+             }
+ 
+             frameIndices[frameIndicesOffset + i] = iK - 1;
++            reachedCount = iK;
+         }
++
++        // Blazium: frames that start after the end aren't parsed.
++        _timelineArray[timeline->offset + (unsigned)BinaryOffset::TimelineKeyFrameCount] = reachedCount;
+     }
+ 
+     _timeline = nullptr;
+@@ -1585,7 +1627,7 @@ unsigned JSONDataParser::_parseSlotFFDFrame(const rapidjson::Value& rawData, uns
+     const auto frameOffset = _parseTweenFrame(rawData, frameStart, frameCount);
+     const auto offset = _getNumber(rawData, OFFSET, (unsigned)0);
+     const auto vertexCount = (unsigned)_intArray[_mesh->vertices.offset + (unsigned)BinaryOffset::MeshVertexCount];
+-    const auto meshName = _mesh->parent->name + "_" + _slot->name + "_" + _mesh->name;
++    const auto meshName = std::to_string(_mesh->vertices.offset); // Blazium.
+     const auto weight = _mesh->vertices.weight;
+ 
+     auto x = 0.0f;
+@@ -1958,6 +2000,14 @@ DragonBonesData* JSONDataParser::_parseDragonBonesData(const rapidjson::Value& r
+                 data->frameFloatArray = frameFloatArray;
+                 data->frameArray = frameArray;
+                 data->timelineArray = timelineArray;
++
++                // Blazium.
++                data->arraySizes[0] = _intArray.size();
++                data->arraySizes[1] = _floatArray.size();
++                data->arraySizes[2] = _frameIntArray.size();
++                data->arraySizes[3] = _frameFloatArray.size();
++                data->arraySizes[4] = _frameArray.size();
++                data->arraySizes[5] = _timelineArray.size();
+             }
+ 
+             _defaultColorOffset = -1;

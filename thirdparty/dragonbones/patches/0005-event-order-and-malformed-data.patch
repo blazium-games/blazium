@@ -1,0 +1,469 @@
+--- a/dragonBones/animation/Animation.cpp
++++ b/dragonBones/animation/Animation.cpp
+@@ -91,6 +91,16 @@ void Animation::init(Armature* armature)
+     _animationConfig = BaseObject::borrowObject<AnimationConfig>();
+ }
+ 
++float Animation::getInheritTimeScale() const
++{
++    if (_armature->inheritAnimation && _armature->_parent != nullptr) // Inherit parent animation timeScale.
++    {
++        return _armature->_parent->_armature->getAnimation()->getInheritTimeScale() * timeScale;
++    }
++
++    return timeScale;
++}
++
+ void Animation::advanceTime(float passedTime)
+ {
+     if (passedTime < 0.0f)
+@@ -98,14 +108,7 @@ void Animation::advanceTime(float passedTime)
+         passedTime = -passedTime;
+     }
+ 
+-    if (_armature->inheritAnimation && _armature->_parent != nullptr) // Inherit parent animation timeScale.
+-    { 
+-        _inheritTimeScale = _armature->_parent->_armature->getAnimation()->_inheritTimeScale * timeScale;
+-    }
+-    else 
+-    {
+-        _inheritTimeScale = timeScale;
+-    }
++    _inheritTimeScale = getInheritTimeScale(); // Blazium: the parent may not have advanced since its time scale changed.
+ 
+     if (_inheritTimeScale != 1.0f) 
+     {
+@@ -205,7 +208,7 @@ void Animation::reset()
+ {
+     for (const auto animationState : _animationStates)
+     {
+-        animationState->returnToPool();
++        _armature->_dragonBones->bufferObject(animationState); // Blazium: pending events may refer to it.
+     }
+ 
+     _animationDirty = false;
+--- a/dragonBones/animation/Animation.h
++++ b/dragonBones/animation/Animation.h
+@@ -443,6 +443,8 @@ public:
+         return _animations;
+     }
+     void setAnimations(const std::map<std::string, AnimationData*>& value);
++    // Blazium: the time scale including those of the parent armatures.
++    float getInheritTimeScale() const;
+     /**
+      * - An AnimationConfig instance that can be used quickly.
+      * @see dragonBones.AnimationConfig
+--- a/dragonBones/animation/AnimationState.cpp
++++ b/dragonBones/animation/AnimationState.cpp
+@@ -78,6 +78,19 @@ void AnimationState::_onClear()
+     _zOrderTimeline = nullptr;
+ }
+ 
++// Blazium: a removed timeline must not be returned again when the fade ends.
++template <typename T>
++static void _erasePoseTimeline(std::vector<T>& poseTimelines, const TimelineState* timeline)
++{
++    for (std::size_t i = poseTimelines.size(); i-- > 0;)
++    {
++        if (poseTimelines[i].first == timeline)
++        {
++            poseTimelines.erase(poseTimelines.begin() + i);
++        }
++    }
++}
++
+ void AnimationState::_updateTimelines()
+ {
+     { // Update constraint timelines.
+@@ -228,6 +241,7 @@ void AnimationState::_updateBoneAndSlotTimelines()
+             for (const auto timeline : pair.second)
+             {
+                 _boneTimelines.erase(std::find(_boneTimelines.begin(), _boneTimelines.end(), timeline));
++                _erasePoseTimeline(_poseTimelines, timeline); // Blazium.
+                 timeline->returnToPool();
+             }
+         }
+@@ -353,6 +367,7 @@ void AnimationState::_updateBoneAndSlotTimelines()
+             for (const auto timeline : pair.second)
+             {
+                 _slotTimelines.erase(std::find(_slotTimelines.begin(), _slotTimelines.end(), timeline));
++                _erasePoseTimeline(_poseTimelines, timeline); // Blazium.
+                 timeline->returnToPool();
+             }
+         }
+--- a/dragonBones/animation/TimelineState.cpp
++++ b/dragonBones/animation/TimelineState.cpp
+@@ -37,7 +37,7 @@ void ActionTimelineState::_onCrossFrame(unsigned frameIndex) const
+             {
+                 const auto eventObject = BaseObject::borrowObject<EventObject>();
+                 // eventObject->time = _frameArray[frameOffset] * _frameRateR; // Precision problem
+-                eventObject->time = _frameArray[frameOffset] / _frameRate;
++                eventObject->time = _frameArray[frameOffset] / (float)_frameRate; // Blazium: not an integer division.
+                 eventObject->animationState = _animationState;
+                 EventObject::actionDataToInstance(action, eventObject, _armature);
+                 _armature->_bufferAction(eventObject, true);
+@@ -49,7 +49,7 @@ void ActionTimelineState::_onCrossFrame(unsigned frameIndex) const
+                 {
+                     const auto eventObject = BaseObject::borrowObject<EventObject>();
+                     // eventObject->time = _frameArray[frameOffset] * _frameRateR; // Precision problem
+-                    eventObject->time = _frameArray[frameOffset] / _frameRate;
++                    eventObject->time = _frameArray[frameOffset] / (float)_frameRate; // Blazium: not an integer division.
+                     eventObject->animationState = _animationState;
+                     EventObject::actionDataToInstance(action, eventObject, _armature);
+                     _armature->_dragonBones->bufferEvent(eventObject);
+@@ -94,7 +94,7 @@ void ActionTimelineState::update(float passedTime)
+             }
+         }
+ 
+-        const auto isReverse = _animationState->timeScale < 0.0f;
++        const auto isReverse = _animationState->timeScale * _armature->getAnimation()->getInheritTimeScale() < 0.0f; // Blazium: the time scales of the animation and of parent armatures count too.
+         EventObject* loopCompleteEvent = nullptr;
+         EventObject* completeEvent = nullptr;
+ 
+@@ -305,7 +305,7 @@ void ZOrderTimelineState::_onArriveAtFrame()
+         const auto count = _frameArray[_frameOffset + 1];
+         if (count > 0) 
+         {
+-            _armature->_sortZOrder(_frameArray, _frameOffset + 2);
++            _armature->_sortZOrder(_frameArray, _frameOffset + 2, count);
+         }
+         else {
+             _armature->_sortZOrder(nullptr, 0);
+@@ -667,10 +667,10 @@ void SlotColorTimelineState::_onArriveAtFrame()
+     {
+         const auto color = slot->_slotData->color;
+ 
+-        _current[0] = color->alphaMultiplier * 100.0f;
+-        _current[1] = color->redMultiplier * 100.0f;
+-        _current[2] = color->greenMultiplier * 100.0f;
+-        _current[3] = color->blueMultiplier * 100.0f;
++        _current[0] = std::lround(color->alphaMultiplier * 100.0f); // Blazium: not truncated.
++        _current[1] = std::lround(color->redMultiplier * 100.0f);
++        _current[2] = std::lround(color->greenMultiplier * 100.0f);
++        _current[3] = std::lround(color->blueMultiplier * 100.0f);
+         _current[4] = color->alphaOffset;
+         _current[5] = color->redOffset;
+         _current[6] = color->greenOffset;
+--- a/dragonBones/armature/Armature.cpp
++++ b/dragonBones/armature/Armature.cpp
+@@ -18,6 +18,11 @@ bool Armature::_onSortSlots(Slot* a, Slot* b)
+ 
+ void Armature::_onClear()
+ {
++    if (_dragonBones != nullptr) // Blazium.
++    {
++        _dragonBones->cancelEvents(this);
++    }
++
+     if (_clock != nullptr) // Remove clock before slots clear.
+     {
+         _clock->remove(this);
+@@ -83,17 +88,18 @@ void Armature::_onClear()
+     _parent = nullptr;
+ }
+ 
+-void Armature::_sortZOrder(const int16_t* slotIndices, unsigned offset)
++void Armature::_sortZOrder(const int16_t* slotIndices, unsigned offset, unsigned count)
+ {
+     const auto& slotDatas = _armatureData->sortedSlots;
+     const auto isOriginal = slotIndices == nullptr;
+ 
+     if (_zOrderDirty || !isOriginal) 
+     {
+-        for (std::size_t i = 0, l = slotDatas.size(); i < l; ++i) 
++        // Blazium: an animation of another armature may have fewer slots.
++        for (std::size_t i = 0, l = isOriginal ? slotDatas.size() : std::min(slotDatas.size(), (std::size_t)count); i < l; ++i) 
+         {
+             const auto slotIndex = isOriginal ? i : (std::size_t)slotIndices[offset + i];
+-            if (slotIndex < 0 || slotIndex >= l)
++            if (slotIndex < 0 || slotIndex >= slotDatas.size())
+             {
+                 continue;
+             }
+--- a/dragonBones/armature/Armature.h
++++ b/dragonBones/armature/Armature.h
+@@ -122,7 +122,8 @@ public:
+         _animation(nullptr),
+         _proxy(nullptr),
+         _clock(nullptr),
+-        _replaceTextureAtlasData(nullptr)
++        _replaceTextureAtlasData(nullptr),
++        _dragonBones(nullptr) // Blazium: read by _onClear().
+     {
+         _onClear();
+     }
+@@ -141,7 +142,7 @@ public:
+     /**
+      * @internal
+      */
+-    void _sortZOrder(const int16_t* slotIndices, unsigned offset);
++    void _sortZOrder(const int16_t* slotIndices, unsigned offset, unsigned count = 0);
+     /**
+      * @internal
+      */
+--- a/dragonBones/armature/Bone.cpp
++++ b/dragonBones/armature/Bone.cpp
+@@ -360,10 +360,9 @@ void Bone::updateByConstraint()
+     {
+         _localDirty = false;
+ 
+-        if (_transformDirty || (_parent != nullptr && _parent->_childrenTransformDirty)) 
+-        {
+-            _updateGlobalTransformMatrix(true);
+-        }
++        // Blazium: always start from the pose. The transform still has the
++        // constraint of the last update, which would be applied on top.
++        _updateGlobalTransformMatrix(true);
+ 
+         _transformDirty = true;
+     }
+--- a/dragonBones/core/DragonBones.cpp
++++ b/dragonBones/core/DragonBones.cpp
+@@ -34,25 +34,17 @@ DragonBones::~DragonBones()
+     _clock = nullptr;
+     _eventManager = nullptr;
+ }
++// Blazium: events are dispatched before disposed objects return to their pools,
++// so that they don't refer to recycled objects.
+ void DragonBones::advanceTime(float passedTime)
+ {
+-    if (!_objects.empty())
+-    {
+-        for (const auto object : _objects)
+-        {
+-            object->returnToPool();
+-        }
+-
+-        _objects.clear();
+-    }
+-
+     if (!_events.empty())
+     {
+         for (std::size_t i = 0; i < _events.size(); ++i)
+         {
+             const auto eventObject = _events[i];
+             const auto armature = eventObject->armature;
+-            if (armature->_armatureData != nullptr)
++            if (armature != nullptr && armature->_armatureData != nullptr)
+             {
+                 armature->getProxy()->dispatchDBEvent(eventObject->type, eventObject);
+                 if (eventObject->type == EventObject::SOUND_EVENT)
+@@ -67,9 +59,30 @@ void DragonBones::advanceTime(float passedTime)
+         _events.clear();
+     }
+ 
++    while (!_objects.empty()) // Returning an object can dispose others.
++    {
++        std::vector<BaseObject*> objects;
++        objects.swap(_objects);
++        for (const auto object : objects)
++        {
++            object->returnToPool();
++        }
++    }
++
+     _clock->advanceTime(passedTime);
+ }
+ 
++void DragonBones::cancelEvents(const Armature* armature)
++{
++    for (const auto eventObject : _events)
++    {
++        if (eventObject->armature == armature)
++        {
++            eventObject->armature = nullptr;
++        }
++    }
++}
++
+ void DragonBones::bufferEvent(EventObject* value)
+ {
+     _events.push_back(value);
+--- a/dragonBones/core/DragonBones.h
++++ b/dragonBones/core/DragonBones.h
+@@ -34,10 +34,17 @@
+ #include <sstream>
+ #include <assert.h>
+ // dragonBones assert
++// Blazium: these also fire for mistakes in the data or in scripts, so report
++// them instead of ending the program.
++void dragonBonesAssertFailed(const char* condition, const char* file, int line);
++#ifdef NDEBUG
++#define DRAGONBONES_ASSERT(cond, msg) do {} while (0)
++#else
+ #define DRAGONBONES_ASSERT(cond, msg) \
+ do { \
+-    assert(cond); \
++    if (!(cond)) dragonBonesAssertFailed(#cond, __FILE__, __LINE__); \
+ } while (0)
++#endif
+ 
+ // namespace dragonBones {}
+ #define DRAGONBONES_NAMESPACE_BEGIN namespace dragonBones {
+@@ -474,6 +481,8 @@ public:
+ 
+     void advanceTime(float passedTime);
+     void bufferEvent(EventObject* value);
++    // Blazium: forgets the armature of its undispatched events.
++    void cancelEvents(const Armature* armature);
+     void bufferObject(BaseObject* object);
+     WorldClock* getClock();
+     IEventDispatcher* getEventManager() const
+--- a/dragonBones/model/ArmatureData.cpp
++++ b/dragonBones/model/ArmatureData.cpp
+@@ -90,6 +90,7 @@ void ArmatureData::sortBones()
+     const auto sortHelper = sortedBones; // Copy.
+     unsigned index = 0;
+     unsigned count = 0;
++    std::size_t skipped = 0; // Blazium: bones in a row that had to wait for another.
+     sortedBones.clear();
+     while (count < total)
+     {
+@@ -115,17 +116,22 @@ void ArmatureData::sortBones()
+             }
+         }
+ 
+-        if(flag)
++        // Blazium: bones that wait for each other would loop forever. Ignore the
++        // constraints then, and parents too if that isn't enough.
++        if(flag && skipped <= total)
+         {
++            skipped++;
+             continue;
+         }
+ 
+-        if (bone->parent != nullptr && std::find(sortedBones.cbegin(), sortedBones.cend(), bone->parent) == sortedBones.cend())
++        if (bone->parent != nullptr && skipped <= total * 2 && std::find(sortedBones.cbegin(), sortedBones.cend(), bone->parent) == sortedBones.cend())
+         {
++            skipped++;
+             continue;
+         }
+ 
+         sortedBones.push_back(bone);
++        skipped = 0;
+         count++;
+     }
+ }
+@@ -198,6 +204,7 @@ void ArmatureData::addSlot(SlotData* value)
+     if (slots.find(value->name) != slots.cend())
+     {
+         DRAGONBONES_ASSERT(false, "Same slot: " + value->name);
++        value->returnToPool(); // Blazium.
+         return;
+     }
+ 
+@@ -210,6 +217,7 @@ void ArmatureData::addConstraint(ConstraintData * value)
+     if (constraints.find(value->name) != constraints.cend())
+     {
+         DRAGONBONES_ASSERT(false, "Same constaint: " + value->name);
++        value->returnToPool(); // Blazium.
+         return;
+     }
+ 
+@@ -238,6 +246,7 @@ void ArmatureData::addAnimation(AnimationData* value)
+     if (animations.find(value->name) != animations.cend())
+     {
+         DRAGONBONES_ASSERT(false, "Same animation: " + value->name);
++        value->returnToPool(); // Blazium.
+         return;
+     }
+ 
+@@ -269,7 +278,9 @@ MeshDisplayData* ArmatureData::getMesh(const std::string& skinName, const std::s
+         return nullptr;
+     }
+ 
+-    return static_cast<MeshDisplayData*>(skin->getDisplay(slotName, meshName));
++    // Blazium: another kind of display can have that name.
++    const auto display = skin->getDisplay(slotName, meshName);
++    return display != nullptr && display->type == DisplayType::Mesh ? static_cast<MeshDisplayData*>(display) : nullptr;
+ }
+ 
+ void BoneData::_onClear()
+--- a/dragonBones/model/DragonBonesData.cpp
++++ b/dragonBones/model/DragonBonesData.cpp
+@@ -45,6 +45,7 @@ void DragonBonesData::addArmature(ArmatureData* value)
+     if (armatures.find(value->name) != armatures.end()) 
+     {
+         DRAGONBONES_ASSERT(false, "Same armature: " + value->name);
++        value->returnToPool(); // Blazium.
+         return;
+     }
+ 
+--- a/dragonBones/model/TextureAtlasData.cpp
++++ b/dragonBones/model/TextureAtlasData.cpp
+@@ -49,6 +49,7 @@ void TextureAtlasData::addTexture(TextureData* value)
+     if (textures.find(value->name) != textures.cend()) 
+     {
+         DRAGONBONES_ASSERT(false, "Same texture: " + value->name);
++        value->returnToPool(); // Blazium.
+         return;
+     }
+ 
+--- a/dragonBones/parser/JSONDataParser.cpp
++++ b/dragonBones/parser/JSONDataParser.cpp
+@@ -1226,7 +1226,7 @@ unsigned JSONDataParser::_parseTweenFrame(const rapidjson::Value& rawData, unsig
+ 
+     if (frameCount > 0) 
+     {
+-        if (rawData.HasMember(CURVE))
++        if (rawData.HasMember(CURVE) && rawData[CURVE].Size() >= 4) // Blazium: not empty.
+         {
+             const auto sampleCount = frameCount + 1;
+             _helpArray.resize(sampleCount);
+@@ -1303,6 +1303,32 @@ unsigned JSONDataParser::_parseActionFrame(const ActionFrame& frame, unsigned fr
+     return frameOffset;
+ }
+ 
++// Blazium: slots must be in order and stay in range.
++static bool _isZOrderValid(const rapidjson::Value& rawZOrder, std::size_t slotCount)
++{
++    if (rawZOrder.Size() % 2 != 0)
++    {
++        return false;
++    }
++
++    std::vector<bool> used(slotCount, false);
++    std::int64_t previous = -1;
++    for (unsigned i = 0; i < rawZOrder.Size(); i += 2)
++    {
++        const std::int64_t slotIndex = rawZOrder[i].GetInt();
++        const std::int64_t index = slotIndex + rawZOrder[i + 1].GetInt();
++        if (slotIndex <= previous || slotIndex >= (std::int64_t)slotCount || index < 0 || index >= (std::int64_t)slotCount || used[index])
++        {
++            return false;
++        }
++
++        used[index] = true;
++        previous = slotIndex;
++    }
++
++    return true;
++}
++
+ unsigned JSONDataParser::_parseZOrderFrame(const rapidjson::Value& rawData, unsigned frameStart, unsigned frameCount)
+ {
+     const auto frameOffset = _parseFrame(rawData, frameStart, frameCount);
+@@ -1310,7 +1336,7 @@ unsigned JSONDataParser::_parseZOrderFrame(const rapidjson::Value& rawData, unsi
+     if (rawData.HasMember(Z_ORDER))
+     {
+         const auto& rawZOrder = rawData[Z_ORDER];
+-        if (!rawZOrder.Empty()) 
++        if (!rawZOrder.Empty() && _isZOrderValid(rawZOrder, _armature->sortedSlots.size())) // Blazium.
+         {
+             const auto slotCount = _armature->sortedSlots.size();
+             std::vector<int> unchanged;
+@@ -1515,10 +1541,10 @@ unsigned JSONDataParser::_parseSlotColorFrame(const rapidjson::Value& rawData, u
+             _parseColorTransform(rawColor, _helpColorTransform);
+             colorOffset = _intArray.size();
+             _intArray.resize(_intArray.size() + 8);
+-            _intArray[colorOffset++] = _helpColorTransform.alphaMultiplier * 100;
+-            _intArray[colorOffset++] = _helpColorTransform.redMultiplier * 100;
+-            _intArray[colorOffset++] = _helpColorTransform.greenMultiplier * 100;
+-            _intArray[colorOffset++] = _helpColorTransform.blueMultiplier * 100;
++            _intArray[colorOffset++] = std::lround(_helpColorTransform.alphaMultiplier * 100); // Blazium: not truncated.
++            _intArray[colorOffset++] = std::lround(_helpColorTransform.redMultiplier * 100);
++            _intArray[colorOffset++] = std::lround(_helpColorTransform.greenMultiplier * 100);
++            _intArray[colorOffset++] = std::lround(_helpColorTransform.blueMultiplier * 100);
+             _intArray[colorOffset++] = _helpColorTransform.alphaOffset;
+             _intArray[colorOffset++] = _helpColorTransform.redOffset;
+             _intArray[colorOffset++] = _helpColorTransform.greenOffset;

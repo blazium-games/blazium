@@ -229,6 +229,29 @@ Files extracted from upstream source:
 `dr_bridge.h` is a Godot file and should be preserved on updates.
 
 
+## dragonbones
+
+- Upstream: https://github.com/DragonBones/DragonBonesCPP
+- Version: git (f696143045e07b7c4c4590bdd95534e9e8074b37, 2025)
+- License: MIT
+
+Files extracted from upstream source:
+
+- `DragonBones/src/dragonBones/` as `dragonBones/`
+- `3rdParty/rapidjson/` as `rapidjson/` (RapidJSON, MIT, Tencent)
+- `LICENSE` as `LICENSE.txt`
+
+Patches:
+
+- `0001-no-rtti-type-index.patch` (Blazium-specific; type indices without `typeid`)
+- `0002-rapidjson-stringref-assignment.patch` (Backport of the RapidJSON master fix; Clang 19+ and GCC 15+ reject the old `GenericStringRef::operator=`)
+- `0003-free-arrays-with-delete-array.patch` (Blazium-specific; the arrays are allocated with `new[]`)
+- `0004-object-generation.patch` (Blazium-specific; tells pooled objects apart from earlier ones at the same address)
+- `0005-event-order-and-malformed-data.patch` (Blazium-specific; sends events before recycling what they refer to, fixes bone masks changed during a fade, event times and truncated colors, and copes with bad references in the data)
+- `0006-rapidjson-lenient-values.patch` (Blazium-specific; values of the wrong type read as empty or converted instead of asserting)
+- `0007-damaged-data-and-shared-meshes.patch` (Blazium-specific; parses damaged binary data safely, leaves out keyframes after the end, and finds the mesh that another one shares)
+
+
 ## embree
 
 - Upstream: https://github.com/embree/embree

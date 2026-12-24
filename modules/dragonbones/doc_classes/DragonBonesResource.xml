@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesResource" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A DragonBones export: skeleton, texture atlas and atlas image.
+	</brief_description>
+	<description>
+		Holds where a DragonBones export comes from: the skeleton ([code]_ske.json[/code] or binary [code].dbbin[/code]), the texture atlas description ([code]_tex.json[/code]) and the atlas image.
+		Loading a [code]_ske.json[/code] or [code].dbbin[/code] file gives one of these, with the [code]_tex.json[/code] and image next to it filled in. JSON files with other names are recognized by their content.
+		The data is parsed once, the first time an armature needs it, and shared by every [DragonBonesArmature] using this resource. A file that is damaged is refused with an error, and the resource has no armatures.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_animation_names">
+			<return type="PackedStringArray" />
+			<param index="0" name="armature" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the animations of [param armature] (the main armature when empty).
+			</description>
+		</method>
+		<method name="get_armature_names">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the armatures in the skeleton.
+			</description>
+		</method>
+		<method name="get_data_name">
+			<return type="String" />
+			<description>
+				Returns the name the data is registered under in [DragonBonesFactory], parsing it if needed.
+			</description>
+		</method>
+		<method name="get_default_armature">
+			<return type="String" />
+			<description>
+				Returns the main armature: the one named like the export or its file, else the first.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="atlas_data" type="String" setter="set_atlas_data" getter="get_atlas_data" default="&quot;&quot;">
+			Atlas JSON stored in the resource itself. When not empty, it is used instead of [member atlas_file].
+		</member>
+		<member name="atlas_file" type="String" setter="set_atlas_file" getter="get_atlas_file" default="&quot;&quot;">
+			The texture atlas description ([code]_tex.json[/code]).
+		</member>
+		<member name="scale" type="float" setter="set_scale" getter="get_scale" default="1.0">
+			Scale applied to the skeleton when it is parsed.
+		</member>
+		<member name="skeleton_data" type="PackedByteArray" setter="set_skeleton_data" getter="get_skeleton_data" default="PackedByteArray()">
+			Skeleton data stored in the resource itself (JSON text or binary). When not empty, it is used instead of [member skeleton_file].
+		</member>
+		<member name="skeleton_file" type="String" setter="set_skeleton_file" getter="get_skeleton_file" default="&quot;&quot;">
+			The skeleton file: a [code]_ske.json[/code] or binary [code].dbbin[/code] export.
+		</member>
+		<member name="texture" type="Texture2D" setter="set_texture" getter="get_texture">
+			The atlas image. When empty, the image named by the atlas is loaded.
+		</member>
+	</members>
+</class>

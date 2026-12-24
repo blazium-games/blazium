@@ -387,28 +387,30 @@ void test_obfuscation_rename_safety() {
 	CHECK(ObfuscationSourceMap::is_reserved("size"));
 	CHECK(ObfuscationSourceMap::is_reserved("lerp"));
 	CHECK(ObfuscationSourceMap::is_reserved("MOUSE_BUTTON_LEFT"));
+	// The script below needs a member name that no engine class registers.
+	REQUIRE(!ObfuscationSourceMap::is_reserved("kart_weight"));
 	const String gd = "class_name RaceKart\nextends Node\n"
 					  "signal lap_done\n"
 					  "@export var top_speed := 3.0\n"
 					  "@export_group(\"Feel\")\n"
-					  "var weight := 1.0\n"
+					  "var kart_weight := 1.0\n"
 					  "func open() -> void:\n\tvar f := FileAccess.open(\"user://s.json\", FileAccess.READ)\n"
 					  "func boost(other) -> void:\n"
-					  "\tother.weight += 1.0\n"
-					  "\tvar data := {\"weight\": weight}\n"
-					  "\tdata.get(\"weight\")\n"
+					  "\tother.kart_weight += 1.0\n"
+					  "\tvar data := {\"kart_weight\": kart_weight}\n"
+					  "\tdata.get(\"kart_weight\")\n"
 					  "\tif has_method(\"boost\"):\n\t\tcall_deferred(\"boost\", other)\n"
 					  "\tconnect(\"lap_done\", Callable(self, \"boost\"))\n"
 					  "\tInput.is_action_pressed(\"ui_accept\")\n"
 					  "\tvar karts := [other]\n"
-					  "\tkarts[0].weight = 1e-12 + 0x1F + 2.5e+3\n";
+					  "\tkarts[0].kart_weight = 1e-12 + 0x1F + 2.5e+3\n";
 	HashSet<String> funcs;
 	HashSet<String> vars;
 	HashSet<String> keep;
 	ObfuscationSourceMap::collect_split(gd, funcs, vars, keep, ObfuscationSourceMap::SCRIPT_GDSCRIPT);
 	CHECK(keep.has("RaceKart"));
 	CHECK(keep.has("top_speed"));
-	CHECK(!keep.has("weight")); // @export_group does not export the next var.
+	CHECK(!keep.has("kart_weight")); // @export_group does not export the next var.
 	CHECK(!funcs.has("open"));
 	CHECK(funcs.has("boost"));
 	HashSet<String> names(vars);
@@ -419,10 +421,10 @@ void test_obfuscation_rename_safety() {
 		names.erase(n);
 	}
 	const HashMap<String, String> idents = ObfuscationSourceMap::map_identifiers(key, names);
-	REQUIRE(idents.has("weight"));
+	REQUIRE(idents.has("kart_weight"));
 	REQUIRE(idents.has("boost"));
 	REQUIRE(idents.has("lap_done"));
-	const String weight = *idents.getptr("weight");
+	const String weight = *idents.getptr("kart_weight");
 	const String boost = *idents.getptr("boost");
 	const String lap = *idents.getptr("lap_done");
 	REQUIRE(idents.has("other")); // Parameters are renamed too.
@@ -434,8 +436,8 @@ void test_obfuscation_rename_safety() {
 	CHECK(out.find("func open()") >= 0);
 	CHECK(out.find("FileAccess.open(") >= 0);
 	CHECK(out.find(other + "." + weight) >= 0); // A member after a dot.
-	CHECK(out.find("{\"weight\": " + weight + "}") >= 0); // Dictionary keys are data.
-	CHECK(out.find("data.get(\"weight\")") >= 0);
+	CHECK(out.find("{\"kart_weight\": " + weight + "}") >= 0); // Dictionary keys are data.
+	CHECK(out.find("data.get(\"kart_weight\")") >= 0);
 	CHECK(out.find(String("has_method(\"") + boost + "\")") >= 0);
 	CHECK(out.find(String("call_deferred(\"") + boost + "\", " + other + ")") >= 0);
 	CHECK(out.find(String("connect(\"") + lap + "\", Callable(self, \"" + boost + "\"))") >= 0);

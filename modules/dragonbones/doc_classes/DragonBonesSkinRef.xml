@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesSkinRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A skin of a DragonBones armature, for [method DragonBonesFactory.replace_skin].
+	</brief_description>
+	<description>
+		Get it with [method DragonBonesArmatureDataRef.get_skin] or [member DragonBonesArmatureDataRef.default_skin], then apply it to an armature with [method DragonBonesFactory.replace_skin].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name of the skin.
+		</member>
+	</members>
+</class>

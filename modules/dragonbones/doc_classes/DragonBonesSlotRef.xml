@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesSlotRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A handle to a slot of a DragonBones armature.
+	</brief_description>
+	<description>
+		Mirrors the DragonBones [code]Slot[/code] API: the display index, visibility, the child armature shown in the slot, and its transforms.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="containsPoint">
+			<return type="bool" />
+			<param index="0" name="x" type="float" />
+			<param index="1" name="y" type="float" />
+			<description>
+				Same as [method contains_point]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="contains_point">
+			<return type="bool" />
+			<param index="0" name="x" type="float" />
+			<param index="1" name="y" type="float" />
+			<description>
+				Returns [code]true[/code] if the point ([param x], [param y]) in armature space is inside the slot's bounding box. Always [code]false[/code] for a slot that doesn't show a bounding box display.
+			</description>
+		</method>
+		<method name="get_global_transform" qualifiers="const">
+			<return type="Transform2D" />
+			<description>
+				Returns the slot's transform in armature space.
+			</description>
+		</method>
+		<method name="invalidUpdate">
+			<return type="void" />
+			<description>
+				Same as [method invalidate_update]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="invalidate_update">
+			<return type="void" />
+			<description>
+				Forces the slot to update on the next frame.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="childArmature" type="DragonBonesArmatureRef" setter="set_child_armature" getter="get_child_armature">
+			Same as [member child_armature]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="child_armature" type="DragonBonesArmatureRef" setter="set_child_armature" getter="get_child_armature">
+			The armature shown by the slot, if its display is an armature. When another one is set, the previous armature stays valid as long as a script holds a handle to it, and can be set again.
+		</member>
+		<member name="displayIndex" type="int" setter="set_display_index" getter="get_display_index">
+			Same as [member display_index]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="display_index" type="int" setter="set_display_index" getter="get_display_index">
+			The index of the display the slot shows. [code]-1[/code] shows nothing.
+		</member>
+		<member name="global" type="DragonBonesTransformRef" setter="" getter="get_global">
+			The slot's transform in armature space.
+		</member>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name of the slot.
+		</member>
+		<member name="offset" type="DragonBonesTransformRef" setter="" getter="get_offset">
+			A transform added to the slot's display.
+		</member>
+		<member name="origin" type="DragonBonesTransformRef" setter="" getter="get_origin">
+			The slot's setup transform, from the armature data. It is shared by every armature built from that data: use [member offset] to move the slot of one armature.
+		</member>
+		<member name="parent" type="DragonBonesBoneRef" setter="" getter="get_parent">
+			The bone that the slot is attached to.
+		</member>
+		<member name="visible" type="bool" setter="set_visible" getter="is_visible">
+			If [code]false[/code], the slot isn't drawn.
+		</member>
+	</members>
+</class>

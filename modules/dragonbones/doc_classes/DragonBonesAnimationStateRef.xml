@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesAnimationStateRef" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A handle to one playing DragonBones animation.
+	</brief_description>
+	<description>
+		Mirrors the DragonBones [code]AnimationState[/code] API: time scale, weight, play count, fading and bone masks. The handle reads as empty once the state has faded out and been released.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="addBoneMask">
+			<return type="void" />
+			<param index="0" name="bone" type="String" />
+			<param index="1" name="recursive" type="bool" default="true" />
+			<description>
+				Same as [method add_bone_mask]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="add_bone_mask">
+			<return type="void" />
+			<param index="0" name="bone" type="String" />
+			<param index="1" name="recursive" type="bool" default="true" />
+			<description>
+				Limits this animation to the bone [param bone] (and its children if [param recursive] is [code]true[/code]). Other bones are left to other animations.
+			</description>
+		</method>
+		<method name="containsBoneMask" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bone" type="String" />
+			<description>
+				Same as [method contains_bone_mask]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="contains_bone_mask" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bone" type="String" />
+			<description>
+				Returns [code]true[/code] if the bone [param bone] is in this animation's mask, or if there is no mask.
+			</description>
+		</method>
+		<method name="fadeOut">
+			<return type="void" />
+			<param index="0" name="time" type="float" />
+			<param index="1" name="pause_playhead" type="bool" default="true" />
+			<description>
+				Same as [method fade_out]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="fade_out">
+			<return type="void" />
+			<param index="0" name="time" type="float" />
+			<param index="1" name="pause_playhead" type="bool" default="true" />
+			<description>
+				Fades the animation out over [param time] seconds. If [param pause_playhead] is [code]true[/code], the animation stops advancing while it fades.
+			</description>
+		</method>
+		<method name="isCompleted" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_completed]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="isFadeComplete" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_fade_complete]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="isFadeIn" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_fade_in]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="isFadeOut" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_fade_out]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="isPlaying" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Same as [method is_playing]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="is_completed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the animation has played its play count.
+			</description>
+		</method>
+		<method name="is_fade_complete" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the animation has finished fading in. A state that has faded out is removed, and its handle becomes invalid.
+			</description>
+		</method>
+		<method name="is_fade_in" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the animation is fading in.
+			</description>
+		</method>
+		<method name="is_fade_out" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the animation is fading out.
+			</description>
+		</method>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the animation is playing and hasn't completed.
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]false[/code] once the object this handle points at is gone.
+			</description>
+		</method>
+		<method name="play">
+			<return type="void" />
+			<description>
+				Resumes the animation.
+			</description>
+		</method>
+		<method name="removeAllBoneMask">
+			<return type="void" />
+			<description>
+				Same as [method remove_all_bone_mask]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="removeBoneMask">
+			<return type="void" />
+			<param index="0" name="bone" type="String" />
+			<param index="1" name="recursive" type="bool" default="true" />
+			<description>
+				Same as [method remove_bone_mask]; the name used by the DragonBones runtimes and Cocos Creator.
+			</description>
+		</method>
+		<method name="remove_all_bone_mask">
+			<return type="void" />
+			<description>
+				Clears the bone mask, so the animation drives every bone again.
+			</description>
+		</method>
+		<method name="remove_bone_mask">
+			<return type="void" />
+			<param index="0" name="bone" type="String" />
+			<param index="1" name="recursive" type="bool" default="true" />
+			<description>
+				Removes the bone [param bone] (and its children if [param recursive] is [code]true[/code]) from this animation's mask.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Pauses the animation.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="actionEnabled" type="bool" setter="set_action_enabled" getter="get_action_enabled">
+			Same as [member action_enabled]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="action_enabled" type="bool" setter="set_action_enabled" getter="get_action_enabled">
+			If [code]true[/code], the animation runs the actions in its frames, such as playing a child armature's animation.
+		</member>
+		<member name="additiveBlending" type="bool" setter="set_additive_blending" getter="get_additive_blending">
+			Same as [member additive_blending]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="additive_blending" type="bool" setter="set_additive_blending" getter="get_additive_blending">
+			Kept for ported code. The DragonBones runtimes store this value but don't use it: animations always blend by layer and weight.
+		</member>
+		<member name="autoFadeOutTime" type="float" setter="set_auto_fade_out_time" getter="get_auto_fade_out_time">
+			Same as [member auto_fade_out_time]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="auto_fade_out_time" type="float" setter="set_auto_fade_out_time" getter="get_auto_fade_out_time">
+			The time in seconds the animation takes to fade out by itself once it completes. A negative value keeps it after it completes.
+		</member>
+		<member name="currentPlayTimes" type="int" setter="" getter="get_current_play_times">
+			Same as [member current_play_times]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="currentTime" type="float" setter="set_current_time" getter="get_current_time">
+			Same as [member current_time]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="current_play_times" type="int" setter="" getter="get_current_play_times">
+			How many times the animation has played so far.
+		</member>
+		<member name="current_time" type="float" setter="set_current_time" getter="get_current_time">
+			The playhead position in seconds.
+		</member>
+		<member name="displayControl" type="bool" setter="set_display_control" getter="get_display_control">
+			Same as [member display_control]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="display_control" type="bool" setter="set_display_control" getter="get_display_control">
+			If [code]true[/code], the animation can change which display the slots show.
+		</member>
+		<member name="fadeTotalTime" type="float" setter="" getter="get_fade_total_time">
+			Same as [member fade_total_time]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="fade_total_time" type="float" setter="" getter="get_fade_total_time">
+			The duration in seconds of the current fade in or fade out.
+		</member>
+		<member name="group" type="String" setter="" getter="get_group">
+			The group the animation was played in, used by [method DragonBonesAnimationRef.fade_in] to fade out other animations.
+		</member>
+		<member name="layer" type="int" setter="" getter="get_layer">
+			The blending layer the animation was played on. Higher layers are blended over lower ones.
+		</member>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name of the state, which is the name of its animation unless a different name was given.
+		</member>
+		<member name="playTimes" type="int" setter="set_play_times" getter="get_play_times">
+			Same as [member play_times]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="play_times" type="int" setter="set_play_times" getter="get_play_times">
+			How many times the animation plays. [code]0[/code] loops forever.
+		</member>
+		<member name="resetToPose" type="bool" setter="set_reset_to_pose" getter="get_reset_to_pose">
+			Same as [member reset_to_pose]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="reset_to_pose" type="bool" setter="set_reset_to_pose" getter="get_reset_to_pose">
+			If [code]true[/code], bones and slots not driven by the animation are reset to the setup pose when it starts.
+		</member>
+		<member name="timeScale" type="float" setter="set_time_scale" getter="get_time_scale">
+			Same as [member time_scale]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="time_scale" type="float" setter="set_time_scale" getter="get_time_scale">
+			The playback speed of this animation. [code]1.0[/code] is normal speed.
+		</member>
+		<member name="totalTime" type="float" setter="" getter="get_total_time">
+			Same as [member total_time]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="total_time" type="float" setter="" getter="get_total_time">
+			The length of the animation in seconds.
+		</member>
+		<member name="weight" type="float" setter="set_weight" getter="get_weight">
+			The blending weight of the animation against other animations on the same layer.
+		</member>
+	</members>
+</class>

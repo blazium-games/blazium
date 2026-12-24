@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DragonBonesEvent" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An event raised by a DragonBones armature.
+	</brief_description>
+	<description>
+		Passed to event listeners and to the signals of [DragonBonesArmature]. [member type] is one of [code]start[/code], [code]loopComplete[/code], [code]complete[/code], [code]fadeIn[/code], [code]fadeInComplete[/code], [code]fadeOut[/code], [code]fadeOutComplete[/code], [code]frameEvent[/code] and [code]soundEvent[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="animationState" type="DragonBonesAnimationStateRef" setter="" getter="get_animation_state">
+			Same as [member animation_state]; the name used by the DragonBones runtimes and Cocos Creator.
+		</member>
+		<member name="animation_state" type="DragonBonesAnimationStateRef" setter="" getter="get_animation_state">
+			The state of the animation that sent the event.
+		</member>
+		<member name="armature" type="DragonBonesArmatureRef" setter="" getter="get_armature">
+			The armature that sent the event.
+		</member>
+		<member name="bone" type="DragonBonesBoneRef" setter="" getter="get_bone">
+			The bone of a frame event, or [code]null[/code].
+		</member>
+		<member name="float_data" type="float" setter="" getter="get_float_data">
+			The first float value of a frame event's user data, or [code]0.0[/code].
+		</member>
+		<member name="int_data" type="int" setter="" getter="get_int_data">
+			The first integer value of a frame event's user data, or [code]0[/code].
+		</member>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name of a frame event or sound event.
+		</member>
+		<member name="slot" type="DragonBonesSlotRef" setter="" getter="get_slot">
+			The slot of a frame event, or [code]null[/code].
+		</member>
+		<member name="string_data" type="String" setter="" getter="get_string_data">
+			The first string value of a frame event's user data, or an empty string.
+		</member>
+		<member name="time" type="float" setter="" getter="get_time">
+			The time in seconds, in its animation, at which the event happened. Only set for frame and sound events.
+		</member>
+		<member name="type" type="String" setter="" getter="get_event_type">
+			The event type, for example [code]"start"[/code], [code]"loopComplete"[/code], [code]"complete"[/code], [code]"fadeIn"[/code], [code]"fadeOut"[/code], [code]"frameEvent"[/code] or [code]"soundEvent"[/code].
+		</member>
+	</members>
+</class>
