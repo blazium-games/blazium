@@ -33,6 +33,8 @@
 #include "core/object/object.h"
 #include "core/variant/dictionary.h"
 
+class AnalyticsHTTP;
+
 class Analytics : public Object {
 	GDCLASS(Analytics, Object);
 
@@ -51,6 +53,21 @@ private:
 	bool shutdown_notified = false;
 	bool editor_launched_sent = false;
 	bool session_start_sent = false;
+	bool boot_sent = false;
+	bool input_pending = false;
+	bool first_input_sent = false;
+	uint64_t first_input_msec = 0;
+	uint64_t next_flush = 0;
+	uint64_t next_consent_check = 0;
+	int retries = 0;
+	int queued_since_flush = 0;
+	bool draining = false;
+	String queue_dir;
+	AnalyticsHTTP *request = nullptr;
+	Dictionary sending_ids;
+	void _initialize_queue();
+	void _cancel_send();
+	void _retry(const String &p_error);
 	bool has_consent_override = false;
 	Consent consent_override = CONSENT_UNSET;
 	bool has_anonymous_override = false;
@@ -89,6 +106,8 @@ public:
 	void report_user_data_dir_ready();
 	void notify_editor_ready();
 	void notify_shutdown();
+	void process_frame();
+	void notify_input();
 
 	bool is_available() const;
 	bool is_enabled() const;
