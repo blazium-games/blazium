@@ -82,7 +82,7 @@ jobs:
           - name: Editor with clang sanitizers (target=editor, tests=yes, dev_build=yes, use_asan=yes, use_ubsan=yes, use_llvm=yes, linker=lld)
             cache-name: linux-editor-llvm-sanitizers
             target: editor
-            sconsflags: dev_build=yes use_asan=yes use_ubsan=yes use_llvm=yes linker=lld
+            sconsflags: dev_build=yes use_asan=yes use_ubsan=yes use_llvm=yes linker=lld editor_analytics=yes
             bin: ./bin/blazium.linuxbsd.editor.dev.x86_64.llvm.san
             build-mono: false
             tests: true

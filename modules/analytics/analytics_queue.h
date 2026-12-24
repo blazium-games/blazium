@@ -39,10 +39,10 @@ public:
 	static constexpr int MAX_BYTES = 5 * 1024 * 1024;
 	static constexpr int MAX_BATCH_BYTES = 256 * 1024;
 	static String events_path(const String &p_dir);
-	static Error append(const String &p_dir, const Dictionary &p_event);
+	static Error append(const String &p_dir, const Dictionary &p_event, int p_max_bytes = MAX_BYTES);
 	static TypedArray<Dictionary> load(const String &p_dir, int p_limit = 0);
 	static Error acknowledge(const String &p_dir, const Dictionary &p_ids);
 	static int size(const String &p_dir);
 	static Error clear(const String &p_dir);
-	static Error replace(const String &p_dir, const TypedArray<Dictionary> &p_events);
+	static Error replace(const String &p_dir, const TypedArray<Dictionary> &p_events, int p_max_bytes = MAX_BYTES);
 };

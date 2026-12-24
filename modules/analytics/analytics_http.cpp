@@ -83,7 +83,7 @@ int AnalyticsHTTP::accepted_count(const String &p_json, int p_count) {
 }
 
 void AnalyticsHTTP::start(const String &p_endpoint, const String &p_app, const String &p_build, const Vector<uint8_t> &p_body, int p_count, int p_timeout, bool p_verify_tls) {
-	url = normalize_endpoint(p_endpoint);
+	url = p_endpoint;
 	app = p_app;
 	build = p_build;
 	body = p_body;
@@ -152,6 +152,7 @@ bool AnalyticsHTTP::advance() {
 		return false;
 	}
 	if (sent && status == HTTPClient::STATUS_BODY) {
+		code = client->get_response_code(); // Known even if the rest never arrives.
 		const Vector<uint8_t> chunk = client->read_response_body_chunk();
 		if (reply.size() + chunk.size() > 65536) {
 			message = "Analytics response is too large.";
@@ -160,7 +161,7 @@ bool AnalyticsHTTP::advance() {
 		reply.append_array(chunk);
 		return false;
 	}
-	const int code = client->get_response_code();
+	code = client->get_response_code();
 	if (!sent || code != 202 || reply.is_empty() || (status != HTTPClient::STATUS_CONNECTED && status != HTTPClient::STATUS_DISCONNECTED)) {
 		message = code > 0 ? vformat("Analytics HTTP %d.", code) : String("Analytics connection lost.");
 		return true;
