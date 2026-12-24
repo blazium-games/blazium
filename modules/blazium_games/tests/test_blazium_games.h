@@ -31,7 +31,7 @@
 
 #pragma once
 
-#include "thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h"
+#include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
 
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
