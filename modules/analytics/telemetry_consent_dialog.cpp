@@ -35,7 +35,6 @@
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
-#include "modules/modules_enabled.gen.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/center_container.h"
@@ -49,6 +48,8 @@
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/separator.h"
 #include "scene/main/viewport.h"
+
+#include "modules/modules_enabled.gen.h"
 
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 #include "modules/crash_reporter/crash_reporter.h"

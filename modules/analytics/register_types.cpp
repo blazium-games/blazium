@@ -38,6 +38,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "analytics_editor_export_plugin.h"
+
 #include "editor/export/editor_export.h"
 #endif
 
