@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/os/thread.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "core/variant/dictionary.h"
 
@@ -66,6 +67,26 @@ class BlaziumGames : public Object {
 	uint64_t bug_call_deadline = 0;
 	String bug_missing;
 
+	// What was last told to the library or the play page, or -1.
+	int consent_sent = -1;
+	bool web_analytics_used = false;
+	uint64_t next_consent_check = 0;
+	struct WebCall {
+		int id = 0;
+		String method;
+		uint64_t deadline = 0;
+	};
+	LocalVector<WebCall> web_calls;
+
+	bool _sync_consent();
+	bool _open_analytics(int p_need, Dictionary &r_stop);
+	void _poll_analytics();
+	Dictionary _web_analytics(const String &p_method, const Dictionary &p_params);
+	Dictionary _web_event(const String &p_method, const Dictionary &p_required, const String &p_fields_json);
+	Dictionary _named_event(const char *p_symbol, const String &p_web_method, const String &p_key, const String &p_value, const String &p_fields_json);
+	Dictionary _currency_event(const char *p_symbol, const String &p_web_method, const String &p_currency, double p_amount, const String &p_fields_json);
+	Dictionary _plain_analytics(const char *p_symbol, const String &p_web_method, int p_need);
+
 	static void _bug_thread(void *p_upload);
 	void _hook_frame();
 	void _poll_bug();
@@ -80,6 +101,10 @@ class BlaziumGames : public Object {
 
 protected:
 	static void _bind_methods();
+#ifndef DISABLE_DEPRECATED
+	Dictionary _record_event_bind_compat_952(const String &p_name);
+	static void _bind_compatibility_methods();
+#endif
 
 public:
 	static BlaziumGames *get_singleton() { return singleton; }
@@ -91,6 +116,7 @@ public:
 	void frame();
 
 	bool is_library_loaded();
+	void load_fake_library(const HashMap<String, void *> &p_symbols) { loader.load_fake(p_symbols); }
 	PackedStringArray symbol_names() const;
 	Dictionary probe_symbols();
 
@@ -133,7 +159,28 @@ public:
 	Dictionary progress();
 	Dictionary unlock_achievement(const String &p_slug);
 	Dictionary set_stat(const String &p_slug, int64_t p_value);
-	Dictionary record_event(const String &p_name);
+	Dictionary record_event(const String &p_name, const String &p_fields_json = String());
+	Dictionary record_standard_events(const String &p_build_id, const String &p_device_uid = String());
+	Dictionary track_event(const String &p_name, const String &p_fields_json = String());
+	Dictionary level_start(const String &p_level, const String &p_fields_json = String());
+	Dictionary level_complete(const String &p_level, const String &p_fields_json = String());
+	Dictionary level_fail(const String &p_level, const String &p_fields_json = String());
+	Dictionary currency_earned(const String &p_currency, double p_amount, const String &p_fields_json = String());
+	Dictionary currency_spent(const String &p_currency, double p_amount, const String &p_fields_json = String());
+	Dictionary item_acquired(const String &p_item_id, const String &p_fields_json = String());
+	Dictionary item_used(const String &p_item_id, const String &p_fields_json = String());
+	Dictionary purchase(const String &p_currency, int64_t p_amount_cents, const String &p_item_id, const String &p_fields_json = String());
+	Dictionary ad_event(const String &p_action, const String &p_ad_type, const String &p_fields_json = String());
+	Dictionary error_event(const String &p_severity, const String &p_message, const String &p_fields_json = String());
+	Dictionary screen(const String &p_screen_name, const String &p_fields_json = String());
+	Dictionary set_global_fields(const String &p_fields_json);
+	Dictionary set_player_group(const String &p_group, const String &p_value);
+	Dictionary start_session();
+	Dictionary end_session();
+	Dictionary set_consent(const String &p_choices_json);
+	Dictionary flush_events();
+	Dictionary reset_install_id();
+	Dictionary delete_my_data();
 	Dictionary patch_notices();
 	Dictionary ack_patch_notices(const String &p_uids_json);
 	Dictionary transfer_item(const String &p_body_json);
