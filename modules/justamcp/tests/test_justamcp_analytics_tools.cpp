@@ -46,14 +46,7 @@
 #include "core/io/json.h"
 #include "core/os/os.h"
 #include "tests/test_macros.h"
-
-// The same accessor as in tests/core/config/test_project_settings.
-class TestProjectSettingsInternalsAccessor {
-public:
-	static String &resource_path() {
-		return ProjectSettings::get_singleton()->resource_path;
-	}
-};
+#include "tests/test_utils.h"
 
 static void _write_text_file(const String &p_path, const String &p_content) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
