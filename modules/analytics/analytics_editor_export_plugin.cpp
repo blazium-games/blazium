@@ -334,6 +334,11 @@ void AnalyticsEditorExportPlugin::_export_begin(const HashSet<String> &p_feature
 	if (platform.is_valid()) {
 		export_platform = platform->get_os_name();
 	}
+	if (ProjectSettings::get_singleton() &&
+			bool(GLOBAL_GET("application/analytics/enabled")) &&
+			!bool(GLOBAL_GET("application/analytics/require_user_consent"))) {
+		WARN_PRINT("Analytics: application/analytics/require_user_consent is false in this project. Enable it before release so telemetry is not stored or sent before the player chooses.");
+	}
 	if (!Analytics::get_singleton()) {
 		return;
 	}

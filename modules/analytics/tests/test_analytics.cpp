@@ -32,6 +32,7 @@
 #include "modules/analytics/analytics.h"
 #include "modules/analytics/analytics_http.h"
 #include "modules/analytics/analytics_queue.h"
+#include "modules/analytics/telemetry_consent_dialog.h"
 
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 #include "modules/crash_reporter/crash_reporter.h"
@@ -39,10 +40,13 @@
 
 #include "core/config/app_identity.h"
 #include "core/config/project_settings.h"
+#include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/tcp_server.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/templates/hash_set.h"
 #include "core/version.h"
 
 static String _analytics_test_dir(const String &p_suffix) {
@@ -51,10 +55,21 @@ static String _analytics_test_dir(const String &p_suffix) {
 
 static void _reset_queue_dir(const String &p_dir) {
 	OS::get_singleton()->set_environment("BLAZIUM_ANALYTICS_QUEUE_DIR", p_dir);
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	REQUIRE(da.is_valid());
 	da->make_dir_recursive(p_dir);
 	AnalyticsQueue::clear(p_dir);
+	for (const char *name : { "telemetry_consent.json", "telemetry_consent.json.tmp", "install_id", "pending_crash.json" }) {
+		const String path = p_dir.path_join(name);
+		if (FileAccess::exists(path)) {
+			DirAccess::remove_absolute(path);
+		}
+	}
+	TelemetryConsent::clear_runtime_cache();
+	if (Analytics::get_singleton()) {
+		Analytics::get_singleton()->reload_consent();
+	}
 }
 
 #ifdef ANALYTICS_ENABLED
@@ -339,3 +354,248 @@ void test_analytics_editor_export() {
 	CHECK(manifest("Game", "0.2.0", "", "web", "wasm32", "stable").is_empty());
 }
 #endif
+
+void test_analytics_four_choices_persist_across_restart() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("four_choices_restart");
+	_reset_queue_dir(dir);
+
+	CHECK(!a->has_consent_choice());
+	CHECK(a->get_category_consent("crashes") == "unset");
+	CHECK(a->get_category_consent("errors") == "unset");
+	CHECK(a->get_category_consent("performance") == "unset");
+	CHECK(a->get_category_consent("usage") == "unset");
+	CHECK(!a->is_category_allowed("crashes"));
+	CHECK(!a->is_category_allowed("errors"));
+	CHECK(!a->is_category_allowed("performance"));
+	CHECK(!a->is_category_allowed("usage"));
+
+	// Nothing written before a player makes a choice.
+	a->track("session_start");
+	a->track("perf_sample");
+	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
+	CHECK(!FileAccess::exists(dir.path_join("install_id")));
+
+	Dictionary choices;
+	choices["crashes"] = true;
+	choices["errors"] = false;
+	choices["performance"] = true;
+	choices["usage"] = false;
+	CHECK(a->set_telemetry_consent(choices) == OK);
+	CHECK(a->has_consent_choice());
+	CHECK(FileAccess::exists(TelemetryConsent::consent_file_path()));
+
+	// Usage declined, performance accepted: performance events queue independently.
+	a->track("usage_blocked");
+	CHECK(a->get_queue_size() == 0);
+	a->track("perf_sample");
+	CHECK(a->get_queue_size() == 1);
+
+	// Simulate process restart by dropping runtime cache and reloading from disk.
+	TelemetryConsent::clear_runtime_cache();
+	a->reload_consent();
+	CHECK(a->has_consent_choice());
+	CHECK(a->get_category_consent("crashes") == "accepted");
+	CHECK(a->get_category_consent("errors") == "declined");
+	CHECK(a->get_category_consent("performance") == "accepted");
+	CHECK(a->get_category_consent("usage") == "declined");
+	CHECK(a->get_consent() == "declined");
+
+	// Declining performance immediately deletes its queued events.
+	CHECK(a->set_category_consent("performance", false) == OK);
+	CHECK(a->get_queue_size() == 0);
+	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_zero_network_and_files_when_declined() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("zero_network_declined");
+	_reset_queue_dir(dir);
+
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	const int port = server->get_local_port();
+	REQUIRE(port > 0);
+
+	ProjectSettings::get_singleton()->set("application/analytics/endpoint", vformat("http://127.0.0.1:%d/v1/events", port));
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+
+	// Case 1: unset (before choice) with require_user_consent=true -> zero files, zero connections.
+	a->track("session_start");
+	a->track("perf_sample");
+	a->flush();
+	a->process_frame();
+	CHECK(!server->is_connection_available());
+	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
+	CHECK(!FileAccess::exists(dir.path_join("install_id")));
+
+	// Case 2: explicitly declined across all 4 categories -> zero files, zero connections.
+	Dictionary all_off;
+	all_off["crashes"] = false;
+	all_off["errors"] = false;
+	all_off["performance"] = false;
+	all_off["usage"] = false;
+	CHECK(a->set_telemetry_consent(all_off) == OK);
+	a->track("session_start");
+	a->track("perf_sample");
+	a->flush();
+	a->process_frame();
+	CHECK(!server->is_connection_available());
+	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
+	CHECK(!FileAccess::exists(dir.path_join("install_id")));
+	CHECK(a->get_install_id().is_empty());
+
+	server->stop();
+	ProjectSettings::get_singleton()->set("application/analytics/endpoint", String());
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_restricted_session_blocks_all() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("restricted_session");
+	_reset_queue_dir(dir);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+
+	Dictionary all_on;
+	all_on["crashes"] = true;
+	all_on["errors"] = true;
+	all_on["performance"] = true;
+	all_on["usage"] = true;
+	CHECK(a->set_telemetry_consent(all_on) == OK);
+	a->track("boot_ok");
+	CHECK(a->get_queue_size() == 1);
+	CHECK(!a->get_install_id().is_empty());
+
+	a->set_restricted_session(true);
+	CHECK(a->is_restricted_session());
+	CHECK(!a->is_enabled());
+	CHECK(!a->is_category_allowed("crashes"));
+	CHECK(!a->is_category_allowed("errors"));
+	CHECK(!a->is_category_allowed("performance"));
+	CHECK(!a->is_category_allowed("usage"));
+	CHECK(a->get_consent() == "declined");
+	CHECK(a->get_queue_size() == 0);
+	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
+	CHECK(!FileAccess::exists(dir.path_join("install_id")));
+
+	a->track("blocked_in_school");
+	CHECK(a->get_queue_size() == 0);
+
+	a->set_restricted_session(false);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_field_inventory_allowlist() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("field_inventory");
+	_reset_queue_dir(dir);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+	a->set_consent(true);
+	a->set_anonymous(true);
+
+	Dictionary custom;
+	custom["ms"] = 125;
+	a->track("boot_ok", custom);
+
+	const TypedArray<Dictionary> loaded = AnalyticsQueue::load(dir);
+	REQUIRE(loaded.size() == 1);
+	const Dictionary row = loaded[0];
+
+	HashSet<String> allowed_top_level;
+	for (const char *key : { "app_id", "build_id", "app_version", "build_channel", "engine_version", "session_id", "client_time", "event_id", "anonymous", "event", "timestamp", "properties", "os", "arch", "channel", "seconds", "ms", "_install_health" }) {
+		allowed_top_level.insert(key);
+	}
+	const Array top_keys = row.keys();
+	for (int i = 0; i < top_keys.size(); i++) {
+		const String k = String(top_keys[i]);
+		CHECK(allowed_top_level.has(k));
+	}
+
+	HashSet<String> allowed_props;
+	for (const char *key : { "os_name", "arch", "locale", "display_server", "screen_size", "window_size", "renderer", "ms" }) {
+		allowed_props.insert(key);
+	}
+	const Dictionary props = row.get("properties", Dictionary());
+	const Array prop_keys = props.keys();
+	for (int i = 0; i < prop_keys.size(); i++) {
+		const String k = String(prop_keys[i]);
+		CHECK(allowed_props.has(k));
+	}
+
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_telemetry_consent_dialog() {
+	const String dir = _analytics_test_dir("consent_dialog");
+	_reset_queue_dir(dir);
+	TelemetryConsentDialog *dialog = memnew(TelemetryConsentDialog);
+	REQUIRE(dialog != nullptr);
+
+	dialog->open_dialog(false);
+	CHECK(dialog->is_visible());
+	CHECK(!dialog->is_allow_cancel());
+	Dictionary initial = dialog->get_selected_choices();
+	CHECK(!bool(initial.get("crashes", true)));
+	CHECK(!bool(initial.get("errors", true)));
+	CHECK(!bool(initial.get("performance", true)));
+	CHECK(!bool(initial.get("usage", true)));
+
+	Dictionary pick;
+	pick["crashes"] = true;
+	pick["errors"] = true;
+	pick["performance"] = false;
+	pick["usage"] = true;
+	dialog->set_selected_choices(pick);
+	dialog->apply_and_close();
+	CHECK(!dialog->is_visible());
+
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	CHECK(a->get_category_consent("crashes") == "accepted");
+	CHECK(a->get_category_consent("errors") == "accepted");
+	CHECK(a->get_category_consent("performance") == "declined");
+	CHECK(a->get_category_consent("usage") == "accepted");
+
+	dialog->open_for_settings();
+	CHECK(dialog->is_visible());
+	CHECK(dialog->is_allow_cancel());
+	Dictionary reloaded = dialog->get_selected_choices();
+	CHECK(bool(reloaded.get("crashes", false)) == true);
+	CHECK(bool(reloaded.get("errors", false)) == true);
+	CHECK(bool(reloaded.get("performance", true)) == false);
+	CHECK(bool(reloaded.get("usage", false)) == true);
+
+	dialog->decline_all_and_close();
+	CHECK(!dialog->is_visible());
+	CHECK(a->get_category_consent("crashes") == "declined");
+	CHECK(a->get_category_consent("errors") == "declined");
+	CHECK(a->get_category_consent("performance") == "declined");
+	CHECK(a->get_category_consent("usage") == "declined");
+
+	memdelete(dialog);
+}
