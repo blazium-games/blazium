@@ -11,6 +11,7 @@ env_analytics.add_source_files(env.modules_sources, "analytics.cpp")
 env_analytics.add_source_files(env.modules_sources, "analytics_project_settings.cpp")
 env_analytics.add_source_files(env.modules_sources, "analytics_http.cpp")
 env_analytics.add_source_files(env.modules_sources, "analytics_queue.cpp")
+env_analytics.add_source_files(env.modules_sources, "telemetry_consent_dialog.cpp")
 
 if env.editor_build:
     env_analytics.add_source_files(env.modules_sources, "analytics_editor_export_plugin.cpp")

@@ -57,6 +57,9 @@ private:
 	bool capture_context = false;
 	bool capture_script_errors = false;
 	bool preview_consent = false;
+	bool problem_handler_added = false;
+	bool has_enabled_override = false;
+	bool enabled_override = false;
 	Dictionary extra_context;
 	void _capture_preview();
 	void _save_script_report();
@@ -64,6 +67,7 @@ private:
 	bool watch_hangs = false;
 	Thread watchdog;
 	SafeFlag watch_stop;
+	SafeFlag watchdog_stop;
 	SafeFlag script_pending;
 	SafeNumeric<uint64_t> last_frame_ms;
 	SafeNumeric<uint32_t> warning_count;
@@ -81,6 +85,8 @@ private:
 	void _begin_context();
 	void _publish_context();
 	void _sample_context(uint64_t p_now);
+	void _stop_watchdog();
+	void _sync_breakpad_handler();
 	static void _watchdog(void *p_data);
 	static void _on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type);
 
@@ -153,6 +159,7 @@ public:
 
 	Error mark_report_submitted(const String &p_id);
 	Error discard_report(const String &p_id);
+	Error clear_pending_reports(bool p_include_crashes = true, bool p_include_errors = true);
 
 	Dictionary get_resolved_config() const;
 
@@ -167,6 +174,11 @@ public:
 	String get_build_id() const;
 	int get_upload_mode() const;
 	bool is_enabled() const;
+	void set_enabled(bool p_enabled);
+	bool is_crashes_allowed() const;
+	bool is_errors_allowed() const;
+	bool is_performance_allowed() const;
+	void apply_telemetry_consent();
 
 	String write_minidump();
 	String get_last_dump_path() const;
