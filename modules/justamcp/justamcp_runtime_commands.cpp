@@ -54,6 +54,12 @@
 #include "scene/main/window.h"
 #include "servers/audio_server.h"
 
+#include "modules/modules_enabled.gen.h"
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/analytics.h"
+#include "modules/analytics/analytics_queue.h"
+#endif
+
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
 #include "editor/editor_settings.h"
@@ -167,6 +173,8 @@ Dictionary JustAMCPRuntime::execute_command(const String &p_command, const Dicti
 		return _cmd_tags_list(p_params);
 	} else if (p_command == "tags_find_assets") {
 		return _cmd_tags_find_assets(p_params);
+	} else if (p_command == "analytics_watch") {
+		return _cmd_analytics_watch(p_params);
 	}
 
 	Dictionary clock_result;
@@ -531,4 +539,83 @@ Dictionary JustAMCPRuntime::_cmd_diagnose(const Dictionary &p_params) {
 	}
 
 	return report;
+}
+
+Dictionary JustAMCPRuntime::_cmd_analytics_watch(const Dictionary &p_params) {
+	const int since_index = MAX(0, int(p_params.get("since_index", 0)));
+	const int limit = CLAMP(int(p_params.get("limit", 100)), 1, 500);
+	const String event_filter = String(p_params.get("event_filter", "")).strip_edges().to_lower();
+
+	Array combined;
+	String queue_dir;
+
+#ifdef MODULE_ANALYTICS_ENABLED
+	if (Analytics::get_singleton()) {
+		queue_dir = Analytics::get_singleton()->get_queue_directory();
+		const TypedArray<Dictionary> queued = AnalyticsQueue::load(queue_dir);
+		for (int i = 0; i < queued.size(); i++) {
+			Dictionary ev = queued[i].duplicate(true);
+			ev["_source"] = "analytics_queue";
+			combined.push_back(ev);
+		}
+	}
+#endif
+
+	// Also inspect any in-memory BlaziumGames plugin node queues in the running SceneTree before flush.
+	SceneTree *tree = OS::get_singleton() ? Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop()) : nullptr;
+	if (!tree) {
+		tree = SceneTree::get_singleton();
+	}
+	if (tree) {
+		List<Node *> nodes;
+		tree->get_nodes_in_group("blazium_games", &nodes);
+		for (Node *node : nodes) {
+			if (!node) {
+				continue;
+			}
+			bool valid = false;
+			Variant qv = node->get("_event_queue", &valid);
+			if (!valid || qv.get_type() != Variant::ARRAY) {
+				continue;
+			}
+			Array q = qv;
+			for (int qi = 0; qi < q.size(); qi++) {
+				if (q[qi].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				Dictionary ev = Dictionary(q[qi]).duplicate(true);
+				ev["_source"] = "blazium_games_queue";
+				combined.push_back(ev);
+			}
+		}
+	}
+
+	Array out_events;
+	int next_index = combined.size();
+	for (int i = since_index; i < combined.size() && out_events.size() < limit; i++) {
+		if (combined[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary ev = Dictionary(combined[i]);
+		const String ev_name = String(ev.get("event", "")).to_lower();
+		if (!event_filter.is_empty() && !ev_name.contains(event_filter)) {
+			continue;
+		}
+		ev["index"] = i;
+		out_events.push_back(ev);
+		next_index = i + 1;
+	}
+
+	Dictionary ret;
+	ret["ok"] = true;
+	ret["type"] = "analytics_watch";
+	ret["events"] = out_events;
+	ret["count"] = out_events.size();
+	ret["total_recorded"] = combined.size();
+	ret["since_index"] = since_index;
+	ret["next_index"] = next_index;
+	ret["queue_dir"] = queue_dir;
+	ret["source"] = "runtime_and_queue";
+	ret["network_io"] = false;
+	return ret;
 }

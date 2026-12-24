@@ -198,6 +198,9 @@ bool JustAMCPReadonlyTools::is_readonly_tool(const String &p_tool_name) {
 		"list_resources",
 		"get_autoloads",
 		"get_project_settings",
+		"analytics_status",
+		"analytics_find_events",
+		"analytics_watch",
 		nullptr,
 	};
 	for (int i = 0; k_readonly_tools[i] != nullptr; i++) {

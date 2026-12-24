@@ -67,6 +67,7 @@ static const JustAMCPCategoryRegistryEntry g_category_registry[] = {
 	{ "Debugger", "debugger_tools", "Interactive debugger RPC tools (breakpoints, pause/resume, stepping, stack frames, frame vars, eval, errors)." },
 	{ "Autowork", "autowork_tools", "Autowork test runner tools.", false, true },
 	{ "Agent", "agent_gap_tools", "Multi-agent session, safety, verification, and client setup tools." },
+	{ "Analytics", "analytics_tools", "Local project analytics status, settings configuration with undo, script event scanning, and pre-send event watching." },
 };
 
 int JustAMCPCategoryRegistry::get_entry_count() {

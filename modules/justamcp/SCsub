@@ -99,6 +99,7 @@ else:
 if env["tests"]:
     env_justamcp.Append(CPPDEFINES=["TESTS_ENABLED"])
     if env.editor_build:
+        env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_analytics_tools.cpp")
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_elicitation.cpp")
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_oauth_discovery.cpp")
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_protocol_matrix.cpp")
