@@ -59,6 +59,7 @@ static char g_engine_version[256] = { 0 };
 static char g_engine_hash[128] = { 0 };
 static char g_os[64] = { 0 };
 static char g_arch[64] = { 0 };
+static bool g_platform_upload = false;
 static char g_build_channel[64] = { 0 };
 static char g_build_id[256] = { 0 };
 static char g_contact_url[512] = { 0 };
@@ -342,6 +343,10 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	f.field("engine_version", g_engine_version);
 	f.field("engine_hash", g_engine_hash);
 	f.field("app_id", g_app_id);
+	// Pass only the public service URL. Never serialize a custom endpoint.
+	if (g_platform_upload) {
+		f.field("endpoint", "https://api.blazium.online/api/v1/public/crashes");
+	}
 	f.field("app_name", g_app_name);
 	f.field("app_version", g_app_version);
 	f.field("build_id", g_build_id);
@@ -500,7 +505,7 @@ void breakpad_set_dump_path(const char *p_utf8_path) {
 #endif
 }
 
-void breakpad_cache_identity(const char *p_app_id, const char *p_app_name, const char *p_app_version, const char *p_engine_version, const char *p_engine_hash, const char *p_os, const char *p_arch, const char *p_build_channel, const char *p_contact_url, const char *p_build_id) {
+void breakpad_cache_identity(const char *p_app_id, const char *p_app_name, const char *p_app_version, const char *p_engine_version, const char *p_engine_hash, const char *p_os, const char *p_arch, const char *p_build_channel, const char *p_contact_url, const char *p_build_id, bool p_platform_upload) {
 	_copy_cstr(g_app_id, sizeof(g_app_id), p_app_id);
 	_copy_cstr(g_app_name, sizeof(g_app_name), p_app_name);
 	_copy_cstr(g_app_version, sizeof(g_app_version), p_app_version);
@@ -508,6 +513,7 @@ void breakpad_cache_identity(const char *p_app_id, const char *p_app_name, const
 	_copy_cstr(g_engine_hash, sizeof(g_engine_hash), p_engine_hash);
 	_copy_cstr(g_os, sizeof(g_os), p_os);
 	_copy_cstr(g_arch, sizeof(g_arch), p_arch);
+	g_platform_upload = p_platform_upload;
 	_copy_cstr(g_build_channel, sizeof(g_build_channel), p_build_channel);
 	_copy_cstr(g_contact_url, sizeof(g_contact_url), p_contact_url);
 	_copy_cstr(g_build_id, sizeof(g_build_id), p_build_id);

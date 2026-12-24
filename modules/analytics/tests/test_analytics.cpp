@@ -30,6 +30,7 @@
 #include "test_analytics.h"
 
 #include "modules/analytics/analytics.h"
+#include "modules/analytics/analytics_http.h"
 #include "modules/analytics/analytics_queue.h"
 
 #ifdef MODULE_CRASH_REPORTER_ENABLED
@@ -41,6 +42,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "core/version.h"
 
 static String _analytics_test_dir(const String &p_suffix) {
@@ -84,6 +86,52 @@ void test_analytics_queue_roundtrip() {
 	CHECK(String(row.get("event", String())) == "ping");
 	CHECK(AnalyticsQueue::clear(dir) == OK);
 	CHECK(AnalyticsQueue::size(dir) == 0);
+}
+
+void test_analytics_queue_delivery() {
+	const String dir = _analytics_test_dir("delivery");
+	_reset_queue_dir(dir);
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	Dictionary row;
+	row["event"] = "quit";
+	row["event_id"] = "expired";
+	row["client_time"] = now - 8 * 86400;
+	CHECK(AnalyticsQueue::append(dir, row) == OK);
+	CHECK(AnalyticsQueue::size(dir) == 0);
+	row["client_time"] = now;
+	row["event_id"] = "sent";
+	CHECK(AnalyticsQueue::append(dir, row) == OK);
+	Dictionary completed;
+	completed["sent"] = true;
+	row["event_id"] = "later";
+	CHECK(AnalyticsQueue::append(dir, row) == OK);
+	CHECK(AnalyticsQueue::acknowledge(dir, completed) == OK);
+	const TypedArray<Dictionary> kept = AnalyticsQueue::load(dir);
+	REQUIRE(kept.size() == 1);
+	CHECK(String(Dictionary(kept[0]).get("event_id", String())) == "later");
+	CHECK(AnalyticsQueue::clear(dir) == OK);
+
+	// The queue evicts whole oldest rows, including during an outstanding send.
+	row["data"] = String("x").repeat(210000);
+	for (int i = 0; i < 26; i++) {
+		row["event_id"] = itos(i);
+		REQUIRE(AnalyticsQueue::append(dir, row) == OK);
+	}
+	CHECK(FileAccess::get_file_as_bytes(AnalyticsQueue::events_path(dir)).size() <= AnalyticsQueue::MAX_BYTES);
+	CHECK(AnalyticsQueue::acknowledge(dir, completed) == OK);
+	const TypedArray<Dictionary> full = AnalyticsQueue::load(dir);
+	REQUIRE(full.size() == 24);
+	CHECK(String(Dictionary(full[0]).get("event_id", String())) == "2");
+	CHECK(String(Dictionary(full[23]).get("event_id", String())) == "25");
+	CHECK(AnalyticsQueue::clear(dir) == OK);
+
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":1,"rejected":[{"index":1,"code":4158,"message":"invalid"}]})", 2) == 1);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":2,"rejected":[]})", 2) == 2);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":1,"rejected":[]})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":1,"rejected":[{"index":2,"code":4158,"message":"invalid"}]})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":0,"rejected":[{"index":1,"code":4158,"message":"invalid"},{"index":1,"code":4158,"message":"duplicate"}]})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count(R"({"ok":true,"count":0})", 2) < 0);
+	CHECK(AnalyticsHTTP::accepted_count("{", 2) < 0);
 }
 
 void test_analytics_consent_and_identity() {
@@ -202,6 +250,9 @@ void test_analytics_payload_shape() {
 	CHECK(row.has("anonymous"));
 	CHECK(String(row.get("event", String())) == "level_complete");
 	CHECK(row.has("timestamp"));
+	CHECK(int64_t(row.get("client_time", 0)) > 0);
+	CHECK(String(row.get("event_id", String())).length() == 32);
+	CHECK(row["event_id"] != row["session_id"]);
 	CHECK(row.has("properties"));
 	CHECK(!row.has("device_uid"));
 	const Dictionary props = row.get("properties", Dictionary());
@@ -261,3 +312,30 @@ void test_analytics_shared_identity() {
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif
 }
+
+#ifdef TOOLS_ENABLED
+#include "modules/analytics/analytics_editor_export_plugin.h"
+
+void test_analytics_editor_export() {
+	using namespace AnalyticsBuild;
+	CHECK(valid_app("e7fb54b8-46cc-468f-8a94-db3dc7544201"));
+	CHECK(!valid_app("editor"));
+	CHECK(!valid_app("00000000-0000-0000-0000-000000000000"));
+	CHECK(!valid_app("e7fb54b8-46cc-468f-8a94-db3dc754420z"));
+	CHECK(valid_pass("test.pass.abc_-"));
+	CHECK(!valid_pass("test..abc"));
+	CHECK(!valid_pass("test.pass.abc\r\nX-Build-Id: other"));
+	CHECK(!valid_pass("test.pass." + String("a").repeat(1024)));
+	CHECK(valid_field("1.0.0+build-22", 64));
+	CHECK(!valid_field("-id", 64));
+	CHECK(!valid_field(String("a").repeat(65), 64));
+	CHECK(!valid_field("1\nextra", 64));
+	const String yaml = manifest("New\n  extra: true", "0.1.0", "0.1.0", "windows", "x86_64", "stable");
+	CHECK(yaml.contains("external_id: \"0.1.0\""));
+	CHECK(yaml.contains("version: \"0.1.0\""));
+	CHECK(yaml.contains("channel: \"stable\""));
+	CHECK(!yaml.contains("\n  extra:"));
+	CHECK(manifest("Game", String("a").repeat(33), "v1", "windows", "x86_64", "stable").is_empty());
+	CHECK(manifest("Game", "0.2.0", "", "web", "wasm32", "stable").is_empty());
+}
+#endif
