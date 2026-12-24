@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "justamcp_perf_collector.h"
 #include "justamcp_play_clock.h"
 #include "justamcp_runtime.h"
 
@@ -56,24 +57,37 @@
 #endif
 
 Dictionary JustAMCPRuntime::_cmd_get_metrics(const Dictionary &p_params) {
+	Dictionary snapshot = JustAMCPPerfCollector::build_performance_monitors_snapshot(p_params);
+	Dictionary monitors = snapshot.get("monitors", Dictionary());
+
 	Dictionary ret;
 	ret["type"] = "metrics";
-	Dictionary metrics_data;
+	ret["measured_process"] = snapshot.get("measured_process", JustAMCPPerfCollector::current_process_role());
+	ret["headless"] = snapshot.get("headless", JustAMCPPerfCollector::is_headless());
+	ret["scene"] = snapshot.get("scene", JustAMCPPerfCollector::current_scene_path());
+	ret["vsync_mode"] = snapshot.get("vsync_mode", "unknown");
+	ret["max_fps"] = snapshot.get("max_fps", 0);
+	ret["input_latency"] = snapshot.get("input_latency", Dictionary());
+	ret["monitors"] = monitors;
 
+	Dictionary metrics_data = monitors.duplicate();
 	Performance *perf = Performance::get_singleton();
-	metrics_data["fps"] = Engine::get_singleton()->get_frames_per_second();
-	metrics_data["frame_time"] = perf->get_monitor(Performance::TIME_PROCESS);
-	metrics_data["physics_time"] = perf->get_monitor(Performance::TIME_PHYSICS_PROCESS);
-	metrics_data["memory_static"] = perf->get_monitor(Performance::MEMORY_STATIC);
-	metrics_data["memory_static_max"] = perf->get_monitor(Performance::MEMORY_STATIC_MAX);
-	metrics_data["object_count"] = perf->get_monitor(Performance::OBJECT_COUNT);
-	metrics_data["object_resource_count"] = perf->get_monitor(Performance::OBJECT_RESOURCE_COUNT);
-	metrics_data["object_node_count"] = perf->get_monitor(Performance::OBJECT_NODE_COUNT);
-	metrics_data["object_orphan_node_count"] = perf->get_monitor(Performance::OBJECT_ORPHAN_NODE_COUNT);
-	metrics_data["render_total_objects"] = perf->get_monitor(Performance::RENDER_TOTAL_OBJECTS_IN_FRAME);
-	metrics_data["render_total_primitives"] = perf->get_monitor(Performance::RENDER_TOTAL_PRIMITIVES_IN_FRAME);
-	metrics_data["render_total_draw_calls"] = perf->get_monitor(Performance::RENDER_TOTAL_DRAW_CALLS_IN_FRAME);
-	metrics_data["render_video_mem_used"] = perf->get_monitor(Performance::RENDER_VIDEO_MEM_USED);
+	if (perf) {
+		metrics_data["fps"] = Engine::get_singleton()->get_frames_per_second();
+		metrics_data["frame_time"] = perf->get_monitor(Performance::TIME_PROCESS);
+		metrics_data["physics_time"] = perf->get_monitor(Performance::TIME_PHYSICS_PROCESS);
+		metrics_data["memory_static"] = perf->get_monitor(Performance::MEMORY_STATIC);
+		metrics_data["memory_static_max"] = perf->get_monitor(Performance::MEMORY_STATIC_MAX);
+		metrics_data["object_count"] = perf->get_monitor(Performance::OBJECT_COUNT);
+		metrics_data["object_resource_count"] = perf->get_monitor(Performance::OBJECT_RESOURCE_COUNT);
+		metrics_data["object_node_count"] = perf->get_monitor(Performance::OBJECT_NODE_COUNT);
+		metrics_data["object_orphan_node_count"] = perf->get_monitor(Performance::OBJECT_ORPHAN_NODE_COUNT);
+		metrics_data["render_total_objects"] = perf->get_monitor(Performance::RENDER_TOTAL_OBJECTS_IN_FRAME);
+		metrics_data["render_total_primitives"] = perf->get_monitor(Performance::RENDER_TOTAL_PRIMITIVES_IN_FRAME);
+		metrics_data["render_total_draw_calls"] = perf->get_monitor(Performance::RENDER_TOTAL_DRAW_CALLS_IN_FRAME);
+		metrics_data["render_video_mem_used"] = perf->get_monitor(Performance::RENDER_VIDEO_MEM_USED);
+	}
+	metrics_data["measured_process"] = ret["measured_process"];
 
 	ret["data"] = metrics_data;
 	return ret;
@@ -202,6 +216,9 @@ Dictionary JustAMCPRuntime::_cmd_runtime_capabilities(const Dictionary &p_params
 		"navigate_to", "move_to", "monitor_properties",
 		"freeze", "step", "step_until", "set_time_scale", "click_world",
 		"auth_info", "performance",
+		"perf_capture_start", "perf_capture_poll", "perf_capture_stop",
+		"profiler_capture_start", "profiler_capture_poll", "profiler_capture_stop",
+		"feel_metrics",
 		nullptr
 	};
 	for (int i = 0; all_cmds[i] != nullptr; i++) {

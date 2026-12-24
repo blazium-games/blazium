@@ -63,6 +63,9 @@ String JustAMCPPromptBlaziumWorkflow::get_name() const {
 
 		case VERSION_MIGRATION:
 			return "blazium_version_migration";
+
+		case REPRODUCE_SLOW_BUILD:
+			return "reproduce_slow_build";
 	}
 
 	return "blazium_project_intake";
@@ -90,6 +93,9 @@ String JustAMCPPromptBlaziumWorkflow::_get_title() const {
 
 		case VERSION_MIGRATION:
 			return "Blazium Version Migration";
+
+		case REPRODUCE_SLOW_BUILD:
+			return "Reproduce Slow Build";
 	}
 
 	return "Blazium Project Intake";
@@ -117,6 +123,9 @@ String JustAMCPPromptBlaziumWorkflow::_get_description() const {
 
 		case VERSION_MIGRATION:
 			return "Moves a Godot 4.x project onto the Blazium 4.8 line. Keeps the current pin unless migration was requested. Template v1.";
+
+		case REPRODUCE_SLOW_BUILD:
+			return "Reads the worst-performing scenes from a build, reproduces them locally in the running game with runtime_perf_capture and profiler_capture, applies a targeted fix, and verifies improvement with runtime_perf_compare.";
 	}
 
 	return "";
@@ -186,6 +195,19 @@ Array JustAMCPPromptBlaziumWorkflow::_get_arguments() const {
 			arguments.push_back(_make_prompt_argument("scope", "Diagnosis scope: all, editor, runtime, scene, project, performance.", false));
 
 			arguments.push_back(_make_prompt_argument("detail_level", "Output detail level: brief, normal, deep.", false));
+
+			break;
+
+		case REPRODUCE_SLOW_BUILD:
+			arguments.push_back(_make_prompt_argument("game_id", "Optional Blazium Games game ID or slug to look up slow scenes on the platform.", false));
+
+			arguments.push_back(_make_prompt_argument("build_id", "Optional build ID to pull player frame-time reports for.", false));
+
+			arguments.push_back(_make_prompt_argument("scene_path", "Optional res:// scene path to reproduce locally.", false));
+
+			arguments.push_back(_make_prompt_argument("inputs", "Optional short input sequence description to drive during capture.", false));
+
+			arguments.push_back(_make_prompt_argument("duration_sec", "Capture window in seconds (default 5).", false));
 
 			break;
 	}
@@ -532,6 +554,41 @@ Dictionary JustAMCPPromptBlaziumWorkflow::_get_version_migration_messages(const 
 	return result;
 }
 
+Dictionary JustAMCPPromptBlaziumWorkflow::_get_reproduce_slow_build_messages(const Dictionary &p_args) {
+	const String game_id = p_args.has("game_id") ? String(p_args["game_id"]) : "";
+	const String build_id = p_args.has("build_id") ? String(p_args["build_id"]) : "";
+	const String scene_path = p_args.has("scene_path") ? String(p_args["scene_path"]) : "";
+	const String inputs = p_args.has("inputs") ? String(p_args["inputs"]) : "";
+	const String duration_sec = p_args.has("duration_sec") ? String(p_args["duration_sec"]) : "5";
+
+	String text = "You are reproducing and fixing a slow build locally using Blazium JustAMCP.\n\n";
+	text += "Game ID: " + (game_id.is_empty() ? "[read from platform tools or current project]" : game_id) + "\n";
+	text += "Build ID: " + (build_id.is_empty() ? "[latest slow build or local]" : build_id) + "\n";
+	text += "Scene path: " + (scene_path.is_empty() ? "[pick worst scene from player metrics or main scene]" : scene_path) + "\n";
+	text += "Inputs: " + (inputs.is_empty() ? "[none]" : inputs) + "\n";
+	text += "Capture duration (sec): " + duration_sec + "\n\n";
+	text += "Workflow:\n";
+	text += "1. Inspect telemetry and local crashes first: call `blazium_telemetry_status` and `blazium_crash_list_local` (`source: \"project\"`). If Blazium Games platform MCP tools are connected, read the worst scenes and frame_time distribution for the target build.\n";
+	text += "2. Launch the target scene in Play Mode with `blazium_editor_play_scene` (or `blazium_debug_run`) and confirm a live game session with `blazium_debug_status`. Never rely on editor frame times.\n";
+	text += "3. Capture a baseline in the running game process using `blazium_runtime_perf_capture` (`duration_sec: " + duration_sec + "`, plus any timed `inputs`) and save its `capture_id`. Confirm `measured_process` is `\"game\"`, inspect `p50_ms`, `p95_ms`, `p99_ms`, `max_ms`, `hitches` (timestamp, scene, script_functions, nearby_errors), and the `#210/#211` `histogram` buckets.\n";
+	text += "4. Run `blazium_profiler_capture` while reproducing the hitch to pinpoint the top script functions on the slowest frames.\n";
+	text += "5. Stop the game (`blazium_editor_stop_play`), inspect the offending script/scene, apply a minimal targeted fix, and validate with `blazium_validate_script` / `blazium_scene_validate`.\n";
+	text += "6. Re-launch the same scene with the same inputs, run a second `blazium_runtime_perf_capture`, and compare the two runs with `blazium_runtime_perf_compare` (`before`, `after`).\n";
+	text += "7. Report the root cause, the before/after p50/p95/p99/max/hitch deltas from `runtime_perf_compare`, the `measured_process`, and any remaining bottlenecks.\n";
+
+	Array messages;
+	messages.push_back(_make_text_message(text));
+	_append_common_context(messages);
+	messages.push_back(_make_resource_message("blazium://performance"));
+	messages.push_back(_make_resource_message("blazium://logs/recent"));
+
+	Dictionary result;
+	result["description"] = "Reproduce Slow Build";
+	result["messages"] = messages;
+	result["ok"] = true;
+	return result;
+}
+
 Dictionary JustAMCPPromptBlaziumWorkflow::get_messages(const Dictionary &p_args) {
 	switch (kind) {
 		case PROJECT_INTAKE:
@@ -554,6 +611,9 @@ Dictionary JustAMCPPromptBlaziumWorkflow::get_messages(const Dictionary &p_args)
 
 		case VERSION_MIGRATION:
 			return _get_version_migration_messages(p_args);
+
+		case REPRODUCE_SLOW_BUILD:
+			return _get_reproduce_slow_build_messages(p_args);
 	}
 
 	return _make_error_result("Unknown Blazium workflow prompt.");

@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "justamcp_perf_collector.h"
 #include "justamcp_runtime.h"
 
 #include "core/config/project_settings.h"
@@ -54,6 +55,9 @@
 #endif
 
 void JustAMCPRuntime::_inject_event(const Ref<InputEvent> &p_event) {
+	if (OS::get_singleton()) {
+		JustAMCPPerfCollector::note_input_received(OS::get_singleton()->get_ticks_usec());
+	}
 	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
 	if (tree && tree->get_root()) {
 		tree->get_root()->push_input(p_event);

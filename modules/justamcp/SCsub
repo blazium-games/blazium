@@ -62,6 +62,7 @@ else:
             "justamcp_notification_bus.cpp",
             "justamcp_oauth_discovery.cpp",
             "justamcp_pagination.cpp",
+            "justamcp_perf_collector.cpp",
             "justamcp_project_registry.cpp",
             "justamcp_request_router.cpp",
             "justamcp_play_clock.cpp",
@@ -102,6 +103,7 @@ if env["tests"]:
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_analytics_tools.cpp")
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_elicitation.cpp")
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_oauth_discovery.cpp")
+        env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_profiling_and_crashes.cpp")
         env_justamcp.add_source_files(env.modules_sources, "tests/test_justamcp_protocol_matrix.cpp")
 
     if env["disable_exceptions"]:
