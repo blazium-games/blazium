@@ -723,6 +723,18 @@ const GodotDisplay = {
 		}, false);
 	},
 
+	godot_js_display_visibility_cb__proxy: 'sync',
+	godot_js_display_visibility_cb__sig: 'vi',
+	godot_js_display_visibility_cb: function (callback) {
+		const func = GodotRuntime.get_func(callback);
+		GodotEventListeners.add(document, 'visibilitychange', function () {
+			func(document.visibilityState === 'hidden' ? 1 : 0);
+		}, false);
+		GodotEventListeners.add(window, 'pagehide', function () {
+			func(1);
+		}, false);
+	},
+
 	godot_js_display_notification_cb__proxy: 'sync',
 	godot_js_display_notification_cb__sig: 'viiiii',
 	godot_js_display_notification_cb: function (callback, p_enter, p_exit, p_in, p_out) {

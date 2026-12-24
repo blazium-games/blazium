@@ -779,19 +779,37 @@ void SceneTree::_notification(int p_notification) {
 			}
 		} break;
 
+		case NOTIFICATION_APPLICATION_PAUSED: {
+#ifdef MODULE_ANALYTICS_ENABLED
+			if (Analytics::get_singleton()) {
+				Analytics::get_singleton()->notify_background(true);
+				Analytics::get_singleton()->notify_application_paused();
+			}
+#endif
+			get_root()->propagate_notification(p_notification);
+		} break;
+
+		case NOTIFICATION_APPLICATION_RESUMED: {
+#ifdef MODULE_ANALYTICS_ENABLED
+			if (Analytics::get_singleton()) {
+				Analytics::get_singleton()->notify_background(false);
+				Analytics::get_singleton()->notify_application_resumed();
+			}
+#endif
+			get_root()->propagate_notification(p_notification);
+		} break;
+
 		case NOTIFICATION_OS_MEMORY_WARNING:
 		case NOTIFICATION_OS_IME_UPDATE:
 		case NOTIFICATION_WM_ABOUT:
 		case NOTIFICATION_CRASH:
-		case NOTIFICATION_APPLICATION_RESUMED:
-		case NOTIFICATION_APPLICATION_PAUSED:
 		case NOTIFICATION_APPLICATION_FOCUS_IN:
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
 #ifdef MODULE_ANALYTICS_ENABLED
 			if (Analytics::get_singleton()) {
-				if (p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT) {
+				if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT) {
 					Analytics::get_singleton()->notify_background(true);
-				} else if (p_notification == NOTIFICATION_APPLICATION_RESUMED || p_notification == NOTIFICATION_APPLICATION_FOCUS_IN) {
+				} else if (p_notification == NOTIFICATION_APPLICATION_FOCUS_IN) {
 					Analytics::get_singleton()->notify_background(false);
 				}
 			}

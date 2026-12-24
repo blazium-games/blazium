@@ -786,12 +786,35 @@ void EditorExportPlatformIOS::_fix_config_file(const Ref<EditorExportPreset> &p_
 			String value = !p_config.use_swift_runtime ? "" : "90B4C2B62680C7E90039117A /* dummy.swift */,";
 			strnew += lines[i].replace("$swift_runtime_build_phase", value) + "\n";
 		} else if (lines[i].contains("$priv_collection")) {
+			const bool analytics_enabled = ProjectSettings::get_singleton() &&
+					bool(ProjectSettings::get_singleton()->get_setting("application/analytics/enabled", false)) &&
+					!bool(ProjectSettings::get_singleton()->get_setting("application/analytics/school_project", false));
+			const bool analytics_install_health = analytics_enabled &&
+					bool(ProjectSettings::get_singleton()->get_setting("application/analytics/install_health", false));
 			bool section_opened = false;
 			for (uint64_t j = 0; j < std::size(data_collect_type_info); ++j) {
 				bool data_collected = p_preset->get(vformat("privacy/collected_data/%s/collected", data_collect_type_info[j].prop_name));
 				bool linked = p_preset->get(vformat("privacy/collected_data/%s/linked_to_user", data_collect_type_info[j].prop_name));
 				bool tracking = p_preset->get(vformat("privacy/collected_data/%s/used_for_tracking", data_collect_type_info[j].prop_name));
 				int purposes = p_preset->get(vformat("privacy/collected_data/%s/collection_purposes", data_collect_type_info[j].prop_name));
+				if (!data_collected && analytics_enabled) {
+					if (data_collect_type_info[j].prop_name == "product_interaction") {
+						data_collected = true;
+						linked = false;
+						tracking = false;
+						purposes = (1 << 0); // NSPrivacyCollectedDataTypePurposeAnalytics
+					} else if (data_collect_type_info[j].prop_name == "other_diagnostic_data") {
+						data_collected = true;
+						linked = false;
+						tracking = false;
+						purposes = (1 << 1); // NSPrivacyCollectedDataTypePurposeAppFunctionality
+					} else if (analytics_install_health && data_collect_type_info[j].prop_name == "device_id") {
+						data_collected = true;
+						linked = false;
+						tracking = false;
+						purposes = (1 << 0) | (1 << 1); // Analytics + App Functionality
+					}
+				}
 				if (data_collected) {
 					if (!section_opened) {
 						section_opened = true;

@@ -39,6 +39,7 @@
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
 #include "core/crypto/crypto_core.h"
+#include "core/debugger/engine_debugger.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -53,6 +54,7 @@
 
 #include "modules/modules_enabled.gen.h"
 
+#include <cmath>
 #include <cstring>
 
 #ifdef MODULE_CRASH_REPORTER_ENABLED
@@ -90,6 +92,9 @@
 #define ANALYTICS_TEMPLATE_ENDPOINT ""
 #endif
 
+static constexpr int MAX_DEBUGGER_HISTORY = 50;
+static constexpr int MAX_TOP_LEVEL_EVENT_FIELDS = 32;
+
 Analytics *Analytics::singleton = nullptr;
 
 Analytics *Analytics::get_singleton() {
@@ -105,21 +110,141 @@ static String _make_session_id() {
 	return String::hex_encode_buffer(bytes, sizeof(bytes));
 }
 
+static bool _is_performance_event(const String &p_event) {
+	return p_event.begins_with("perf_") || p_event == "performance_sample" || p_event == "frame_metrics";
+}
+
+static bool _is_builtin_event(const String &p_event) {
+	return p_event == "session_start" || p_event == "boot_ok" || p_event == "first_input" ||
+			p_event == "session_end" || p_event == "quit" || p_event == "crash" ||
+			p_event == "level_start" || p_event == "level_complete" || p_event == "level_fail" ||
+			p_event == "currency_earned" || p_event == "currency_spent" ||
+			p_event == "item_acquired" || p_event == "item_used" ||
+			p_event == "match_start" || p_event == "match_end" ||
+			p_event == "tutorial_step" || p_event == "ui_action" ||
+			p_event == "purchase" || p_event == "ad_event" || p_event == "error_event";
+}
+
+static bool _is_scalar_variant(const Variant &p_val) {
+	const Variant::Type t = p_val.get_type();
+	return t == Variant::BOOL || t == Variant::INT || t == Variant::FLOAT || t == Variant::STRING || t == Variant::STRING_NAME;
+}
+
 Analytics::Analytics() {
 	singleton = this;
 	session_id = _make_session_id();
 	performance = memnew(PerformanceMetrics(this));
 	script_errors = memnew(ScriptErrors(this));
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 }
 
 Analytics::~Analytics() {
+	if (debugger_capture_registered) {
+		EngineDebugger::unregister_message_capture(SNAME("analytics"));
+		debugger_capture_registered = false;
+	}
 	_cancel_send();
+	_cancel_delete();
 	memdelete(performance);
 	memdelete(script_errors);
 	if (singleton == this) {
 		singleton = nullptr;
 	}
+}
+
+bool Analytics::_is_valid_event_name(const String &p_name) {
+	if (p_name.is_empty() || p_name.length() > 64) {
+		return false;
+	}
+	const char32_t first = p_name[0];
+	if (first < 'a' || first > 'z') {
+		return false;
+	}
+	for (int i = 1; i < p_name.length(); i++) {
+		const char32_t c = p_name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool Analytics::_is_valid_iso_currency(const String &p_currency) {
+	if (p_currency.length() != 3) {
+		return false;
+	}
+	for (int i = 0; i < 3; i++) {
+		const char32_t c = p_currency[i];
+		if (c < 'A' || c > 'Z') {
+			return false;
+		}
+	}
+	return true;
+}
+
+String Analytics::_ad_action_name(AdAction p_action) {
+	switch (p_action) {
+		case AD_ACTION_REQUEST:
+			return "request";
+		case AD_ACTION_LOADED:
+			return "loaded";
+		case AD_ACTION_SHOWN:
+			return "shown";
+		case AD_ACTION_CLICKED:
+			return "clicked";
+		case AD_ACTION_REWARD_RECEIVED:
+			return "reward_received";
+		case AD_ACTION_FAILED_SHOW:
+			return "failed_show";
+	}
+	return String();
+}
+
+String Analytics::_ad_type_name(AdType p_ad_type) {
+	switch (p_ad_type) {
+		case AD_TYPE_VIDEO:
+			return "video";
+		case AD_TYPE_REWARDED_VIDEO:
+			return "rewarded_video";
+		case AD_TYPE_PLAYABLE:
+			return "playable";
+		case AD_TYPE_INTERSTITIAL:
+			return "interstitial";
+		case AD_TYPE_OFFER_WALL:
+			return "offer_wall";
+		case AD_TYPE_BANNER:
+			return "banner";
+		case AD_TYPE_APP_OPEN:
+			return "app_open";
+	}
+	return String();
+}
+
+String Analytics::_error_severity_name(ErrorSeverity p_severity) {
+	switch (p_severity) {
+		case ERROR_SEVERITY_DEBUG:
+			return "debug";
+		case ERROR_SEVERITY_INFO:
+			return "info";
+		case ERROR_SEVERITY_WARNING:
+			return "warning";
+		case ERROR_SEVERITY_ERROR:
+			return "error";
+		case ERROR_SEVERITY_CRITICAL:
+			return "critical";
+	}
+	return String();
+}
+
+bool Analytics::_is_reserved_envelope_key(const String &p_key) {
+	return p_key == "event" || p_key == "event_id" || p_key == "session_id" || p_key == "client_time" ||
+			p_key == "anonymous" || p_key == "install_id" || p_key == "device_uid" ||
+			p_key == "app_id" || p_key == "build_id" || p_key == "app_version" || p_key == "build_channel" ||
+			p_key == "platform" || p_key == "os" || p_key == "arch" || p_key == "channel" ||
+			p_key == "os_version" || p_key == "sdk_name" || p_key == "sdk_version" || p_key == "engine_version" ||
+			p_key == "language" || p_key == "config_version" || p_key == "experiment_version" ||
+			p_key == "timestamp" || p_key == "properties" || p_key == "_install_health";
 }
 
 String Analytics::_cmdline_value(const String &p_prefix) const {
@@ -186,10 +311,6 @@ bool Analytics::_is_editor_context() const {
 #endif
 }
 
-static bool _is_performance_event(const String &p_event) {
-	return p_event.begins_with("perf_") || p_event == "performance_sample" || p_event == "frame_metrics";
-}
-
 bool Analytics::_can_queue() const {
 #ifdef ANALYTICS_ENABLED
 	if (_is_editor_context()) {
@@ -221,6 +342,9 @@ bool Analytics::_can_queue_event(const String &p_event) const {
 	if (_is_performance_event(p_event)) {
 		return is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE);
 	}
+	if (p_event == "error_event") {
+		return is_category_allowed(TelemetryConsent::CATEGORY_ERRORS);
+	}
 	if (p_event == "crash") {
 		return is_category_allowed(TelemetryConsent::CATEGORY_USAGE) && is_category_allowed(TelemetryConsent::CATEGORY_CRASHES);
 	}
@@ -241,7 +365,17 @@ bool Analytics::_can_flush() const {
 	if (_is_editor_context()) {
 		return _can_queue();
 	}
-	return _can_queue_event("session_start") || _can_queue_event("perf_sample");
+	return _can_queue_event("session_start") || _can_queue_event("perf_sample") || _can_queue_event("error_event");
+}
+
+void Analytics::_warn_missing_app_id_if_needed() {
+	if (missing_app_id_warned || _is_editor_context()) {
+		return;
+	}
+	if (_setting_bool("application/analytics/enabled", false) && get_app_id().is_empty()) {
+		missing_app_id_warned = true;
+		WARN_PRINT("Analytics: application/analytics/app_id is missing. Set application/analytics/app_id in Project Settings (or link your game in Blazium Hub); Analytics does not fall back to the project name.");
+	}
 }
 
 void Analytics::_apply_consent_side_effects() {
@@ -257,13 +391,19 @@ void Analytics::_apply_consent_side_effects() {
 	script_errors->refresh(OS::get_singleton()->get_ticks_usec());
 	const bool usage_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_USAGE);
 	const bool perf_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE);
+	const bool errors_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_ERRORS);
 	const bool crashes_allowed = _is_editor_context() ? true : is_category_allowed(TelemetryConsent::CATEGORY_CRASHES);
 	if (!usage_allowed || !perf_allowed || !crashes_allowed) {
 		_cancel_send();
 	}
+	if (is_restricted_session()) {
+		player_groups.clear();
+	}
 	if (!usage_allowed) {
+		_cancel_send();
 		user_id = String();
 		user_properties.clear();
+		player_groups.clear();
 		queue_dir = String();
 		retries = 0;
 		draining = false;
@@ -271,6 +411,8 @@ void Analytics::_apply_consent_side_effects() {
 		input_pending = false;
 		first_input_sent = false;
 		editor_launched_sent = false;
+		_clear_counters();
+		_clear_session_checkpoint();
 #if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
 		breakpad_cache_health(nullptr, nullptr);
 #endif
@@ -282,7 +424,7 @@ void Analytics::_apply_consent_side_effects() {
 					DirAccess::remove_absolute(path);
 				}
 			}
-			if (!perf_allowed) {
+			if (!perf_allowed && !errors_allowed) {
 				AnalyticsQueue::clear(dir);
 				queued_since_flush = 0;
 			} else if (FileAccess::exists(AnalyticsQueue::events_path(dir))) {
@@ -290,7 +432,8 @@ void Analytics::_apply_consent_side_effects() {
 				TypedArray<Dictionary> keep;
 				for (int i = 0; i < pending.size(); i++) {
 					const Dictionary row = pending[i];
-					if (_is_performance_event(String(row.get("event", String())))) {
+					const String ev_name = String(row.get("event", String()));
+					if ((perf_allowed && _is_performance_event(ev_name)) || (errors_allowed && ev_name == "error_event")) {
 						keep.push_back(row);
 					}
 				}
@@ -302,17 +445,23 @@ void Analytics::_apply_consent_side_effects() {
 		}
 		session_id = _make_session_id();
 		session_start_sent = false;
+		session_active_after_reset = false;
 	} else {
-		if (!perf_allowed) {
+		if (!perf_allowed || !errors_allowed) {
 			const String dir = get_queue_directory();
 			if (!dir.is_empty() && FileAccess::exists(AnalyticsQueue::events_path(dir))) {
 				const TypedArray<Dictionary> pending = AnalyticsQueue::load(dir);
 				TypedArray<Dictionary> keep;
 				for (int i = 0; i < pending.size(); i++) {
 					const Dictionary row = pending[i];
-					if (!_is_performance_event(String(row.get("event", String())))) {
-						keep.push_back(row);
+					const String ev_name = String(row.get("event", String()));
+					if (!perf_allowed && _is_performance_event(ev_name)) {
+						continue;
 					}
+					if (!errors_allowed && ev_name == "error_event") {
+						continue;
+					}
+					keep.push_back(row);
 				}
 				if (keep.size() != pending.size()) {
 					AnalyticsQueue::replace(dir, keep);
@@ -340,6 +489,7 @@ void Analytics::_apply_consent_side_effects() {
 		CrashReporter::get_singleton()->apply_telemetry_consent();
 	}
 #endif
+	_debugger_push_queue();
 }
 
 String Analytics::_iso_timestamp() const {
@@ -353,58 +503,308 @@ String Analytics::_size_string(const Size2i &p_size) const {
 	return vformat("%dx%d", p_size.x, p_size.y);
 }
 
+String Analytics::_normalized_platform() const {
+	if (!OS::get_singleton()) {
+		return "unknown";
+	}
+	const String name = OS::get_singleton()->get_name().to_lower();
+	if (name.contains("windows")) {
+		return "windows";
+	}
+	if (name.contains("macos") || name == "osx") {
+		return "macos";
+	}
+	if (name.contains("android")) {
+		return "android";
+	}
+	if (name == "ios") {
+		return "ios";
+	}
+	if (name == "web" || name == "html5") {
+		return "web";
+	}
+	if (name.contains("linux") || name.contains("bsd")) {
+		return "linux";
+	}
+	return "console";
+}
+
+String Analytics::_normalized_channel() const {
+	const String channel = get_build_channel().strip_edges().to_lower();
+	if (channel == "release") {
+		return "stable";
+	}
+	if (channel == "prerelease") {
+		return "beta";
+	}
+	return channel.is_empty() ? String("stable") : channel;
+}
+
+String Analytics::_normalized_language() const {
+	if (!OS::get_singleton()) {
+		return "en";
+	}
+	String loc = OS::get_singleton()->get_locale().strip_edges().replace("_", "-");
+	if (loc.is_empty()) {
+		return "en";
+	}
+	return loc.left(16);
+}
+
+Dictionary Analytics::_load_counters() const {
+	Dictionary out;
+	if (!_can_queue() || _is_editor_context()) {
+		return out;
+	}
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return out;
+	}
+	const String path = dir.path_join("counters.json");
+	if (!FileAccess::exists(path)) {
+		return out;
+	}
+	const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(path));
+	if (parsed.get_type() == Variant::DICTIONARY) {
+		out = parsed;
+	}
+	return out;
+}
+
+void Analytics::_save_counters(const Dictionary &p_counters) const {
+	if (!_can_queue() || _is_editor_context()) {
+		return;
+	}
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return;
+	}
+	const Error made = DirAccess::make_dir_recursive_absolute(dir);
+	if (made != OK && made != ERR_ALREADY_EXISTS) {
+		return;
+	}
+	const String path = dir.path_join("counters.json");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	if (file.is_valid()) {
+		file->store_string(JSON::stringify(p_counters, "", false));
+		file->close();
+	}
+}
+
+void Analytics::_clear_counters() const {
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return;
+	}
+	const String path = dir.path_join("counters.json");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
+int Analytics::_next_level_attempt(const String &p_level) {
+	if (!_can_queue() || _is_editor_context() || p_level.is_empty()) {
+		return 1;
+	}
+	Dictionary counters = _load_counters();
+	Dictionary levels = counters.get("level_attempts", Dictionary());
+	const int next_attempt = int(levels.get(p_level, 0)) + 1;
+	levels[p_level] = next_attempt;
+	counters["level_attempts"] = levels;
+	_save_counters(counters);
+	return next_attempt;
+}
+
+int Analytics::_current_level_attempt(const String &p_level) const {
+	if (!_can_queue() || _is_editor_context() || p_level.is_empty()) {
+		return 0;
+	}
+	const Dictionary counters = _load_counters();
+	const Dictionary levels = counters.get("level_attempts", Dictionary());
+	return int(levels.get(p_level, 0));
+}
+
+int Analytics::_increment_session_count() {
+	if (!_can_queue() || _is_editor_context()) {
+		return 1;
+	}
+	Dictionary counters = _load_counters();
+	const int next_count = int(counters.get("session_count", 0)) + 1;
+	counters["session_count"] = next_count;
+	_save_counters(counters);
+	return next_count;
+}
+
+int64_t Analytics::_add_total_playtime(int64_t p_seconds) {
+	if (!_can_queue() || _is_editor_context()) {
+		return MAX<int64_t>(0, p_seconds);
+	}
+	Dictionary counters = _load_counters();
+	const int64_t total = MAX<int64_t>(0, int64_t(counters.get("total_playtime_seconds", 0))) + MAX<int64_t>(0, p_seconds);
+	counters["total_playtime_seconds"] = total;
+	_save_counters(counters);
+	return total;
+}
+
+void Analytics::_save_session_checkpoint(int64_t p_now_unix) const {
+	if (!_can_queue() || _is_editor_context() || session_id.is_empty()) {
+		return;
+	}
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return;
+	}
+	const Error made = DirAccess::make_dir_recursive_absolute(dir);
+	if (made != OK && made != ERR_ALREADY_EXISTS) {
+		return;
+	}
+	Dictionary state;
+	state["session_id"] = session_id;
+	state["app_id"] = get_app_id();
+	state["started_at"] = session_start_unix > 0 ? session_start_unix : p_now_unix;
+	state["last_seen_at"] = p_now_unix;
+	const String path = dir.path_join("session_state.json");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	if (file.is_valid()) {
+		file->store_string(JSON::stringify(state, "", false));
+		file->close();
+	}
+}
+
+void Analytics::_clear_session_checkpoint() const {
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return;
+	}
+	const String path = dir.path_join("session_state.json");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
+void Analytics::_recover_unclosed_session() {
+	if (!_can_queue() || _is_editor_context()) {
+		return;
+	}
+	const String dir = get_queue_directory();
+	if (dir.is_empty()) {
+		return;
+	}
+	const String path = dir.path_join("session_state.json");
+	if (!FileAccess::exists(path)) {
+		return;
+	}
+	const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(path));
+	DirAccess::remove_absolute(path);
+	if (parsed.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary prior = parsed;
+	const String prior_sid = String(prior.get("session_id", String()));
+	const String prior_app = String(prior.get("app_id", String()));
+	const int64_t started_at = int64_t(prior.get("started_at", 0));
+	const int64_t last_seen = int64_t(prior.get("last_seen_at", started_at));
+	if (prior_sid.length() != 32 || !prior_sid.is_valid_hex_number(false) || prior_sid == session_id) {
+		return;
+	}
+	if (!prior_app.is_empty() && !get_app_id().is_empty() && prior_app != get_app_id()) {
+		return;
+	}
+	const int64_t elapsed = CLAMP<int64_t>(last_seen - started_at, 0, 86400);
+	const int64_t total_playtime = _add_total_playtime(elapsed);
+	Dictionary props;
+	props["seconds"] = elapsed;
+	props["total_playtime_seconds"] = total_playtime;
+	props["ending"] = "recovered";
+	Dictionary ev = _build_event("session_end", props);
+	ev["session_id"] = prior_sid;
+	if (last_seen > 0) {
+		ev["client_time"] = last_seen;
+	}
+	if (_install_health_enabled() && _install_id().is_empty()) {
+		return;
+	}
+	if (AnalyticsQueue::append(dir, ev) == OK) {
+		queued_since_flush++;
+	}
+}
+
 void Analytics::_attach_editor_context(Dictionary &r_props) const {
 	if (!OS::get_singleton()) {
 		return;
 	}
-	r_props["os_name"] = OS::get_singleton()->get_name();
+	if (!r_props.has("os_name")) {
+		r_props["os_name"] = OS::get_singleton()->get_name();
+	}
 	const String os_version = OS::get_singleton()->get_version();
-	if (!os_version.is_empty()) {
+	if (!os_version.is_empty() && !r_props.has("os_version")) {
 		r_props["os_version"] = os_version;
 	}
-	if (Engine::get_singleton()) {
+	if (Engine::get_singleton() && !r_props.has("arch")) {
 		r_props["arch"] = Engine::get_singleton()->get_architecture_name();
 	}
 	const String dist = OS::get_singleton()->get_distribution_name();
-	if (!dist.is_empty()) {
+	if (!dist.is_empty() && !r_props.has("distribution")) {
 		r_props["distribution"] = dist;
 	}
-	r_props["locale"] = OS::get_singleton()->get_locale();
-	if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_screen_count() > 0) {
-		r_props["display_server"] = DisplayServer::get_singleton()->get_name();
-		r_props["screen_count"] = DisplayServer::get_singleton()->get_screen_count();
-		r_props["primary_screen_size"] = _size_string(DisplayServer::get_singleton()->screen_get_size(0));
-		r_props["hi_dpi"] = DisplayServer::get_singleton()->screen_get_scale(0) > 1.0f;
+	if (!r_props.has("locale")) {
+		r_props["locale"] = OS::get_singleton()->get_locale();
 	}
-	r_props["editor_video_driver"] = OS::get_singleton()->get_current_rendering_driver_name();
-	r_props["renderer"] = OS::get_singleton()->get_current_rendering_method();
+	if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_screen_count() > 0) {
+		if (!r_props.has("display_server")) {
+			r_props["display_server"] = DisplayServer::get_singleton()->get_name();
+		}
+		if (!r_props.has("screen_count")) {
+			r_props["screen_count"] = DisplayServer::get_singleton()->get_screen_count();
+		}
+		if (!r_props.has("primary_screen_size")) {
+			r_props["primary_screen_size"] = _size_string(DisplayServer::get_singleton()->screen_get_size(0));
+		}
+		if (!r_props.has("hi_dpi")) {
+			r_props["hi_dpi"] = DisplayServer::get_singleton()->screen_get_scale(0) > 1.0f;
+		}
+	}
+	if (!r_props.has("editor_video_driver")) {
+		r_props["editor_video_driver"] = OS::get_singleton()->get_current_rendering_driver_name();
+	}
+	if (!r_props.has("renderer")) {
+		r_props["renderer"] = OS::get_singleton()->get_current_rendering_method();
+	}
+	if (!r_props.has("precision")) {
 #ifdef REAL_T_IS_DOUBLE
-	r_props["precision"] = "double";
+		r_props["precision"] = "double";
 #else
-	r_props["precision"] = "float";
+		r_props["precision"] = "float";
 #endif
+	}
 }
 
 void Analytics::_attach_game_context(Dictionary &r_props) const {
 	if (!OS::get_singleton()) {
 		return;
 	}
-	r_props["os_name"] = OS::get_singleton()->get_name();
-	if (Engine::get_singleton()) {
+	if (!r_props.has("os_name")) {
+		r_props["os_name"] = OS::get_singleton()->get_name();
+	}
+	if (Engine::get_singleton() && !r_props.has("arch")) {
 		r_props["arch"] = Engine::get_singleton()->get_architecture_name();
 	}
-	r_props["locale"] = OS::get_singleton()->get_locale();
+	if (!r_props.has("locale")) {
+		r_props["locale"] = OS::get_singleton()->get_locale();
+	}
 	if (DisplayServer::get_singleton()) {
-		r_props["display_server"] = DisplayServer::get_singleton()->get_name();
-		if (DisplayServer::get_singleton()->get_screen_count() > 0) {
+		if (!r_props.has("display_server")) {
+			r_props["display_server"] = DisplayServer::get_singleton()->get_name();
+		}
+		if (DisplayServer::get_singleton()->get_screen_count() > 0 && !r_props.has("screen_size")) {
 			r_props["screen_size"] = _size_string(DisplayServer::get_singleton()->screen_get_size(0));
 		}
-		if (DisplayServer::get_singleton()->get_window_list().size() > 0) {
+		if (DisplayServer::get_singleton()->get_window_list().size() > 0 && !r_props.has("window_size")) {
 			r_props["window_size"] = _size_string(DisplayServer::get_singleton()->window_get_size());
 		}
 	}
 	const String renderer = OS::get_singleton()->get_current_rendering_method();
-	if (!renderer.is_empty()) {
+	if (!renderer.is_empty() && !r_props.has("renderer")) {
 		r_props["renderer"] = renderer;
 	}
 }
@@ -415,15 +815,35 @@ Dictionary Analytics::_build_event(const String &p_event, const Dictionary &p_pr
 	ev["build_id"] = get_build_id();
 	ev["app_version"] = get_app_version();
 	ev["build_channel"] = get_build_channel();
+	ev["platform"] = _normalized_platform();
+	ev["sdk_name"] = "blazium-engine";
+	ev["sdk_version"] = String(VERSION_NUMBER);
 	ev["engine_version"] = String(VERSION_FULL_NAME);
+	ev["language"] = _normalized_language();
+	if (OS::get_singleton()) {
+		const String os_ver = OS::get_singleton()->get_version().strip_edges();
+		ev["os_version"] = os_ver.is_empty() ? OS::get_singleton()->get_name() : os_ver.left(64);
+	}
+	if (!config_version.is_empty()) {
+		ev["config_version"] = config_version;
+	}
+	if (!experiment_version.is_empty()) {
+		ev["experiment_version"] = experiment_version;
+	}
 	ev["session_id"] = session_id;
-	ev["client_time"] = int64_t(Time::get_singleton()->get_unix_time_from_system());
-	ev["event_id"] = _make_session_id();
+	ev["client_time"] = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : int64_t(0);
+	String ev_id = _make_session_id();
+	if (ev_id == session_id) {
+		ev_id = _make_session_id();
+	}
+	ev["event_id"] = ev_id;
 	const bool anonymous = is_anonymous();
 	ev["anonymous"] = anonymous;
 	if (!_is_editor_context()) {
-		ev["os"] = OS::get_singleton()->get_name();
-		ev["arch"] = Engine::get_singleton()->get_architecture_name();
+		ev["os"] = _normalized_platform();
+		if (Engine::get_singleton()) {
+			ev["arch"] = Engine::get_singleton()->get_architecture_name();
+		}
 		ev["channel"] = get_release_channel();
 	}
 	if (_install_health_enabled()) {
@@ -433,26 +853,99 @@ Dictionary Analytics::_build_event(const String &p_event, const Dictionary &p_pr
 	}
 	if (p_event == "session_end") {
 		ev["seconds"] = CLAMP(int(p_properties.get("seconds", p_properties.get("session_sec", 0))), 0, 86400);
+		if (p_properties.has("total_playtime_seconds")) {
+			ev["total_playtime_seconds"] = MAX<int64_t>(0, int64_t(p_properties["total_playtime_seconds"]));
+		}
+		if (p_properties.has("ending")) {
+			ev["ending"] = String(p_properties["ending"]);
+		}
 	} else if ((p_event == "boot_ok" || p_event == "first_input") && p_properties.has("ms")) {
 		ev["ms"] = CLAMP(int(p_properties["ms"]), 0, 600000);
+	} else if (p_event == "session_start" && p_properties.has("session_count")) {
+		ev["session_count"] = MAX(1, int(p_properties["session_count"]));
 	}
 	ev["event"] = p_event;
 	ev["timestamp"] = _iso_timestamp();
-	Dictionary props = p_properties.duplicate();
-	if (!anonymous) {
-		if (!user_id.is_empty()) {
-			props["user_id"] = user_id;
+
+	// Merge event fields with global fields, player groups, and user properties.
+	// Precedence: event's own fields > global fields > player groups > user properties.
+	// Global and user properties NEVER overwrite an event's own field, and nothing
+	// overwrites reserved envelope keys.
+	Dictionary merged_caller;
+	const Array event_keys = p_properties.keys();
+	for (int i = 0; i < event_keys.size(); i++) {
+		const String key = String(event_keys[i]);
+		if (key == "install_id" || key == "device_uid") {
+			continue;
 		}
-		const Array keys = user_properties.keys();
-		for (int i = 0; i < keys.size(); i++) {
-			props[keys[i]] = user_properties[keys[i]];
+		merged_caller[key] = p_properties[event_keys[i]];
+	}
+	const Array g_keys = global_fields.keys();
+	for (int i = 0; i < g_keys.size(); i++) {
+		const String key = String(g_keys[i]);
+		if (key == "install_id" || key == "device_uid" || _is_reserved_envelope_key(key)) {
+			continue;
+		}
+		if (!merged_caller.has(key)) {
+			merged_caller[key] = global_fields[g_keys[i]];
+		}
+	}
+	if (!is_restricted_session()) {
+		const Array pg_keys = player_groups.keys();
+		for (int i = 0; i < pg_keys.size(); i++) {
+			const String key = String(pg_keys[i]);
+			if (key == "install_id" || key == "device_uid" || _is_reserved_envelope_key(key)) {
+				continue;
+			}
+			if (!merged_caller.has(key)) {
+				merged_caller[key] = player_groups[pg_keys[i]];
+			}
+		}
+	}
+	if (!anonymous) {
+		if (!user_id.is_empty() && !merged_caller.has("user_id")) {
+			merged_caller["user_id"] = user_id;
+		}
+		const Array u_keys = user_properties.keys();
+		for (int i = 0; i < u_keys.size(); i++) {
+			const String key = String(u_keys[i]);
+			if (key == "install_id" || key == "device_uid" || _is_reserved_envelope_key(key)) {
+				continue;
+			}
+			if (!merged_caller.has(key)) {
+				merged_caller[key] = user_properties[u_keys[i]];
+			}
 		}
 	} else {
-		props.erase("user_id");
-		props.erase("device_uid");
+		merged_caller.erase("user_id");
 	}
-	props.erase("install_id");
-	props.erase("device_uid");
+
+	// Promote caller & global fields to top level (matching the unified SDK contract)
+	// while keeping the event object within the 32-field server cap and depth <= 2.
+	Dictionary props;
+	const Array m_keys = merged_caller.keys();
+	for (int i = 0; i < m_keys.size(); i++) {
+		const String key = String(m_keys[i]);
+		const Variant val = merged_caller[m_keys[i]];
+		if (_is_scalar_variant(val)) {
+			props[key] = val;
+		} else if (val.get_type() != Variant::NIL) {
+			props[key] = JSON::stringify(val, "", false);
+		}
+		if (!_is_reserved_envelope_key(key) && !ev.has(key) && ev.size() < MAX_TOP_LEVEL_EVENT_FIELDS - 1) {
+			// Skip automatic context keys from top level unless explicitly provided;
+			// promote gameplay/typed/global fields directly to top level.
+			if (key != "os_name" && key != "locale" && key != "display_server" &&
+					key != "screen_size" && key != "window_size" && key != "renderer" &&
+					key != "screen_count" && key != "primary_screen_size" && key != "hi_dpi" &&
+					key != "editor_video_driver" && key != "distribution" && key != "precision" &&
+					key != "session_sec") {
+				if (_is_scalar_variant(val)) {
+					ev[key] = val;
+				}
+			}
+		}
+	}
 	ev["properties"] = props;
 	return ev;
 }
@@ -461,22 +954,202 @@ void Analytics::_enqueue(const String &p_event, const Dictionary &p_properties, 
 	if (!_can_queue_event(p_event)) {
 		return;
 	}
+	_warn_missing_app_id_if_needed();
 	Dictionary props = p_properties.duplicate();
 	if (p_editor_context) {
 		_attach_editor_context(props);
 	} else {
 		_attach_game_context(props);
 	}
-	if (!_is_performance_event(p_event) && _install_health_enabled() && _install_id().is_empty()) {
+	if (!_is_performance_event(p_event) && p_event != "error_event" && _install_health_enabled() && _install_id().is_empty()) {
 		return;
 	}
 	const Error err = AnalyticsQueue::append(get_queue_directory(), _build_event(p_event, props));
 	if (err == OK) {
 		queued_since_flush++;
-	}
-	if (err != OK) {
+		_debugger_push_queue();
+		if (is_test_mode() && !shutdown_notified) {
+			flush();
+		}
+	} else {
 		WARN_PRINT(vformat("Analytics: failed to queue event '%s' (%d).", p_event, err));
 	}
+}
+
+void Analytics::_record_answer(int p_http_code, int p_accepted, int p_rejected_count, int p_error_code, const String &p_summary) {
+	Dictionary rec;
+	rec["timestamp"] = _iso_timestamp();
+	rec["http_code"] = p_http_code;
+	rec["accepted"] = p_accepted;
+	rec["rejected"] = p_rejected_count;
+	rec["error_code"] = p_error_code;
+	rec["message"] = p_summary;
+	recent_answers.push_back(rec);
+	while (recent_answers.size() > MAX_DEBUGGER_HISTORY) {
+		recent_answers.pop_front();
+	}
+	_debugger_push_answer(rec);
+}
+
+void Analytics::_emit_refused(const String &p_event_name, const String &p_reason, bool p_print_warning) {
+	if (p_print_warning) {
+		const String lower = p_reason.to_lower();
+		if (!p_event_name.is_empty() && !_is_builtin_event(p_event_name) && (lower.contains("unknown event") || lower.contains("not a standard") || lower.contains("not registered"))) {
+			WARN_PRINT(vformat("Analytics: event '%s' was refused (%s). Register '%s' in your Blazium Games analytics schemas, or use a built-in typed method such as Analytics.level_complete().", p_event_name, p_reason, p_event_name));
+		} else {
+			WARN_PRINT(vformat("Analytics: event '%s' was refused (%s). Check the event name and field values against the Blazium SDK event schema.", p_event_name, p_reason));
+		}
+	}
+	Dictionary rec;
+	rec["timestamp"] = _iso_timestamp();
+	rec["event"] = p_event_name;
+	rec["reason"] = p_reason;
+	recent_refused.push_back(rec);
+	while (recent_refused.size() > MAX_DEBUGGER_HISTORY) {
+		recent_refused.pop_front();
+	}
+	_debugger_push_refused(rec);
+	emit_signal(SNAME("event_refused"), p_event_name, p_reason);
+}
+
+void Analytics::_ensure_debugger_capture() {
+	if (debugger_capture_registered || _is_editor_context() || !EngineDebugger::is_active()) {
+		return;
+	}
+	EngineDebugger::register_message_capture(SNAME("analytics"), EngineDebugger::Capture(this, _debugger_capture));
+	debugger_capture_registered = true;
+}
+
+Error Analytics::_debugger_capture(void *p_user, const String &p_msg, const Array &p_args, bool &r_captured) {
+	Analytics *self = static_cast<Analytics *>(p_user);
+	if (!self) {
+		return OK;
+	}
+	if (p_msg == "refresh") {
+		r_captured = true;
+		self->_debugger_push_queue();
+		for (int i = 0; i < self->recent_answers.size(); i++) {
+			self->_debugger_push_answer(self->recent_answers[i]);
+		}
+		for (int i = 0; i < self->recent_refused.size(); i++) {
+			self->_debugger_push_refused(self->recent_refused[i]);
+		}
+		return OK;
+	}
+	if (p_msg == "flush") {
+		r_captured = true;
+		self->flush();
+		return OK;
+	}
+	return OK;
+}
+
+void Analytics::_debugger_push_queue() {
+	if (_is_editor_context() || !EngineDebugger::is_active()) {
+		return;
+	}
+	_ensure_debugger_capture();
+	Array data;
+	data.push_back(get_queue_size());
+	data.push_back(is_enabled());
+	data.push_back(get_consent());
+	data.push_back(get_app_id());
+	data.push_back(get_build_id());
+	data.push_back(session_id);
+	String state = "active";
+	if (is_restricted_session()) {
+		state = "restricted";
+	} else if (session_halted) {
+		state = "halted";
+	} else if (is_build_paused()) {
+		state = "paused_403";
+	}
+	data.push_back(state);
+	data.push_back(get_queued_events_preview(50));
+	EngineDebugger::get_singleton()->send_message("analytics:queue", data);
+}
+
+void Analytics::_debugger_push_answer(const Dictionary &p_record) {
+	if (_is_editor_context() || !EngineDebugger::is_active()) {
+		return;
+	}
+	_ensure_debugger_capture();
+	Array data;
+	data.push_back(p_record.get("timestamp", String()));
+	data.push_back(p_record.get("http_code", 0));
+	data.push_back(p_record.get("accepted", 0));
+	data.push_back(p_record.get("rejected", 0));
+	data.push_back(p_record.get("error_code", 0));
+	data.push_back(p_record.get("message", String()));
+	EngineDebugger::get_singleton()->send_message("analytics:answer", data);
+}
+
+void Analytics::_debugger_push_refused(const Dictionary &p_record) {
+	if (_is_editor_context() || !EngineDebugger::is_active()) {
+		return;
+	}
+	_ensure_debugger_capture();
+	Array data;
+	data.push_back(p_record.get("timestamp", String()));
+	data.push_back(p_record.get("event", String()));
+	data.push_back(p_record.get("reason", String()));
+	EngineDebugger::get_singleton()->send_message("analytics:refused", data);
+}
+
+void Analytics::start_session() {
+	if (shutdown_notified || _is_editor_context()) {
+		return;
+	}
+	if (session_start_sent) {
+		end_session();
+	}
+	if (!_can_queue()) {
+		return;
+	}
+	_initialize_queue();
+	_recover_unclosed_session();
+	session_id = _make_session_id();
+	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
+	last_heartbeat_msec = session_start_msec;
+	paused_accum_msec = 0;
+	app_paused = false;
+	session_halted = false;
+	const int count = _increment_session_count();
+	Dictionary props;
+	props["session_count"] = count;
+	_enqueue("session_start", props, false);
+	session_start_sent = true;
+	session_active_after_reset = false;
+	_save_session_checkpoint(session_start_unix);
+	_prepare_crash_event();
+	emit_signal(SNAME("session_started"), session_id);
+}
+
+void Analytics::end_session() {
+	if (_is_editor_context() || (!session_start_sent && !session_active_after_reset)) {
+		return;
+	}
+	const uint64_t now_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : session_start_msec;
+	uint64_t active_msec = now_msec > session_start_msec ? (now_msec - session_start_msec) : 0;
+	if (app_paused && now_msec > paused_at_msec) {
+		const uint64_t current_pause = now_msec - paused_at_msec;
+		active_msec = active_msec > current_pause ? (active_msec - current_pause) : 0;
+	}
+	active_msec = active_msec > paused_accum_msec ? (active_msec - paused_accum_msec) : 0;
+	const int64_t elapsed_sec = CLAMP<int64_t>(int64_t(active_msec / 1000), 0, 86400);
+	const int64_t total_playtime = _add_total_playtime(elapsed_sec);
+	Dictionary props;
+	props["seconds"] = elapsed_sec;
+	props["session_sec"] = double(active_msec) / 1000.0;
+	props["total_playtime_seconds"] = total_playtime;
+	props["ending"] = "clean";
+	if (_can_queue()) {
+		_enqueue("session_end", props, false);
+	}
+	_clear_session_checkpoint();
+	session_start_sent = false;
+	session_active_after_reset = false;
 }
 
 void Analytics::report_user_data_dir_ready() {
@@ -486,10 +1159,9 @@ void Analytics::report_user_data_dir_ready() {
 	}
 	TelemetryConsent::reload();
 	_prepare_crash_event();
+	_warn_missing_app_id_if_needed();
 	if (_can_queue()) {
-		_initialize_queue();
-		_enqueue("session_start", Dictionary(), false);
-		session_start_sent = true;
+		start_session();
 	}
 }
 
@@ -507,32 +1179,105 @@ void Analytics::notify_editor_ready() {
 #endif
 }
 
+void Analytics::notify_application_paused(int64_t p_now_unix) {
+	if (shutdown_notified || _is_editor_context() || app_paused) {
+		return;
+	}
+	const int64_t now_unix = p_now_unix > 0 ? p_now_unix : (Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0);
+	app_paused = true;
+	paused_at_unix = now_unix;
+	paused_at_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	if (session_start_sent) {
+		_save_session_checkpoint(now_unix);
+	}
+	if (_can_queue() && get_queue_size() > 0) {
+		flush();
+	}
+}
+
+void Analytics::notify_application_resumed(int64_t p_now_unix) {
+	if (shutdown_notified || _is_editor_context() || !app_paused) {
+		return;
+	}
+	const int64_t now_unix = p_now_unix > 0 ? p_now_unix : (Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0);
+	const uint64_t now_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : paused_at_msec;
+	const int64_t pause_seconds = now_unix > paused_at_unix ? (now_unix - paused_at_unix) : 0;
+	const uint64_t pause_msec = now_msec > paused_at_msec ? (now_msec - paused_at_msec) : 0;
+	app_paused = false;
+
+	if (session_start_sent && pause_seconds >= SESSION_PAUSE_TIMEOUT_SECONDS) {
+		// Split session after >= 30 minutes paused. Close the old session at paused_at_unix.
+		const int64_t prior_elapsed = CLAMP<int64_t>(paused_at_unix > session_start_unix ? (paused_at_unix - session_start_unix - int64_t(paused_accum_msec / 1000)) : 0, 0, 86400);
+		const int64_t total_playtime = _add_total_playtime(prior_elapsed);
+		Dictionary props;
+		props["seconds"] = prior_elapsed;
+		props["total_playtime_seconds"] = total_playtime;
+		props["ending"] = "clean";
+		if (_can_queue()) {
+			Dictionary ev = _build_event("session_end", props);
+			if (paused_at_unix > 0) {
+				ev["client_time"] = paused_at_unix;
+			}
+			if (!_install_health_enabled() || !_install_id().is_empty()) {
+				if (AnalyticsQueue::append(get_queue_directory(), ev) == OK) {
+					queued_since_flush++;
+				}
+			}
+		}
+		_clear_session_checkpoint();
+		session_start_sent = false;
+		session_active_after_reset = false;
+		start_session();
+	} else {
+		paused_accum_msec += pause_msec;
+		if (session_start_sent) {
+			_save_session_checkpoint(now_unix);
+		}
+	}
+}
+
 void Analytics::notify_shutdown() {
 	if (shutdown_notified) {
 		return;
 	}
 	shutdown_notified = true;
 	_cancel_send();
+	_cancel_delete();
 	performance->shutdown(OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0);
 	script_errors->shutdown();
+	if (debugger_capture_registered) {
+		EngineDebugger::unregister_message_capture(SNAME("analytics"));
+		debugger_capture_registered = false;
+	}
 	// This singleton survives ScriptServer. Release signal lambdas before
 	// their script language and captures are destroyed.
-	for (const StringName &signal : { SNAME("consent_changed"), SNAME("flush_failed"), SNAME("flush_succeeded") }) {
+	for (const StringName &signal : { SNAME("flush_failed"), SNAME("flush_succeeded"), SNAME("event_refused"), SNAME("session_started"), SNAME("consent_changed") }) {
 		List<Object::Connection> subscriptions;
 		get_signal_connection_list(signal, &subscriptions);
 		for (const Object::Connection &connection : subscriptions) {
 			disconnect(signal, connection.callable);
 		}
 	}
-	const double session_sec = OS::get_singleton() ? (double)(OS::get_singleton()->get_ticks_msec() - session_start_msec) / 1000.0 : 0.0;
-	Dictionary props;
-	props["session_sec"] = session_sec;
+	const uint64_t now_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : session_start_msec;
+	uint64_t active_msec = now_msec > session_start_msec ? (now_msec - session_start_msec) : 0;
+	active_msec = active_msec > paused_accum_msec ? (active_msec - paused_accum_msec) : 0;
+	const double session_sec = double(active_msec) / 1000.0;
 	if (editor_launched_sent) {
+		Dictionary props;
+		props["session_sec"] = session_sec;
 		_enqueue("editor_session_ended", props, true);
 	}
-	if (session_start_sent) {
+	if ((session_start_sent || session_active_after_reset) && _can_queue()) {
+		const int64_t elapsed_sec = CLAMP<int64_t>(int64_t(active_msec / 1000), 0, 86400);
+		const int64_t total_playtime = _add_total_playtime(elapsed_sec);
+		Dictionary props;
+		props["seconds"] = elapsed_sec;
+		props["session_sec"] = session_sec;
+		props["total_playtime_seconds"] = total_playtime;
+		props["ending"] = "clean";
 		_enqueue("session_end", props, false);
 		_enqueue("quit", Dictionary(), false);
+		_clear_session_checkpoint();
 	}
 }
 
@@ -593,13 +1338,18 @@ String Analytics::get_consent() const {
 	return "unset";
 }
 
-void Analytics::set_consent(bool p_accepted) {
+void Analytics::set_consent(const Variant &p_consent) {
+	if (p_consent.get_type() == Variant::DICTIONARY) {
+		set_telemetry_consent(Dictionary(p_consent));
+		return;
+	}
+	const bool accepted = bool(p_consent);
 #ifdef TOOLS_ENABLED
 	if (_is_editor_context()) {
 		has_consent_override = true;
-		consent_override = p_accepted ? CONSENT_ACCEPTED : CONSENT_DECLINED;
+		consent_override = accepted ? CONSENT_ACCEPTED : CONSENT_DECLINED;
 		if (EditorSettings::get_singleton()) {
-			EditorSettings::get_singleton()->set_setting("blazium/analytics/consent", p_accepted ? "accepted" : "declined");
+			EditorSettings::get_singleton()->set_setting("blazium/analytics/consent", accepted ? "accepted" : "declined");
 		}
 		_apply_consent_side_effects();
 		emit_signal(SNAME("consent_changed"), get_telemetry_consent());
@@ -607,10 +1357,10 @@ void Analytics::set_consent(bool p_accepted) {
 	}
 #endif
 	has_consent_override = false;
-	const Error err = TelemetryConsent::set_category(TelemetryConsent::CATEGORY_USAGE, p_accepted ? TelemetryConsent::STATE_ACCEPTED : TelemetryConsent::STATE_DECLINED);
+	const Error err = TelemetryConsent::set_category(TelemetryConsent::CATEGORY_USAGE, accepted ? TelemetryConsent::STATE_ACCEPTED : TelemetryConsent::STATE_DECLINED);
 	if (err != OK) {
 		has_consent_override = true;
-		consent_override = p_accepted ? CONSENT_ACCEPTED : CONSENT_DECLINED;
+		consent_override = accepted ? CONSENT_ACCEPTED : CONSENT_DECLINED;
 	}
 	_apply_consent_side_effects();
 	emit_signal(SNAME("consent_changed"), get_telemetry_consent());
@@ -744,7 +1494,8 @@ String Analytics::get_app_id() const {
 		return baked.is_empty() ? AppIdentity::editor_fallback_app_id() : baked;
 	}
 #endif
-	return AppIdentity::resolve_app_id(String(ANALYTICS_TEMPLATE_APP_ID), _setting_string("application/config/name", String()));
+	// Never fall back to the project display name when app_id is unconfigured.
+	return AppIdentity::resolve_app_id(String(ANALYTICS_TEMPLATE_APP_ID), String());
 }
 
 String Analytics::get_build_id() const {
@@ -788,6 +1539,10 @@ String Analytics::get_release_channel() const {
 String Analytics::get_device_uid() const {
 	// Compatibility accessor. Analytics never requests a hardware identifier.
 	return String();
+}
+
+String Analytics::get_session_id() const {
+	return session_id;
 }
 
 String Analytics::get_install_id() const {
@@ -864,12 +1619,16 @@ String Analytics::_install_id() const {
 }
 
 Error Analytics::reset_install_id() {
+	const bool had_active_session = session_start_sent || session_active_after_reset;
 	_cancel_send();
 	performance->cancel_send();
 	queue_dir = String();
 	queued_since_flush = 0;
 	retries = 0;
+	max_batch_events_override = 100;
 	draining = false;
+	session_halted = false;
+	paused_build_key = String();
 	next_consent_check = 0;
 	boot_sent = false;
 	input_pending = false;
@@ -886,7 +1645,7 @@ Error Analytics::reset_install_id() {
 	if (cleared != OK) {
 		return cleared;
 	}
-	for (const char *name : { "pending_crash.json", "install_id" }) {
+	for (const char *name : { "pending_crash.json", "install_id", "counters.json", "session_state.json" }) {
 		const String path = dir.path_join(name);
 		if (FileAccess::exists(path)) {
 			const Error removed = DirAccess::remove_absolute(path);
@@ -896,7 +1655,63 @@ Error Analytics::reset_install_id() {
 		}
 	}
 	session_id = _make_session_id();
+	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
+	paused_accum_msec = 0;
 	session_start_sent = false;
+	// Preserve session_end delivery on shutdown if this run already had an active
+	// session and consent remains active, without eagerly recreating install_id.
+	session_active_after_reset = had_active_session && _can_queue();
+	_debugger_push_queue();
+	return OK;
+}
+
+Error Analytics::delete_my_data() {
+	const String raw_install_id = get_install_id();
+	const String app = get_app_id();
+	const String endpoint = get_endpoint();
+
+	_cancel_send();
+	_cancel_delete();
+	user_id = String();
+	user_properties.clear();
+	global_fields.clear();
+	player_groups.clear();
+
+	const String dir = get_queue_directory();
+	if (!dir.is_empty()) {
+#if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
+		breakpad_cache_health(nullptr, nullptr);
+#endif
+		AnalyticsQueue::clear(dir);
+		for (const char *name : { "pending_crash.json", "install_id", "counters.json", "session_state.json" }) {
+			const String path = dir.path_join(name);
+			if (FileAccess::exists(path)) {
+				DirAccess::remove_absolute(path);
+			}
+		}
+	}
+	queue_dir = String();
+	queued_since_flush = 0;
+	retries = 0;
+	draining = false;
+	session_id = _make_session_id();
+	session_start_sent = false;
+	session_active_after_reset = false;
+	_debugger_push_queue();
+
+	if (!raw_install_id.is_empty() && !app.is_empty() && !endpoint.is_empty() &&
+			!app.contains("\r") && !app.contains("\n")) {
+		Dictionary payload;
+		payload["install_id"] = raw_install_id;
+		const Vector<uint8_t> body_bytes = JSON::stringify(payload, "", false).to_utf8_buffer();
+		int timeout_sec = 15;
+		if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/analytics/timeout_sec")) {
+			timeout_sec = MAX((int)GLOBAL_GET("application/analytics/timeout_sec"), 1);
+		}
+		delete_request = memnew(AnalyticsHTTP);
+		delete_request->start_delete(endpoint, app, body_bytes, timeout_sec, _setting_bool("application/analytics/verify_tls", true));
+	}
 	return OK;
 }
 
@@ -990,8 +1805,249 @@ String Analytics::get_queue_directory() const {
 	return String();
 }
 
+void Analytics::set_test_mode(bool p_enabled) {
+	has_test_mode_override = true;
+	test_mode_override = p_enabled;
+}
+
+bool Analytics::is_test_mode() const {
+	if (has_test_mode_override) {
+		return test_mode_override;
+	}
+	return _setting_bool("application/analytics/test_mode", false);
+}
+
+void Analytics::set_config_version(const String &p_version) {
+	config_version = p_version.strip_edges().left(64);
+}
+
+String Analytics::get_config_version() const {
+	return config_version;
+}
+
+void Analytics::set_experiment_version(const String &p_version) {
+	experiment_version = p_version.strip_edges().left(64);
+}
+
+String Analytics::get_experiment_version() const {
+	return experiment_version;
+}
+
 void Analytics::track(const String &p_event, const Dictionary &p_properties) {
-	_enqueue(p_event, p_properties, _is_editor_context());
+	const String name = p_event.strip_edges();
+	if (!_is_valid_event_name(name)) {
+		_emit_refused(name, "event name must match ^[a-z][a-z0-9_.-]{0,63}$");
+		return;
+	}
+	_enqueue(name, p_properties, _is_editor_context());
+}
+
+void Analytics::level_start(const String &p_level, const Dictionary &p_fields) {
+	const String level = p_level.strip_edges();
+	if (level.is_empty() || level.length() > 128) {
+		_emit_refused("level_start", "level_start.level must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["level"] = level;
+	if (!fields.has("attempt")) {
+		fields["attempt"] = _next_level_attempt(level);
+	}
+	_enqueue("level_start", fields, _is_editor_context());
+}
+
+void Analytics::level_complete(const String &p_level, const Dictionary &p_fields) {
+	const String level = p_level.strip_edges();
+	if (level.is_empty() || level.length() > 128) {
+		_emit_refused("level_complete", "level_complete.level must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["level"] = level;
+	if (!fields.has("attempt")) {
+		const int current = _current_level_attempt(level);
+		if (current > 0) {
+			fields["attempt"] = current;
+		}
+	}
+	_enqueue("level_complete", fields, _is_editor_context());
+}
+
+void Analytics::level_fail(const String &p_level, const Dictionary &p_fields) {
+	const String level = p_level.strip_edges();
+	if (level.is_empty() || level.length() > 128) {
+		_emit_refused("level_fail", "level_fail.level must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["level"] = level;
+	if (!fields.has("attempt")) {
+		const int current = _current_level_attempt(level);
+		if (current > 0) {
+			fields["attempt"] = current;
+		}
+	}
+	_enqueue("level_fail", fields, _is_editor_context());
+}
+
+void Analytics::currency_earned(const String &p_currency, double p_amount, const Dictionary &p_fields) {
+	const String currency = p_currency.strip_edges();
+	if (currency.is_empty() || currency.length() > 64) {
+		_emit_refused("currency_earned", "currency_earned.currency must be 1 to 64 characters");
+		return;
+	}
+	if (!std::isfinite(p_amount) || p_amount <= 0.0) {
+		_emit_refused("currency_earned", "currency_earned.amount must be greater than 0");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["currency"] = currency;
+	if (std::floor(p_amount) == p_amount && p_amount <= double(INT64_MAX)) {
+		fields["amount"] = int64_t(p_amount);
+	} else {
+		fields["amount"] = p_amount;
+	}
+	_enqueue("currency_earned", fields, _is_editor_context());
+}
+
+void Analytics::currency_spent(const String &p_currency, double p_amount, const Dictionary &p_fields) {
+	const String currency = p_currency.strip_edges();
+	if (currency.is_empty() || currency.length() > 64) {
+		_emit_refused("currency_spent", "currency_spent.currency must be 1 to 64 characters");
+		return;
+	}
+	if (!std::isfinite(p_amount) || p_amount <= 0.0) {
+		_emit_refused("currency_spent", "currency_spent.amount must be greater than 0");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["currency"] = currency;
+	if (std::floor(p_amount) == p_amount && p_amount <= double(INT64_MAX)) {
+		fields["amount"] = int64_t(p_amount);
+	} else {
+		fields["amount"] = p_amount;
+	}
+	_enqueue("currency_spent", fields, _is_editor_context());
+}
+
+void Analytics::item_acquired(const String &p_item_id, const Dictionary &p_fields) {
+	const String item_id = p_item_id.strip_edges();
+	if (item_id.is_empty() || item_id.length() > 128) {
+		_emit_refused("item_acquired", "item_acquired.item_id must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["item_id"] = item_id;
+	_enqueue("item_acquired", fields, _is_editor_context());
+}
+
+void Analytics::item_used(const String &p_item_id, const Dictionary &p_fields) {
+	const String item_id = p_item_id.strip_edges();
+	if (item_id.is_empty() || item_id.length() > 128) {
+		_emit_refused("item_used", "item_used.item_id must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["item_id"] = item_id;
+	_enqueue("item_used", fields, _is_editor_context());
+}
+
+void Analytics::purchase(const String &p_currency, int64_t p_amount_cents, const String &p_item_id, const Dictionary &p_fields) {
+	const String currency = p_currency.strip_edges();
+	if (!_is_valid_iso_currency(currency)) {
+		_emit_refused("purchase", "purchase.currency must be an uppercase 3-letter ISO 4217 code (such as USD)");
+		return;
+	}
+	if (p_amount_cents < 0) {
+		_emit_refused("purchase", "purchase.amount must be a non-negative integer in cents");
+		return;
+	}
+	const String item_id = p_item_id.strip_edges();
+	if (item_id.is_empty() || item_id.length() > 128) {
+		_emit_refused("purchase", "purchase.item_id must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["currency"] = currency;
+	fields["amount"] = p_amount_cents;
+	fields["item_id"] = item_id;
+	_enqueue("purchase", fields, _is_editor_context());
+}
+
+void Analytics::ad_event(AdAction p_action, AdType p_ad_type, const Dictionary &p_fields) {
+	const String action = _ad_action_name(p_action);
+	if (action.is_empty()) {
+		_emit_refused("ad_event", "ad_event.action must be a valid Analytics.AdAction value");
+		return;
+	}
+	const String ad_type = _ad_type_name(p_ad_type);
+	if (ad_type.is_empty()) {
+		_emit_refused("ad_event", "ad_event.ad_type must be a valid Analytics.AdType value");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["action"] = action;
+	fields["ad_type"] = ad_type;
+	_enqueue("ad_event", fields, _is_editor_context());
+}
+
+void Analytics::error_event(ErrorSeverity p_severity, const String &p_message, const Dictionary &p_fields) {
+	const String severity = _error_severity_name(p_severity);
+	if (severity.is_empty()) {
+		_emit_refused("error_event", "error_event.severity must be a valid Analytics.ErrorSeverity value");
+		return;
+	}
+	if (p_message.strip_edges().is_empty()) {
+		_emit_refused("error_event", "error_event.message must not be empty");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["severity"] = severity;
+	fields["message"] = p_message;
+	_enqueue("error_event", fields, _is_editor_context());
+}
+
+void Analytics::screen(const String &p_screen_name, const Dictionary &p_fields) {
+	const String screen_name = p_screen_name.strip_edges();
+	if (screen_name.is_empty() || screen_name.length() > 128) {
+		_emit_refused("ui_action", "screen name must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	if (!fields.has("name")) {
+		fields["name"] = "screen_view";
+	}
+	fields["screen"] = screen_name;
+	_enqueue("ui_action", fields, _is_editor_context());
+}
+
+void Analytics::match_start(const Dictionary &p_fields) {
+	_enqueue("match_start", p_fields, _is_editor_context());
+}
+
+void Analytics::match_end(const Dictionary &p_fields) {
+	_enqueue("match_end", p_fields, _is_editor_context());
+}
+
+void Analytics::tutorial_step(int p_step, const Dictionary &p_fields) {
+	if (p_step < 0) {
+		_emit_refused("tutorial_step", "tutorial_step.step must be 0 or greater");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["step"] = p_step;
+	_enqueue("tutorial_step", fields, _is_editor_context());
+}
+
+void Analytics::ui_action(const String &p_name, const Dictionary &p_fields) {
+	const String action_name = p_name.strip_edges();
+	if (action_name.is_empty() || action_name.length() > 128) {
+		_emit_refused("ui_action", "ui_action.name must be 1 to 128 characters");
+		return;
+	}
+	Dictionary fields = p_fields.duplicate();
+	fields["name"] = action_name;
+	_enqueue("ui_action", fields, _is_editor_context());
 }
 
 void Analytics::identify(const String &p_user_id) {
@@ -1005,7 +2061,61 @@ void Analytics::set_user_properties(const Dictionary &p_properties) {
 	if (is_anonymous()) {
 		return;
 	}
-	user_properties = p_properties.duplicate();
+	// Merge into existing user properties instead of wiping prior keys.
+	const Array keys = p_properties.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		const Variant &key = keys[i];
+		const Variant &val = p_properties[key];
+		if (val.get_type() == Variant::NIL) {
+			user_properties.erase(key);
+		} else {
+			user_properties[key] = val;
+		}
+	}
+}
+
+void Analytics::set_global_fields(const Dictionary &p_fields) {
+	const Array keys = p_fields.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		const String key = String(keys[i]);
+		if (key.is_empty() || _is_reserved_envelope_key(key)) {
+			continue;
+		}
+		const Variant &val = p_fields[keys[i]];
+		if (val.get_type() == Variant::NIL || (val.get_type() == Variant::STRING && String(val).is_empty())) {
+			global_fields.erase(key);
+		} else {
+			global_fields[key] = val;
+		}
+	}
+}
+
+Dictionary Analytics::get_global_fields() const {
+	return global_fields.duplicate();
+}
+
+void Analytics::clear_global_fields() {
+	global_fields.clear();
+}
+
+void Analytics::set_player_group(const String &p_group, const String &p_value) {
+	if (is_restricted_session()) {
+		return;
+	}
+	const String key = p_group.strip_edges();
+	if (key.is_empty() || _is_reserved_envelope_key(key)) {
+		return;
+	}
+	const String val = p_value.strip_edges();
+	if (val.is_empty()) {
+		player_groups.erase(key);
+	} else {
+		player_groups[key] = val;
+	}
+}
+
+Dictionary Analytics::get_player_groups() const {
+	return player_groups.duplicate();
 }
 
 void Analytics::_initialize_queue() {
@@ -1015,10 +2125,14 @@ void Analytics::_initialize_queue() {
 	}
 	const TypedArray<Dictionary> existing = AnalyticsQueue::load(dir);
 	TypedArray<Dictionary> keep;
+	const String current_app = get_app_id();
 	for (int i = 0; i < existing.size(); i++) {
 		Dictionary event = existing[i];
 		// Never send a pre-upgrade hardware identifier or another app's queue.
-		if (event.has("device_uid") || event.has("install_id") || String(event.get("app_id", String())) != get_app_id()) {
+		if (event.has("device_uid") || event.has("install_id")) {
+			continue;
+		}
+		if (!current_app.is_empty() && String(event.get("app_id", String())) != current_app) {
 			continue;
 		}
 		if (!event.has("event_id")) {
@@ -1037,7 +2151,7 @@ void Analytics::_initialize_queue() {
 		queue_dir = dir;
 		queued_since_flush = keep.size();
 		draining = !keep.is_empty();
-		next_flush = OS::get_singleton()->get_ticks_msec() + 30000;
+		next_flush = (OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0) + 30000;
 	}
 }
 
@@ -1047,12 +2161,30 @@ void Analytics::_cancel_send() {
 		request = nullptr;
 	}
 	sending_ids.clear();
+	sending_event_names.clear();
+	sending_count = 0;
+	sending_app = String();
+	sending_build = String();
 }
 
-void Analytics::_retry(const String &p_error) {
-	const uint64_t delay = 1000U << MIN(retries, 8);
+void Analytics::_cancel_delete() {
+	if (delete_request) {
+		memdelete(delete_request);
+		delete_request = nullptr;
+	}
+}
+
+void Analytics::_retry(const String &p_error, int p_min_delay_sec) {
+	// Exponential backoff: 2s initial, multiplier 2, cap 300s, +/-25% jitter.
+	const uint64_t base_sec = MIN<uint64_t>(300, uint64_t(2) << MIN(retries, 8));
 	retries = MIN(retries + 1, 8);
-	next_flush = OS::get_singleton()->get_ticks_msec() + delay + Math::rand() % (delay / 2);
+	const uint64_t base_ms = base_sec * 1000;
+	const uint64_t jitter_span = MAX<uint64_t>(1, base_ms / 2);
+	const uint64_t jittered = (base_ms * 3) / 4 + (Math::rand() % jitter_span);
+	const uint64_t min_ms = p_min_delay_sec > 0 ? uint64_t(p_min_delay_sec) * 1000 : 0;
+	const uint64_t delay_ms = MAX(jittered, min_ms);
+	const uint64_t now = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	next_flush = now + delay_ms;
 	draining = false;
 	emit_signal(SNAME("flush_failed"), p_error);
 }
@@ -1090,6 +2222,14 @@ void Analytics::process_frame() {
 	const uint64_t scene_id = scene ? uint64_t(scene->get_instance_id()) : 0;
 	performance->process(OS::get_singleton()->get_ticks_usec(), scene_id);
 	script_errors->process(OS::get_singleton()->get_ticks_usec(), scene_id);
+	_ensure_debugger_capture();
+	if (delete_request && delete_request->poll()) {
+		const int http_code = delete_request->get_response_code();
+		const int err_code = delete_request->get_error_code();
+		const String msg = delete_request->get_accepted() > 0 ? String("Telemetry data deleted.") : delete_request->get_error();
+		_record_answer(http_code, delete_request->get_accepted() > 0 ? 1 : 0, 0, err_code, msg);
+		_cancel_delete();
+	}
 	const uint64_t now = OS::get_singleton()->get_ticks_msec();
 	if (!session_start_sent && !editor_launched_sent) {
 		if (now < next_consent_check) {
@@ -1119,25 +2259,124 @@ void Analytics::process_frame() {
 		first_input_sent = true;
 		input_pending = false;
 	}
+	if (session_start_sent && !app_paused && now >= last_heartbeat_msec + 60000) {
+		last_heartbeat_msec = now;
+		if (Time::get_singleton()) {
+			_save_session_checkpoint(int64_t(Time::get_singleton()->get_unix_time_from_system()));
+		}
+	}
 	if (request) {
 		if (!request->poll()) {
 			return;
 		}
 		const int accepted = request->get_accepted();
+		const int http_code = request->get_response_code();
+		const int err_code = request->get_error_code();
+		const int retry_after = request->get_retry_after_sec();
+		const Array rejected = request->get_rejected();
 		const String message = request->get_error();
 		const Dictionary completed = sending_ids.duplicate();
+		const Vector<String> sent_names = sending_event_names;
+		const int sent_count = sending_count;
+		const String sent_app = sending_app;
+		const String sent_build = sending_build;
 		_cancel_send();
-		if (accepted < 0) {
-			_retry(message);
+
+		if (http_code == 202 && accepted >= 0) {
+			for (int i = 0; i < rejected.size(); i++) {
+				const Dictionary rej = rejected[i];
+				const int idx = int(rej.get("index", -1));
+				const int rcode = int(rej.get("code", 0));
+				const String rmsg = String(rej.get("message", String()));
+				const String ev_name = (idx >= 0 && idx < sent_names.size()) ? sent_names[idx] : String("unknown");
+				const String reason = rcode > 0 ? vformat("%d: %s", rcode, rmsg) : rmsg;
+				_emit_refused(ev_name, reason, true);
+			}
+			_record_answer(202, accepted, rejected.size(), 0, rejected.is_empty() ? vformat("Accepted %d event(s).", accepted) : vformat("Accepted %d, rejected %d.", accepted, rejected.size()));
+			if (AnalyticsQueue::acknowledge(queue_dir, completed) != OK) {
+				_retry("Could not update the local analytics queue.");
+				return;
+			}
+			retries = 0;
+			max_batch_events_override = 100;
+			next_flush = now + 30000;
+			_debugger_push_queue();
+			emit_signal(SNAME("flush_succeeded"), accepted);
 			return;
 		}
-		if (AnalyticsQueue::acknowledge(queue_dir, completed) != OK) {
-			_retry("Could not update the local analytics queue.");
+
+		// Permanent 403 build/app/project errors MUST NOT retry indefinitely.
+		if (http_code == 403) {
+			draining = false;
+			next_flush = UINT64_MAX;
+			_record_answer(403, 0, sent_count, err_code, message);
+			if (err_code == 4033) {
+				session_halted = true;
+				WARN_PRINT(vformat("Analytics: reporting is disabled or paused for this project (%s). Halting analytics for the current session.", message));
+			} else {
+				paused_build_key = sent_app + "|" + sent_build;
+				WARN_PRINT(vformat("Analytics: server rejected app_id='%s' build_id='%s' (%s). Automatic retries are paused for this build. Check application/analytics/app_id, application/analytics/build_id, and build registration.", sent_app, sent_build, message));
+			}
+			_debugger_push_queue();
+			emit_signal(SNAME("flush_failed"), message);
 			return;
 		}
-		retries = 0;
-		next_flush = now + 30000;
-		emit_signal(SNAME("flush_succeeded"), accepted);
+
+		if (http_code == 401) {
+			session_halted = true;
+			draining = false;
+			next_flush = UINT64_MAX;
+			_record_answer(401, 0, sent_count, err_code, message);
+			WARN_PRINT(vformat("Analytics: authentication failed (%s). Stopping retries for the current session.", message));
+			_debugger_push_queue();
+			emit_signal(SNAME("flush_failed"), message);
+			return;
+		}
+
+		if (http_code == 400) {
+			// Drop malformed batch so it cannot poison the queue indefinitely.
+			_record_answer(400, 0, sent_count, err_code, message);
+			WARN_PRINT(vformat("Analytics: dropping malformed batch (%s).", message));
+			AnalyticsQueue::acknowledge(queue_dir, completed);
+			retries = 0;
+			next_flush = now + 30000;
+			_debugger_push_queue();
+			emit_signal(SNAME("flush_failed"), message);
+			return;
+		}
+
+		if (http_code == 413) {
+			_record_answer(413, 0, sent_count, err_code > 0 ? err_code : 4130, message);
+			if (sent_count > 1) {
+				max_batch_events_override = MAX(1, sent_count / 2);
+				draining = true;
+				next_flush = now + 1000;
+				emit_signal(SNAME("flush_failed"), message);
+			} else {
+				const String ev_name = sent_names.is_empty() ? String("unknown") : sent_names[0];
+				_emit_refused(ev_name, "4130: larger than 4 KiB", true);
+				AnalyticsQueue::acknowledge(queue_dir, completed);
+				retries = 0;
+				next_flush = now + 30000;
+				_debugger_push_queue();
+				emit_signal(SNAME("flush_failed"), message);
+			}
+			return;
+		}
+
+		if (http_code == 429) {
+			_record_answer(429, 0, 0, err_code > 0 ? err_code : 4290, message);
+			_retry(message, retry_after);
+			return;
+		}
+
+		// 5xx, network errors, or incomplete 202 acknowledgments retain the queue
+		// with unchanged event_id values and retry with exponential backoff.
+		_record_answer(http_code, 0, 0, err_code, message);
+		_retry(message);
+		return;
+	}
+	if (session_halted || is_build_paused()) {
 		return;
 	}
 	if (now >= next_flush || (retries == 0 && (draining || queued_since_flush >= 50))) {
@@ -1158,6 +2397,20 @@ void Analytics::flush() {
 		return;
 	}
 	performance->send(OS::get_singleton()->get_ticks_usec());
+	if (session_halted) {
+		emit_signal(SNAME("flush_failed"), "Analytics reporting is halted for the current session.");
+		return;
+	}
+	const String app = get_app_id();
+	if (app.is_empty()) {
+		_warn_missing_app_id_if_needed();
+		emit_signal(SNAME("flush_failed"), "Analytics app_id is missing. Set application/analytics/app_id in Project Settings.");
+		return;
+	}
+	if (is_build_paused()) {
+		emit_signal(SNAME("flush_failed"), "Analytics retries are paused for this app/build after HTTP 403.");
+		return;
+	}
 	_initialize_queue();
 	if (queue_dir.is_empty()) {
 		_retry("Could not open the analytics queue.");
@@ -1168,30 +2421,53 @@ void Analytics::flush() {
 		_retry("Empty analytics endpoint.");
 		return;
 	}
-	const String app = get_app_id();
 	const String install = _install_id();
 	const bool anonymous = is_anonymous();
 	const bool crashes = _setting_bool("application/analytics/record_crash_events", false) && is_category_allowed(TelemetryConsent::CATEGORY_CRASHES);
-	const TypedArray<Dictionary> events = AnalyticsQueue::load(queue_dir, 101);
+	const int batch_cap = CLAMP(max_batch_events_override, 1, 100);
+	const TypedArray<Dictionary> events = AnalyticsQueue::load(queue_dir, batch_cap + 1);
 	String build;
-	String body = "{\"partial\":true,\"events\":[";
-	int bytes = body.length() + 2;
+	String batch_os = _normalized_platform();
+	String batch_arch = Engine::get_singleton() ? Engine::get_singleton()->get_architecture_name() : String();
+	String batch_channel = get_release_channel();
+
+	String body = "{";
+	if (!_is_editor_context()) {
+		body += "\"os\":" + JSON::stringify(batch_os) + ",";
+		if (!batch_arch.is_empty()) {
+			body += "\"arch\":" + JSON::stringify(batch_arch) + ",";
+		}
+		body += "\"channel\":" + JSON::stringify(batch_channel) + ",";
+	}
+	if (_is_editor_context()) {
+		body += "\"editor\":true,";
+	}
+#ifdef DEBUG_ENABLED
+	body += "\"debug_build\":true,";
+#endif
+	if (is_test_mode()) {
+		body += "\"editor_test\":true,";
+	}
+	body += "\"partial\":true,\"events\":[";
+	int bytes = body.utf8().length() + 2;
 	int count = 0;
-	for (int i = 0; i < events.size() && i < 100; i++) {
+	sending_ids.clear();
+	sending_event_names.clear();
+	for (int i = 0; i < events.size() && i < batch_cap; i++) {
 		const Dictionary row = events[i];
 		const String id = row.get("event_id", String());
 		const String row_build = row.get("build_id", get_build_id());
+		const String ev_name = String(row.get("event", String()));
 		if (count && row_build != build) {
 			break;
 		}
 		Dictionary event = row.duplicate(true);
 		const bool health = event.get("_install_health", false);
 		event.erase("_install_health");
-		const String event_name = String(event.get("event", String()));
 		// A privacy setting may have changed after the row was written.
-		if (!_can_queue_event(event_name) || (anonymous && !bool(row.get("anonymous", false))) || row.has("device_uid") || row.has("install_id") ||
+		if (!_can_queue_event(ev_name) || (anonymous && !bool(row.get("anonymous", false))) || row.has("device_uid") || row.has("install_id") ||
 				String(row.get("app_id", String())) != app ||
-				(health && (install.is_empty() || (!crashes && event_name == "crash")))) {
+				(health && (install.is_empty() || (!crashes && ev_name == "crash")))) {
 			sending_ids[id] = true;
 			continue;
 		}
@@ -1203,10 +2479,12 @@ void Analytics::flush() {
 		if (size + bytes > AnalyticsQueue::MAX_BATCH_BYTES) {
 			if (!count) {
 				sending_ids[id] = true; // A single oversize event cannot be sent.
+				_emit_refused(ev_name, "4130: larger than 256 KiB batch limit", true);
 			}
 			break;
 		}
 		sending_ids[id] = true;
+		sending_event_names.push_back(ev_name);
 		build = row_build;
 		if (count > 0) {
 			body += ",";
@@ -1220,22 +2498,38 @@ void Analytics::flush() {
 	if (!count) {
 		const Error status = AnalyticsQueue::acknowledge(queue_dir, sending_ids);
 		sending_ids.clear();
+		sending_event_names.clear();
 		if (status != OK) {
 			_retry("Could not update the local analytics queue.");
 			return;
 		}
 		retries = 0;
 		next_flush = OS::get_singleton()->get_ticks_msec() + 30000;
+		_debugger_push_queue();
 		return;
 	}
-	if (app.is_empty() || build.is_empty() || app.contains("\r") || app.contains("\n") || build.contains("\r") || build.contains("\n")) {
+	if (build.is_empty() || app.contains("\r") || app.contains("\n") || build.contains("\r") || build.contains("\n")) {
 		sending_ids.clear();
-		_retry("Check the analytics app and build IDs.");
+		sending_event_names.clear();
+		emit_signal(SNAME("flush_failed"), "Check the analytics app and build IDs.");
+		return;
+	}
+	if (!paused_build_key.is_empty() && paused_build_key == (app + "|" + build)) {
+		sending_ids.clear();
+		sending_event_names.clear();
+		emit_signal(SNAME("flush_failed"), "Analytics retries are paused for this app/build after HTTP 403.");
 		return;
 	}
 	body += "]}";
+	sending_count = count;
+	sending_app = app;
+	sending_build = build;
+	int timeout_sec = 15;
+	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/analytics/timeout_sec")) {
+		timeout_sec = MAX((int)GLOBAL_GET("application/analytics/timeout_sec"), 1);
+	}
 	request = memnew(AnalyticsHTTP);
-	request->start(AnalyticsHTTP::normalize_endpoint(endpoint), app, build, body.to_utf8_buffer(), count, int(GLOBAL_GET("application/analytics/timeout_sec")), _setting_bool("application/analytics/verify_tls", true));
+	request->start(AnalyticsHTTP::normalize_endpoint(endpoint), app, build, body.to_utf8_buffer(), count, timeout_sec, _setting_bool("application/analytics/verify_tls", true));
 }
 
 int Analytics::get_queue_size() const {
@@ -1255,6 +2549,9 @@ Dictionary Analytics::get_resolved_config() const {
 	cfg["build_id"] = get_build_id();
 	cfg["app_version"] = get_app_version();
 	cfg["build_channel"] = get_build_channel();
+	cfg["platform"] = _normalized_platform();
+	cfg["sdk_name"] = "blazium-engine";
+	cfg["sdk_version"] = String(VERSION_NUMBER);
 	cfg["engine_version"] = String(VERSION_FULL_NAME);
 	cfg["session_id"] = session_id;
 	cfg["device_uid"] = get_device_uid();
@@ -1262,14 +2559,89 @@ Dictionary Analytics::get_resolved_config() const {
 	cfg["queue_dir"] = get_queue_directory();
 	cfg["queue_size"] = get_queue_size();
 	cfg["editor_context"] = _is_editor_context();
+	cfg["test_mode"] = is_test_mode();
+	cfg["build_paused"] = is_build_paused();
+	cfg["session_halted"] = is_session_halted();
 	return cfg;
 }
+
+Array Analytics::get_recent_answers() const {
+	return recent_answers.duplicate(true);
+}
+
+Array Analytics::get_recent_refused_events() const {
+	return recent_refused.duplicate(true);
+}
+
+Array Analytics::get_queued_events_preview(int p_limit) const {
+	Array out;
+	const int limit = CLAMP(p_limit, 1, 100);
+	const TypedArray<Dictionary> rows = AnalyticsQueue::load(get_queue_directory(), limit);
+	for (int i = 0; i < rows.size(); i++) {
+		const Dictionary row = rows[i];
+		Dictionary item;
+		item["event"] = row.get("event", String());
+		item["event_id"] = row.get("event_id", String());
+		item["session_id"] = row.get("session_id", String());
+		item["timestamp"] = row.get("timestamp", String());
+		item["client_time"] = row.get("client_time", 0);
+		item["properties"] = row.get("properties", Dictionary());
+		out.push_back(item);
+	}
+	return out;
+}
+
+#ifdef TESTS_ENABLED
+void Analytics::_reset_for_testing() {
+	_cancel_send();
+	_cancel_delete();
+	shutdown_notified = false;
+	editor_launched_sent = false;
+	session_start_sent = false;
+	session_active_after_reset = false;
+	boot_sent = false;
+	input_pending = false;
+	first_input_sent = false;
+	first_input_msec = 0;
+	next_flush = 0;
+	next_consent_check = 0;
+	retries = 0;
+	queued_since_flush = 0;
+	max_batch_events_override = 100;
+	draining = false;
+	session_halted = false;
+	paused_build_key = String();
+	queue_dir = String();
+	app_paused = false;
+	paused_at_unix = 0;
+	paused_at_msec = 0;
+	paused_accum_msec = 0;
+	has_consent_override = false;
+	consent_override = CONSENT_UNSET;
+	has_anonymous_override = false;
+	anonymous_override = true;
+	has_test_mode_override = false;
+	test_mode_override = false;
+	missing_app_id_warned = false;
+	user_id = String();
+	user_properties.clear();
+	global_fields.clear();
+	player_groups.clear();
+	config_version = String();
+	experiment_version = String();
+	recent_answers.clear();
+	recent_refused.clear();
+	session_id = _make_session_id();
+	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
+}
+#endif
 
 void Analytics::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_available"), &Analytics::is_available);
 	ClassDB::bind_method(D_METHOD("is_enabled"), &Analytics::is_enabled);
 	ClassDB::bind_method(D_METHOD("get_consent"), &Analytics::get_consent);
-	ClassDB::bind_method(D_METHOD("set_consent", "accepted"), &Analytics::set_consent);
+	ClassDB::bind_method(D_METHOD("set_consent", "consent"), &Analytics::set_consent);
 	ClassDB::bind_method(D_METHOD("get_telemetry_consent"), &Analytics::get_telemetry_consent);
 	ClassDB::bind_method(D_METHOD("set_telemetry_consent", "choices"), &Analytics::set_telemetry_consent);
 	ClassDB::bind_method(D_METHOD("get_category_consent", "category"), &Analytics::get_category_consent);
@@ -1287,16 +2659,54 @@ void Analytics::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_build_channel"), &Analytics::get_build_channel);
 	ClassDB::bind_method(D_METHOD("get_device_uid"), &Analytics::get_device_uid);
 	ClassDB::bind_method(D_METHOD("get_install_id"), &Analytics::get_install_id);
+	ClassDB::bind_method(D_METHOD("get_session_id"), &Analytics::get_session_id);
 	ClassDB::bind_method(D_METHOD("reset_install_id"), &Analytics::reset_install_id);
+	ClassDB::bind_method(D_METHOD("delete_my_data"), &Analytics::delete_my_data);
+
+	ClassDB::bind_method(D_METHOD("set_test_mode", "enabled"), &Analytics::set_test_mode);
+	ClassDB::bind_method(D_METHOD("is_test_mode"), &Analytics::is_test_mode);
+	ClassDB::bind_method(D_METHOD("set_config_version", "version"), &Analytics::set_config_version);
+	ClassDB::bind_method(D_METHOD("get_config_version"), &Analytics::get_config_version);
+	ClassDB::bind_method(D_METHOD("set_experiment_version", "version"), &Analytics::set_experiment_version);
+	ClassDB::bind_method(D_METHOD("get_experiment_version"), &Analytics::get_experiment_version);
+
 	ClassDB::bind_method(D_METHOD("track", "event", "properties"), &Analytics::track, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("level_start", "level", "fields"), &Analytics::level_start, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("level_complete", "level", "fields"), &Analytics::level_complete, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("level_fail", "level", "fields"), &Analytics::level_fail, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("currency_earned", "currency", "amount", "fields"), &Analytics::currency_earned, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("currency_spent", "currency", "amount", "fields"), &Analytics::currency_spent, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("item_acquired", "item_id", "fields"), &Analytics::item_acquired, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("item_used", "item_id", "fields"), &Analytics::item_used, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("purchase", "currency", "amount_cents", "item_id", "fields"), &Analytics::purchase, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("ad_event", "action", "ad_type", "fields"), &Analytics::ad_event, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("error_event", "severity", "message", "fields"), &Analytics::error_event, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("screen", "screen_name", "fields"), &Analytics::screen, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("match_start", "fields"), &Analytics::match_start, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("match_end", "fields"), &Analytics::match_end, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("tutorial_step", "step", "fields"), &Analytics::tutorial_step, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("ui_action", "name", "fields"), &Analytics::ui_action, DEFVAL(Dictionary()));
+
 	ClassDB::bind_method(D_METHOD("identify", "user_id"), &Analytics::identify);
 	ClassDB::bind_method(D_METHOD("set_user_properties", "properties"), &Analytics::set_user_properties);
 	ClassDB::bind_method(D_METHOD("set_performance_quality", "quality"), &Analytics::set_performance_quality);
 	ClassDB::bind_method(D_METHOD("set_performance_filter", "filter"), &Analytics::set_performance_filter);
+	ClassDB::bind_method(D_METHOD("set_global_fields", "fields"), &Analytics::set_global_fields);
+	ClassDB::bind_method(D_METHOD("get_global_fields"), &Analytics::get_global_fields);
+	ClassDB::bind_method(D_METHOD("clear_global_fields"), &Analytics::clear_global_fields);
+	ClassDB::bind_method(D_METHOD("set_player_group", "group", "value"), &Analytics::set_player_group);
+	ClassDB::bind_method(D_METHOD("get_player_groups"), &Analytics::get_player_groups);
+	ClassDB::bind_method(D_METHOD("start_session"), &Analytics::start_session);
+	ClassDB::bind_method(D_METHOD("end_session"), &Analytics::end_session);
 	ClassDB::bind_method(D_METHOD("flush"), &Analytics::flush);
 	ClassDB::bind_method(D_METHOD("get_queue_size"), &Analytics::get_queue_size);
 	ClassDB::bind_method(D_METHOD("get_resolved_config"), &Analytics::get_resolved_config);
+	ClassDB::bind_method(D_METHOD("get_recent_answers"), &Analytics::get_recent_answers);
+	ClassDB::bind_method(D_METHOD("get_recent_refused_events"), &Analytics::get_recent_refused_events);
+	ClassDB::bind_method(D_METHOD("get_queued_events_preview", "limit"), &Analytics::get_queued_events_preview, DEFVAL(50));
 
+	ADD_SIGNAL(MethodInfo("event_refused", PropertyInfo(Variant::STRING, "name"), PropertyInfo(Variant::STRING, "reason")));
+	ADD_SIGNAL(MethodInfo("session_started", PropertyInfo(Variant::STRING, "session_id")));
 	ADD_SIGNAL(MethodInfo("consent_changed", PropertyInfo(Variant::DICTIONARY, "choices")));
 	ADD_SIGNAL(MethodInfo("flush_succeeded", PropertyInfo(Variant::INT, "count")));
 	ADD_SIGNAL(MethodInfo("flush_failed", PropertyInfo(Variant::STRING, "message")));
@@ -1304,4 +2714,25 @@ void Analytics::_bind_methods() {
 	BIND_ENUM_CONSTANT(CONSENT_UNSET);
 	BIND_ENUM_CONSTANT(CONSENT_ACCEPTED);
 	BIND_ENUM_CONSTANT(CONSENT_DECLINED);
+
+	BIND_ENUM_CONSTANT(AD_ACTION_REQUEST);
+	BIND_ENUM_CONSTANT(AD_ACTION_LOADED);
+	BIND_ENUM_CONSTANT(AD_ACTION_SHOWN);
+	BIND_ENUM_CONSTANT(AD_ACTION_CLICKED);
+	BIND_ENUM_CONSTANT(AD_ACTION_REWARD_RECEIVED);
+	BIND_ENUM_CONSTANT(AD_ACTION_FAILED_SHOW);
+
+	BIND_ENUM_CONSTANT(AD_TYPE_VIDEO);
+	BIND_ENUM_CONSTANT(AD_TYPE_REWARDED_VIDEO);
+	BIND_ENUM_CONSTANT(AD_TYPE_PLAYABLE);
+	BIND_ENUM_CONSTANT(AD_TYPE_INTERSTITIAL);
+	BIND_ENUM_CONSTANT(AD_TYPE_OFFER_WALL);
+	BIND_ENUM_CONSTANT(AD_TYPE_BANNER);
+	BIND_ENUM_CONSTANT(AD_TYPE_APP_OPEN);
+
+	BIND_ENUM_CONSTANT(ERROR_SEVERITY_DEBUG);
+	BIND_ENUM_CONSTANT(ERROR_SEVERITY_INFO);
+	BIND_ENUM_CONSTANT(ERROR_SEVERITY_WARNING);
+	BIND_ENUM_CONSTANT(ERROR_SEVERITY_ERROR);
+	BIND_ENUM_CONSTANT(ERROR_SEVERITY_CRITICAL);
 }

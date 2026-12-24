@@ -18,6 +18,7 @@ env_analytics.add_source_files(env.modules_sources, "telemetry_consent_dialog.cp
 
 if env.editor_build:
     env_analytics.add_source_files(env.modules_sources, "analytics_editor_export_plugin.cpp")
+    env_analytics.add_source_files(env.modules_sources, "analytics_debugger_plugin.cpp")
 
 if env["tests"]:
     env_analytics.Append(CPPDEFINES=["TESTS_ENABLED"])
