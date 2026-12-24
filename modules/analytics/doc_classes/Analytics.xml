@@ -538,19 +538,19 @@
 		<constant name="AD_TYPE_APP_OPEN" value="6" enum="AdType">
 			App-open ad placement.
 		</constant>
-		<constant name="ERROR_SEVERITY_DEBUG" value="0" enum="ErrorSeverity">
+		<constant name="SEVERITY_DEBUG" value="0" enum="ErrorSeverity">
 			Debug-level diagnostic event.
 		</constant>
-		<constant name="ERROR_SEVERITY_INFO" value="1" enum="ErrorSeverity">
+		<constant name="SEVERITY_INFO" value="1" enum="ErrorSeverity">
 			Informational diagnostic event.
 		</constant>
-		<constant name="ERROR_SEVERITY_WARNING" value="2" enum="ErrorSeverity">
+		<constant name="SEVERITY_WARNING" value="2" enum="ErrorSeverity">
 			Warning-level diagnostic event.
 		</constant>
-		<constant name="ERROR_SEVERITY_ERROR" value="3" enum="ErrorSeverity">
+		<constant name="SEVERITY_ERROR" value="3" enum="ErrorSeverity">
 			Error-level diagnostic event.
 		</constant>
-		<constant name="ERROR_SEVERITY_CRITICAL" value="4" enum="ErrorSeverity">
+		<constant name="SEVERITY_CRITICAL" value="4" enum="ErrorSeverity">
 			Critical error diagnostic event.
 		</constant>
 	</constants>
