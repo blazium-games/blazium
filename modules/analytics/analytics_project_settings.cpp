@@ -33,7 +33,7 @@
 #include "core/config/project_settings.h"
 
 #ifdef TOOLS_ENABLED
-#include "editor/settings/editor_settings.h"
+#include "editor/editor_settings.h"
 
 #ifndef ANALYTICS_EDITOR_APP_ID
 #define ANALYTICS_EDITOR_APP_ID ""
@@ -73,6 +73,7 @@ void analytics_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/analytics/anonymous", true);
 	GLOBAL_DEF_BASIC("application/analytics/install_health", false);
 	GLOBAL_DEF_BASIC("application/analytics/record_crash_events", false);
+	GLOBAL_DEF_BASIC("application/analytics/test_mode", false);
 	_def_identity_setting("application/analytics/endpoint", String(ANALYTICS_TEMPLATE_ENDPOINT));
 	_def_identity_setting("application/analytics/app_id", String(ANALYTICS_TEMPLATE_APP_ID));
 	_def_identity_setting("application/analytics/build_id", String(ANALYTICS_TEMPLATE_BUILD_ID));

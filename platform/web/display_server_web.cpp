@@ -850,6 +850,32 @@ void DisplayServerWeb::_window_blur_callback() {
 	Input::get_singleton()->release_pressed_events();
 }
 
+void DisplayServerWeb::visibility_change_callback(int p_hidden) {
+#ifdef PROXY_TO_PTHREAD_ENABLED
+	if (!Thread::is_main_thread()) {
+		callable_mp_static(DisplayServerWeb::_visibility_change_callback).call_deferred(p_hidden);
+		return;
+	}
+#endif
+
+	_visibility_change_callback(p_hidden);
+}
+
+void DisplayServerWeb::_visibility_change_callback(int p_hidden) {
+	DisplayServerWeb *ds = DisplayServerWeb::get_singleton();
+	if (!ds) {
+		return;
+	}
+	const bool hidden = p_hidden != 0;
+	if (ds->web_paused == hidden) {
+		return;
+	}
+	ds->web_paused = hidden;
+	if (OS::get_singleton() && OS::get_singleton()->get_main_loop()) {
+		OS::get_singleton()->get_main_loop()->notification(hidden ? MainLoop::NOTIFICATION_APPLICATION_PAUSED : MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	}
+}
+
 // Gamepad
 void DisplayServerWeb::gamepad_callback(int p_index, int p_connected, const char *p_id, const char *p_guid) {
 	String id = p_id;
@@ -1181,6 +1207,7 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 	// JS Display interface (js/libs/library_godot_display.js)
 	godot_js_display_fullscreen_cb(&DisplayServerWeb::fullscreen_change_callback);
 	godot_js_display_window_blur_cb(&DisplayServerWeb::window_blur_callback);
+	godot_js_display_visibility_cb(&DisplayServerWeb::visibility_change_callback);
 	godot_js_display_notification_cb(&DisplayServerWeb::send_window_event_callback,
 			DisplayServerEnums::WINDOW_EVENT_MOUSE_ENTER,
 			DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT,

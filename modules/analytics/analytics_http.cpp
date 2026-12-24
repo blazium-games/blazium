@@ -44,9 +44,30 @@ String AnalyticsHTTP::normalize_endpoint(const String &p_endpoint) {
 	return endpoint;
 }
 
+String AnalyticsHTTP::delete_endpoint(const String &p_endpoint) {
+	String endpoint = p_endpoint.strip_edges();
+	while (endpoint.ends_with("/")) {
+		endpoint = endpoint.substr(0, endpoint.length() - 1);
+	}
+	if (endpoint.is_empty()) {
+		return String();
+	}
+	if (endpoint.ends_with("/api/v1/public/events")) {
+		return endpoint.substr(0, endpoint.length() - String("/api/v1/public/events").length()) + "/api/v1/public/telemetry/delete";
+	}
+	if (endpoint.ends_with("/v1/events")) {
+		return endpoint.substr(0, endpoint.length() - String("/v1/events").length()) + "/api/v1/public/telemetry/delete";
+	}
+	if (!endpoint.contains("/public/telemetry/delete")) {
+		endpoint += "/api/v1/public/telemetry/delete";
+	}
+	return endpoint;
+}
+
 // Only acknowledge a complete partition. An empty reply, missing indexes,
 // duplicate indexes or a truncated JSON body must leave the queue intact.
-int AnalyticsHTTP::accepted_count(const String &p_json, int p_count) {
+int AnalyticsHTTP::parse_ack(const String &p_json, int p_count, Array &r_rejected) {
+	r_rejected.clear();
 	Ref<JSON> json;
 	json.instantiate();
 	if (json->parse(p_json) != OK || json->get_data().get_type() != Variant::DICTIONARY) {
@@ -58,16 +79,17 @@ int AnalyticsHTTP::accepted_count(const String &p_json, int p_count) {
 			!data.has("rejected") || data["rejected"].get_type() != Variant::ARRAY) {
 		return -1;
 	}
-	const Array rejected = data["rejected"];
-	if (rejected.size() > p_count || double(data["count"]) != p_count - rejected.size()) {
+	const Array raw_rejected = data["rejected"];
+	if (raw_rejected.size() > p_count || double(data["count"]) != p_count - raw_rejected.size()) {
 		return -1;
 	}
 	Dictionary seen;
-	for (int i = 0; i < rejected.size(); i++) {
-		if (rejected[i].get_type() != Variant::DICTIONARY) {
+	Array parsed;
+	for (int i = 0; i < raw_rejected.size(); i++) {
+		if (raw_rejected[i].get_type() != Variant::DICTIONARY) {
 			return -1;
 		}
-		const Dictionary error = rejected[i];
+		const Dictionary error = raw_rejected[i];
 		if (!error.has("index") || (error["index"].get_type() != Variant::FLOAT && error["index"].get_type() != Variant::INT) ||
 				!error.has("code") || (error["code"].get_type() != Variant::FLOAT && error["code"].get_type() != Variant::INT) ||
 				!error.has("message") || error["message"].get_type() != Variant::STRING) {
@@ -78,11 +100,66 @@ int AnalyticsHTTP::accepted_count(const String &p_json, int p_count) {
 			return -1;
 		}
 		seen[index] = true;
+		Dictionary item;
+		item["index"] = int(index);
+		item["code"] = int(double(error["code"]));
+		item["message"] = String(error["message"]);
+		parsed.push_back(item);
 	}
-	return p_count - rejected.size();
+	r_rejected = parsed;
+	return p_count - raw_rejected.size();
+}
+
+int AnalyticsHTTP::accepted_count(const String &p_json, int p_count) {
+	Array unused;
+	return parse_ack(p_json, p_count, unused);
+}
+
+void AnalyticsHTTP::parse_error_body(const String &p_json, int &r_code, String &r_message) {
+	r_code = 0;
+	r_message = String();
+	if (p_json.is_empty()) {
+		return;
+	}
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(p_json) != OK || json->get_data().get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary data = json->get_data();
+	if (data.has("error") && data["error"].get_type() == Variant::DICTIONARY) {
+		const Dictionary err = data["error"];
+		if (err.has("code") && (err["code"].get_type() == Variant::INT || err["code"].get_type() == Variant::FLOAT)) {
+			r_code = int(double(err["code"]));
+		}
+		if (err.has("message") && err["message"].get_type() == Variant::STRING) {
+			r_message = String(err["message"]).strip_edges();
+		}
+		return;
+	}
+	if (data.has("code") && (data["code"].get_type() == Variant::INT || data["code"].get_type() == Variant::FLOAT)) {
+		r_code = int(double(data["code"]));
+	}
+	if (data.has("message") && data["message"].get_type() == Variant::STRING) {
+		r_message = String(data["message"]).strip_edges();
+	}
+}
+
+int AnalyticsHTTP::parse_retry_after_lines(const List<String> &p_headers) {
+	for (const String &line : p_headers) {
+		const int colon = line.find_char(':');
+		if (colon > 0 && line.substr(0, colon).strip_edges().to_lower() == "retry-after") {
+			const String val = line.substr(colon + 1).strip_edges();
+			if (val.is_valid_int()) {
+				return CLAMP(int(val.to_int()), 0, 3600);
+			}
+		}
+	}
+	return 0;
 }
 
 void AnalyticsHTTP::start(const String &p_endpoint, const String &p_app, const String &p_build, const Vector<uint8_t> &p_body, int p_count, int p_timeout, bool p_verify_tls) {
+	mode = MODE_EVENTS;
 	url = p_endpoint;
 	app = p_app;
 	build = p_build;
@@ -99,6 +176,23 @@ void AnalyticsHTTP::start(const String &p_endpoint, const String &p_app, const S
 #endif
 }
 
+void AnalyticsHTTP::start_delete(const String &p_endpoint, const String &p_app, const Vector<uint8_t> &p_body, int p_timeout, bool p_verify_tls) {
+	mode = MODE_DELETE;
+	url = delete_endpoint(p_endpoint);
+	app = p_app;
+	build = String();
+	body = p_body;
+	count = 1;
+	verify_tls = p_verify_tls;
+	expires = OS::get_singleton()->get_ticks_msec() + CLAMP(p_timeout, 1, 120) * 1000;
+#if defined(THREADS_ENABLED) && !defined(WEB_ENABLED)
+	worker.start(run, this);
+	if (!worker.is_started()) {
+		message = "Could not start telemetry delete request.";
+		done.set();
+	}
+#endif
+}
 bool AnalyticsHTTP::advance() {
 	if (OS::get_singleton()->get_ticks_msec() >= expires) {
 		message = "Analytics request timed out.";
@@ -142,7 +236,9 @@ bool AnalyticsHTTP::advance() {
 		headers.push_back(vformat("User-Agent: BlaziumAnalytics/%s", VERSION_FULL_NAME));
 #endif
 		headers.push_back("X-App-Id: " + app);
-		headers.push_back("X-Build-Id: " + build);
+		if (mode == MODE_EVENTS && !build.is_empty()) {
+			headers.push_back("X-Build-Id: " + build);
+		}
 		if (client->request(HTTPClient::METHOD_POST, path, headers, body.ptr(), body.size()) != OK) {
 			message = "Analytics request failed.";
 			return true;
@@ -151,8 +247,17 @@ bool AnalyticsHTTP::advance() {
 		body.clear();
 		return false;
 	}
+	if (sent && !headers_read && client->has_response()) {
+		headers_read = true;
+		response_code = client->get_response_code();
+		List<String> resp_headers;
+		client->get_response_headers(&resp_headers);
+		retry_after_sec = parse_retry_after_lines(resp_headers);
+	}
 	if (sent && status == HTTPClient::STATUS_BODY) {
-		code = client->get_response_code(); // Known even if the rest never arrives.
+		if (response_code == 0) {
+			response_code = client->get_response_code(); // Known even if the rest never arrives.
+		}
 		const Vector<uint8_t> chunk = client->read_response_body_chunk();
 		if (reply.size() + chunk.size() > 65536) {
 			message = "Analytics response is too large.";
@@ -161,12 +266,43 @@ bool AnalyticsHTTP::advance() {
 		reply.append_array(chunk);
 		return false;
 	}
-	code = client->get_response_code();
-	if (!sent || code != 202 || reply.is_empty() || (status != HTTPClient::STATUS_CONNECTED && status != HTTPClient::STATUS_DISCONNECTED)) {
-		message = code > 0 ? vformat("Analytics HTTP %d.", code) : String("Analytics connection lost.");
+	if (response_code == 0 && client->has_response()) {
+		response_code = client->get_response_code();
+		if (!headers_read) {
+			headers_read = true;
+			List<String> resp_headers;
+			client->get_response_headers(&resp_headers);
+			retry_after_sec = parse_retry_after_lines(resp_headers);
+		}
+	}
+	const String reply_text = reply.is_empty() ? String() : String::utf8((const char *)reply.ptr(), reply.size());
+	reply_summary = reply_text.left(512);
+	if (mode == MODE_DELETE) {
+		if (sent && (response_code == 200 || response_code == 202 || response_code == 204) &&
+				(status == HTTPClient::STATUS_CONNECTED || status == HTTPClient::STATUS_DISCONNECTED)) {
+			accepted = 1;
+			return true;
+		}
+		String err_msg;
+		parse_error_body(reply_text, error_code, err_msg);
+		if (response_code > 0 && !err_msg.is_empty()) {
+			message = vformat("Telemetry delete HTTP %d (%d): %s", response_code, error_code, err_msg);
+		} else {
+			message = response_code > 0 ? vformat("Telemetry delete HTTP %d.", response_code) : String("Telemetry delete connection lost.");
+		}
 		return true;
 	}
-	accepted = accepted_count(String::utf8((const char *)reply.ptr(), reply.size()), count);
+	if (!sent || response_code != 202 || reply.is_empty() || (status != HTTPClient::STATUS_CONNECTED && status != HTTPClient::STATUS_DISCONNECTED)) {
+		String err_msg;
+		parse_error_body(reply_text, error_code, err_msg);
+		if (response_code > 0 && !err_msg.is_empty()) {
+			message = error_code > 0 ? vformat("Analytics HTTP %d (%d): %s", response_code, error_code, err_msg) : vformat("Analytics HTTP %d: %s", response_code, err_msg);
+		} else {
+			message = response_code > 0 ? vformat("Analytics HTTP %d.", response_code) : String("Analytics connection lost.");
+		}
+		return true;
+	}
+	accepted = parse_ack(reply_text, count, rejected);
 	if (accepted < 0) {
 		message = "Analytics acknowledgment is incomplete.";
 	}

@@ -31,6 +31,8 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "analytics_debugger_plugin.h"
+
 #include "core/templates/hash_set.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/plugins/editor_plugin.h"
@@ -72,6 +74,7 @@ class AnalyticsEditorExportPlugin : public EditorExportPlugin {
 	bool _find_crash_reporter(const Ref<EditorExportPreset> &p_preset, const String &p_os, const String &p_arch, String *r_path, String *r_error, String *r_sha256) const;
 
 	uint64_t export_start_msec = 0;
+	int export_start_message_count = 0;
 	bool export_debug = false;
 	String export_platform;
 	String export_file;
@@ -97,6 +100,7 @@ protected:
 	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_platform, const String &p_option_name) const override;
 
 public:
+	static bool evaluate_export_success(const Ref<EditorExportPlatform> &p_platform, int p_start_message_count, const String &p_export_platform, const String &p_export_file, bool p_embed_pck, int &r_error_count, String &r_status);
 	virtual String get_name() const override { return "Analytics"; }
 	virtual bool supports_platform(const Ref<EditorExportPlatform> &p_platform) const override;
 };
@@ -105,6 +109,7 @@ class AnalyticsToolsPlugin : public EditorPlugin {
 	GDCLASS(AnalyticsToolsPlugin, EditorPlugin);
 
 	Ref<AnalyticsEditorExportPlugin> exporter;
+	Ref<AnalyticsEditorDebuggerPlugin> debugger_plugin;
 	ConfirmationDialog *dialog = nullptr;
 	OptionButton *presets = nullptr;
 	Label *preview = nullptr;

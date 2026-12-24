@@ -30,6 +30,7 @@
 
 #include "editor_export_platform_apple_embedded.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/io/plist.h"
 #include "core/io/resource_loader.h"
@@ -658,12 +659,36 @@ String EditorExportPlatformAppleEmbedded::_process_config_file_line(const Ref<Ed
 		}
 		strnew += p_line.replace("$pbx_locale_build_reference", locale_files);
 	} else if (p_line.contains("$priv_collection")) {
+		const bool analytics_enabled = ProjectSettings::get_singleton() &&
+				bool(ProjectSettings::get_singleton()->get_setting("application/analytics/enabled", false)) &&
+				!bool(ProjectSettings::get_singleton()->get_setting("application/analytics/school_project", false));
+		const bool analytics_install_health = analytics_enabled &&
+				bool(ProjectSettings::get_singleton()->get_setting("application/analytics/install_health", false));
 		bool section_opened = false;
 		for (uint64_t j = 0; j < std_size(data_collect_type_info); ++j) {
 			bool data_collected = p_preset->get(vformat("privacy/collected_data/%s/collected", data_collect_type_info[j].prop_name));
 			bool linked = p_preset->get(vformat("privacy/collected_data/%s/linked_to_user", data_collect_type_info[j].prop_name));
 			bool tracking = p_preset->get(vformat("privacy/collected_data/%s/used_for_tracking", data_collect_type_info[j].prop_name));
 			int purposes = p_preset->get(vformat("privacy/collected_data/%s/collection_purposes", data_collect_type_info[j].prop_name));
+			if (!data_collected && analytics_enabled) {
+				const String prop = data_collect_type_info[j].prop_name;
+				if (prop == "product_interaction") {
+					data_collected = true;
+					linked = false;
+					tracking = false;
+					purposes = (1 << 0); // NSPrivacyCollectedDataTypePurposeAnalytics
+				} else if (prop == "other_diagnostic_data") {
+					data_collected = true;
+					linked = false;
+					tracking = false;
+					purposes = (1 << 1); // NSPrivacyCollectedDataTypePurposeAppFunctionality
+				} else if (analytics_install_health && prop == "device_id") {
+					data_collected = true;
+					linked = false;
+					tracking = false;
+					purposes = (1 << 0) | (1 << 1); // Analytics + App Functionality
+				}
+			}
 			if (data_collected) {
 				if (!section_opened) {
 					section_opened = true;

@@ -141,6 +141,8 @@ void test_crash_reporter_shared_identity() {
 	CHECK(AppIdentity::resolve_app_id(String(), "fallback") == "analytics-only-app");
 	CHECK(AppIdentity::resolve_build_id(String(), "fallback") == "analytics-only-build");
 
+	ProjectSettings::get_singleton()->set("application/analytics/app_id", String());
+	ProjectSettings::get_singleton()->set("application/analytics/build_id", String());
 	ProjectSettings::get_singleton()->set("application/crash_reporter/app_id", "crash-only-app");
 	ProjectSettings::get_singleton()->set("application/crash_reporter/build_id", "crash-only-build");
 	CHECK(AppIdentity::resolve_app_id(String(), "fallback") == "crash-only-app");
