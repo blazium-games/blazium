@@ -40,6 +40,7 @@ class BlaziumGamesLoader {
 	void *library = nullptr;
 	HashMap<String, void *> symbols;
 	bool loaded = false;
+	bool fake = false;
 
 	void *_symbol(const char *p_name);
 
@@ -49,6 +50,8 @@ public:
 
 	bool try_load();
 	void unload();
+	// Tests stand these functions in for a library.
+	void load_fake(const HashMap<String, void *> &p_symbols);
 	bool is_loaded() const { return loaded; }
 	bool has_symbol(const char *p_name) const;
 

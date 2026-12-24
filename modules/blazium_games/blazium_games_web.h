@@ -38,6 +38,11 @@
 namespace BlaziumGamesWeb {
 bool active();
 bool host_present();
+// The version of the web SDK on the page. Empty when there is none.
+String host_version();
+// Tests stand a function in for the page. It returns the call's id. Null removes it.
+using FakeHost = int (*)(const String &p_method, const String &p_params_json);
+void set_fake_host(FakeHost p_host, const String &p_version);
 Dictionary call_method(const String &p_method, const String &p_params_json);
 // Starts a call the page answers later. Returns 0 when there is no page.
 int start_call(const String &p_method, const String &p_params_json);

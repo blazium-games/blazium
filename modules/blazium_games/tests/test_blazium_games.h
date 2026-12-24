@@ -31,6 +31,10 @@
 
 #pragma once
 
+#include "thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h"
+
+#include "core/config/project_settings.h"
+#include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -38,7 +42,9 @@
 #include "tests/test_macros.h"
 
 #include "modules/blazium_games/blazium_games.h"
+#include "modules/blazium_games/blazium_games_analytics.h"
 #include "modules/blazium_games/blazium_games_loader.h"
+#include "modules/blazium_games/blazium_games_web.h"
 
 namespace TestBlaziumGames {
 
@@ -145,6 +151,397 @@ TEST_CASE("[BlaziumGames] redaction hides tokens") {
 	CHECK_FALSE(hidden.contains("Bearer eyJ"));
 	const String logged = JSON::stringify(Dictionary());
 	CHECK_FALSE(logged.contains("token"));
+}
+
+// What reached the stand-in library or play page, in order.
+struct SentCall {
+	String name;
+	Array args;
+};
+static LocalVector<SentCall> sent_calls;
+
+static void sent(const String &p_name, const Array &p_args) {
+	SentCall call;
+	call.name = p_name;
+	call.args = p_args;
+	sent_calls.push_back(call);
+}
+
+static Array sent_args(const Variant &p_a, const Variant &p_b = Variant(), const Variant &p_c = Variant(), const Variant &p_d = Variant()) {
+	Array out;
+	out.push_back(p_a);
+	out.push_back(p_b);
+	out.push_back(p_c);
+	out.push_back(p_d);
+	return out;
+}
+
+static String sent_names() {
+	String out;
+	for (const SentCall &call : sent_calls) {
+		out += (out.is_empty() ? "" : " ") + call.name;
+	}
+	return out;
+}
+
+static Dictionary sent_json(uint32_t p_index) {
+	if (p_index >= sent_calls.size()) {
+		return Dictionary();
+	}
+	const Variant parsed = JSON::parse_string(sent_calls[p_index].args[0]);
+	return parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
+}
+
+static const char *const FAKE_OK = "{\"ok\":true}";
+static bool fake_consent_fails = false;
+
+static EBlaziumAPIInitResult S_CALLTYPE fake_init(BlaziumErrMsg *) {
+	sent("Init", Array());
+	return EBlaziumAPIInitResult(0);
+}
+
+static void S_CALLTYPE fake_shutdown() {
+	sent("Shutdown", Array());
+}
+
+static const char *S_CALLTYPE fake_set_consent(const char *p_choices) {
+	sent("SetConsent", sent_args(String::utf8(p_choices)));
+	return fake_consent_fails ? "{\"ok\":false}" : FAKE_OK;
+}
+
+static const char *S_CALLTYPE fake_record_event(const char *p_name) {
+	sent("RecordEvent", sent_args(String::utf8(p_name)));
+	return FAKE_OK;
+}
+
+static const char *S_CALLTYPE fake_track_event(const char *p_name, const char *p_fields) {
+	sent("TrackEvent", sent_args(String::utf8(p_name), String::utf8(p_fields)));
+	return FAKE_OK;
+}
+
+static const char *S_CALLTYPE fake_purchase(const char *p_currency, int64_t p_cents, const char *p_item, const char *p_fields) {
+	sent("Purchase", sent_args(String::utf8(p_currency), p_cents, String::utf8(p_item), String::utf8(p_fields)));
+	return FAKE_OK;
+}
+
+static const char *S_CALLTYPE fake_error_event(const char *p_severity, const char *p_message, const char *p_fields) {
+	sent("ErrorEvent", sent_args(String::utf8(p_severity), String::utf8(p_message), String::utf8(p_fields)));
+	return FAKE_OK;
+}
+
+static int fake_page(const String &p_method, const String &p_params) {
+	sent(p_method, sent_args(p_params));
+	return int(sent_calls.size());
+}
+
+// A consent file and project settings of its own, and no library or page left behind.
+struct AnalyticsScope {
+	BlaziumGames *games = BlaziumGames::get_singleton();
+	String dir;
+	String old_path;
+	String old_queue;
+	Variant old_usage;
+	Variant old_crash;
+
+	static void set_env(const String &p_name, const String &p_value) {
+		if (p_value.is_empty()) {
+			OS::get_singleton()->unset_environment(p_name);
+		} else {
+			OS::get_singleton()->set_environment(p_name, p_value);
+		}
+	}
+
+	static void require_consent(bool p_required) {
+		ProjectSettings::get_singleton()->set_setting("application/analytics/require_user_consent", p_required);
+		ProjectSettings::get_singleton()->set_setting("application/crash_reporter/require_user_consent", p_required);
+	}
+
+	void library(bool p_new) {
+		HashMap<String, void *> symbols;
+		symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+		symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+		symbols["BlaziumAPI_RecordEvent"] = (void *)&fake_record_event;
+		if (p_new) {
+			symbols["BlaziumAPI_SetConsent"] = (void *)&fake_set_consent;
+			symbols["BlaziumAPI_TrackEvent"] = (void *)&fake_track_event;
+			symbols["BlaziumAPI_Purchase"] = (void *)&fake_purchase;
+			symbols["BlaziumAPI_ErrorEvent"] = (void *)&fake_error_event;
+		}
+		games->load_fake_library(symbols);
+	}
+
+	AnalyticsScope() {
+		dir = OS::get_singleton()->get_cache_path().path_join("blazium_games_analytics_test_" + itos(OS::get_singleton()->get_process_id()));
+		DirAccess::make_dir_recursive_absolute(dir);
+		old_path = OS::get_singleton()->get_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
+		old_queue = OS::get_singleton()->get_environment("BLAZIUM_ANALYTICS_QUEUE_DIR");
+		set_env("BLAZIUM_TELEMETRY_CONSENT_PATH", dir.path_join("consent.json"));
+		set_env("BLAZIUM_ANALYTICS_QUEUE_DIR", dir);
+		TelemetryConsent::clear_runtime_cache();
+		old_usage = ProjectSettings::get_singleton()->get_setting("application/analytics/require_user_consent", true);
+		old_crash = ProjectSettings::get_singleton()->get_setting("application/crash_reporter/require_user_consent", true);
+		require_consent(true);
+		fake_consent_fails = false;
+		sent_calls.clear();
+	}
+
+	~AnalyticsScope() {
+		BlaziumGamesWeb::set_fake_host(nullptr, String());
+		games->shutdown();
+		ProjectSettings::get_singleton()->set_setting("application/analytics/require_user_consent", old_usage);
+		ProjectSettings::get_singleton()->set_setting("application/crash_reporter/require_user_consent", old_crash);
+		Ref<DirAccess> files = DirAccess::open(dir);
+		if (files.is_valid()) {
+			files->erase_contents_recursive();
+		}
+		DirAccess::remove_absolute(dir);
+		set_env("BLAZIUM_TELEMETRY_CONSENT_PATH", old_path);
+		set_env("BLAZIUM_ANALYTICS_QUEUE_DIR", old_queue);
+		TelemetryConsent::clear_runtime_cache();
+		sent_calls.clear();
+	}
+};
+
+static bool only_consent_required(const Dictionary &p_result) {
+	return bool(p_result.get("ok", false)) && !bool(p_result.get("queued", true)) && String(p_result.get("reason", String())) == "consent_required";
+}
+
+TEST_CASE("[BlaziumGames] consent text accepts only true") {
+	Dictionary choices;
+	String error;
+	CHECK(BlaziumGamesAnalytics::parse_consent("{\"usage\":true,\"errors\":false}", choices, error));
+	CHECK(choices.size() == 2);
+	CHECK(bool(choices["usage"]));
+	CHECK_FALSE(bool(choices["errors"]));
+
+	for (const char *value : { "\"true\"", "\"accepted\"", "1", "null", "{}", "\"maybe\"" }) {
+		CHECK(BlaziumGamesAnalytics::parse_consent(String("{\"usage\":") + value + "}", choices, error));
+		CHECK_MESSAGE(!bool(choices["usage"]), value);
+	}
+	for (const char *text : { "", "true", "accepted", "[]", "{}", "{\"usage\":true", "{\"analytics\":true}", "{\"usage\":true,\"crash\":true}" }) {
+		CHECK_FALSE_MESSAGE(BlaziumGamesAnalytics::parse_consent(text, choices, error), text);
+		CHECK_FALSE(error.is_empty());
+		CHECK(choices.size() == 4);
+		CHECK_FALSE(bool(choices["usage"]));
+	}
+}
+
+TEST_CASE("[BlaziumGames] web SDK versions with analytics") {
+	CHECK(BlaziumGamesAnalytics::web_version_has_analytics("1.2.0"));
+	CHECK(BlaziumGamesAnalytics::web_version_has_analytics("1.4.0"));
+	CHECK(BlaziumGamesAnalytics::web_version_has_analytics("2.0.0"));
+	CHECK_FALSE(BlaziumGamesAnalytics::web_version_has_analytics("1.1.9"));
+	CHECK_FALSE(BlaziumGamesAnalytics::web_version_has_analytics("0.9.0"));
+	CHECK_FALSE(BlaziumGamesAnalytics::web_version_has_analytics(""));
+	CHECK_FALSE(BlaziumGamesAnalytics::web_version_has_analytics("new"));
+}
+
+TEST_CASE("[BlaziumGames] the library sends nothing before the player chooses") {
+	AnalyticsScope scope;
+	scope.library(true);
+	REQUIRE(scope.games->init() == "OK");
+	CHECK(sent_names() == "Init SetConsent");
+	CHECK(sent_json(1).size() == 4);
+	CHECK_FALSE(bool(sent_json(1)["usage"]));
+	CHECK_FALSE(bool(sent_json(1)["errors"]));
+
+	CHECK(only_consent_required(scope.games->record_event("door")));
+	CHECK(only_consent_required(scope.games->track_event("door", "{}")));
+	CHECK(only_consent_required(scope.games->purchase("USD", 499, "sword")));
+	CHECK(only_consent_required(scope.games->error_event("error", "broken")));
+	CHECK(only_consent_required(scope.games->start_session()));
+	CHECK(only_consent_required(scope.games->record_standard_events("build", "")));
+	CHECK(sent_names() == "Init SetConsent");
+
+	// The player's choice reaches the library before the event does.
+	const Dictionary saved = scope.games->set_consent("{\"usage\":true}");
+	CHECK(bool(saved["ok"]));
+	CHECK(bool(Dictionary(saved["consent"])["usage"]));
+	CHECK_FALSE(bool(Dictionary(saved["consent"])["errors"]));
+	CHECK(bool(scope.games->track_event("door", "{\"open\":true}")["ok"]));
+	CHECK(only_consent_required(scope.games->error_event("error", "broken")));
+	CHECK(sent_names() == "Init SetConsent SetConsent TrackEvent");
+	CHECK(bool(sent_json(2)["usage"]));
+	CHECK_FALSE(bool(sent_json(2)["errors"]));
+
+	// A refusal in the engine's own dialog is saved here, and also stops the library's last sending.
+	Dictionary refusal;
+	refusal["usage"] = false;
+	REQUIRE(TelemetryConsent::set_choices(refusal) == OK);
+	sent_calls.clear();
+	scope.games->shutdown();
+	CHECK(sent_names() == "SetConsent Shutdown");
+	CHECK_FALSE(bool(sent_json(0)["usage"]));
+}
+
+TEST_CASE("[BlaziumGames] a refusal elsewhere stops the next event") {
+	AnalyticsScope scope;
+	scope.library(true);
+	REQUIRE(scope.games->init() == "OK");
+	scope.games->set_consent("{\"usage\":true,\"errors\":true}");
+	CHECK(bool(scope.games->error_event("error", "broken")["ok"]));
+	Dictionary refusal;
+	refusal["errors"] = "declined";
+	REQUIRE(TelemetryConsent::set_choices(refusal) == OK);
+	sent_calls.clear();
+	CHECK(only_consent_required(scope.games->error_event("error", "broken")));
+	CHECK(sent_names() == "SetConsent");
+	CHECK(bool(sent_json(0)["usage"]));
+	CHECK_FALSE(bool(sent_json(0)["errors"]));
+
+	TelemetryConsent::set_restricted_session(true);
+	CHECK(only_consent_required(scope.games->track_event("door")));
+	TelemetryConsent::set_restricted_session(false);
+	CHECK_FALSE(only_consent_required(scope.games->track_event("door")));
+
+	// A text that cannot be read declines everything.
+	const Dictionary broken = scope.games->set_consent("{\"usage\":true,\"tracking\":true}");
+	CHECK_FALSE(bool(broken["ok"]));
+	CHECK(String(broken["code"]) == "bad_request");
+	CHECK(TelemetryConsent::get_category_string("usage") == "declined");
+	CHECK(only_consent_required(scope.games->track_event("door")));
+}
+
+TEST_CASE("[BlaziumGames] events wait when the library does not take the choice") {
+	AnalyticsScope scope;
+	scope.library(true);
+	fake_consent_fails = true;
+	REQUIRE(scope.games->init() == "OK");
+	CHECK(String(scope.games->set_consent("{\"usage\":true}")["code"]) == "consent_not_applied");
+	CHECK(String(scope.games->track_event("door")["code"]) == "consent_not_applied");
+	CHECK_FALSE(sent_names().contains("TrackEvent"));
+	fake_consent_fails = false;
+	CHECK(bool(scope.games->track_event("door")["ok"]));
+	CHECK(sent_names().ends_with("SetConsent TrackEvent"));
+}
+
+TEST_CASE("[BlaziumGames] library events keep their arguments") {
+	AnalyticsScope scope;
+	scope.require_consent(false);
+	scope.library(true);
+	REQUIRE(scope.games->init() == "OK");
+	CHECK(sent_names() == "Init");
+	CHECK(bool(scope.games->record_event("door")["ok"]));
+	CHECK(bool(scope.games->record_event("door", "{\"open\":true}")["ok"]));
+	CHECK(bool(scope.games->purchase("USD", 5000000000, "sword", "{\"store\":\"steam\"}")["ok"]));
+	REQUIRE(sent_names() == "Init SetConsent RecordEvent TrackEvent Purchase");
+	CHECK(sent_calls[2].args == sent_args("door"));
+	CHECK(sent_calls[3].args == sent_args("door", "{\"open\":true}"));
+	CHECK(sent_calls[4].args == sent_args("USD", int64_t(5000000000), "sword", "{\"store\":\"steam\"}"));
+
+	// Without a rule to ask first, a refusal still counts.
+	scope.games->set_consent("{\"usage\":false}");
+	CHECK(only_consent_required(scope.games->record_event("door")));
+}
+
+TEST_CASE("[BlaziumGames] an older library refuses only the new calls") {
+	AnalyticsScope scope;
+	scope.library(false);
+	REQUIRE(scope.games->init() == "OK");
+	CHECK(only_consent_required(scope.games->record_event("door")));
+	CHECK(bool(scope.games->set_consent("{\"usage\":true,\"errors\":true}")["ok"]));
+	CHECK(bool(scope.games->record_event("door")["ok"]));
+	CHECK(sent_names() == "Init RecordEvent");
+	CHECK(String(scope.games->record_event("door", "{\"open\":true}")["code"]) == "library_too_old");
+	CHECK(String(scope.games->track_event("door")["code"]) == "library_too_old");
+	CHECK(String(scope.games->purchase("USD", 499, "sword")["code"]) == "library_too_old");
+	CHECK(String(scope.games->currency_earned("gold", 5)["code"]) == "library_too_old");
+	CHECK(String(scope.games->error_event("error", "broken")["code"]) == "library_too_old");
+	CHECK(String(scope.games->start_session()["code"]) == "library_too_old");
+	CHECK(String(scope.games->record_standard_events("build", "")["code"]) == "library_too_old");
+	CHECK(sent_names() == "Init RecordEvent");
+}
+
+TEST_CASE("[BlaziumGames] the play page gets events through its analytics calls") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+
+	CHECK(only_consent_required(scope.games->record_event("door")));
+	REQUIRE(sent_names() == "analytics.setConsent");
+	CHECK_FALSE(bool(sent_json(0)["analytics"]));
+	CHECK(bool(sent_json(0)["required"]));
+
+	scope.games->set_consent("{\"usage\":true}");
+	REQUIRE(sent_names() == "analytics.setConsent analytics.setConsent");
+	CHECK(bool(sent_json(1)["analytics"]));
+	CHECK_FALSE(sent_json(1).has("usage"));
+	CHECK(only_consent_required(scope.games->error_event("error", "broken")));
+	scope.games->set_consent("{\"errors\":true}");
+	sent_calls.clear();
+
+	const Dictionary answer = scope.games->record_event("door", "{\"open\":true}");
+	CHECK(bool(answer["ok"]));
+	CHECK(bool(answer["pending"]));
+	scope.games->purchase("USD", 499, "sword", "{\"store\":\"steam\",\"amount\":1}");
+	scope.games->level_start("one", "{\"world\":\"ice\"}");
+	scope.games->currency_spent("gold", 2.5, "");
+	scope.games->ad_event("show", "banner");
+	scope.games->error_event("error", "broken");
+	scope.games->screen("menu", "{\"tab\":1}");
+	scope.games->item_used("potion");
+	scope.games->set_global_fields("{\"mode\":\"hard\"}");
+	scope.games->set_global_fields("{}");
+	scope.games->set_player_group("experiment", "b");
+	scope.games->set_player_group("guild", "red");
+	scope.games->flush_events();
+	REQUIRE(sent_names() == "analytics.track analytics.purchase analytics.levelStart analytics.currencySpent analytics.adEvent analytics.errorEvent analytics.screen analytics.itemUsed analytics.setGlobalFields analytics.setGlobalFields analytics.setPlayerGroup analytics.setGlobalFields analytics.flush");
+
+	CHECK(String(sent_json(0)["name"]) == "door");
+	CHECK(bool(Dictionary(sent_json(0)["fields"])["open"]));
+	CHECK(int(sent_json(1)["amount"]) == 499);
+	CHECK_FALSE(sent_json(1).has("amount_cents"));
+	CHECK(String(sent_json(1)["currency"]) == "USD");
+	CHECK(String(sent_json(1)["item_id"]) == "sword");
+	CHECK(String(sent_json(1)["store"]) == "steam");
+	CHECK(String(sent_json(2)["level"]) == "one");
+	CHECK(String(sent_json(2)["world"]) == "ice");
+	CHECK(double(sent_json(3)["amount"]) == 2.5);
+	CHECK(String(sent_json(4)["ad_type"]) == "banner");
+	CHECK(String(sent_json(5)["severity"]) == "error");
+	CHECK(String(sent_json(6)["screen"]) == "menu");
+	CHECK(int(Dictionary(sent_json(6)["fields"])["tab"]) == 1);
+	CHECK(String(sent_json(7)["item_id"]) == "potion");
+	CHECK(String(Dictionary(sent_json(8)["fields"])["mode"]) == "hard");
+	CHECK(bool(sent_json(9)["clear"]));
+	CHECK(String(sent_json(10)["group"]) == "b");
+	CHECK(String(Dictionary(sent_json(11)["fields"])["guild"]) == "red");
+
+	sent_calls.clear();
+	CHECK(String(scope.games->track_event("door", "[1]")["code"]) == "bad_request");
+	CHECK(String(scope.games->record_standard_events("build", "")["code"]) == "not_supported");
+	CHECK(sent_calls.is_empty());
+
+	// Deleting the data makes the page forget the choice, so it is told again before the next event.
+	scope.games->delete_my_data();
+	scope.games->track_event("door");
+	CHECK(sent_names() == "analytics.deleteMyData analytics.setConsent analytics.track");
+}
+
+TEST_CASE("[BlaziumGames] an older play page gets no events") {
+	AnalyticsScope scope;
+	scope.require_consent(false);
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.1.0");
+	CHECK(String(scope.games->record_event("door")["code"]) == "library_too_old");
+	CHECK(String(scope.games->purchase("USD", 499, "sword")["code"]) == "library_too_old");
+	CHECK(String(scope.games->set_consent("{\"usage\":true}")["code"]) == "consent_not_applied");
+	CHECK(sent_calls.is_empty());
+}
+
+TEST_CASE("[BlaziumGames] record_event keeps its earlier signature") {
+	const MethodBind *method = ClassDB::get_method("BlaziumGames", "record_event");
+	REQUIRE(method != nullptr);
+	CHECK(method->get_argument_count() == 2);
+	CHECK(method->get_default_argument_count() == 1);
+#ifndef DISABLE_DEPRECATED
+	CHECK(ClassDB::get_method_compatibility_hashes("BlaziumGames", "record_event").size() == 1);
+#endif
+	AnalyticsScope scope;
+	scope.require_consent(false);
+	scope.library(true);
+	REQUIRE(scope.games->init() == "OK");
+	CHECK(bool(Dictionary(scope.games->call("record_event", "door"))["ok"]));
+	REQUIRE(sent_names() == "Init SetConsent RecordEvent");
+	CHECK(sent_calls[2].args == sent_args("door"));
 }
 
 } // namespace TestBlaziumGames
