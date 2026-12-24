@@ -29,129 +29,169 @@
 
 #include "analytics_http.h"
 
-#include "core/io/http_client.h"
+#include "core/io/json.h"
 #include "core/os/os.h"
-
-#ifdef ANALYTICS_ENABLED
+#include "core/version.h"
 
 String AnalyticsHTTP::normalize_endpoint(const String &p_endpoint) {
 	String endpoint = p_endpoint.strip_edges();
-	if (endpoint.is_empty()) {
-		return endpoint;
-	}
 	while (endpoint.ends_with("/")) {
 		endpoint = endpoint.substr(0, endpoint.length() - 1);
 	}
-	if (!endpoint.contains("/v1/events")) {
+	if (!endpoint.is_empty() && !endpoint.contains("/v1/events") && !endpoint.contains("/api/v1/public/events")) {
 		endpoint += "/v1/events";
 	}
 	return endpoint;
 }
 
-AnalyticsHTTPResult AnalyticsHTTP::post_events(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, int p_timeout_sec, bool p_verify_tls) {
-	AnalyticsHTTPResult result;
-	const String endpoint = normalize_endpoint(p_endpoint);
-	String scheme;
-	String host;
-	String path;
-	String fragment;
-	int port = 0;
-	Error err = endpoint.parse_url(scheme, host, port, path, fragment);
-	if (err != OK || host.is_empty()) {
-		result.error = ERR_INVALID_PARAMETER;
-		result.message = "Invalid endpoint URL.";
-		return result;
+// Only acknowledge a complete partition. An empty reply, missing indexes,
+// duplicate indexes or a truncated JSON body must leave the queue intact.
+int AnalyticsHTTP::accepted_count(const String &p_json, int p_count) {
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(p_json) != OK || json->get_data().get_type() != Variant::DICTIONARY) {
+		return -1;
 	}
-	const bool ssl = scheme == "https://";
-	if (path.is_empty()) {
-		path = "/v1/events";
+	const Dictionary data = json->get_data();
+	if (!data.has("ok") || data["ok"].get_type() != Variant::BOOL || !bool(data["ok"]) ||
+			!data.has("count") || (data["count"].get_type() != Variant::FLOAT && data["count"].get_type() != Variant::INT) ||
+			!data.has("rejected") || data["rejected"].get_type() != Variant::ARRAY) {
+		return -1;
 	}
-	if (port == 0) {
-		port = ssl ? 443 : 80;
+	const Array rejected = data["rejected"];
+	if (rejected.size() > p_count || double(data["count"]) != p_count - rejected.size()) {
+		return -1;
 	}
-
-	Ref<HTTPClient> client = HTTPClient::create();
-	client->set_blocking_mode(true);
-
-	Ref<TLSOptions> tls;
-	if (ssl) {
-		tls = p_verify_tls ? TLSOptions::client() : TLSOptions::client_unsafe(Ref<X509Certificate>());
-	}
-
-	err = client->connect_to_host(host, port, tls);
-	if (err != OK) {
-		result.error = err;
-		result.message = "Connect failed.";
-		return result;
-	}
-
-	const uint64_t start = OS::get_singleton()->get_ticks_msec();
-	const uint64_t timeout_ms = (uint64_t)MAX(p_timeout_sec, 1) * 1000;
-	while (client->get_status() == HTTPClient::STATUS_RESOLVING || client->get_status() == HTTPClient::STATUS_CONNECTING) {
-		if (OS::get_singleton()->get_ticks_msec() - start > timeout_ms) {
-			result.error = ERR_TIMEOUT;
-			result.message = "Connect timeout.";
-			return result;
+	Dictionary seen;
+	for (int i = 0; i < rejected.size(); i++) {
+		if (rejected[i].get_type() != Variant::DICTIONARY) {
+			return -1;
 		}
-		client->poll();
-		OS::get_singleton()->delay_usec(1000);
-	}
-	if (client->get_status() != HTTPClient::STATUS_CONNECTED) {
-		result.error = ERR_CANT_CONNECT;
-		result.message = "Unable to connect.";
-		return result;
-	}
-
-	Vector<String> headers;
-	headers.push_back("Content-Type: application/json");
-	headers.push_back("User-Agent: " + p_user_agent);
-	headers.push_back("Accept: application/json");
-	if (!p_app_id.is_empty()) {
-		headers.push_back("X-App-Id: " + p_app_id);
-	}
-	if (!p_build_id.is_empty()) {
-		headers.push_back("X-Build-Id: " + p_build_id);
-	}
-
-	err = client->request(HTTPClient::METHOD_POST, path, headers, p_body.ptr(), p_body.size());
-	if (err != OK) {
-		result.error = err;
-		result.message = "Request failed to start.";
-		return result;
-	}
-
-	while (client->get_status() == HTTPClient::STATUS_REQUESTING) {
-		if (OS::get_singleton()->get_ticks_msec() - start > timeout_ms) {
-			result.error = ERR_TIMEOUT;
-			result.message = "Request timeout.";
-			return result;
+		const Dictionary error = rejected[i];
+		if (!error.has("index") || (error["index"].get_type() != Variant::FLOAT && error["index"].get_type() != Variant::INT) ||
+				!error.has("code") || (error["code"].get_type() != Variant::FLOAT && error["code"].get_type() != Variant::INT) ||
+				!error.has("message") || error["message"].get_type() != Variant::STRING) {
+			return -1;
 		}
-		client->poll();
-		OS::get_singleton()->delay_usec(1000);
+		const double index = error["index"];
+		if (index < 0 || index >= p_count || double(int(index)) != index || seen.has(index)) {
+			return -1;
+		}
+		seen[index] = true;
 	}
+	return p_count - rejected.size();
+}
 
-	result.response_code = client->get_response_code();
-	if (result.response_code >= 200 && result.response_code < 300) {
-		result.error = OK;
-		result.message = "OK";
-	} else {
-		result.error = FAILED;
-		result.message = vformat("HTTP %d", result.response_code);
+void AnalyticsHTTP::start(const String &p_endpoint, const String &p_app, const String &p_build, const Vector<uint8_t> &p_body, int p_count, int p_timeout, bool p_verify_tls) {
+	url = normalize_endpoint(p_endpoint);
+	app = p_app;
+	build = p_build;
+	body = p_body;
+	count = p_count;
+	verify_tls = p_verify_tls;
+	expires = OS::get_singleton()->get_ticks_msec() + CLAMP(p_timeout, 1, 120) * 1000;
+#if defined(THREADS_ENABLED) && !defined(WEB_ENABLED)
+	worker.start(run, this);
+	if (!worker.is_started()) {
+		message = "Could not start analytics sender.";
+		done.set();
 	}
-	return result;
-}
-
-#else
-
-String AnalyticsHTTP::normalize_endpoint(const String &p_endpoint) {
-	return p_endpoint.strip_edges();
-}
-
-AnalyticsHTTPResult AnalyticsHTTP::post_events(const String &, const String &, const String &, const String &, const Vector<uint8_t> &, int, bool) {
-	AnalyticsHTTPResult result;
-	result.error = ERR_UNAVAILABLE;
-	result.message = "Analytics HTTP is disabled in this build.";
-	return result;
-}
-
 #endif
+}
+
+bool AnalyticsHTTP::advance() {
+	if (OS::get_singleton()->get_ticks_msec() >= expires) {
+		message = "Analytics request timed out.";
+		return true;
+	}
+	if (client.is_null()) {
+		String scheme;
+		String host;
+		String fragment;
+		int port = 0;
+		if (url.parse_url(scheme, host, port, path, fragment) != OK || host.is_empty() || (scheme != "https://" && scheme != "http://")) {
+			message = "Invalid analytics endpoint.";
+			return true;
+		}
+		Ref<TLSOptions> tls;
+		if (scheme == "https://") {
+			tls = verify_tls ? TLSOptions::client() : TLSOptions::client_unsafe(Ref<X509Certificate>());
+		}
+		client = HTTPClient::create();
+		client->set_blocking_mode(false);
+		if (client->connect_to_host(host, port > 0 ? port : (scheme == "https://" ? 443 : 80), tls) != OK) {
+			message = "Analytics connection failed.";
+			return true;
+		}
+		return false;
+	}
+	// Do not poll the transport after the last response byte. A peer
+	// closing the connection is valid after a complete HTTP response.
+	if (!sent || client->get_status() == HTTPClient::STATUS_REQUESTING || client->get_status() == HTTPClient::STATUS_BODY) {
+		client->poll();
+	}
+	const HTTPClient::Status status = client->get_status();
+	if (status == HTTPClient::STATUS_RESOLVING || status == HTTPClient::STATUS_CONNECTING || status == HTTPClient::STATUS_REQUESTING) {
+		return false;
+	}
+	if (!sent && status == HTTPClient::STATUS_CONNECTED) {
+		Vector<String> headers;
+		headers.push_back("Content-Type: application/json");
+		headers.push_back("Accept: application/json");
+#ifndef WEB_ENABLED
+		headers.push_back(vformat("User-Agent: BlaziumAnalytics/%s", VERSION_FULL_NAME));
+#endif
+		headers.push_back("X-App-Id: " + app);
+		headers.push_back("X-Build-Id: " + build);
+		if (client->request(HTTPClient::METHOD_POST, path, headers, body.ptr(), body.size()) != OK) {
+			message = "Analytics request failed.";
+			return true;
+		}
+		sent = true;
+		body.clear();
+		return false;
+	}
+	if (sent && status == HTTPClient::STATUS_BODY) {
+		const Vector<uint8_t> chunk = client->read_response_body_chunk();
+		if (reply.size() + chunk.size() > 65536) {
+			message = "Analytics response is too large.";
+			return true;
+		}
+		reply.append_array(chunk);
+		return false;
+	}
+	const int code = client->get_response_code();
+	if (!sent || code != 202 || reply.is_empty() || (status != HTTPClient::STATUS_CONNECTED && status != HTTPClient::STATUS_DISCONNECTED)) {
+		message = code > 0 ? vformat("Analytics HTTP %d.", code) : String("Analytics connection lost.");
+		return true;
+	}
+	accepted = accepted_count(String::utf8((const char *)reply.ptr(), reply.size()), count);
+	if (accepted < 0) {
+		message = "Analytics acknowledgment is incomplete.";
+	}
+	return true;
+}
+
+void AnalyticsHTTP::run(void *p_arg) {
+	AnalyticsHTTP *request = static_cast<AnalyticsHTTP *>(p_arg);
+	while (!request->cancelled.is_set() && !request->advance()) {
+		OS::get_singleton()->delay_usec(1000);
+	}
+	request->done.set();
+}
+
+bool AnalyticsHTTP::poll() {
+#if defined(THREADS_ENABLED) && !defined(WEB_ENABLED)
+	return done.is_set();
+#else
+	// Browser fetch and threadless targets progress without waiting in-frame.
+	return advance();
+#endif
+}
+
+AnalyticsHTTP::~AnalyticsHTTP() {
+	cancelled.set();
+	if (worker.is_started()) {
+		worker.wait_to_finish();
+	}
+}

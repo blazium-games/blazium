@@ -32,6 +32,11 @@
 #include "tests/test_macros.h"
 
 void test_analytics_queue_roundtrip();
+void test_analytics_queue_delivery();
+
+TEST_CASE("[Modules][Analytics] bounded queue and batch acknowledgments") {
+	test_analytics_queue_delivery();
+}
 void test_analytics_consent_and_identity();
 void test_analytics_anonymous_omits_device_uid();
 void test_analytics_identified_install_privacy();
