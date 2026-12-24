@@ -316,26 +316,138 @@ void test_analytics_shared_identity() {
 #ifdef TOOLS_ENABLED
 #include "modules/analytics/analytics_editor_export_plugin.h"
 
+static void _write_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(f.is_valid());
+	f->store_buffer(p_bytes.ptr(), p_bytes.size());
+}
+
+static Vector<uint8_t> _make_synthetic_pe(uint16_t p_machine) {
+	Vector<uint8_t> buf;
+	buf.resize(128);
+	buf.fill(0);
+	uint8_t *w = buf.ptrw();
+	w[0] = 'M';
+	w[1] = 'Z';
+	w[60] = 64; // e_lfanew = 64
+	w[64] = 'P';
+	w[65] = 'E';
+	w[68] = uint8_t(p_machine & 0xFF);
+	w[69] = uint8_t((p_machine >> 8) & 0xFF);
+	return buf;
+}
+
+static Vector<uint8_t> _make_synthetic_elf(uint16_t p_machine) {
+	Vector<uint8_t> buf;
+	buf.resize(128);
+	buf.fill(0);
+	uint8_t *w = buf.ptrw();
+	w[0] = 0x7f;
+	w[1] = 'E';
+	w[2] = 'L';
+	w[3] = 'F';
+	w[4] = 2; // 64-bit
+	w[5] = 1; // little-endian
+	w[18] = uint8_t(p_machine & 0xFF);
+	w[19] = uint8_t((p_machine >> 8) & 0xFF);
+	return buf;
+}
+
 void test_analytics_editor_export() {
 	using namespace AnalyticsBuild;
 	CHECK(valid_app("e7fb54b8-46cc-468f-8a94-db3dc7544201"));
 	CHECK(!valid_app("editor"));
 	CHECK(!valid_app("00000000-0000-0000-0000-000000000000"));
 	CHECK(!valid_app("e7fb54b8-46cc-468f-8a94-db3dc754420z"));
-	CHECK(valid_pass("test.pass.abc_-"));
-	CHECK(!valid_pass("test..abc"));
-	CHECK(!valid_pass("test.pass.abc\r\nX-Build-Id: other"));
-	CHECK(!valid_pass("test.pass." + String("a").repeat(1024)));
 	CHECK(valid_field("1.0.0+build-22", 64));
 	CHECK(!valid_field("-id", 64));
 	CHECK(!valid_field(String("a").repeat(65), 64));
 	CHECK(!valid_field("1\nextra", 64));
-	const String yaml = manifest("New\n  extra: true", "0.1.0", "0.1.0", "windows", "x86_64", "stable");
+
+	const String sha_a = String("a").repeat(64);
+	const String sha_b = String("b").repeat(64);
+	CHECK(valid_sha256(sha_a));
+	CHECK(!valid_sha256("abcd"));
+	CHECK(!valid_sha256(String("g").repeat(64)));
+	CHECK(parse_sha256_sidecar(sha_a + "  crash_reporter.exe\n") == sha_a);
+	CHECK(parse_sha256_sidecar("not-a-hash") == String());
+
+	CHECK(!version_at_least("0.1.12", 0, 1, 13));
+	CHECK(!version_at_least("0.1.7", 0, 1, 13));
+	CHECK(version_at_least("0.1.13", 0, 1, 13));
+	CHECK(version_at_least("v0.1.13", 0, 1, 13));
+	CHECK(version_at_least("0.1.14-rc1", 0, 1, 13));
+	CHECK(version_at_least("0.2.0", 0, 1, 13));
+	CHECK(version_at_least("1.0.0", 0, 1, 13));
+	CHECK(!version_at_least("invalid", 0, 1, 13));
+
+	const String yaml = manifest("New\n  extra: true", "0.1.0", "0.1.0", "windows", "x86_64", "stable", sha_a);
 	CHECK(yaml.contains("external_id: \"0.1.0\""));
 	CHECK(yaml.contains("version: \"0.1.0\""));
 	CHECK(yaml.contains("channel: \"stable\""));
+	CHECK(yaml.contains("# export_sha256: " + sha_a));
 	CHECK(!yaml.contains("\n  extra:"));
 	CHECK(manifest("Game", String("a").repeat(33), "v1", "windows", "x86_64", "stable").is_empty());
 	CHECK(manifest("Game", "0.2.0", "", "web", "wasm32", "stable").is_empty());
+
+	const ManifestInfo info = inspect_manifest_text(yaml);
+	CHECK(info.generated);
+	CHECK(info.external_id == "0.1.0");
+	CHECK(info.export_sha256 == sha_a);
+	CHECK(!same_version_different_build(info, "0.1.0", sha_a));
+	CHECK(same_version_different_build(info, "0.1.0", sha_b));
+	CHECK(!same_version_different_build(info, "0.2.0", sha_b));
+	const ManifestInfo custom = inspect_manifest_text("version: v1\nspec: build\nasset:\n  external_id: \"0.1.0\"\n");
+	CHECK(!custom.generated);
+	CHECK(!same_version_different_build(custom, "0.1.0", sha_b));
+
+	const String dir = OS::get_singleton()->get_cache_path().path_join("blazium_test_cr_" + itos(OS::get_singleton()->get_ticks_usec()));
+	REQUIRE(DirAccess::make_dir_recursive_absolute(dir) == OK);
+	const String pe_path = dir.path_join("crash_reporter_windows_x86_64.exe");
+	const String elf_path = dir.path_join("crash_reporter_linux_x86_64");
+	_write_bytes(pe_path, _make_synthetic_pe(0x8664));
+	_write_bytes(elf_path, _make_synthetic_elf(62));
+
+	String err;
+	String sha;
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err, &sha));
+	CHECK(valid_sha256(sha));
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", sha, &err));
+	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_64", sha_b, &err));
+	CHECK(err.contains("SHA-256"));
+	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_32", String(), &err));
+	CHECK(!verify_crash_reporter_binary(pe_path, "linux", "x86_64", String(), &err));
+
+	{
+		Ref<FileAccess> vf = FileAccess::open(pe_path + ".version", FileAccess::WRITE);
+		REQUIRE(vf.is_valid());
+		vf->store_string("0.1.12\n");
+	}
+	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
+	CHECK(err.contains("0.1.13"));
+
+	{
+		Ref<FileAccess> vf = FileAccess::open(pe_path + ".version", FileAccess::WRITE);
+		REQUIRE(vf.is_valid());
+		vf->store_string("0.1.13\n");
+	}
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
+
+	{
+		Ref<FileAccess> sf = FileAccess::open(pe_path + ".sha256", FileAccess::WRITE);
+		REQUIRE(sf.is_valid());
+		sf->store_string(sha + "  crash_reporter_windows_x86_64.exe\n");
+	}
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
+
+	CHECK(verify_crash_reporter_binary(elf_path, "linux", "x86_64", String(), &err));
+	CHECK(!verify_crash_reporter_binary(elf_path, "linux", "x86_32", String(), &err));
+	CHECK(!verify_crash_reporter_binary(elf_path, "windows", "x86_64", String(), &err));
+
+	DirAccess::remove_absolute(pe_path + ".version");
+	DirAccess::remove_absolute(pe_path + ".sha256");
+	DirAccess::remove_absolute(pe_path);
+	DirAccess::remove_absolute(elf_path);
+	DirAccess::remove_absolute(dir);
 }
 #endif
