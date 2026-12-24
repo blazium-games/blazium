@@ -84,7 +84,7 @@ Patches:
 ## blazium_games_sdk
 
 - Upstream: https://github.com/blazium-games/games_sdk
-- Version: 2.2.0 (`BLAZIUM_SDK_VERSION` in `blazium_api_common.h`)
+- Version: 2.4.0 (`BLAZIUM_SDK_VERSION` in `blazium_api_common.h`)
 - License: MIT (headers, schema, and samples only)
 
 Files extracted from the public SDK drop:
