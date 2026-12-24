@@ -80,6 +80,14 @@ void analytics_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/analytics/build_channel", "release");
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/analytics/timeout_sec", PROPERTY_HINT_RANGE, "1,120,1"), 15);
 	GLOBAL_DEF_BASIC("application/analytics/verify_tls", true);
+	GLOBAL_DEF_BASIC("application/analytics/performance/frame", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/cpu_gpu", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/rendering", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/memory", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/network", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/loading", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/analytics/performance/frame_window_sec", PROPERTY_HINT_RANGE, "10,3600,1,suffix:s"), 60);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/analytics/performance/level_window_sec", PROPERTY_HINT_RANGE, "10,3600,1,suffix:s"), 300);
 }
 
 #ifdef TOOLS_ENABLED

@@ -161,6 +161,30 @@
 				Accepts or declines the [code]usage[/code] telemetry category and persists the choice in [code]user://telemetry_consent.json[/code] (or Editor Settings in editor builds). Declining deletes the local analytics queue and install identifier immediately.
 			</description>
 		</method>
+		<method name="set_performance_filter">
+			<return type="void" />
+			<param index="0" name="filter" type="Callable" />
+			<description>
+				Sets a function that sees every window of performance metrics before it is stored. It takes one [Dictionary] and must return the window to keep it. Return [code]null[/code] to drop it. Only [code]scene[/code], [code]gpu_family[/code], [code]attributes[/code] and [code]windows[/code] can be changed.
+				[codeblock]
+				func _ready():
+				    Analytics.set_performance_filter(_filter_window)
+
+				func _filter_window(window):
+				    if window.scene.begins_with("res://test/"):
+				        return null
+				    return window
+				[/codeblock]
+				If the function fails or its object no longer exists, windows are dropped. Use an autoload, so that the last window of a run is kept.
+			</description>
+		</method>
+		<method name="set_performance_quality">
+			<return type="void" />
+			<param index="0" name="quality" type="String" />
+			<description>
+				Names the graphics preset the player uses, such as [code]low[/code] or [code]high[/code]. It is sent with performance metrics. Use a few fixed names.
+			</description>
+		</method>
 		<method name="set_restricted_session">
 			<return type="void" />
 			<param index="0" name="restricted" type="bool" />
