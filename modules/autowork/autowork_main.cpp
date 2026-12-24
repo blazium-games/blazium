@@ -93,6 +93,7 @@ Autowork::Autowork() {
 }
 
 Autowork::~Autowork() {
+	_remove_error_handler();
 	if (!finished) {
 		aborted = true;
 		finished = true;
@@ -454,9 +455,11 @@ static func __run_tests__(
 	Callable should_abort = callable_mp(this, &Autowork::is_aborted);
 	Callable mark_skipped = callable_mp(logger_ptr, &AutoworkLogger::mark_current_skipped);
 	Callable set_duration = callable_mp(logger_ptr, &AutoworkLogger::set_current_duration_usec);
+	// A headless run has nothing to paint, so do not pause: callers read the results right after run_tests().
+	const bool headless = DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless";
 	runner_script = gd_proxy_runner;
 	_install_error_handler();
-	gd_proxy_runner->call("__run_tests__", scripts, get_test_instance, on_test_over, begin_test, inc_test_count, inc_orphans, end_test, should_abort, yield_frames, mark_skipped, set_duration, paint_after);
+	gd_proxy_runner->call("__run_tests__", scripts, get_test_instance, on_test_over, begin_test, inc_test_count, inc_orphans, end_test, should_abort, yield_frames, mark_skipped, set_duration, headless ? 0.0 : paint_after);
 	if (!yield_frames) {
 		runner_script.unref();
 	}
