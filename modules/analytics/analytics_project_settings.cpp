@@ -68,7 +68,8 @@ static void _def_identity_setting(const String &p_key, const String &p_baked) {
 
 void analytics_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/analytics/enabled", false);
-	GLOBAL_DEF_BASIC("application/analytics/require_user_consent", false);
+	GLOBAL_DEF_BASIC("application/analytics/require_user_consent", true);
+	GLOBAL_DEF_BASIC("application/analytics/school_project", false);
 	GLOBAL_DEF_BASIC("application/analytics/anonymous", true);
 	GLOBAL_DEF_BASIC("application/analytics/install_health", false);
 	GLOBAL_DEF_BASIC("application/analytics/record_crash_events", false);
@@ -79,6 +80,15 @@ void analytics_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/analytics/build_channel", "release");
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/analytics/timeout_sec", PROPERTY_HINT_RANGE, "1,120,1"), 15);
 	GLOBAL_DEF_BASIC("application/analytics/verify_tls", true);
+	GLOBAL_DEF_RST_BASIC("application/analytics/script_errors", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/frame", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/cpu_gpu", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/rendering", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/memory", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/network", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/loading", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/analytics/performance/frame_window_sec", PROPERTY_HINT_RANGE, "10,3600,1,suffix:s"), 60);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/analytics/performance/level_window_sec", PROPERTY_HINT_RANGE, "10,3600,1,suffix:s"), 300);
 }
 
 #ifdef TOOLS_ENABLED

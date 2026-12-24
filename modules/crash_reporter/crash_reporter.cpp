@@ -37,6 +37,7 @@
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/telemetry_consent.h"
 #include "core/crypto/crypto_core.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/io/dir_access.h"
@@ -80,19 +81,26 @@ CrashReporter::~CrashReporter() {
 	}
 }
 
-void CrashReporter::shutdown() {
-	if (watch_stop.is_set()) {
-		return;
-	}
-	watch_stop.set();
+void CrashReporter::_stop_watchdog() {
+	watchdog_stop.set();
 	if (watchdog.is_started()) {
 		watchdog.wait_to_finish();
 	}
 #ifdef USE_BREAKPAD
 	breakpad_watchdog_enable(false);
 #endif
-	if (capture_context) {
+	watch_hangs = false;
+}
+
+void CrashReporter::shutdown() {
+	if (watch_stop.is_set()) {
+		return;
+	}
+	watch_stop.set();
+	_stop_watchdog();
+	if (problem_handler_added) {
 		remove_error_handler(&problem_handler);
+		problem_handler_added = false;
 	}
 	cancel_upload();
 	if (upload_thread.is_started()) {
@@ -118,6 +126,7 @@ void CrashReporter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_uploading"), &CrashReporter::is_uploading);
 	ClassDB::bind_method(D_METHOD("mark_report_submitted", "id"), &CrashReporter::mark_report_submitted);
 	ClassDB::bind_method(D_METHOD("discard_report", "id"), &CrashReporter::discard_report);
+	ClassDB::bind_method(D_METHOD("clear_pending_reports", "include_crashes", "include_errors"), &CrashReporter::clear_pending_reports, DEFVAL(true), DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("get_resolved_config"), &CrashReporter::get_resolved_config);
 	ClassDB::bind_method(D_METHOD("get_endpoint"), &CrashReporter::get_endpoint);
 	ClassDB::bind_method(D_METHOD("get_app_id"), &CrashReporter::get_app_id);
@@ -130,6 +139,11 @@ void CrashReporter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_build_id"), &CrashReporter::get_build_id);
 	ClassDB::bind_method(D_METHOD("get_upload_mode"), &CrashReporter::get_upload_mode);
 	ClassDB::bind_method(D_METHOD("is_enabled"), &CrashReporter::is_enabled);
+	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &CrashReporter::set_enabled);
+	ClassDB::bind_method(D_METHOD("is_crashes_allowed"), &CrashReporter::is_crashes_allowed);
+	ClassDB::bind_method(D_METHOD("is_errors_allowed"), &CrashReporter::is_errors_allowed);
+	ClassDB::bind_method(D_METHOD("is_performance_allowed"), &CrashReporter::is_performance_allowed);
+	ClassDB::bind_method(D_METHOD("apply_telemetry_consent"), &CrashReporter::apply_telemetry_consent);
 	ClassDB::bind_method(D_METHOD("write_minidump"), &CrashReporter::write_minidump);
 	ClassDB::bind_method(D_METHOD("get_last_dump_path"), &CrashReporter::get_last_dump_path);
 	ClassDB::bind_method(D_METHOD("induce_crash"), &CrashReporter::induce_crash);
@@ -255,6 +269,12 @@ bool CrashReporter::is_http_upload_available() const {
 }
 
 bool CrashReporter::is_enabled() const {
+	if (TelemetryConsent::is_restricted_session()) {
+		return false;
+	}
+	if (has_enabled_override) {
+		return enabled_override;
+	}
 #ifdef TOOLS_ENABLED
 	if (OS::get_singleton() && OS::get_singleton()->has_environment("BLAZIUM_CRASH_REPORTER_ENABLED")) {
 		return OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_ENABLED") == "1" || OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_ENABLED").to_lower() == "true";
@@ -263,6 +283,145 @@ bool CrashReporter::is_enabled() const {
 #else
 	return _setting_bool("application/crash_reporter/enabled", false);
 #endif
+}
+
+void CrashReporter::set_enabled(bool p_enabled) {
+	has_enabled_override = true;
+	enabled_override = p_enabled;
+	apply_telemetry_consent();
+}
+
+bool CrashReporter::is_crashes_allowed() const {
+	if (TelemetryConsent::is_restricted_session()) {
+		return false;
+	}
+#ifdef TOOLS_ENABLED
+	return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) != TelemetryConsent::STATE_DECLINED;
+#else
+	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, _setting_bool("application/crash_reporter/require_user_consent", true));
+#endif
+}
+
+bool CrashReporter::is_errors_allowed() const {
+	if (TelemetryConsent::is_restricted_session()) {
+		return false;
+	}
+#ifdef TOOLS_ENABLED
+	return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_ERRORS) != TelemetryConsent::STATE_DECLINED;
+#else
+	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_ERRORS, _setting_bool("application/crash_reporter/require_user_consent", true));
+#endif
+}
+
+bool CrashReporter::is_performance_allowed() const {
+	if (TelemetryConsent::is_restricted_session()) {
+		return false;
+	}
+#ifdef TOOLS_ENABLED
+	return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_PERFORMANCE) != TelemetryConsent::STATE_DECLINED;
+#else
+	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE, _setting_bool("application/analytics/require_user_consent", true));
+#endif
+}
+
+Error CrashReporter::clear_pending_reports(bool p_include_crashes, bool p_include_errors) {
+	if (!p_include_crashes && !p_include_errors) {
+		return OK;
+	}
+	const String crash_dir = get_crash_directory();
+	if (crash_dir.is_empty()) {
+		return OK;
+	}
+	MutexLock lock(sidecar_mutex);
+	Ref<DirAccess> dir = DirAccess::open(crash_dir);
+	if (dir.is_null()) {
+		return OK;
+	}
+	Vector<String> to_remove;
+	dir->list_dir_begin();
+	String fname = dir->get_next();
+	while (!fname.is_empty()) {
+		if (!dir->current_is_dir()) {
+			const bool is_script_marker = fname.begins_with("script-") && fname.get_extension().to_lower() == "script";
+			const bool is_crash_dump = fname.get_extension().to_lower() == "dmp";
+			if ((p_include_crashes && is_crash_dump) || (p_include_errors && is_script_marker)) {
+				to_remove.push_back(crash_dir.path_join(fname));
+			}
+		}
+		fname = dir->get_next();
+	}
+	dir->list_dir_end();
+	Error result = OK;
+	for (int i = 0; i < to_remove.size(); i++) {
+		const Error err = CrashReporterUtil::discard_report_files(to_remove[i]);
+		if (err != OK && result == OK) {
+			result = err;
+		}
+	}
+	return result;
+}
+
+void CrashReporter::_sync_breakpad_handler() {
+#ifdef USE_BREAKPAD
+	// Install only after project settings, explicit opt-in and the report
+	// directory are known. A disabled or declined handler must stay off.
+	if (is_enabled() && is_crashes_allowed() && OS::get_singleton() && !OS::get_singleton()->is_disable_crash_handler()) {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		if (da.is_valid()) {
+			da->make_dir_recursive(get_crash_directory());
+		}
+		_cache_breakpad_identity();
+		breakpad_set_dump_path(get_crash_directory().utf8().get_data());
+#if !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
+		// Linux release templates omit the engine's debug signal handler.
+		initialize_breakpad(true);
+#else
+		initialize_breakpad(false);
+#endif
+	} else {
+		_stop_watchdog();
+		disable_breakpad();
+	}
+#endif
+}
+
+void CrashReporter::apply_telemetry_consent() {
+	const bool restricted = TelemetryConsent::is_restricted_session();
+	const bool crashes_declined = restricted || (has_enabled_override && !enabled_override) ||
+			TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) == TelemetryConsent::STATE_DECLINED;
+	const bool errors_declined = restricted || (has_enabled_override && !enabled_override) ||
+			TelemetryConsent::get_category(TelemetryConsent::CATEGORY_ERRORS) == TelemetryConsent::STATE_DECLINED;
+	const bool crashes_ok = is_enabled() && is_crashes_allowed();
+	const bool errors_ok = is_enabled() && is_errors_allowed();
+	const bool perf_ok = is_enabled() && is_performance_allowed();
+
+	if (!crashes_ok) {
+		_stop_watchdog();
+		if (uploading && !job.id.begins_with("script-")) {
+			cancel_upload();
+		}
+		if (crashes_declined) {
+			clear_pending_reports(true, false);
+		}
+	}
+	if (!errors_ok) {
+		capture_script_errors = false;
+		script_pending.clear();
+		if (uploading && job.id.begins_with("script-")) {
+			cancel_upload();
+		}
+		if (errors_declined) {
+			clear_pending_reports(false, true);
+		}
+	}
+	if (!perf_ok) {
+		context_data.erase("metrics");
+		_publish_context();
+	}
+	_sync_breakpad_handler();
+	if (crashes_ok || errors_ok) {
+		_begin_context();
+	}
 }
 
 String CrashReporter::get_app_id() const {
@@ -470,6 +629,10 @@ Dictionary CrashReporter::get_resolved_config() const {
 	d["upload_mode"] = get_upload_mode();
 	d["breakpad_enabled"] = is_breakpad_enabled();
 	d["http_upload_available"] = is_http_upload_available();
+	d["crashes_allowed"] = is_crashes_allowed();
+	d["errors_allowed"] = is_errors_allowed();
+	d["performance_allowed"] = is_performance_allowed();
+	d["restricted_session"] = TelemetryConsent::is_restricted_session();
 	return d;
 }
 
@@ -488,7 +651,7 @@ void CrashReporter::_cache_breakpad_identity() {
 	breakpad_cache_identity(app_id.get_data(), app_name.get_data(), app_version.get_data(), engine_version.get_data(), engine_hash.get_data(), os_name.get_data(), arch.get_data(), channel.get_data(), contact.get_data(), build_id.get_data(), get_endpoint() == "https://api.blazium.online/api/v1/public/crashes");
 
 	const int mode = get_upload_mode();
-	const bool spawn = is_enabled() && _setting_bool("application/crash_reporter/spawn_on_crash", true) && (mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH);
+	const bool spawn = is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/spawn_on_crash", true) && (mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH);
 	const CharString reporter = _resolve_reporter_path().utf8();
 	breakpad_cache_spawn(reporter.get_data(), spawn);
 #endif
@@ -634,11 +797,18 @@ void CrashReporter::_capture_preview() {
 }
 
 void CrashReporter::_save_script_report() {
+	if (!is_enabled() || !is_errors_allowed()) {
+		return;
+	}
 	// A script error needs no process minidump. A zero-byte marker identifies
 	// the local report type and lets it use the same retention/consent queue.
 	const String id = "script-" + String(context_data.get("session_id", String()));
 	if (id.length() <= 7) {
 		return;
+	}
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	if (da.is_valid()) {
+		da->make_dir_recursive(get_crash_directory());
 	}
 	Dictionary details = extra_context.duplicate(true);
 	details["kind"] = "script_error";
@@ -689,6 +859,13 @@ Error CrashReporter::discard_report(const String &p_id) {
 Error CrashReporter::upload_report(const String &p_id) {
 	if (watch_stop.is_set() || !is_http_upload_available()) {
 		return ERR_UNAVAILABLE;
+	}
+	if (!is_enabled()) {
+		return ERR_UNAUTHORIZED;
+	}
+	const bool is_script = p_id.begins_with("script-");
+	if (is_script ? !is_errors_allowed() : !is_crashes_allowed()) {
+		return ERR_UNAUTHORIZED;
 	}
 	if (get_endpoint().is_empty()) {
 		return ERR_UNCONFIGURED;
@@ -933,14 +1110,16 @@ void CrashReporter::_publish_context() {
 
 void CrashReporter::_begin_context() {
 #ifdef USE_BREAKPAD
-	if (!is_enabled()) {
+	if (!is_enabled() || (!is_crashes_allowed() && !is_errors_allowed())) {
 		return;
 	}
 	capture_context = _setting_bool("application/crash_reporter/capture_context", false);
 	include_system = _setting_bool("application/crash_reporter/include_system_info", true);
-	watch_hangs = _setting_bool("application/crash_reporter/detect_hangs", false) &&
+	watch_hangs = is_crashes_allowed() && _setting_bool("application/crash_reporter/detect_hangs", false) &&
 			_setting_bool("application/crash_reporter/require_user_consent", true);
-	capture_script_errors = capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
+	// With the analytics setting on, script errors are counted and sent in batches
+	// without a report the player has to look at.
+	capture_script_errors = is_errors_allowed() && !_setting_bool("application/analytics/script_errors", false) && capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
 	if (include_system) {
 		context_data["locale"] = OS::get_singleton()->get_locale();
 		context_data["cpu"] = OS::get_singleton()->get_processor_name();
@@ -958,13 +1137,18 @@ void CrashReporter::_begin_context() {
 		}
 	}
 	if (capture_context) {
-		uint8_t session[16];
-		if (CryptoCore::generate_random(session, sizeof(session)) == OK) {
-			context_data["session_id"] = String::hex_encode_buffer(session, sizeof(session));
+		if (!context_data.has("session_id")) {
+			uint8_t session[16];
+			if (CryptoCore::generate_random(session, sizeof(session)) == OK) {
+				context_data["session_id"] = String::hex_encode_buffer(session, sizeof(session));
+			}
 		}
-		problem_handler.errfunc = _on_problem;
-		problem_handler.userdata = this;
-		add_error_handler(&problem_handler);
+		if (!problem_handler_added) {
+			problem_handler.errfunc = _on_problem;
+			problem_handler.userdata = this;
+			add_error_handler(&problem_handler);
+			problem_handler_added = true;
+		}
 	}
 	_publish_context();
 #endif
@@ -974,11 +1158,11 @@ void CrashReporter::_watchdog(void *p_data) {
 #ifdef USE_BREAKPAD
 	CrashReporter *self = static_cast<CrashReporter *>(p_data);
 	uint64_t last_report = 0;
-	while (!self->watch_stop.is_set()) {
+	while (!self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
 		OS::get_singleton()->delay_usec(100000);
 		const uint64_t heartbeat = self->last_frame_ms.get();
 		const uint64_t now = OS::get_singleton()->get_ticks_msec();
-		if (heartbeat && heartbeat != last_report && now > heartbeat + 5000 && !self->watch_stop.is_set()) {
+		if (heartbeat && heartbeat != last_report && now > heartbeat + 5000 && !self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
 			// Never call the renderer, SceneTree or a script on this thread.
 			last_report = heartbeat;
 			breakpad_write_hang();
@@ -1039,15 +1223,19 @@ void CrashReporter::_sample_context(uint64_t p_now) {
 		add_breadcrumb("Error");
 	}
 	context_data["uptime_ms"] = p_now;
-	Dictionary metrics;
-	metrics["window_ms"] = p_now - last_sample_ms;
-	metrics["frames"] = sample_frames;
-	metrics["fps"] = Engine::get_singleton()->get_frames_per_second();
-	metrics["memory_bytes"] = Memory::get_mem_usage();
-	metrics["warnings"] = last_warnings;
-	metrics["errors"] = last_errors;
-	context_data["metrics"] = metrics;
-	const bool report_script = capture_script_errors && script_pending.is_set();
+	if (is_performance_allowed()) {
+		Dictionary metrics;
+		metrics["window_ms"] = p_now - last_sample_ms;
+		metrics["frames"] = sample_frames;
+		metrics["fps"] = Engine::get_singleton()->get_frames_per_second();
+		metrics["memory_bytes"] = Memory::get_mem_usage();
+		metrics["warnings"] = last_warnings;
+		metrics["errors"] = last_errors;
+		context_data["metrics"] = metrics;
+	} else {
+		context_data.erase("metrics");
+	}
+	const bool report_script = is_errors_allowed() && capture_script_errors && script_pending.is_set();
 	// A viewport readback can stall rendering. Only refresh the cached
 	// preview on a scene change or once every ten seconds.
 	if (preview_consent && (report_script || (watch_hangs && (preview_ms == 0 || p_now - preview_ms >= 10000)))) {
@@ -1083,6 +1271,7 @@ void CrashReporter::process_frame() {
 		// A debugger stop is intentional, not a frozen game.
 		last_frame_ms.set(background || EngineDebugger::is_active() ? 0 : now);
 		if (!watchdog.is_started()) {
+			watchdog_stop.clear();
 			breakpad_watchdog_enable(true);
 			watchdog.start(_watchdog, this);
 		}
@@ -1098,7 +1287,7 @@ void CrashReporter::process_frame() {
 
 void CrashReporter::set_log_path(const String &p_path) {
 #ifdef USE_BREAKPAD
-	if (is_enabled() && _setting_bool("application/crash_reporter/include_logs", true)) {
+	if (is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true)) {
 		const String full_path = ProjectSettings::get_singleton()->globalize_path(p_path);
 		const int limit = CLAMP(_setting_int("application/crash_reporter/log_tail_kb", 64), 1, 1024);
 		breakpad_set_log(full_path.utf8().get_data(), limit * 1024);
@@ -1109,48 +1298,45 @@ void CrashReporter::set_log_path(const String &p_path) {
 }
 
 void CrashReporter::_startup_actions() {
-	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-	if (da.is_valid()) {
-		da->make_dir_recursive(get_crash_directory());
+	TelemetryConsent::reload();
+	if (TelemetryConsent::is_restricted_session()) {
+		clear_pending_reports(true, true);
+		_sync_breakpad_handler();
+		return;
 	}
+	if (TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) == TelemetryConsent::STATE_DECLINED) {
+		clear_pending_reports(true, false);
+	}
+	if (TelemetryConsent::get_category(TelemetryConsent::CATEGORY_ERRORS) == TelemetryConsent::STATE_DECLINED) {
+		clear_pending_reports(false, true);
+	}
+	if (!is_enabled() || !is_crashes_allowed()) {
+		_sync_breakpad_handler();
+		return;
+	}
+	_sync_breakpad_handler();
 	CrashReporterUtil::prune_old_reports(get_crash_directory(), _setting_int("application/crash_reporter/max_pending", 10), _setting_int("application/crash_reporter/retain_days", 30));
-	_cache_breakpad_identity();
-#ifdef USE_BREAKPAD
-	// Install only after project settings, explicit opt-in and the report
-	// directory are known. A disabled handler must stay disabled.
-	if (is_enabled() && !OS::get_singleton()->is_disable_crash_handler()) {
-		breakpad_set_dump_path(get_crash_directory().utf8().get_data());
-#if !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
-		// Linux release templates omit the engine's debug signal handler.
-		initialize_breakpad(true);
-#else
-		initialize_breakpad(false);
-#endif
-	}
-#endif
 
 #ifdef TOOLS_ENABLED
-	if (!_resolve_reporter_path().is_empty() && is_enabled()) {
+	if (!_resolve_reporter_path().is_empty() && is_enabled() && is_crashes_allowed()) {
 		if (has_pending_reports() && _setting_bool("application/crash_reporter/spawn_on_next_launch", true)) {
 			_launch_reporter_internal(String());
 		}
 	}
 	return;
 #else
-	if (!is_enabled()) {
-		return;
-	}
 	const int mode = get_upload_mode();
 	if ((mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true) && has_pending_reports()) {
 		_launch_reporter_internal(String());
 	}
-	if ((mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && !_setting_bool("application/crash_reporter/require_user_consent", true)) {
+	if ((mode == UPLOAD_IN_ENGINE || mode == UPLOAD_BOTH) && !get_endpoint().is_empty() && _setting_bool("application/crash_reporter/upload_on_startup", true) && is_crashes_allowed()) {
 		startup_frames = 2;
 	}
 #endif
 }
 
 void CrashReporter::report_user_data_dir_ready() {
+	TelemetryConsent::reload();
 	_begin_context();
 	_startup_actions();
 }
@@ -1159,13 +1345,16 @@ String CrashReporter::write_minidump() {
 #ifndef USE_BREAKPAD
 	return String();
 #else
+	if (!is_enabled() || !is_crashes_allowed()) {
+		return String();
+	}
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	if (da.is_valid()) {
 		da->make_dir_recursive(get_crash_directory());
 	}
 	_cache_breakpad_identity();
-	initialize_breakpad(false);
 	breakpad_set_dump_path(get_crash_directory().utf8().get_data());
+	initialize_breakpad(false);
 	breakpad_write_minidump();
 	const String path = get_last_dump_path();
 	if (!path.is_empty()) {
