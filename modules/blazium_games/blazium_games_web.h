@@ -39,6 +39,10 @@ namespace BlaziumGamesWeb {
 bool active();
 bool host_present();
 Dictionary call_method(const String &p_method, const String &p_params_json);
+// Starts a call the page answers later. Returns 0 when there is no page.
+int start_call(const String &p_method, const String &p_params_json);
+// Hands out the answer of start_call once. Returns false while the page has not answered.
+bool take_reply(int p_id, Dictionary &r_reply);
 Dictionary request_token(const String &p_audience);
 Dictionary refused(const String &p_code);
 String auth_string(const String &p_field);
