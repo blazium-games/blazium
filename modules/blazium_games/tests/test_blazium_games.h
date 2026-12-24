@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
@@ -94,6 +95,47 @@ TEST_CASE("[BlaziumGames] loader binds every flat export") {
 		CHECK(String(probe["BlaziumAPI_RequestToken"]) == "library not loaded");
 		CHECK(games->request_token("sapi")["ok"] == Variant(false));
 	}
+}
+
+TEST_CASE("[BlaziumGames] a bug report is a form with its picture") {
+	const String path = OS::get_singleton()->get_cache_path().path_join("blazium_games_bug_test.png");
+	const PackedByteArray png = String("89504e470d0a1a0a00ff").hex_decode();
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(png.ptr(), png.size());
+	}
+	String type;
+	String reason;
+	const PackedByteArray picture = BlaziumGames::read_screenshot(path, 1024, type, reason);
+	CHECK(type == "png");
+	CHECK(reason.is_empty());
+	CHECK(picture == png);
+
+	Dictionary fields;
+	fields["message"] = String::utf8("Door stuck \xc3\xa9");
+	fields["arch"] = "";
+	const PackedByteArray body = BlaziumGames::bug_form("edge", fields, picture, type);
+	PackedByteArray want = String::utf8("--edge\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\nDoor stuck \xc3\xa9\r\n--edge\r\nContent-Disposition: form-data; name=\"screenshot\"; filename=\"screenshot.png\"\r\nContent-Type: image/png\r\n\r\n").to_utf8_buffer();
+	want.append_array(png);
+	want.append_array(String("\r\n--edge--\r\n").to_utf8_buffer());
+	CHECK(body == want);
+
+	BlaziumGames::read_screenshot(path, 4, type, reason);
+	CHECK(type.is_empty());
+	CHECK_FALSE(reason.is_empty());
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("not a picture");
+	}
+	BlaziumGames::read_screenshot(path, 1024, type, reason);
+	CHECK(type.is_empty());
+	CHECK_FALSE(reason.is_empty());
+	DirAccess::remove_absolute(path);
+	BlaziumGames::read_screenshot(path, 1024, type, reason);
+	CHECK(type.is_empty());
+	CHECK_FALSE(reason.is_empty());
 }
 
 TEST_CASE("[BlaziumGames] redaction hides tokens") {

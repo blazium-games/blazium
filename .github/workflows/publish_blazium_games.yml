@@ -1,89 +1,93 @@
-name: Publish Blazium Engine to Blazium Games
+name: Recover Blazium Engine desktop releases on Blazium Games
 
+# The primary publication job is ci_cd/blazium_games_deploy.yml. Release
+# creation precedes the asset uploads. Never run a second publisher then.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (defaults to latest release)
-        required: false
+        description: Published release tag, including v and optional -prerelease or -nightly
+        required: true
         type: string
-      channel:
-        description: Blazium Games release channel
-        required: false
-        default: stable
-        type: string
+      dry_run:
+        description: Validate both archives and upload manifests without publishing
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: recover-desktop-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   publish-blazium-games:
-    runs-on: ubuntu-22.04
+    if: github.repository == 'blazium-games/blazium'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Install chauffeur
-        run: |
-          set -euo pipefail
-          npm install -g @blazium-games/cli
-          chauffeur --version
+      - name: Check out the same build registration and verification script as CI
+        uses: actions/checkout@v4
+        with:
+          repository: blazium-games/ci_cd
+          ref: af4db47c9e5b8797ac9c29f2f70f16b1f3af5ff2
+          persist-credentials: false
+          sparse-checkout: .github/scripts
 
-      - name: Download release editor builds (Windows & Linux x86_64)
-        id: rel
+      - name: Verify the published tag and both standard x86_64 editors
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && -z "$INPUT_TAG" ]]; then
-            TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName')"
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-(prerelease|nightly))?$ ]]; then
+            echo "::error::Enter a published version tag such as v0.9.83 or v0.9.83-nightly."
+            exit 1
           fi
-          test -n "$TAG"
-          VER="${TAG#v}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-          mkdir -p dist/windows dist/linux
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*windows*x86_64*.zip" --dir dist/windows || true
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*linux*x86_64*.zip" --dir dist/linux || true
-          ls -la dist/windows dist/linux
+          version="${BASH_REMATCH[1]}"
+          channel="${BASH_REMATCH[3]:-release}"
+          published="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft \
+            --jq 'select(.isDraft == false) | .tagName')"
+          [[ "$TAG" == "$published" ]]
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          [[ "$commit" =~ ^[[:xdigit:]]{40}$ ]]
 
-      - name: Upload Windows and Linux editor builds via chauffeur
+          destination="$(mktemp -d)"
+          for platform in windows.64bit linux.x86_64; do
+            archive="BlaziumEditor_v${version}_${platform}.zip"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$destination" --pattern "$archive"
+            unzip -tq "$destination/$archive"
+          done
+          {
+            echo "EDITOR_BUILD_ID=$commit"
+            echo "ENGINE_VERSION=$version"
+            echo "DEPLOY_CHANNEL=$channel"
+            echo "ENGINE_DIR=$destination"
+          } >> "$GITHUB_ENV"
+
+      - name: Check the upload tool supports registered build IDs
+        run: |
+          set -euo pipefail
+          npm install -g @blazium-games/cli@0.1.46
+          chauffeur build --help | grep -F -- '--external-id'
+
+      - name: Validate the Windows and Linux upload manifests
+        env:
+          INCLUDE_EDITORS: "true"
+          INCLUDE_HUB: "false"
+          INCLUDE_TEMPLATES: "false"
+          DRY_RUN: "true"
+        run: bash .github/scripts/upload_blazium_games.sh
+
+      - name: Recover the registered builds and verify their telemetry IDs
+        if: inputs.dry_run == false
         env:
           BLAZIUM_ACCESS_TOKEN: ${{ secrets.BLAZIUM_ACCESS_TOKEN }}
           BLAZIUM_SECRET_KEY: ${{ secrets.BLAZIUM_SECRET_KEY }}
-          VER: ${{ steps.rel.outputs.version }}
-          CHANNEL: ${{ inputs.channel || 'stable' }}
-        run: |
-          set -euo pipefail
-          test -n "$BLAZIUM_ACCESS_TOKEN"
-          test -n "$BLAZIUM_SECRET_KEY"
-
-          upload_platform() {
-            local os="$1"
-            local dir="$2"
-            local file
-            file="$(find "$dir" -maxdepth 1 -type f | head -n1 || true)"
-            if [ -z "$file" ]; then
-              echo "No $os x86_64 artifact found in $dir, skipping"
-              return 0
-            fi
-            cat > "addfiles-${os}.yml" <<EOF
-          version: v1
-          spec: addfiles
-          asset:
-              type: release
-              version: "${VER}"
-              title: "Blazium Engine ${VER}"
-              description: "Official Blazium Engine editor build for ${os} x86_64."
-              channel: ${CHANNEL}
-              os: ${os}
-              arch: x86_64
-              files:
-                  - file: "${file}"
-          EOF
-            chauffeur addfiles --asset "addfiles-${os}.yml" --os "$os" --arch x86_64 --channel "$CHANNEL"
-          }
-
-          upload_platform windows dist/windows
-          upload_platform linux dist/linux
+          INCLUDE_EDITORS: "true"
+          INCLUDE_HUB: "false"
+          INCLUDE_TEMPLATES: "false"
+          DRY_RUN: "false"
+        run: bash .github/scripts/upload_blazium_games.sh
