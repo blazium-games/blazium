@@ -32,6 +32,7 @@
 #include "analytics_http.h"
 #include "analytics_queue.h"
 #include "performance_metrics.h"
+#include "script_errors.h"
 
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
@@ -108,12 +109,14 @@ Analytics::Analytics() {
 	singleton = this;
 	session_id = _make_session_id();
 	performance = memnew(PerformanceMetrics(this));
+	script_errors = memnew(ScriptErrors(this));
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 }
 
 Analytics::~Analytics() {
 	_cancel_send();
 	memdelete(performance);
+	memdelete(script_errors);
 	if (singleton == this) {
 		singleton = nullptr;
 	}
@@ -252,6 +255,8 @@ void Analytics::_apply_consent_side_effects() {
 	next_consent_check = 0;
 	performance->cancel_send();
 	performance->refresh(OS::get_singleton()->get_ticks_usec());
+	script_errors->cancel_send();
+	script_errors->refresh(OS::get_singleton()->get_ticks_usec());
 	const bool usage_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_USAGE);
 	const bool perf_allowed = _is_editor_context() ? (get_consent() == "accepted") : is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE);
 	const bool crashes_allowed = _is_editor_context() ? true : is_category_allowed(TelemetryConsent::CATEGORY_CRASHES);
@@ -470,6 +475,7 @@ void Analytics::_enqueue(const String &p_event, const Dictionary &p_properties, 
 }
 
 void Analytics::report_user_data_dir_ready() {
+	script_errors->install();
 	if (shutdown_notified || session_start_sent || _is_editor_context()) {
 		return;
 	}
@@ -503,6 +509,7 @@ void Analytics::notify_shutdown() {
 	shutdown_notified = true;
 	_cancel_send();
 	performance->shutdown(OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0);
+	script_errors->shutdown();
 	// This singleton survives ScriptServer. Release signal lambdas before
 	// their script language and captures are destroyed.
 	for (const StringName &signal : { SNAME("flush_failed"), SNAME("flush_succeeded") }) {
@@ -1047,6 +1054,9 @@ void Analytics::_retry(const String &p_error) {
 
 void Analytics::notify_background(bool p_background) {
 	performance->set_background(p_background, OS::get_singleton()->get_ticks_usec());
+	if (p_background) {
+		script_errors->store(); // A phone may end the game at any moment.
+	}
 }
 
 void Analytics::set_performance_quality(const String &p_quality) {
@@ -1072,7 +1082,9 @@ void Analytics::process_frame() {
 		return;
 	}
 	const Node *scene = SceneTree::get_singleton() ? SceneTree::get_singleton()->get_current_scene() : nullptr;
-	performance->process(OS::get_singleton()->get_ticks_usec(), scene ? uint64_t(scene->get_instance_id()) : 0);
+	const uint64_t scene_id = scene ? uint64_t(scene->get_instance_id()) : 0;
+	performance->process(OS::get_singleton()->get_ticks_usec(), scene_id);
+	script_errors->process(OS::get_singleton()->get_ticks_usec(), scene_id);
 	const uint64_t now = OS::get_singleton()->get_ticks_msec();
 	if (!session_start_sent && !editor_launched_sent) {
 		if (now < next_consent_check) {

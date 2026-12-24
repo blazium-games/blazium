@@ -37,6 +37,7 @@
 
 class AnalyticsHTTP;
 class PerformanceMetrics;
+class ScriptErrors;
 
 class Analytics : public Object {
 	GDCLASS(Analytics, Object);
@@ -68,6 +69,7 @@ private:
 	String queue_dir;
 	AnalyticsHTTP *request = nullptr;
 	PerformanceMetrics *performance = nullptr;
+	ScriptErrors *script_errors = nullptr;
 	Dictionary sending_ids;
 	void _initialize_queue();
 	void _cancel_send();
@@ -148,6 +150,7 @@ public:
 	void set_performance_quality(const String &p_quality);
 	void set_performance_filter(const Callable &p_filter);
 	PerformanceMetrics *get_performance() const { return performance; }
+	ScriptErrors *get_script_errors() const { return script_errors; }
 	void flush();
 	int get_queue_size() const;
 	Dictionary get_resolved_config() const;

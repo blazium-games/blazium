@@ -411,6 +411,13 @@
 		<member name="application/analytics/school_project" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], marks this project as a school/classroom build and forcibly disables all four telemetry categories ([code]crashes[/code], [code]errors[/code], [code]performance[/code], [code]usage[/code]) at runtime.
 		</member>
+		<member name="application/analytics/script_errors" type="bool" setter="" getter="" default="false">
+			Counts errors of scripts that do not end the game, and sends the counts in batches. A place in a script is sent once with its call stack and the number of times it failed, however often that was. Only the type, the [code]res://[/code] file, line, function, call stack and scene are sent. The text of an error and the values of variables are never sent. Errors from places outside the project, warnings and prints are not counted.
+			It has an effect only when [member application/analytics/enabled] is on and the player has accepted the [code]errors[/code] category, even if [member application/analytics/require_user_consent] is off. See [method Analytics.set_category_consent]. Without both, nothing is counted, and batches that are still waiting are deleted. While this is on, [CrashReporter] does not save its own report of a script error, so no crash window opens for one.
+			[b]Note:[/b] Release export templates leave out the script checks of debug builds. An official release export only reports [method @GlobalScope.push_error], errors of the engine itself and scripts that cannot be parsed. A call on [code]null[/code], an index out of bounds or a failed [method @GDScript.assert] is only reported by the editor and debug exports, so use a debug export for playtests to count those.
+			[b]Note:[/b] Release builds only have a call stack if [member debug/settings/gdscript/always_track_call_stacks] is on. Without it, an error of [method @GlobalScope.push_error] or of an engine method has no place in a script, and is not counted. Nothing is counted if [member application/run/disable_stderr] is on.
+			[b]Note:[/b] At most 100 places are counted in one run, and at most 5 new places in a frame and 20 in 10 seconds.
+		</member>
 		<member name="application/analytics/timeout_sec" type="int" setter="" getter="" default="15">
 			HTTP timeout in seconds for [method Analytics.flush].
 		</member>
