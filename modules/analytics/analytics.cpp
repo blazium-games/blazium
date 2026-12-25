@@ -969,7 +969,11 @@ void Analytics::_enqueue(const String &p_event, const Dictionary &p_properties, 
 		queued_since_flush++;
 		_debugger_push_queue();
 		if (is_test_mode() && !shutdown_notified) {
-			flush();
+			if (frame_loop_started) {
+				flush();
+			} else {
+				next_flush = 0;
+			}
 		}
 	} else {
 		WARN_PRINT(vformat("Analytics: failed to queue event '%s' (%d).", p_event, err));
@@ -2218,6 +2222,7 @@ void Analytics::process_frame() {
 	if (shutdown_notified) {
 		return;
 	}
+	frame_loop_started = true;
 	const Node *scene = SceneTree::get_singleton() ? SceneTree::get_singleton()->get_current_scene() : nullptr;
 	const uint64_t scene_id = scene ? uint64_t(scene->get_instance_id()) : 0;
 	performance->process(OS::get_singleton()->get_ticks_usec(), scene_id);
@@ -2379,7 +2384,7 @@ void Analytics::process_frame() {
 	if (session_halted || is_build_paused()) {
 		return;
 	}
-	if (now >= next_flush || (retries == 0 && (draining || queued_since_flush >= 50))) {
+	if (now >= next_flush || (retries == 0 && (draining || queued_since_flush >= 50 || (is_test_mode() && queued_since_flush > 0)))) {
 		next_flush = now + 30000;
 		if (_can_flush()) {
 			flush();
