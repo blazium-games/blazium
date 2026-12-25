@@ -456,6 +456,7 @@
 /modules/gif/                                 @blazium-games
 /modules/goap/                                @blazium-games
 /modules/httpserver/                          @blazium-games
+/modules/httpserver/tests/                    @blazium-games @godotengine/tests
 /modules/inter_dvd/                           @blazium-games
 /modules/ircclient/                           @blazium-games
 /modules/justaacp/                            @blazium-games
