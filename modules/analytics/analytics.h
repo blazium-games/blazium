@@ -91,6 +91,7 @@ private:
 	uint64_t paused_accum_msec = 0;
 
 	bool shutdown_notified = false;
+	bool frame_loop_started = false;
 	bool editor_launched_sent = false;
 	bool session_start_sent = false;
 	bool session_active_after_reset = false;
