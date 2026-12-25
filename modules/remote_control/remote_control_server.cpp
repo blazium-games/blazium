@@ -152,6 +152,13 @@ String RemoteControlServer::configured_token() {
 			return arg.get_slice("=", 1);
 		}
 	}
+	// Only for the process that was asked to serve: games started from the editor inherit the environment.
+	if (args.find("--enable-remote-control")) {
+		const String env_token = OS::get_singleton()->get_environment("BLAZIUM_REMOTE_CONTROL_TOKEN");
+		if (!env_token.is_empty()) {
+			return env_token;
+		}
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("blazium/remote_control/token")) {
 		return String(GLOBAL_GET("blazium/remote_control/token"));
 	}
@@ -165,19 +172,136 @@ bool RemoteControlServer::configured_allow_eval() {
 	return false;
 }
 
+static bool token_matches(const String &p_got, const String &p_want) {
+	const CharString got = p_got.utf8();
+	const CharString want = p_want.utf8();
+	const int got_len = got.length();
+	const int want_len = want.length();
+	const int n = got_len > want_len ? got_len : want_len;
+	uint8_t diff = got_len == want_len ? 0 : 1;
+	const char *got_data = got.get_data();
+	const char *want_data = want.get_data();
+	for (int i = 0; i < n; i++) {
+		const uint8_t g = (i < got_len && got_data) ? (uint8_t)got_data[i] : 0;
+		const uint8_t w = (i < want_len && want_data) ? (uint8_t)want_data[i] : 0;
+		diff |= (uint8_t)(g ^ w);
+	}
+	return diff == 0;
+}
+
+// A host name that only names this computer. Takes "host", "host:port", "[::1]" and "[::1]:port".
+// Matches MCPSessionManager::is_allowed_host_header to block DNS-rebinding Host headers.
+bool RemoteControlServer::is_allowed_host_header(const String &p_host, int p_port) {
+	const String authority = p_host.strip_edges().to_lower();
+	if (authority.is_empty() || authority.contains("/") || authority.contains("?") || authority.contains("#") || authority.contains("@") || authority.contains(" ") || authority.contains("\t") || authority.contains("\r") || authority.contains("\n")) {
+		return false;
+	}
+
+	String host;
+	String port;
+	if (authority.begins_with("[")) {
+		const int close = authority.find("]");
+		if (close < 0) {
+			return false;
+		}
+		host = authority.substr(1, close - 1);
+		const String rest = authority.substr(close + 1);
+		if (!rest.is_empty()) {
+			if (!rest.begins_with(":")) {
+				return false;
+			}
+			port = rest.substr(1);
+			if (port.is_empty()) {
+				return false;
+			}
+		}
+		if (host != "::1") {
+			return false;
+		}
+	} else {
+		const int colon = authority.find(":");
+		if (colon >= 0) {
+			host = authority.substr(0, colon);
+			port = authority.substr(colon + 1);
+			if (port.is_empty() || port.contains(":")) {
+				return false;
+			}
+		} else {
+			host = authority;
+		}
+		if (host != "127.0.0.1" && host != "localhost") {
+			return false;
+		}
+	}
+
+	if (port.is_empty()) {
+		return p_port <= 0 || p_port == 80;
+	}
+	if (!port.is_valid_int()) {
+		return false;
+	}
+	const int number = port.to_int();
+	if (number <= 0 || number > 65535) {
+		return false;
+	}
+	return p_port <= 0 || number == p_port;
+}
+
+bool RemoteControlServer::is_allowed_origin_string(const String &p_origin) {
+	String rest = p_origin.strip_edges().to_lower();
+	if (rest.begins_with("http://")) {
+		rest = rest.substr(7);
+	} else if (rest.begins_with("https://")) {
+		rest = rest.substr(8);
+	} else {
+		return false;
+	}
+	return is_allowed_host_header(rest, 0);
+}
+
+// A page in a browser cannot reach this server: its Origin names another site, or a rebound
+// name arrives in Host. Command line tools send neither. Only applies while bound to loopback.
+static bool _request_is_local(const Ref<HTTPRequestContext> &p_context, const String &p_bind_address, int p_port) {
+	const String bind = p_bind_address.strip_edges().to_lower();
+	if (!(bind.is_empty() || bind == "127.0.0.1" || bind == "localhost" || bind == "::1" || bind == "[::1]")) {
+		return true;
+	}
+	const String host = p_context->get_header("Host").strip_edges();
+	if (!host.is_empty() && !RemoteControlServer::is_allowed_host_header(host, p_port)) {
+		return false;
+	}
+	const String origin = p_context->get_header("Origin").strip_edges();
+	if (!origin.is_empty() && !RemoteControlServer::is_allowed_origin_string(origin)) {
+		return false;
+	}
+	return true;
+}
+
 bool RemoteControlServer::_authorized(const Ref<HTTPRequestContext> &p_context, Ref<HTTPResponse> p_response) const {
 	String current_token;
+	String current_bind;
+	int current_port = 0;
 	{
 		MutexLock lock(server_state_mutex);
 		current_token = token;
+		current_bind = bind_address;
+		current_port = active_port;
+	}
+	if (current_port <= 0 && HTTPServer::get_singleton()) {
+		current_port = HTTPServer::get_singleton()->get_port();
+	}
+	if (!_request_is_local(p_context, current_bind, current_port)) {
+		_json_error(p_response, 403, "Forbidden");
+		return false;
 	}
 	if (current_token.is_empty()) {
-		return true;
+		_json_error(p_response, 401, "Unauthorized");
+		return false;
 	}
 	String auth = p_context->get_header("Authorization");
-	String expected = "Bearer " + current_token;
+	String presented = auth.begins_with("Bearer ") ? auth.substr(7) : String();
 	String alt = p_context->get_header("X-Remote-Control-Token");
-	if (auth == expected || alt == current_token) {
+	if (token_matches(presented, current_token) || token_matches(alt, current_token)) {
 		return true;
 	}
 	_json_error(p_response, 401, "Unauthorized");
@@ -405,6 +529,20 @@ void RemoteControlServer::_handle_eval(Ref<HTTPRequestContext> p_context, Ref<HT
 }
 
 void RemoteControlServer::_handle_cors(Ref<HTTPRequestContext> p_context, Ref<HTTPResponse> p_response) {
+	String current_bind;
+	int current_port = 0;
+	{
+		MutexLock lock(server_state_mutex);
+		current_bind = bind_address;
+		current_port = active_port;
+	}
+	if (current_port <= 0 && HTTPServer::get_singleton()) {
+		current_port = HTTPServer::get_singleton()->get_port();
+	}
+	if (!_request_is_local(p_context, current_bind, current_port)) {
+		_json_error(p_response, 403, "Forbidden");
+		return;
+	}
 	p_response->set_status(204);
 	p_response->set_body("");
 }
@@ -633,6 +771,10 @@ Error RemoteControlServer::start() {
 	ERR_FAIL_NULL_V_MSG(http, ERR_UNAVAILABLE, "HTTPServer module singleton is not available.");
 
 	const String cfg_token = configured_token();
+	if (cfg_token.is_empty()) {
+		ERR_PRINT("RemoteControl: refusing to start without a token");
+		return ERR_UNAUTHORIZED;
+	}
 	const bool cfg_allow_eval = configured_allow_eval();
 	const String cfg_bind = configured_bind_address();
 	const int port = configured_port();

@@ -100,22 +100,23 @@ Error RCONClient::connect_to_server(const String &p_host, int p_port, const Stri
 		udp_peer->set_dest_address(host, port);
 	}
 	state = STATE_CONNECTING;
-	stop_thread = false;
-	thread_running = true;
+	can_send = protocol == PROTOCOL_BATTLEYE;
+	stop_thread.clear();
 	network_thread.start(_network_thread_func, this);
 
 	return OK;
 }
 
 void RCONClient::disconnect_from_server() {
-	stop_thread = true;
+	stop_thread.set();
 
 	if (network_thread.is_started()) {
 		network_thread.wait_to_finish();
 	}
 
 	MutexLock lock(mutex);
-	thread_running = false;
+	can_send = false;
+	outgoing_packets.clear();
 	state = STATE_DISCONNECTED;
 	host = "";
 	port = 0;
@@ -153,16 +154,16 @@ void RCONClient::send_command(const String &p_command, const Callable &p_callbac
 		cmd.request_id = next_request_id++;
 		PackedByteArray packet = RCONPacket::create_source_command(cmd.request_id, p_command);
 
-		if (tcp_peer.is_valid() && tcp_peer->get_status() == StreamPeerTCP::STATUS_CONNECTED) {
-			tcp_peer->put_data(packet.ptr(), packet.size());
+		if (can_send) {
+			outgoing_packets.push_back(packet);
 			pending_commands.push_back(cmd);
 		}
 	} else {
 		cmd.seq = command_seq++;
 		PackedByteArray packet = RCONPacket::create_battleye_command(cmd.seq, p_command);
 
-		if (udp_peer.is_valid()) {
-			udp_peer->put_packet(packet.ptr(), packet.size());
+		if (can_send) {
+			outgoing_packets.push_back(packet);
 			pending_commands.push_back(cmd);
 		}
 	}
@@ -268,18 +269,18 @@ String RCONClient::send_command_sync(const String &p_command, float p_timeout) {
 void RCONClient::send_raw_packet(const PackedByteArray &p_packet) {
 	MutexLock lock(mutex);
 
-	if (protocol == PROTOCOL_SOURCE && tcp_peer.is_valid() && tcp_peer->get_status() == StreamPeerTCP::STATUS_CONNECTED) {
-		tcp_peer->put_data(p_packet.ptr(), p_packet.size());
-	} else if (protocol == PROTOCOL_BATTLEYE && udp_peer.is_valid()) {
-		udp_peer->put_packet(p_packet.ptr(), p_packet.size());
+	if (can_send) {
+		outgoing_packets.push_back(p_packet);
 	}
 }
 
 bool RCONClient::is_authenticated() const {
+	MutexLock lock(mutex);
 	return state == STATE_CONNECTED;
 }
 
 RCONClient::State RCONClient::get_state() const {
+	MutexLock lock(mutex);
 	return state;
 }
 
@@ -353,13 +354,36 @@ void RCONClient::_network_thread_func(void *p_user) {
 		client->_process_network_battleye();
 	}
 
-	MutexLock lock(client->mutex);
-	client->thread_running = false;
+	// Commands that were queued right before disconnecting still go out.
+	client->_send_outgoing_packets();
+	client->_set_can_send(false);
+}
+
+void RCONClient::_set_can_send(bool p_can_send) {
+	MutexLock lock(mutex);
+	can_send = p_can_send;
+}
+
+void RCONClient::_send_outgoing_packets() {
+	List<PackedByteArray> packets;
+	{
+		MutexLock lock(mutex);
+		packets = outgoing_packets;
+		outgoing_packets.clear();
+	}
+
+	for (const PackedByteArray &packet : packets) {
+		if (protocol == PROTOCOL_BATTLEYE) {
+			udp_peer->put_packet(packet.ptr(), packet.size());
+		} else if (tcp_peer->get_status() == StreamPeerTCP::STATUS_CONNECTED) {
+			tcp_peer->put_data(packet.ptr(), packet.size());
+		}
+	}
 }
 
 void RCONClient::_process_network_source() {
 	// Wait for connection
-	while (!stop_thread) {
+	while (!stop_thread.is_set()) {
 		tcp_peer->poll();
 		StreamPeerTCP::Status status = tcp_peer->get_status();
 
@@ -371,6 +395,7 @@ void RCONClient::_process_network_source() {
 			// Send auth packet
 			PackedByteArray auth_packet = RCONPacket::create_source_auth(0, password);
 			tcp_peer->put_data(auth_packet.ptr(), auth_packet.size());
+			_set_can_send(true);
 			break;
 		} else if (status == StreamPeerTCP::STATUS_ERROR) {
 			Dictionary error_data;
@@ -385,13 +410,15 @@ void RCONClient::_process_network_source() {
 	// Main receive loop
 	PackedByteArray buffer;
 
-	while (!stop_thread) {
+	while (!stop_thread.is_set()) {
 		tcp_peer->poll();
 
 		if (tcp_peer->get_status() != StreamPeerTCP::STATUS_CONNECTED) {
 			_queue_event(Event::EVENT_DISCONNECTED, Dictionary());
 			break;
 		}
+
+		_send_outgoing_packets();
 
 		int available = tcp_peer->get_available_bytes();
 		if (available > 0) {
@@ -442,7 +469,9 @@ void RCONClient::_process_network_battleye() {
 	mutex.unlock();
 
 	// Main receive loop
-	while (!stop_thread) {
+	while (!stop_thread.is_set()) {
+		_send_outgoing_packets();
+
 		if (udp_peer->get_available_packet_count() > 0) {
 			int len;
 			const uint8_t *buffer;
@@ -639,7 +668,7 @@ RCONClient::RCONClient() {
 }
 
 RCONClient::~RCONClient() {
-	if (thread_running) {
+	if (network_thread.is_started()) {
 		disconnect_from_server();
 	}
 }

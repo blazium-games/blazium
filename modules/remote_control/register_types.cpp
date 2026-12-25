@@ -37,8 +37,13 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
-#include "editor/plugins/editor_plugin.h"
 #include "remote_control_editor_plugin.h"
+
+#include "editor/plugins/editor_plugin.h"
+#endif
+
+#ifdef TESTS_ENABLED
+#include "tests/test_remote_control_host_strict.cpp"
 #endif
 
 static RemoteControlRegistry *registry = nullptr;
@@ -55,6 +60,7 @@ void initialize_remote_control_module(ModuleInitializationLevel p_level) {
 		GLOBAL_DEF_BASIC("blazium/remote_control/token", String());
 		GLOBAL_DEF_BASIC("blazium/remote_control/allow_eval", false);
 		GLOBAL_DEF_BASIC("blazium/remote_control/allow_runtime", false);
+		GLOBAL_DEF_BASIC("blazium/remote_control/allowed_methods", PackedStringArray());
 
 		registry = memnew(RemoteControlRegistry);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("RemoteControlRegistry", registry));

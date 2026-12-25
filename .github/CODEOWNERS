@@ -452,12 +452,15 @@
 /modules/dragonbones/doc_classes/             @blazium-games @godotengine/documentation
 /modules/dragonbones/tests/                   @blazium-games @godotengine/tests
 /modules/enet_server/                         @blazium-games
+/modules/enet_server/tests/                   @blazium-games @godotengine/tests
 /modules/games_enet_webrtc/                   @blazium-games
 /modules/gif/                                 @blazium-games
 /modules/goap/                                @blazium-games
 /modules/httpserver/                          @blazium-games
+/modules/httpserver/tests/                    @blazium-games @godotengine/tests
 /modules/inter_dvd/                           @blazium-games
 /modules/ircclient/                           @blazium-games
+/modules/ircclient/tests/                     @blazium-games @godotengine/tests
 /modules/justaacp/                            @blazium-games
 /modules/justaacp/**/*.py                     @blazium-games @godotengine/buildsystem
 /modules/justaacp/**/SCsub                    @blazium-games @godotengine/buildsystem
@@ -498,9 +501,13 @@
 /modules/portals/doc_classes/                 @blazium-games @godotengine/documentation
 /modules/portals/tests/                       @blazium-games @godotengine/tests
 /modules/rcon/                                @blazium-games
+/modules/rcon/tests/                          @blazium-games @godotengine/tests
+/modules/rcon/doc_classes/                    @blazium-games @godotengine/documentation
 /modules/remote_control/                      @blazium-games
 /modules/remote_control/**/*.py               @blazium-games @godotengine/buildsystem
 /modules/screensaver/                         @blazium-games
+/modules/remote_control/doc_classes/          @blazium-games @godotengine/documentation
+/modules/remote_control/tests/                @blazium-games @godotengine/tests
 /modules/semanticsearch/                      @blazium-games
 /modules/sherpa_onnx/                         @blazium-games
 /modules/sherpa_onnx/**/*.py                  @blazium-games @godotengine/buildsystem
@@ -514,6 +521,7 @@
 /modules/steam/                               @blazium-games
 /modules/tiled_importer/                      @blazium-games
 /modules/tiled_importer/editor/               @blazium-games @godotengine/editor
+/modules/tiled_importer/tests/                @blazium-games @godotengine/tests
 /modules/town_sdk/                            @blazium-games
 /modules/trenchbroom/                         @blazium-games
 /modules/trenchbroom/**/*.py                  @blazium-games @godotengine/buildsystem

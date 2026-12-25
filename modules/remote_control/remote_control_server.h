@@ -34,6 +34,7 @@
 #include "core/os/mutex.h"
 #include "core/string/print_string.h"
 #include "core/templates/local_vector.h"
+
 #include "modules/httpserver/http_request_context.h"
 #include "modules/httpserver/http_response.h"
 
@@ -118,6 +119,8 @@ protected:
 
 public:
 	static RemoteControlServer *get_singleton();
+	static bool is_allowed_host_header(const String &p_host, int p_port);
+	static bool is_allowed_origin_string(const String &p_origin);
 
 	Error start();
 	void stop();

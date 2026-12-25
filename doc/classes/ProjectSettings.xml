@@ -1221,6 +1221,9 @@
 		<member name="blazium/justamcp/resources/Which Interface" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Which Interface[/code]. Description: How to choose the editor host or the game host.
 		</member>
+		<member name="blazium/justamcp/runtime_token" type="String" setter="" getter="" default="&quot;&quot;">
+			Token for the raw TCP connection to a running game, which calls commands from [method JustAMCPRuntime.register_custom_command]. Each message must contain it as [code]token[/code]. Without a token, this connection stays off. The HTTP MCP address of the game ([code]/mcp[/code]) does not use it. The environment variable [code]JUSTAMCP_RUNTIME_TOKEN[/code] goes first. Prefer it, because project settings are part of an exported game.
+		</member>
 		<member name="blazium/justamcp/save_requires_confirmation" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], requires explicit confirmation before MCP tools persist modified scenes or resources to disk.
 		</member>
@@ -3514,6 +3517,9 @@
 		<member name="blazium/remote_control/allow_runtime" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], remote control may start in exported/runtime builds (not only the editor).
 		</member>
+		<member name="blazium/remote_control/allowed_methods" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			Methods that the [code]call_method[/code] command may call in a running app, in addition to the engine's [code]get_*[/code], [code]is_*[/code] and [code]has_*[/code] methods and focus changes. Each entry is [code]method[/code] for any node, or [code]/root/Node/Path:method[/code], where the path may be [code]*[/code] for any node. Methods that free nodes, run other code, change the scene tree or rewire signals (for example [code]queue_free[/code], [code]call[/code], [code]set_script[/code] and [code]add_child[/code]) are refused even when listed. The editor itself is not limited by this list.
+		</member>
 		<member name="blazium/remote_control/bind_address" type="String" setter="" getter="" default="&quot;127.0.0.1&quot;">
 			Address [RemoteControlServer] binds to. Prefer localhost for safety.
 		</member>
@@ -3524,7 +3530,7 @@
 			TCP port for the remote control HTTP API (default 6508 so it does not share Game MCP on 6507). Override with [code]--remote-control-port=&lt;port&gt;[/code].
 		</member>
 		<member name="blazium/remote_control/token" type="String" setter="" getter="" default="&quot;&quot;">
-			Optional auth token for remote control requests. Override with [code]--remote-control-token=&lt;token&gt;[/code].
+			Auth token for remote control requests. The server does not start without one. Override with the environment variable [code]BLAZIUM_REMOTE_CONTROL_TOKEN[/code] together with [code]--enable-remote-control[/code], or with [code]--remote-control-token=&lt;token&gt;[/code].
 		</member>
 		<member name="blazium/semanticsearch/async_job_ttl_ms" type="int" setter="" getter="" default="1800000">
 			Time-to-live in milliseconds for completed or expired asynchronous semantic search jobs retained in memory.

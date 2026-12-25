@@ -37,6 +37,7 @@
 #include "core/os/thread.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/list.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/type_info.h"
 
 class RCONServer : public RefCounted {
@@ -67,7 +68,7 @@ private:
 	// UDP Server (BattlEye RCON)
 	Ref<PacketPeerUDP> udp_peer;
 
-	// Client management
+	// Client management. While the network thread runs, only that thread uses the peers and changes the clients.
 	struct Client {
 		int id;
 		bool authenticated = false;
@@ -76,6 +77,7 @@ private:
 		int udp_port = 0;
 		PackedByteArray tcp_buffer;
 		uint64_t last_activity = 0;
+		int auth_failures = 0;
 		int next_request_id = 1;
 		HashMap<int, String> multi_packet_responses; // For Source multi-packet responses
 	};
@@ -93,8 +95,7 @@ private:
 	// Threading
 	Thread network_thread;
 	Mutex mutex;
-	bool thread_running = false;
-	bool stop_thread = false;
+	SafeFlag stop_thread;
 
 	// Keep-alive monitoring (BattlEye)
 	const uint64_t CLIENT_TIMEOUT_MS = 45000; // 45 seconds
@@ -162,9 +163,14 @@ private:
 protected:
 	static void _bind_methods();
 
+#ifndef DISABLE_DEPRECATED
+	Error _start_server_bind_compat_983(int p_port, const String &p_password, Protocol p_protocol);
+	static void _bind_compatibility_methods();
+#endif
+
 public:
 	// High-level API
-	Error start_server(int p_port, const String &p_password, Protocol p_protocol);
+	Error start_server(int p_port, const String &p_password, Protocol p_protocol, const String &p_bind_address = "127.0.0.1");
 	void stop_server();
 	void register_command(const String &p_command, const Callable &p_callback);
 	void unregister_command(const String &p_command);

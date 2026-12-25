@@ -3099,6 +3099,11 @@ bool tson::Chunk::parse(IJson &json)
 
 	if(json.count("width") > 0 && json.count("height") > 0)
 		m_size = {json["width"].get<int>(), json["height"].get<int>()}; else allFound = false;
+	if (m_size.x < 0 || m_size.y < 0 || (long long)m_size.x * (long long)m_size.y > (1 << 26))
+	{
+		m_data.clear();
+		return false;
+	}
 	if(json.count("x") > 0 && json.count("y") > 0)
 		m_position = {json["x"].get<int>(), json["y"].get<int>()}; else allFound = false;
 
@@ -3108,6 +3113,12 @@ bool tson::Chunk::parse(IJson &json)
 		if(json["data"].isArray())
 		{
 			auto &data = json.array("data");
+			const long long cells = (long long)m_size.x * (long long)m_size.y;
+			if (cells > 0 && (long long)data.size() > cells)
+			{
+				m_data.clear();
+				return false;
+			}
 			std::for_each(data.begin(), data.end(), [&](std::unique_ptr<IJson> &item) { m_data.push_back(item->get<int>()); });
 		}
 		else
@@ -8750,7 +8761,10 @@ tson::Tile tson::Tile::CreateFlippedTile(uint32_t gid, tson::Map* map)
 	tile.m_gid = gid;
 
 	// Compute local id from global id
-	tile.m_id = tile.m_gid - tile.m_map->getTilesetByGid(tile.m_gid)->getFirstgid() + 1;
+	// A map can name tiles that no tileset has. The caller skips them, because their gid is not in the tile map.
+	tson::Tileset *tileset = tile.m_map->getTilesetByGid(tile.m_gid);
+	if (tileset != nullptr)
+		tile.m_id = tile.m_gid - tileset->getFirstgid() + 1;
 
 	return tile;
 }
@@ -8870,6 +8884,8 @@ void tson::Tile::performDataCalculations()
 	{
 		int firstId = m_tileset->getFirstgid(); //First tile id of the tileset
 		int columns = m_tileset->getColumns();
+		if (columns <= 0)
+			return;
 		int rows = m_tileset->getTileCount() / columns;
 		int lastId = (m_tileset->getFirstgid() + m_tileset->getTileCount()) - 1;
 
@@ -8997,14 +9013,33 @@ void tson::Layer::decompressData()
 		hasBeenDecoded = true;
 	}
 
-	if(!m_compression.empty() && container->contains(m_compression))
+	if(!m_compression.empty())
 	{
-		data = container->get(m_compression)->decompress(data);
+		if(container->contains(m_compression))
+		{
+			data = container->get(m_compression)->decompress(data);
+		}
+		else if(hasBeenDecoded)
+		{
+			m_data.clear(); // Still compressed, so these bytes are not tile numbers.
+			return;
+		}
 	}
 
 	if(hasBeenDecoded)
 	{
+		const int64_t cells = (int64_t)m_size.x * (int64_t)m_size.y;
+		if (m_size.x < 0 || m_size.y < 0 || cells > (1 << 26))
+		{
+			m_data.clear();
+			return;
+		}
 		std::vector<uint8_t> bytes = tson::Tools::Base64DecodedStringToBytes(data);
+		if (cells > 0 && bytes.size() / 4 > (size_t)cells)
+		{
+			m_data.clear();
+			return;
+		}
 		m_data = tson::Tools::BytesToUnsignedInts(bytes);
 	}
 }
