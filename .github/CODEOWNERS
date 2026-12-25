@@ -498,6 +498,7 @@
 /modules/portals/tests/                       @blazium-games @godotengine/tests
 /modules/rcon/                                @blazium-games
 /modules/rcon/tests/                          @blazium-games @godotengine/tests
+/modules/rcon/doc_classes/                    @blazium-games @godotengine/documentation
 /modules/remote_control/                      @blazium-games
 /modules/remote_control/**/*.py               @blazium-games @godotengine/buildsystem
 /modules/remote_control/tests/                @blazium-games @godotengine/tests
