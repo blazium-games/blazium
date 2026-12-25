@@ -39,6 +39,7 @@
 #include "modules/luau_module/luau_class_info.h"
 #include "modules/luau_module/luau_codegen.h"
 #include "modules/luau_module/luau_compile_result.h"
+#include "modules/luau_module/luau_script.h"
 #include "modules/luau_module/luau_script_language.h"
 
 namespace TestLuauModule {
@@ -142,6 +143,59 @@ return NodeScript
 		}
 	}
 	CHECK(found_ready);
+}
+
+TEST_CASE("[Modules][LuauModule] a method can call other methods through self") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+
+	Ref<LuauScript> script;
+	script.instantiate();
+	script->set_source_code(R"(
+local Counter = {
+	extends = "Object",
+
+	add = function(_self, a, b)
+		return a + b
+	end,
+
+	add_two = function(self, value)
+		return self:add(value, 2)
+	end,
+
+	replace_and_add = function(self, value)
+		self.add = function(_self, a, b)
+			return a * b
+		end
+		return self:add(value, 2)
+	end,
+
+	knows = function(self, key)
+		return self[key] ~= nil
+	end,
+}
+
+return gdclass(Counter)
+)");
+	REQUIRE(script->reload() == OK);
+
+	Object *first = memnew(Object);
+	Object *second = memnew(Object);
+	REQUIRE(script->instance_create(first) != nullptr);
+	REQUIRE(script->instance_create(second) != nullptr);
+
+	CHECK(int(first->call("add_two", 3)) == 5);
+	CHECK(bool(first->call("knows", "add")));
+	CHECK_FALSE(bool(first->call("knows", "extends")));
+	CHECK_FALSE(bool(first->call("knows", "missing")));
+
+	// A function set on one instance wins there and leaves the others alone.
+	CHECK(int(first->call("replace_and_add", 5)) == 10);
+	CHECK(int(second->call("add_two", 5)) == 7);
+
+	memdelete(first);
+	memdelete(second);
 }
 
 } //namespace TestLuauModule

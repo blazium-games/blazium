@@ -78,6 +78,17 @@ static int instance_autowork_method(lua_State *L) {
 	return 1;
 }
 
+// Finds the methods of the class for `self`. Only functions count, so property declarations stay hidden.
+static int instance_class_method(lua_State *L) {
+	lua_pushvalue(L, 2);
+	lua_rawget(L, lua_upvalueindex(1));
+	if (!lua_isfunction(L, -1)) {
+		lua_pop(L, 1);
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
 static int instance_emit_signal(lua_State *L) {
 	Object *owner = static_cast<Object *>(lua_touserdata(L, lua_upvalueindex(1)));
 	if (!owner) {
@@ -161,6 +172,15 @@ void LuauScriptInstance::create_instance_table() {
 			lua_pushcclosurek(L, instance_autowork_method, utf8.get_data(), 2, nullptr);
 			lua_setfield(L, -2, utf8.get_data());
 		}
+	}
+
+	const int class_ref = script->get_class_table_ref();
+	if (class_ref != LUA_NOREF) {
+		lua_newtable(L);
+		lua_getref(L, class_ref);
+		lua_pushcclosurek(L, instance_class_method, "__index", 1, nullptr);
+		lua_setfield(L, -2, "__index");
+		lua_setmetatable(L, -2);
 	}
 
 	lua_pop(L, 1);

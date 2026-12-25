@@ -125,7 +125,7 @@
 		<method name="run_tests">
 			<return type="void" />
 			<description>
-				Executes all collected tests.
+				Executes all collected tests. The run continues after this method returns when a test uses [code]await[/code], or when the [code]paint_after[/code] option adds a pause between scripts. That pause is skipped in headless mode. Wait for [signal tests_finished] when [method is_finished] returns [code]false[/code], before reading the results.
 			</description>
 		</method>
 		<method name="set_json_output_path">
