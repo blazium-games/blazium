@@ -59,6 +59,12 @@
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/analytics.h"
+#endif
+
 #ifdef TOOLS_ENABLED
 #include "editor/file_system/editor_paths.h"
 #endif
@@ -429,7 +435,7 @@ String CrashReporter::get_app_id() const {
 	const String baked = CR_BAKED(APP_ID).strip_edges();
 	return baked.is_empty() ? AppIdentity::editor_fallback_app_id() : baked;
 #else
-	return AppIdentity::resolve_app_id(String(CRASH_REPORTER_TEMPLATE_APP_ID), _setting_string("application/config/name", String()));
+	return AppIdentity::resolve_app_id(String(CRASH_REPORTER_TEMPLATE_APP_ID), String());
 #endif
 }
 
@@ -1142,6 +1148,13 @@ void CrashReporter::_begin_context() {
 		}
 	}
 	if (capture_context) {
+		if (!context_data.has("session_id")) {
+#ifdef MODULE_ANALYTICS_ENABLED
+			if (Analytics::get_singleton() && !Analytics::get_singleton()->get_session_id().is_empty()) {
+				context_data["session_id"] = Analytics::get_singleton()->get_session_id();
+			}
+#endif
+		}
 		if (!context_data.has("session_id")) {
 			uint8_t session[16];
 			if (CryptoCore::generate_random(session, sizeof(session)) == OK) {

@@ -418,6 +418,9 @@
 			[b]Note:[/b] Release builds only have a call stack if [member debug/settings/gdscript/always_track_call_stacks] is on. Without it, an error of [method @GlobalScope.push_error] or of an engine method has no place in a script, and is not counted. Nothing is counted if [member application/run/disable_stderr] is on.
 			[b]Note:[/b] At most 100 places are counted in one run, and at most 5 new places in a frame and 20 in 10 seconds.
 		</member>
+		<member name="application/analytics/test_mode" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], marks outgoing batches with [code]editor_test: true[/code] and flushes immediately when events are recorded so developers can verify schemas without polluting player totals.
+		</member>
 		<member name="application/analytics/timeout_sec" type="int" setter="" getter="" default="15">
 			HTTP timeout in seconds for [method Analytics.flush].
 		</member>

@@ -47,6 +47,17 @@ void test_analytics_zero_network_and_files_when_declined();
 void test_analytics_restricted_session_blocks_all();
 void test_analytics_field_inventory_allowlist();
 void test_telemetry_consent_dialog();
+void test_analytics_typed_events_and_contract();
+void test_analytics_global_fields_and_user_properties_precedence();
+void test_analytics_app_id_no_project_name_fallback();
+void test_analytics_reset_install_id_preserves_session_end();
+void test_analytics_pause_resume_and_unclean_recovery();
+void test_analytics_tiered_queue_eviction();
+void test_analytics_http_403_429_and_refused_events();
+#ifdef TOOLS_ENABLED
+void test_analytics_editor_export();
+void test_analytics_debugger_panel();
+#endif
 
 TEST_CASE("[Modules][Analytics] queue JSONL roundtrip") {
 	test_analytics_queue_roundtrip();
@@ -72,13 +83,6 @@ TEST_CASE("[Modules][Analytics] shared app_id and build_id") {
 	test_analytics_shared_identity();
 }
 
-#ifdef TOOLS_ENABLED
-void test_analytics_editor_export();
-TEST_CASE("[Modules][Analytics] registered game manifest and test report inputs") {
-	test_analytics_editor_export();
-}
-#endif
-
 TEST_CASE("[Modules][Analytics] four telemetry choices persist across restart") {
 	test_analytics_four_choices_persist_across_restart();
 }
@@ -98,3 +102,41 @@ TEST_CASE("[Modules][Analytics] payload keys match documented field inventory") 
 TEST_CASE("[SceneTree][Modules][Analytics] TelemetryConsentDialog saves and reloads four choices") {
 	test_telemetry_consent_dialog();
 }
+
+TEST_CASE("[Modules][Analytics] typed events match unified contract and local validation") {
+	test_analytics_typed_events_and_contract();
+}
+
+TEST_CASE("[Modules][Analytics] global fields and merged user properties never overwrite event fields") {
+	test_analytics_global_fields_and_user_properties_precedence();
+}
+
+TEST_CASE("[Modules][Analytics] missing app_id never falls back to project name and analytics app_id wins with warning") {
+	test_analytics_app_id_no_project_name_fallback();
+}
+
+TEST_CASE("[Modules][Analytics] reset_install_id preserves session_end on shutdown") {
+	test_analytics_reset_install_id_preserves_session_end();
+}
+
+TEST_CASE("[Modules][Analytics] pause/resume session split and unclean exit recovery") {
+	test_analytics_pause_resume_and_unclean_recovery();
+}
+
+TEST_CASE("[Modules][Analytics] queue tiered eviction drops free events before sessions and purchases") {
+	test_analytics_tiered_queue_eviction();
+}
+
+TEST_CASE("[Modules][Analytics] HTTP 202 partial rejections, 403 retry halt, 429 Retry-After, and delete_my_data") {
+	test_analytics_http_403_429_and_refused_events();
+}
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[Modules][Analytics] registered game manifest, crash reporter bundling, test report inputs, and export failure status") {
+	test_analytics_editor_export();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] editor Analytics debugger panel updates live queue, answers, and refusals") {
+	test_analytics_debugger_panel();
+}
+#endif

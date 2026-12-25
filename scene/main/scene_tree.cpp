@@ -925,19 +925,34 @@ void SceneTree::_notification(int p_notification) {
 			get_root()->propagate_notification(p_notification);
 		} break;
 
+		case NOTIFICATION_APPLICATION_PAUSED: {
+#ifdef MODULE_ANALYTICS_ENABLED
+			if (Analytics::get_singleton()) {
+				Analytics::get_singleton()->notify_background(true);
+				Analytics::get_singleton()->notify_application_paused();
+			}
+#endif
+			// Pass these to nodes, since they are mirrored.
+			get_root()->propagate_notification(p_notification);
+		} break;
+
+		case NOTIFICATION_APPLICATION_RESUMED: {
+#ifdef MODULE_ANALYTICS_ENABLED
+			if (Analytics::get_singleton()) {
+				Analytics::get_singleton()->notify_background(false);
+				Analytics::get_singleton()->notify_application_resumed();
+			}
+#endif
+			// Pass these to nodes, since they are mirrored.
+			get_root()->propagate_notification(p_notification);
+		} break;
+
 		case NOTIFICATION_OS_MEMORY_WARNING:
 		case NOTIFICATION_OS_IME_UPDATE:
 		case NOTIFICATION_WM_ABOUT:
 		case NOTIFICATION_CRASH:
-		case NOTIFICATION_APPLICATION_RESUMED:
-		case NOTIFICATION_APPLICATION_PAUSED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_ENTERED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_EXITED: {
-#ifdef MODULE_ANALYTICS_ENABLED
-			if (Analytics::get_singleton() && (p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_RESUMED)) {
-				Analytics::get_singleton()->notify_background(p_notification == NOTIFICATION_APPLICATION_PAUSED);
-			}
-#endif
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
 		} break;

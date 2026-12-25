@@ -595,6 +595,35 @@ bool AnalyticsEditorExportPlugin::_find_crash_reporter(const Ref<EditorExportPre
 	return false;
 }
 
+bool AnalyticsEditorExportPlugin::evaluate_export_success(const Ref<EditorExportPlatform> &p_platform, int p_start_message_count, const String &p_export_platform, const String &p_export_file, bool p_embed_pck, int &r_error_count, String &r_status) {
+	r_error_count = 0;
+	if (p_platform.is_valid()) {
+		const int total = p_platform->get_message_count();
+		for (int i = MAX(0, p_start_message_count); i < total; i++) {
+			const EditorExportPlatform::ExportMessage msg = p_platform->get_message(i);
+			if (msg.msg_type == EditorExportPlatform::EXPORT_MESSAGE_ERROR) {
+				r_error_count++;
+			}
+		}
+	}
+	if (r_error_count > 0) {
+		r_status = "failed";
+		return false;
+	}
+	if (!p_export_file.is_empty()) {
+		bool output_exists = FileAccess::exists(p_export_file) || DirAccess::dir_exists_absolute(p_export_file);
+		if (!output_exists && p_export_platform == "Windows" && p_export_file.ends_with(".tmp") && p_embed_pck) {
+			output_exists = FileAccess::exists(p_export_file.get_basename() + ".exe");
+		}
+		if (!output_exists) {
+			r_status = "failed";
+			return false;
+		}
+	}
+	r_status = "succeeded";
+	return true;
+}
+
 bool AnalyticsEditorExportPlugin::supports_platform(const Ref<EditorExportPlatform> &p_platform) const {
 	return p_platform.is_valid();
 }
@@ -788,6 +817,7 @@ void AnalyticsEditorExportPlugin::_export_begin(const HashSet<String> &p_feature
 	export_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	export_platform = String();
 	const Ref<EditorExportPlatform> platform = get_export_platform();
+	export_start_message_count = platform.is_valid() ? platform->get_message_count() : 0;
 	if (platform.is_valid()) {
 		export_platform = platform->get_os_name();
 	}
@@ -830,10 +860,16 @@ void AnalyticsEditorExportPlugin::_export_end() {
 	bundled_reporter_sha256.clear();
 	bundled_reporter_os.clear();
 
-	if (manifest_enabled && FileAccess::exists(export_file) && !export_file.ends_with(".pck")) {
+	const Ref<EditorExportPlatform> platform = get_export_platform();
+	const bool embed_pck = get_export_preset().is_valid() && bool(get_export_preset()->get("binary_format/embed_pck"));
+	int error_count = 0;
+	String export_status;
+	const bool export_success = evaluate_export_success(platform, export_start_message_count, export_platform, export_file, embed_pck, error_count, export_status);
+
+	if (export_success && manifest_enabled && FileAccess::exists(export_file) && !export_file.ends_with(".pck")) {
 		// The Windows exporter embeds the pack and signs a temporary file
 		// before renaming it. ZIP exports keep this manifest beside the archive.
-		const bool temporary = export_platform == "Windows" && export_file.ends_with(".tmp") && get_export_preset().is_valid() && bool(get_export_preset()->get("binary_format/embed_pck"));
+		const bool temporary = export_platform == "Windows" && export_file.ends_with(".tmp") && embed_pck;
 		const String path = (temporary ? export_file.get_basename() + ".exe" : export_file) + ".blazium-build.yml";
 		const String export_sha = FileAccess::get_sha256(export_file).to_lower();
 		const String yaml = AnalyticsBuild::manifest(manifest_title, manifest_version, manifest_build, manifest_os, manifest_arch, manifest_channel, export_sha);
@@ -866,7 +902,9 @@ void AnalyticsEditorExportPlugin::_export_end() {
 	Dictionary props;
 	props["export_platform"] = export_platform;
 	props["export_debug"] = export_debug;
-	props["success"] = true;
+	props["success"] = export_success;
+	props["status"] = export_status;
+	props["error_count"] = error_count;
 	const uint64_t now = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : export_start_msec;
 	props["export_sec"] = (double)(now - export_start_msec) / 1000.0;
 	Analytics::get_singleton()->track("editor_export_finished", props);
@@ -876,10 +914,14 @@ void AnalyticsToolsPlugin::_notification(int p_what) {
 	if (p_what == NOTIFICATION_ENTER_TREE) {
 		exporter.instantiate();
 		add_export_plugin(exporter);
+		debugger_plugin.instantiate();
+		add_debugger_plugin(debugger_plugin);
 		add_tool_menu_item(TTR("Send test report..."), callable_mp(this, &AnalyticsToolsPlugin::_open));
 	}
 	if (p_what == NOTIFICATION_EXIT_TREE) {
 		remove_tool_menu_item(TTR("Send test report..."));
+		remove_debugger_plugin(debugger_plugin);
+		debugger_plugin.unref();
 		remove_export_plugin(exporter);
 		exporter.unref();
 	}

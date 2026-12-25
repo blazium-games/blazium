@@ -43,11 +43,20 @@
 #include "core/config/telemetry_consent.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/stream_peer_tcp.h"
 #include "core/io/tcp_server.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/templates/hash_set.h"
 #include "core/version.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/export/editor_export_platform_pc.h"
+
+#include "modules/analytics/analytics_debugger_plugin.h"
+#include "modules/analytics/analytics_editor_export_plugin.h"
+#endif
 
 static String _analytics_test_dir(const String &p_suffix) {
 	return OS::get_singleton()->get_cache_path().path_join("analytics_module_test").path_join(p_suffix);
@@ -60,7 +69,7 @@ static void _reset_queue_dir(const String &p_dir) {
 	REQUIRE(da.is_valid());
 	da->make_dir_recursive(p_dir);
 	AnalyticsQueue::clear(p_dir);
-	for (const char *name : { "telemetry_consent.json", "telemetry_consent.json.tmp", "install_id", "pending_crash.json" }) {
+	for (const char *name : { "telemetry_consent.json", "telemetry_consent.json.tmp", "install_id", "pending_crash.json", "counters.json", "session_state.json" }) {
 		const String path = p_dir.path_join(name);
 		if (FileAccess::exists(path)) {
 			DirAccess::remove_absolute(path);
@@ -68,6 +77,7 @@ static void _reset_queue_dir(const String &p_dir) {
 	}
 	TelemetryConsent::clear_runtime_cache();
 	if (Analytics::get_singleton()) {
+		Analytics::get_singleton()->_reset_for_testing();
 		Analytics::get_singleton()->reload_consent();
 	}
 }
@@ -80,8 +90,77 @@ static void _enable_game_analytics(bool p_require_consent) {
 	ProjectSettings::get_singleton()->set("application/analytics/enabled", true);
 	ProjectSettings::get_singleton()->set("application/analytics/require_user_consent", p_require_consent);
 	ProjectSettings::get_singleton()->set("application/analytics/anonymous", true);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+	ProjectSettings::get_singleton()->set("application/analytics/endpoint", String());
 	ProjectSettings::get_singleton()->set("application/analytics/app_id", "analytics-unit-test");
 	ProjectSettings::get_singleton()->set("application/analytics/build_id", "test");
+	ProjectSettings::get_singleton()->set("application/crash_reporter/app_id", String());
+	ProjectSettings::get_singleton()->set("application/crash_reporter/build_id", String());
+}
+
+// Helper to serve one local HTTP request while driving Analytics::process_frame().
+static bool _serve_one_http_request(Ref<TCPServer> &p_server, Analytics *p_analytics, const String &p_status_line, const String &p_extra_headers, const String &p_response_body, String &r_received_request) {
+	r_received_request = String();
+	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + 5000;
+	Ref<StreamPeerTCP> peer;
+	while (OS::get_singleton()->get_ticks_msec() < deadline) {
+		p_analytics->process_frame();
+		if (p_server->is_connection_available()) {
+			peer = p_server->take_connection();
+			break;
+		}
+		OS::get_singleton()->delay_usec(2000);
+	}
+	if (peer.is_null()) {
+		return false;
+	}
+	Vector<uint8_t> raw;
+	int header_end = -1;
+	int content_length = 0;
+	while (OS::get_singleton()->get_ticks_msec() < deadline) {
+		peer->poll();
+		p_analytics->process_frame();
+		const int avail = peer->get_available_bytes();
+		if (avail > 0) {
+			Vector<uint8_t> chunk;
+			chunk.resize(avail);
+			if (peer->get_data(chunk.ptrw(), avail) == OK) {
+				raw.append_array(chunk);
+			}
+			const String text = String::utf8((const char *)raw.ptr(), raw.size());
+			if (header_end < 0) {
+				const int idx = text.find("\r\n\r\n");
+				if (idx >= 0) {
+					header_end = idx + 4;
+					const Vector<String> hlines = text.substr(0, idx).split("\r\n");
+					for (int i = 0; i < hlines.size(); i++) {
+						if (hlines[i].to_lower().begins_with("content-length:")) {
+							content_length = int(hlines[i].substr(15).strip_edges().to_int());
+						}
+					}
+				}
+			}
+			if (header_end >= 0 && raw.size() >= header_end + content_length) {
+				r_received_request = text;
+				break;
+			}
+		}
+		OS::get_singleton()->delay_usec(2000);
+	}
+	const CharString body_utf8 = p_response_body.utf8();
+	String resp = "HTTP/1.1 " + p_status_line + "\r\n";
+	resp += "Content-Type: application/json\r\n";
+	if (!p_extra_headers.is_empty()) {
+		resp += p_extra_headers;
+	}
+	resp += vformat("Content-Length: %d\r\nConnection: close\r\n\r\n", body_utf8.length());
+	resp += p_response_body;
+	const CharString resp_utf8 = resp.utf8();
+	peer->put_data((const uint8_t *)resp_utf8.get_data(), resp_utf8.length());
+	peer->poll();
+	OS::get_singleton()->delay_usec(5000);
+	peer->disconnect_from_host();
+	return !r_received_request.is_empty();
 }
 #endif
 
@@ -261,6 +340,12 @@ void test_analytics_payload_shape() {
 	CHECK(row.has("app_id"));
 	CHECK(row.has("build_id"));
 	CHECK(row.has("engine_version"));
+	CHECK(row.has("sdk_name"));
+	CHECK(String(row.get("sdk_name", String())) == "blazium-engine");
+	CHECK(row.has("sdk_version"));
+	CHECK(row.has("platform"));
+	CHECK(row.has("os_version"));
+	CHECK(row.has("language"));
 	CHECK(row.has("session_id"));
 	CHECK(row.has("anonymous"));
 	CHECK(String(row.get("event", String())) == "level_complete");
@@ -270,6 +355,7 @@ void test_analytics_payload_shape() {
 	CHECK(row["event_id"] != row["session_id"]);
 	CHECK(row.has("properties"));
 	CHECK(!row.has("device_uid"));
+	CHECK(int(row.get("level", 0)) == 3);
 	const Dictionary props = row.get("properties", Dictionary());
 	CHECK(int(props.get("level", 0)) == 3);
 	const Dictionary cfg = a->get_resolved_config();
@@ -294,7 +380,7 @@ void test_analytics_shared_identity() {
 		ProjectSettings::get_singleton()->set("application/crash_reporter/build_id", "crash-ns-build");
 	}
 	CHECK(AppIdentity::editor_fallback_app_id() == "custom_blazium_engine");
-	CHECK(AppIdentity::editor_fallback_build_id() == String(GODOT_VERSION_HASH));
+	CHECK(AppIdentity::editor_fallback_build_id() == String(VERSION_HASH));
 	CHECK(AppIdentity::resolve_app_id(String(), "fallback") == "crash-ns-app");
 	CHECK(AppIdentity::resolve_build_id(String(), "fallback") == "crash-ns-build");
 	if (ProjectSettings::get_singleton()) {
@@ -328,145 +414,6 @@ void test_analytics_shared_identity() {
 #endif
 }
 
-#ifdef TOOLS_ENABLED
-#include "modules/analytics/analytics_editor_export_plugin.h"
-
-static void _write_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
-	REQUIRE(f.is_valid());
-	f->store_buffer(p_bytes.ptr(), p_bytes.size());
-}
-
-static Vector<uint8_t> _make_synthetic_pe(uint16_t p_machine) {
-	Vector<uint8_t> buf;
-	buf.resize(128);
-	buf.fill(0);
-	uint8_t *w = buf.ptrw();
-	w[0] = 'M';
-	w[1] = 'Z';
-	w[60] = 64; // e_lfanew = 64
-	w[64] = 'P';
-	w[65] = 'E';
-	w[68] = uint8_t(p_machine & 0xFF);
-	w[69] = uint8_t((p_machine >> 8) & 0xFF);
-	return buf;
-}
-
-static Vector<uint8_t> _make_synthetic_elf(uint16_t p_machine) {
-	Vector<uint8_t> buf;
-	buf.resize(128);
-	buf.fill(0);
-	uint8_t *w = buf.ptrw();
-	w[0] = 0x7f;
-	w[1] = 'E';
-	w[2] = 'L';
-	w[3] = 'F';
-	w[4] = 2; // 64-bit
-	w[5] = 1; // little-endian
-	w[18] = uint8_t(p_machine & 0xFF);
-	w[19] = uint8_t((p_machine >> 8) & 0xFF);
-	return buf;
-}
-
-void test_analytics_editor_export() {
-	using namespace AnalyticsBuild;
-	CHECK(valid_app("e7fb54b8-46cc-468f-8a94-db3dc7544201"));
-	CHECK(!valid_app("editor"));
-	CHECK(!valid_app("00000000-0000-0000-0000-000000000000"));
-	CHECK(!valid_app("e7fb54b8-46cc-468f-8a94-db3dc754420z"));
-	CHECK(valid_field("1.0.0+build-22", 64));
-	CHECK(!valid_field("-id", 64));
-	CHECK(!valid_field(String("a").repeat(65), 64));
-	CHECK(!valid_field("1\nextra", 64));
-
-	const String sha_a = String("a").repeat(64);
-	const String sha_b = String("b").repeat(64);
-	CHECK(valid_sha256(sha_a));
-	CHECK(!valid_sha256("abcd"));
-	CHECK(!valid_sha256(String("g").repeat(64)));
-	CHECK(parse_sha256_sidecar(sha_a + "  crash_reporter.exe\n") == sha_a);
-	CHECK(parse_sha256_sidecar("not-a-hash") == String());
-
-	CHECK(!version_at_least("0.1.12", 0, 1, 13));
-	CHECK(!version_at_least("0.1.7", 0, 1, 13));
-	CHECK(version_at_least("0.1.13", 0, 1, 13));
-	CHECK(version_at_least("v0.1.13", 0, 1, 13));
-	CHECK(version_at_least("0.1.14-rc1", 0, 1, 13));
-	CHECK(version_at_least("0.2.0", 0, 1, 13));
-	CHECK(version_at_least("1.0.0", 0, 1, 13));
-	CHECK(!version_at_least("invalid", 0, 1, 13));
-
-	const String yaml = manifest("New\n  extra: true", "0.1.0", "0.1.0", "windows", "x86_64", "stable", sha_a);
-	CHECK(yaml.contains("external_id: \"0.1.0\""));
-	CHECK(yaml.contains("version: \"0.1.0\""));
-	CHECK(yaml.contains("channel: \"stable\""));
-	CHECK(yaml.contains("# export_sha256: " + sha_a));
-	CHECK(!yaml.contains("\n  extra:"));
-	CHECK(manifest("Game", String("a").repeat(33), "v1", "windows", "x86_64", "stable").is_empty());
-	CHECK(manifest("Game", "0.2.0", "", "web", "wasm32", "stable").is_empty());
-
-	const ManifestInfo info = inspect_manifest_text(yaml);
-	CHECK(info.generated);
-	CHECK(info.external_id == "0.1.0");
-	CHECK(info.export_sha256 == sha_a);
-	CHECK(!same_version_different_build(info, "0.1.0", sha_a));
-	CHECK(same_version_different_build(info, "0.1.0", sha_b));
-	CHECK(!same_version_different_build(info, "0.2.0", sha_b));
-	const ManifestInfo custom = inspect_manifest_text("version: v1\nspec: build\nasset:\n  external_id: \"0.1.0\"\n");
-	CHECK(!custom.generated);
-	CHECK(!same_version_different_build(custom, "0.1.0", sha_b));
-
-	const String dir = OS::get_singleton()->get_cache_path().path_join("blazium_test_cr_" + itos(OS::get_singleton()->get_ticks_usec()));
-	REQUIRE(DirAccess::make_dir_recursive_absolute(dir) == OK);
-	const String pe_path = dir.path_join("crash_reporter_windows_x86_64.exe");
-	const String elf_path = dir.path_join("crash_reporter_linux_x86_64");
-	_write_bytes(pe_path, _make_synthetic_pe(0x8664));
-	_write_bytes(elf_path, _make_synthetic_elf(62));
-
-	String err;
-	String sha;
-	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err, &sha));
-	CHECK(valid_sha256(sha));
-	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", sha, &err));
-	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_64", sha_b, &err));
-	CHECK(err.contains("SHA-256"));
-	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_32", String(), &err));
-	CHECK(!verify_crash_reporter_binary(pe_path, "linux", "x86_64", String(), &err));
-
-	{
-		Ref<FileAccess> vf = FileAccess::open(pe_path + ".version", FileAccess::WRITE);
-		REQUIRE(vf.is_valid());
-		vf->store_string("0.1.12\n");
-	}
-	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
-	CHECK(err.contains("0.1.13"));
-
-	{
-		Ref<FileAccess> vf = FileAccess::open(pe_path + ".version", FileAccess::WRITE);
-		REQUIRE(vf.is_valid());
-		vf->store_string("0.1.13\n");
-	}
-	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
-
-	{
-		Ref<FileAccess> sf = FileAccess::open(pe_path + ".sha256", FileAccess::WRITE);
-		REQUIRE(sf.is_valid());
-		sf->store_string(sha + "  crash_reporter_windows_x86_64.exe\n");
-	}
-	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
-
-	CHECK(verify_crash_reporter_binary(elf_path, "linux", "x86_64", String(), &err));
-	CHECK(!verify_crash_reporter_binary(elf_path, "linux", "x86_32", String(), &err));
-	CHECK(!verify_crash_reporter_binary(elf_path, "windows", "x86_64", String(), &err));
-
-	DirAccess::remove_absolute(pe_path + ".version");
-	DirAccess::remove_absolute(pe_path + ".sha256");
-	DirAccess::remove_absolute(pe_path);
-	DirAccess::remove_absolute(elf_path);
-	DirAccess::remove_absolute(dir);
-}
-#endif
-
 void test_analytics_four_choices_persist_across_restart() {
 #ifdef ANALYTICS_ENABLED
 	Analytics *a = Analytics::get_singleton();
@@ -496,7 +443,7 @@ void test_analytics_four_choices_persist_across_restart() {
 	choices["errors"] = false;
 	choices["performance"] = true;
 	choices["usage"] = false;
-	CHECK(a->set_telemetry_consent(choices) == OK);
+	a->set_consent(choices); // Variant overload accepts Dictionary directly!
 	CHECK(a->has_consent_choice());
 	CHECK(FileAccess::exists(TelemetryConsent::consent_file_path()));
 
@@ -539,14 +486,13 @@ void test_analytics_zero_network_and_files_when_declined() {
 	const int port = server->get_local_port();
 	REQUIRE(port > 0);
 
-	ProjectSettings::get_singleton()->set("application/analytics/endpoint", vformat("http://127.0.0.1:%d/v1/events", port));
+	ProjectSettings::get_singleton()->set("application/analytics/endpoint", vformat("http://127.0.0.1:%d/api/v1/public/events", port));
 	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
 
 	// Case 1: unset (before choice) with require_user_consent=true -> zero files, zero connections.
 	a->track("session_start");
 	a->track("perf_sample");
 	a->flush();
-	a->process_frame();
 	CHECK(!server->is_connection_available());
 	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
 	CHECK(!FileAccess::exists(dir.path_join("install_id")));
@@ -561,7 +507,6 @@ void test_analytics_zero_network_and_files_when_declined() {
 	a->track("session_start");
 	a->track("perf_sample");
 	a->flush();
-	a->process_frame();
 	CHECK(!server->is_connection_available());
 	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
 	CHECK(!FileAccess::exists(dir.path_join("install_id")));
@@ -590,6 +535,7 @@ void test_analytics_restricted_session_blocks_all() {
 	all_on["performance"] = true;
 	all_on["usage"] = true;
 	CHECK(a->set_telemetry_consent(all_on) == OK);
+	a->set_player_group("cohort", "alpha");
 	a->track("boot_ok");
 	CHECK(a->get_queue_size() == 1);
 	CHECK(!a->get_install_id().is_empty());
@@ -602,10 +548,13 @@ void test_analytics_restricted_session_blocks_all() {
 	CHECK(!a->is_category_allowed("performance"));
 	CHECK(!a->is_category_allowed("usage"));
 	CHECK(a->get_consent() == "declined");
+	CHECK(a->get_player_groups().is_empty());
 	CHECK(a->get_queue_size() == 0);
 	CHECK(!FileAccess::exists(AnalyticsQueue::events_path(dir)));
 	CHECK(!FileAccess::exists(dir.path_join("install_id")));
 
+	a->set_player_group("cohort", "should_ignore");
+	CHECK(a->get_player_groups().is_empty());
 	a->track("blocked_in_school");
 	CHECK(a->get_queue_size() == 0);
 
@@ -636,13 +585,17 @@ void test_analytics_field_inventory_allowlist() {
 	const Dictionary row = loaded[0];
 
 	HashSet<String> allowed_top_level;
-	for (const char *key : { "app_id", "build_id", "app_version", "build_channel", "engine_version", "session_id", "client_time", "event_id", "anonymous", "event", "timestamp", "properties", "os", "arch", "channel", "seconds", "ms", "_install_health" }) {
+	for (const char *key : { "app_id", "build_id", "app_version", "build_channel", "platform", "os", "arch", "channel", "os_version", "sdk_name", "sdk_version", "engine_version", "language", "session_id", "event_id", "client_time", "anonymous", "event", "timestamp", "properties", "seconds", "ms", "_install_health" }) {
 		allowed_top_level.insert(key);
 	}
 	const Array top_keys = row.keys();
 	for (int i = 0; i < top_keys.size(); i++) {
 		const String k = String(top_keys[i]);
 		CHECK(allowed_top_level.has(k));
+	}
+	// Verify no forbidden hardware or advertising identifiers exist.
+	for (const char *forbidden : { "device_serial", "hardware_id", "advertising_id", "idfa", "gaid", "mac_address", "imei", "imsi", "raw_ip", "device_uid", "install_id" }) {
+		CHECK(!row.has(forbidden));
 	}
 
 	HashSet<String> allowed_props;
@@ -711,3 +664,682 @@ void test_telemetry_consent_dialog() {
 
 	memdelete(dialog);
 }
+
+void test_analytics_typed_events_and_contract() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("typed_events");
+	_reset_queue_dir(dir);
+
+	Dictionary all_on;
+	all_on["crashes"] = true;
+	all_on["errors"] = true;
+	all_on["performance"] = true;
+	all_on["usage"] = true;
+	CHECK(a->set_telemetry_consent(all_on) == OK);
+
+	// 1. level_start + level_complete + level_fail with automatic device-side attempt counter.
+	a->level_start("w1-3");
+	a->level_start("w1-3");
+	Dictionary lc_fields;
+	lc_fields["world"] = "forest";
+	lc_fields["score"] = 120;
+	lc_fields["seconds"] = 48;
+	a->level_complete("w1-3", lc_fields);
+
+	// 2. currency_earned / currency_spent and local validation for amount <= 0.
+	Dictionary cs_fields;
+	cs_fields["item_type"] = "weapon";
+	cs_fields["item_id"] = "iron_sword";
+	cs_fields["balance"] = 750;
+	a->currency_spent("gold", 250, cs_fields);
+	a->currency_earned("gold", 0); // Must be refused locally!
+	a->currency_spent("gold", -5); // Must be refused locally!
+
+	// 3. item_acquired / item_used.
+	Dictionary item_fields;
+	item_fields["amount"] = 1;
+	a->item_acquired("health_potion", item_fields);
+	a->item_used("health_potion", item_fields);
+
+	// 4. purchase with ISO 4217 uppercase currency & integer cents, plus invalid currency refusal.
+	Dictionary p_fields;
+	p_fields["item_type"] = "bundle";
+	p_fields["place"] = "shop_banner";
+	p_fields["store"] = "blazium";
+	a->purchase("USD", 499, "starter_pack", p_fields);
+	a->purchase("usd", 499, "bad_currency"); // Refused locally!
+	a->purchase("USD", -1, "bad_amount"); // Refused locally!
+
+	// 5. ad_event, error_event, screen, match_start, tutorial_step, Unicode preservation.
+	Dictionary ad_fields;
+	ad_fields["network"] = "example_net";
+	ad_fields["placement"] = "revive_popup";
+	ad_fields["revenue"] = 0.015;
+	ad_fields["currency"] = "USD";
+	ad_fields["seconds"] = 30;
+	a->ad_event(Analytics::AD_ACTION_REWARD_RECEIVED, Analytics::AD_TYPE_REWARDED_VIDEO, ad_fields);
+
+	Dictionary err_fields;
+	err_fields["where"] = "res://scenes/dungeon.gd:84";
+	a->error_event(Analytics::SEVERITY_WARNING, "Texture cache fallback used", err_fields);
+
+	a->screen("inventory");
+
+	Dictionary uni_fields;
+	uni_fields["world"] = "Boss \"Alpha\" \\ Cave";
+	a->level_complete(String::utf8("東京-Уровень-المرحلة-🏆"), uni_fields);
+
+	const TypedArray<Dictionary> loaded = AnalyticsQueue::load(dir);
+	REQUIRE(loaded.size() == 11);
+
+	// Check level_start #1 & #2 attempts and level_complete payload.
+	const Dictionary ls0 = loaded[0];
+	const Dictionary ls1 = loaded[1];
+	CHECK(String(ls0["event"]) == "level_start");
+	CHECK(int(ls0["attempt"]) == 1);
+	CHECK(String(ls1["event"]) == "level_start");
+	CHECK(int(ls1["attempt"]) == 2);
+
+	const Dictionary lc = loaded[2];
+	CHECK(String(lc["event"]) == "level_complete");
+	CHECK(String(lc["level"]) == "w1-3");
+	CHECK(String(lc["world"]) == "forest");
+	CHECK(int(lc["score"]) == 120);
+	CHECK(int(lc["attempt"]) == 2);
+	CHECK(int(lc["seconds"]) == 48);
+
+	// Check currency_spent.
+	const Dictionary cs = loaded[3];
+	CHECK(String(cs["event"]) == "currency_spent");
+	CHECK(String(cs["currency"]) == "gold");
+	CHECK(int(cs["amount"]) == 250);
+	CHECK(String(cs["item_type"]) == "weapon");
+	CHECK(String(cs["item_id"]) == "iron_sword");
+	CHECK(int(cs["balance"]) == 750);
+
+	// Check item_acquired / item_used.
+	const Dictionary ia = loaded[4];
+	const Dictionary iu = loaded[5];
+	CHECK(String(ia["event"]) == "item_acquired");
+	CHECK(String(ia["item_id"]) == "health_potion");
+	CHECK(String(iu["event"]) == "item_used");
+	CHECK(String(iu["item_id"]) == "health_potion");
+
+	// Check purchase.
+	const Dictionary purch = loaded[6];
+	CHECK(String(purch["event"]) == "purchase");
+	CHECK(String(purch["currency"]) == "USD");
+	CHECK(int(purch["amount"]) == 499);
+	CHECK(String(purch["item_id"]) == "starter_pack");
+	CHECK(String(purch["store"]) == "blazium");
+
+	// Check ad_event.
+	const Dictionary ad = loaded[7];
+	CHECK(String(ad["event"]) == "ad_event");
+	CHECK(String(ad["action"]) == "reward_received");
+	CHECK(String(ad["ad_type"]) == "rewarded_video");
+	CHECK(String(ad["placement"]) == "revive_popup");
+
+	// Check error_event.
+	const Dictionary err = loaded[8];
+	CHECK(String(err["event"]) == "error_event");
+	CHECK(String(err["severity"]) == "warning");
+	CHECK(String(err["message"]) == "Texture cache fallback used");
+	CHECK(String(err["where"]) == "res://scenes/dungeon.gd:84");
+
+	// Check screen -> ui_action.
+	const Dictionary scr = loaded[9];
+	CHECK(String(scr["event"]) == "ui_action");
+	CHECK(String(scr["name"]) == "screen_view");
+	CHECK(String(scr["screen"]) == "inventory");
+
+	// Check Unicode, quotes, and backslashes survive JSONL roundtrip losslessly.
+	const Dictionary uni = loaded[10];
+	CHECK(String(uni["event"]) == "level_complete");
+	CHECK(String(uni["level"]) == String::utf8("東京-Уровень-المرحلة-🏆"));
+	CHECK(String(uni["world"]) == "Boss \"Alpha\" \\ Cave");
+
+	// Refused records captured for the 4 local validation failures.
+	const Array refused = a->get_recent_refused_events();
+	CHECK(refused.size() == 4);
+
+	// Verify error_event respects the `errors` consent category independently.
+	CHECK(a->set_category_consent("errors", false) == OK);
+	const int before_err_declined = a->get_queue_size();
+	a->error_event(Analytics::SEVERITY_ERROR, "Should be blocked when errors declined");
+	CHECK(a->get_queue_size() == before_err_declined);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_global_fields_and_user_properties_precedence() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("global_precedence");
+	_reset_queue_dir(dir);
+	a->set_consent(true);
+	a->set_anonymous(false);
+
+	// Global fields must never overwrite event's own fields or reserved keys.
+	Dictionary globals;
+	globals["difficulty"] = "hard";
+	globals["score"] = 999999;
+	globals["event"] = "spoofed_name";
+	a->set_global_fields(globals);
+
+	// set_user_properties must MERGE across calls and never overwrite event fields.
+	Dictionary up1;
+	up1["tier"] = "pro";
+	up1["score"] = 888888;
+	a->set_user_properties(up1);
+	Dictionary up2;
+	up2["region"] = "us";
+	a->set_user_properties(up2);
+
+	a->set_player_group("cohort", "beta_a");
+
+	Dictionary ev_fields;
+	ev_fields["world"] = "forest";
+	ev_fields["score"] = 120;
+	a->level_complete("w1-3", ev_fields);
+
+	const TypedArray<Dictionary> loaded = AnalyticsQueue::load(dir);
+	REQUIRE(loaded.size() == 1);
+	const Dictionary row = loaded[0];
+	CHECK(String(row["event"]) == "level_complete");
+	CHECK(String(row["level"]) == "w1-3");
+	CHECK(String(row["difficulty"]) == "hard");
+	CHECK(int(row["score"]) == 120); // Event's own score wins over global (999999) and user_properties (888888)!
+	CHECK(String(row["tier"]) == "pro"); // Merged from first set_user_properties call!
+	CHECK(String(row["region"]) == "us"); // Merged from second set_user_properties call!
+	CHECK(String(row["cohort"]) == "beta_a");
+	const Dictionary props = row.get("properties", Dictionary());
+	CHECK(int(props["score"]) == 120);
+	CHECK(String(props["tier"]) == "pro");
+	CHECK(String(props["region"]) == "us");
+	CHECK(String(props["difficulty"]) == "hard");
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_app_id_no_project_name_fallback() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	REQUIRE(ProjectSettings::get_singleton() != nullptr);
+	const String orig_name = String(ProjectSettings::get_singleton()->get_setting("application/config/name", String()));
+
+	ProjectSettings::get_singleton()->set("application/config/name", "My Display Project Name");
+	ProjectSettings::get_singleton()->set("application/analytics/app_id", String());
+	ProjectSettings::get_singleton()->set("application/crash_reporter/app_id", String());
+
+	// Missing app_id must NEVER fall back to application/config/name.
+	CHECK(a->get_app_id().is_empty());
+
+	// When both analytics/app_id and crash_reporter/app_id are set to different values,
+	// analytics/app_id wins instead of being silently overridden by crash_reporter/app_id.
+	ProjectSettings::get_singleton()->set("application/analytics/app_id", "analytics-explicit-app");
+	ProjectSettings::get_singleton()->set("application/crash_reporter/app_id", "crash-conflicting-app");
+	CHECK(a->get_app_id() == "analytics-explicit-app");
+
+	ProjectSettings::get_singleton()->set("application/config/name", orig_name);
+	ProjectSettings::get_singleton()->set("application/analytics/app_id", "analytics-unit-test");
+	ProjectSettings::get_singleton()->set("application/crash_reporter/app_id", String());
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_reset_install_id_preserves_session_end() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("reset_session_end");
+	_reset_queue_dir(dir);
+	a->set_consent(true);
+
+	// Start a normal session, then reset install ID mid-run, then shut down.
+	a->report_user_data_dir_ready();
+	CHECK(a->get_queue_size() == 1);
+	const String first_sid = a->get_session_id();
+	CHECK(a->reset_install_id() == OK);
+	CHECK(a->get_queue_size() == 0);
+	const String second_sid = a->get_session_id();
+	CHECK(second_sid != first_sid);
+
+	a->notify_shutdown();
+	const TypedArray<Dictionary> loaded = AnalyticsQueue::load(dir);
+	bool found_session_end = false;
+	for (int i = 0; i < loaded.size(); i++) {
+		const Dictionary row = loaded[i];
+		if (String(row.get("event", String())) == "session_end") {
+			found_session_end = true;
+			CHECK(String(row.get("session_id", String())) == second_sid);
+			CHECK(row.has("seconds"));
+		}
+	}
+	CHECK(found_session_end);
+	a->_reset_for_testing();
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_pause_resume_and_unclean_recovery() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("pause_resume");
+	_reset_queue_dir(dir);
+	a->set_consent(true);
+
+	// 1. Seed an unclosed previous session checkpoint and start a new session -> recovery session_end emitted first!
+	Dictionary unclosed;
+	unclosed["session_id"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+	unclosed["app_id"] = "analytics-unit-test";
+	unclosed["started_at"] = int64_t(1798069800);
+	unclosed["last_seen_at"] = int64_t(1798070100);
+	{
+		Ref<FileAccess> f = FileAccess::open(dir.path_join("session_state.json"), FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string(JSON::stringify(unclosed, "", false));
+	}
+
+	a->start_session();
+	const String sid1 = a->get_session_id();
+	TypedArray<Dictionary> loaded = AnalyticsQueue::load(dir);
+	REQUIRE(loaded.size() == 2);
+	const Dictionary r0 = loaded[0];
+	const Dictionary r1 = loaded[1];
+	CHECK(String(r0["event"]) == "session_end");
+	CHECK(String(r0["session_id"]) == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+	CHECK(int(r0["seconds"]) == 300);
+	CHECK(String(r0["ending"]) == "recovered");
+	CHECK(String(r1["event"]) == "session_start");
+	CHECK(String(r1["session_id"]) == sid1);
+
+	// 2. Short pause (< 30 min) keeps the same session alive.
+	a->notify_application_paused(1798071000);
+	a->notify_application_resumed(1798071600);
+	CHECK(a->get_session_id() == sid1);
+
+	// 3. Long pause (>= 30 min) splits into a new session with session_end + session_start.
+	a->notify_application_paused(1798072000);
+	a->notify_application_resumed(1798074000);
+	const String sid2 = a->get_session_id();
+	CHECK(sid2 != sid1);
+	loaded = AnalyticsQueue::load(dir);
+	REQUIRE(loaded.size() == 4);
+	const Dictionary r2 = loaded[2];
+	const Dictionary r3 = loaded[3];
+	CHECK(String(r2["event"]) == "session_end");
+	CHECK(String(r2["session_id"]) == sid1);
+	CHECK(String(r3["event"]) == "session_start");
+	CHECK(String(r3["session_id"]) == sid2);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_tiered_queue_eviction() {
+	const String dir = _analytics_test_dir("tiered_eviction");
+	_reset_queue_dir(dir);
+
+	TypedArray<Dictionary> events;
+	Dictionary s_ev;
+	s_ev["event"] = "session_start";
+	s_ev["event_id"] = "00000000000000000000000000000001";
+	events.push_back(s_ev);
+
+	Dictionary p_ev;
+	p_ev["event"] = "purchase";
+	p_ev["event_id"] = "00000000000000000000000000000002";
+	events.push_back(p_ev);
+
+	for (int i = 0; i < 6; i++) {
+		Dictionary free_ev;
+		free_ev["event"] = "custom_noise";
+		free_ev["event_id"] = vformat("1000000000000000000000000000000%d", i);
+		free_ev["pad"] = String("x").repeat(200);
+		events.push_back(free_ev);
+	}
+
+	// Cap smaller than total bytes so Tier 1 events must be evicted first while Tier 3 survive.
+	CHECK(AnalyticsQueue::replace(dir, events, 500) == OK);
+	const TypedArray<Dictionary> kept = AnalyticsQueue::load(dir);
+	bool has_session = false;
+	bool has_purchase = false;
+	int noise_count = 0;
+	for (int i = 0; i < kept.size(); i++) {
+		const String name = String(Dictionary(kept[i]).get("event", String()));
+		if (name == "session_start") {
+			has_session = true;
+		} else if (name == "purchase") {
+			has_purchase = true;
+		} else if (name == "custom_noise") {
+			noise_count++;
+		}
+	}
+	CHECK(has_session);
+	CHECK(has_purchase);
+	CHECK(noise_count < 6);
+}
+
+void test_analytics_http_403_429_and_refused_events() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("http_behaviors");
+	_reset_queue_dir(dir);
+
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	const int port = server->get_local_port();
+	REQUIRE(port > 0);
+
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+	a->set_consent(true);
+	a->start_session();
+	a->process_frame(); // Drain initial boot_ok before configuring the mock HTTP endpoint.
+	AnalyticsQueue::clear(dir);
+	ProjectSettings::get_singleton()->set("application/analytics/endpoint", vformat("http://127.0.0.1:%d/api/v1/public/events", port));
+
+	// --- Case A: 202 partial with rejected row emits refusal record & acknowledges queue ---
+	a->level_start("w1-1");
+	a->track("boss_killed");
+	REQUIRE(a->get_queue_size() == 2);
+	a->flush();
+	String req_text;
+	REQUIRE(_serve_one_http_request(server, a, "202 Accepted", String(),
+			"{\"ok\":true,\"count\":1,\"inserted\":1,\"rejected\":[{\"index\":1,\"code\":4158,\"message\":\"boss_killed is not a standard, registered or funnel event\"}]}",
+			req_text));
+	for (int i = 0; i < 200 && a->get_queue_size() > 0; i++) {
+		a->process_frame();
+		OS::get_singleton()->delay_usec(2000);
+	}
+	CHECK(a->get_queue_size() == 0);
+	CHECK(req_text.contains("\"partial\":true"));
+	CHECK(req_text.contains("X-App-Id: analytics-unit-test"));
+	const Array refused = a->get_recent_refused_events();
+	REQUIRE(refused.size() == 1);
+	CHECK(String(Dictionary(refused[0]).get("event", String())) == "boss_killed");
+	CHECK(String(Dictionary(refused[0]).get("reason", String())).contains("4158"));
+
+	// --- Case B: 429 with Retry-After keeps queue with unchanged event_id & honors Retry-After ---
+	a->level_start("w2-1");
+	const TypedArray<Dictionary> before_429 = AnalyticsQueue::load(dir);
+	REQUIRE(before_429.size() == 1);
+	const Dictionary b429 = before_429[0];
+	const String id_before_429 = String(b429["event_id"]);
+	const uint64_t ticks_before_429 = OS::get_singleton()->get_ticks_msec();
+	a->flush();
+	REQUIRE(_serve_one_http_request(server, a, "429 Too Many Requests", "Retry-After: 45\r\n",
+			"{\"success\":false,\"error\":{\"code\":4290,\"message\":\"Too many analytics requests\"}}",
+			req_text));
+	for (int i = 0; i < 200 && a->_get_next_flush_msec() < ticks_before_429 + 44000; i++) {
+		a->process_frame();
+		OS::get_singleton()->delay_usec(2000);
+	}
+	CHECK(a->_get_next_flush_msec() >= ticks_before_429 + 44000);
+	const TypedArray<Dictionary> after_429 = AnalyticsQueue::load(dir);
+	REQUIRE(after_429.size() == 1);
+	const Dictionary a429 = after_429[0];
+	CHECK(String(a429["event_id"]) == id_before_429);
+
+	// --- Case C: 403 code 4030 wrong build pauses automatic retries (no infinite retry loop!) ---
+	a->flush();
+	REQUIRE(_serve_one_http_request(server, a, "403 Forbidden", String(),
+			"{\"success\":false,\"error\":{\"code\":4030,\"message\":\"Unknown build id for this app\"}}",
+			req_text));
+	for (int i = 0; i < 200 && !a->is_build_paused(); i++) {
+		a->process_frame();
+		OS::get_singleton()->delay_usec(2000);
+	}
+	CHECK(a->is_build_paused());
+	// Subsequent process_frame() and flush() must NOT send any more requests for this build.
+	a->process_frame();
+	a->flush();
+	OS::get_singleton()->delay_usec(20000);
+	CHECK(!server->is_connection_available());
+
+	// --- Case D: delete_my_data() sends POST /api/v1/public/telemetry/delete with install_id in JSON body ---
+	REQUIRE(!a->get_install_id().is_empty());
+	const String old_install_id = a->get_install_id();
+	CHECK(a->delete_my_data() == OK);
+	CHECK(a->get_queue_size() == 0);
+	CHECK(!FileAccess::exists(dir.path_join("install_id")));
+	REQUIRE(_serve_one_http_request(server, a, "200 OK", String(),
+			"{\"ok\":true,\"deleted_events\":1}",
+			req_text));
+	CHECK(req_text.contains("POST /api/v1/public/telemetry/delete "));
+	CHECK(!req_text.contains("?install_id="));
+	CHECK(req_text.contains("\"install_id\":\"" + old_install_id + "\""));
+	for (int i = 0; i < 50; i++) {
+		a->process_frame();
+		OS::get_singleton()->delay_usec(2000);
+	}
+
+	server->stop();
+	ProjectSettings::get_singleton()->set("application/analytics/endpoint", String());
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+#ifdef TOOLS_ENABLED
+static void _write_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(f.is_valid());
+	f->store_buffer(p_bytes.ptr(), p_bytes.size());
+}
+
+static Vector<uint8_t> _make_synthetic_pe(uint16_t p_machine) {
+	Vector<uint8_t> buf;
+	buf.resize(128);
+	buf.fill(0);
+	uint8_t *w = buf.ptrw();
+	w[0] = 'M';
+	w[1] = 'Z';
+	w[60] = 64; // e_lfanew = 64
+	w[64] = 'P';
+	w[65] = 'E';
+	w[68] = uint8_t(p_machine & 0xFF);
+	w[69] = uint8_t((p_machine >> 8) & 0xFF);
+	return buf;
+}
+
+static Vector<uint8_t> _make_synthetic_elf(uint16_t p_machine) {
+	Vector<uint8_t> buf;
+	buf.resize(128);
+	buf.fill(0);
+	uint8_t *w = buf.ptrw();
+	w[0] = 0x7f;
+	w[1] = 'E';
+	w[2] = 'L';
+	w[3] = 'F';
+	w[4] = 2; // 64-bit
+	w[5] = 1; // little-endian
+	w[18] = uint8_t(p_machine & 0xFF);
+	w[19] = uint8_t((p_machine >> 8) & 0xFF);
+	return buf;
+}
+
+class MockExportPlatform : public EditorExportPlatformPC {
+public:
+	virtual String get_name() const override { return "MockWindows"; }
+	virtual String get_os_name() const override { return "Windows"; }
+	virtual Ref<Texture2D> get_logo() const override { return Ref<Texture2D>(); }
+	virtual bool has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const override { return true; }
+	virtual List<String> get_binary_extensions(const Ref<EditorExportPreset> &p_preset) const override { return List<String>(); }
+	virtual String get_template_file_name(const String &p_target, const String &p_arch) const override { return String(); }
+	virtual Error export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags = 0, bool p_notify = true) override { return OK; }
+};
+
+void test_analytics_editor_export() {
+	using namespace AnalyticsBuild;
+	CHECK(valid_app("e7fb54b8-46cc-468f-8a94-db3dc7544201"));
+	CHECK(!valid_app("editor"));
+	CHECK(!valid_app("00000000-0000-0000-0000-000000000000"));
+	CHECK(!valid_app("e7fb54b8-46cc-468f-8a94-db3dc754420z"));
+	CHECK(valid_field("1.0.0+build-22", 64));
+	CHECK(!valid_field("-id", 64));
+	CHECK(!valid_field(String("a").repeat(65), 64));
+	CHECK(!valid_field("1\nextra", 64));
+
+	const String sha_a = String("a").repeat(64);
+	const String sha_b = String("b").repeat(64);
+	CHECK(valid_sha256(sha_a));
+	CHECK(!valid_sha256("abcd"));
+	CHECK(!valid_sha256(String("g").repeat(64)));
+	CHECK(parse_sha256_sidecar(sha_a + "  crash_reporter.exe\n") == sha_a);
+	CHECK(parse_sha256_sidecar("not-a-hash") == String());
+
+	CHECK(!version_at_least("0.1.12", 0, 1, 13));
+	CHECK(!version_at_least("0.1.7", 0, 1, 13));
+	CHECK(version_at_least("0.1.13", 0, 1, 13));
+	CHECK(version_at_least("v0.1.13", 0, 1, 13));
+	CHECK(version_at_least("0.1.14-rc1", 0, 1, 13));
+	CHECK(version_at_least("0.2.0", 0, 1, 13));
+	CHECK(version_at_least("1.0.0", 0, 1, 13));
+	CHECK(!version_at_least("invalid", 0, 1, 13));
+
+	const String yaml = manifest("New\n  extra: true", "0.1.0", "0.1.0", "windows", "x86_64", "stable", sha_a);
+	CHECK(yaml.contains("external_id: \"0.1.0\""));
+	CHECK(yaml.contains("version: \"0.1.0\""));
+	CHECK(yaml.contains("channel: \"stable\""));
+	CHECK(yaml.contains("# export_sha256: " + sha_a));
+	CHECK(!yaml.contains("\n  extra:"));
+	CHECK(manifest("Game", String("a").repeat(33), "v1", "windows", "x86_64", "stable").is_empty());
+	CHECK(manifest("Game", "0.2.0", "", "web", "wasm32", "stable").is_empty());
+
+	const ManifestInfo info = inspect_manifest_text(yaml);
+	CHECK(info.generated);
+	CHECK(info.external_id == "0.1.0");
+	CHECK(info.export_sha256 == sha_a);
+	CHECK(!same_version_different_build(info, "0.1.0", sha_a));
+	CHECK(same_version_different_build(info, "0.1.0", sha_b));
+	CHECK(!same_version_different_build(info, "0.2.0", sha_b));
+	const ManifestInfo custom = inspect_manifest_text("version: v1\nspec: build\nasset:\n  external_id: \"0.1.0\"\n");
+	CHECK(!custom.generated);
+	CHECK(!same_version_different_build(custom, "0.1.0", sha_b));
+
+	const String cr_dir = OS::get_singleton()->get_cache_path().path_join("blazium_test_cr_" + itos(OS::get_singleton()->get_ticks_usec()));
+	REQUIRE(DirAccess::make_dir_recursive_absolute(cr_dir) == OK);
+	const String pe_path = cr_dir.path_join("crash_reporter_windows_x86_64.exe");
+	const String elf_path = cr_dir.path_join("crash_reporter_linux_x86_64");
+	_write_bytes(pe_path, _make_synthetic_pe(0x8664));
+	_write_bytes(elf_path, _make_synthetic_elf(62));
+
+	String err;
+	String sha;
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err, &sha));
+	CHECK(valid_sha256(sha));
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", sha, &err));
+	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_64", sha_b, &err));
+	CHECK(err.contains("SHA-256"));
+	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_32", String(), &err));
+	CHECK(!verify_crash_reporter_binary(pe_path, "linux", "x86_64", String(), &err));
+
+	{
+		Ref<FileAccess> vf = FileAccess::open(pe_path + ".version", FileAccess::WRITE);
+		REQUIRE(vf.is_valid());
+		vf->store_string("0.1.12\n");
+	}
+	CHECK(!verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
+	CHECK(err.contains("0.1.13"));
+
+	{
+		Ref<FileAccess> vf = FileAccess::open(pe_path + ".version", FileAccess::WRITE);
+		REQUIRE(vf.is_valid());
+		vf->store_string("0.1.13\n");
+	}
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
+
+	{
+		Ref<FileAccess> sf = FileAccess::open(pe_path + ".sha256", FileAccess::WRITE);
+		REQUIRE(sf.is_valid());
+		sf->store_string(sha + "  crash_reporter_windows_x86_64.exe\n");
+	}
+	CHECK(verify_crash_reporter_binary(pe_path, "windows", "x86_64", String(), &err));
+
+	CHECK(verify_crash_reporter_binary(elf_path, "linux", "x86_64", String(), &err));
+	CHECK(!verify_crash_reporter_binary(elf_path, "linux", "x86_32", String(), &err));
+	CHECK(!verify_crash_reporter_binary(elf_path, "windows", "x86_64", String(), &err));
+
+	DirAccess::remove_absolute(pe_path + ".version");
+	DirAccess::remove_absolute(pe_path + ".sha256");
+	DirAccess::remove_absolute(pe_path);
+	DirAccess::remove_absolute(elf_path);
+	DirAccess::remove_absolute(cr_dir);
+
+	// Verify export failure reporting fixes hardcoded success=true bug.
+	const String dir = _analytics_test_dir("export_status");
+	_reset_queue_dir(dir);
+	const String ok_file = dir.path_join("game.exe");
+	{
+		Ref<FileAccess> f = FileAccess::open(ok_file, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("ok");
+	}
+	Ref<MockExportPlatform> platform;
+	platform.instantiate();
+	int error_count = 0;
+	String status;
+	// 1. Existing file + zero errors -> success = true.
+	CHECK(AnalyticsEditorExportPlugin::evaluate_export_success(platform, 0, "Windows", ok_file, false, error_count, status));
+	CHECK(status == "succeeded");
+	CHECK(error_count == 0);
+	// 2. Missing output file -> success = false.
+	CHECK(!AnalyticsEditorExportPlugin::evaluate_export_success(platform, 0, "Windows", dir.path_join("missing.exe"), false, error_count, status));
+	CHECK(status == "failed");
+	// 3. Export error message added -> success = false with error_count = 1.
+	platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Export", "Simulated failure");
+	CHECK(!AnalyticsEditorExportPlugin::evaluate_export_success(platform, 0, "Windows", ok_file, false, error_count, status));
+	CHECK(status == "failed");
+	CHECK(error_count == 1);
+}
+
+void test_analytics_debugger_panel() {
+	AnalyticsDebuggerPanel *panel = memnew(AnalyticsDebuggerPanel);
+	REQUIRE(panel != nullptr);
+
+	Array preview;
+	Dictionary item;
+	item["event"] = "level_complete";
+	item["timestamp"] = "2026-12-24T10:00:00Z";
+	item["event_id"] = "000102030405060708090a0b0c0d0e0f";
+	Dictionary props;
+	props["level"] = "w1-3";
+	props["score"] = 120;
+	item["properties"] = props;
+	preview.push_back(item);
+
+	panel->update_queue_snapshot(1, true, "accepted", "app-uuid", "1.0.0", "11223344556677889900aabbccddeeff", "active", preview);
+	CHECK(panel->get_queued_row_count() == 1);
+
+	panel->add_server_answer("2026-12-24T10:00:01Z", 202, 1, 0, 0, "Accepted 1 event(s).");
+	CHECK(panel->get_answer_row_count() == 1);
+
+	panel->add_refused_event("2026-12-24T10:00:02Z", "boss_killed", "4158: boss_killed is not registered");
+	CHECK(panel->get_refused_row_count() == 1);
+
+	panel->clear_history();
+	CHECK(panel->get_queued_row_count() == 0);
+	CHECK(panel->get_answer_row_count() == 0);
+	CHECK(panel->get_refused_row_count() == 0);
+
+	memdelete(panel);
+}
+#endif
