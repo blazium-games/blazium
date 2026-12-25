@@ -452,6 +452,7 @@
 /modules/dragonbones/doc_classes/             @blazium-games @godotengine/documentation
 /modules/dragonbones/tests/                   @blazium-games @godotengine/tests
 /modules/enet_server/                         @blazium-games
+/modules/enet_server/tests/                   @blazium-games @godotengine/tests
 /modules/games_enet_webrtc/                   @blazium-games
 /modules/gif/                                 @blazium-games
 /modules/goap/                                @blazium-games
@@ -459,6 +460,7 @@
 /modules/httpserver/tests/                    @blazium-games @godotengine/tests
 /modules/inter_dvd/                           @blazium-games
 /modules/ircclient/                           @blazium-games
+/modules/ircclient/tests/                     @blazium-games @godotengine/tests
 /modules/justaacp/                            @blazium-games
 /modules/justaacp/**/*.py                     @blazium-games @godotengine/buildsystem
 /modules/justaacp/**/SCsub                    @blazium-games @godotengine/buildsystem
@@ -502,7 +504,6 @@
 /modules/rcon/doc_classes/                    @blazium-games @godotengine/documentation
 /modules/remote_control/                      @blazium-games
 /modules/remote_control/**/*.py               @blazium-games @godotengine/buildsystem
-/modules/remote_control/tests/                @blazium-games @godotengine/tests
 /modules/screensaver/                         @blazium-games
 /modules/remote_control/doc_classes/          @blazium-games @godotengine/documentation
 /modules/remote_control/tests/                @blazium-games @godotengine/tests
