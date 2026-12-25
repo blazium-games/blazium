@@ -1221,6 +1221,9 @@
 		<member name="blazium/justamcp/resources/Which Interface" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Which Interface[/code]. Description: How to choose the editor host or the game host.
 		</member>
+		<member name="blazium/justamcp/runtime_token" type="String" setter="" getter="" default="&quot;&quot;">
+			Token for the raw TCP connection to a running game, which calls commands from [method JustAMCPRuntime.register_custom_command]. Each message must contain it as [code]token[/code]. Without a token, this connection stays off. The HTTP MCP address of the game ([code]/mcp[/code]) does not use it. The environment variable [code]JUSTAMCP_RUNTIME_TOKEN[/code] goes first. Prefer it, because project settings are part of an exported game.
+		</member>
 		<member name="blazium/justamcp/save_requires_confirmation" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], requires explicit confirmation before MCP tools persist modified scenes or resources to disk.
 		</member>

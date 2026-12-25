@@ -92,6 +92,7 @@ void JustAMCPProjectSettings::register_project_settings() {
 	GLOBAL_DEF_BASIC("blazium/justamcp/in_flight_cancel_deadline_ms", 5000);
 	GLOBAL_DEF_BASIC("blazium/justamcp/session_starts_read_only", true);
 	GLOBAL_DEF_BASIC("blazium/justamcp/require_local_bearer", true);
+	GLOBAL_DEF_BASIC("blazium/justamcp/runtime_token", String());
 	GLOBAL_DEF_BASIC("blazium/justamcp/require_read_before_write", true);
 	GLOBAL_DEF_BASIC("blazium/justamcp/save_requires_confirmation", false);
 	GLOBAL_DEF_BASIC("blazium/justamcp/screenshot_soft_cap", 0);

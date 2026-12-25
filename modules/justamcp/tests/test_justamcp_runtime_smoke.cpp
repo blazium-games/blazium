@@ -34,6 +34,7 @@
 #include "../justamcp_runtime.h"
 
 #include "core/config/project_settings.h"
+#include "core/os/os.h"
 #include "tests/test_macros.h"
 
 void test_justamcp_runtime_ping_command() {
@@ -83,6 +84,15 @@ void test_justamcp_runtime_tcp_requires_token_and_loopback() {
 	CHECK(JustAMCPRuntime::tcp_token_matches("runtime-secret"));
 	CHECK_FALSE(JustAMCPRuntime::tcp_token_matches("runtime-secret-nope"));
 	CHECK_FALSE(JustAMCPRuntime::tcp_token_matches(""));
+
+	OS::get_singleton()->set_environment("JUSTAMCP_RUNTIME_TOKEN", "env-secret");
+	CHECK_MESSAGE(JustAMCPRuntime::tcp_token_matches("env-secret"), "The environment goes before the project setting.");
+	CHECK_FALSE(JustAMCPRuntime::tcp_token_matches("runtime-secret"));
+	settings->set_setting("blazium/justamcp/runtime_token", "");
+	CHECK_MESSAGE(JustAMCPRuntime::tcp_token_matches("env-secret"), "An empty project setting does not hide the environment.");
+	OS::get_singleton()->unset_environment("JUSTAMCP_RUNTIME_TOKEN");
+	CHECK(JustAMCPRuntime::configured_tcp_token().is_empty());
+
 	if (had) {
 		settings->set_setting("blazium/justamcp/runtime_token", previous);
 	} else {
