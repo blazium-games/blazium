@@ -217,6 +217,7 @@ opts.Add("vsproj_name", "Name of the Visual Studio solution", "blazium")
 opts.Add("import_env_vars", "A comma-separated list of environment variables to copy from the outer environment.", "")
 opts.Add(BoolVariable("disable_3d", "Disable 3D nodes for a smaller executable", False))
 opts.Add(BoolVariable("disable_advanced_gui", "Disable advanced GUI nodes and behaviors", False))
+opts.Add(BoolVariable("disable_overrides", "Disable project settings overrides (override.cfg)", False))
 opts.Add(
     BoolVariable(
         "hub_build",
@@ -1228,6 +1229,8 @@ if env["disable_advanced_gui"]:
         env.Append(CPPDEFINES=["ADVANCED_GUI_DISABLED"])
 if env.get("hub_register", False) and not env.editor_build:
     print_warning("Build option `hub_register=yes` is ignored for non-editor builds.")
+if not env["disable_overrides"]:
+    env.Append(CPPDEFINES=["OVERRIDE_ENABLED"])
 if env["minizip"]:
     env.Append(CPPDEFINES=["MINIZIP_ENABLED"])
 if env["brotli"]:
