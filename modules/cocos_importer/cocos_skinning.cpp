@@ -46,6 +46,7 @@
 #include "core/io/resource_loader.h"
 #include "scene/3d/bone_attachment_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/remote_transform_3d.h"
 #include "scene/3d/skeleton_3d.h"
 #include "scene/animation/animation_player.h"
 #include "scene/resources/3d/skin.h"
@@ -201,6 +202,115 @@ static void _find_all(Node *p_node, LocalVector<T *> &r_out) {
 	}
 }
 
+// What the model's .meta says about a clip: which part of the take it is, how
+// fast it plays and whether it repeats.
+static void _clip_settings(Ref<Animation> p_anim, const Dictionary &p_data) {
+	const Dictionary span = p_data.get("span", Dictionary());
+	const double from = MAX(0.0, double(span.get("from", 0.0)));
+	const double to = MIN(double(span.get("to", p_anim->get_length())), p_anim->get_length());
+	if (to > from && (from > 0.001 || to < p_anim->get_length() - 0.001)) {
+		for (int t = 0; t < p_anim->get_track_count(); t++) {
+			Variant first, last;
+			const Animation::TrackType type = p_anim->track_get_type(t);
+			auto at = [&](double p_time) -> Variant {
+				if (type == Animation::TYPE_POSITION_3D) {
+					Vector3 v;
+					p_anim->try_position_track_interpolate(t, p_time, &v);
+					return v;
+				}
+				if (type == Animation::TYPE_ROTATION_3D) {
+					Quaternion q;
+					p_anim->try_rotation_track_interpolate(t, p_time, &q);
+					return q;
+				}
+				if (type == Animation::TYPE_SCALE_3D) {
+					Vector3 v;
+					p_anim->try_scale_track_interpolate(t, p_time, &v);
+					return v;
+				}
+				return Variant();
+			};
+			first = at(from);
+			last = at(to);
+			if (first.get_type() == Variant::NIL) {
+				continue;
+			}
+			LocalVector<Pair<double, Variant>> keys;
+			keys.push_back(Pair<double, Variant>(0.0, first));
+			for (int k = 0; k < p_anim->track_get_key_count(t); k++) {
+				const double time = p_anim->track_get_key_time(t, k);
+				if (time > from + 0.0001 && time < to - 0.0001) {
+					keys.push_back(Pair<double, Variant>(time - from, p_anim->track_get_key_value(t, k)));
+				}
+			}
+			keys.push_back(Pair<double, Variant>(to - from, last));
+			while (p_anim->track_get_key_count(t)) {
+				p_anim->track_remove_key(t, p_anim->track_get_key_count(t) - 1);
+			}
+			for (const Pair<double, Variant> &k : keys) {
+				p_anim->track_insert_key(t, k.first, k.second);
+			}
+		}
+		p_anim->set_length(to - from);
+	}
+	const double speed = Math::abs(double(p_data.get("speed", 1.0)));
+	if (speed > 0.0001 && !Math::is_equal_approx(speed, 1.0)) {
+		for (int t = 0; t < p_anim->get_track_count(); t++) {
+			const int count = p_anim->track_get_key_count(t);
+			for (int k = 0; k < count; k++) {
+				// In the order that keeps the keys sorted.
+				const int key = speed > 1.0 ? k : count - 1 - k;
+				p_anim->track_set_key_time(t, key, p_anim->track_get_key_time(t, key) / speed);
+			}
+		}
+		p_anim->set_length(p_anim->get_length() / speed);
+		p_anim->set_meta("cocos_speed", speed);
+	}
+	const int wrap = p_data.get("wrapMode", 1);
+	if (wrap == 22 || wrap == 54) {
+		p_anim->set_loop_mode(Animation::LOOP_PINGPONG);
+	} else {
+		p_anim->set_loop_mode(wrap & 2 ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+	}
+}
+
+// The nodes that a script's fields refer to, itself or through a component.
+void CocosSceneBuilder::_collect_references(Doc *p_doc, const Variant &p_value, HashMap<Doc *, HashSet<int>> &r_seen, HashSet<Node *> &r_nodes, int p_depth) const {
+	if (p_depth > 16) {
+		return;
+	}
+	Doc *doc = p_doc;
+	const Variant value = _external(doc, p_value);
+	if (value.get_type() == Variant::ARRAY) {
+		for (const Variant &v : Array(value)) {
+			_collect_references(doc, v, r_seen, r_nodes, p_depth + 1);
+		}
+		return;
+	}
+	if (value.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	Dictionary d = value;
+	int id = _ref_id(value);
+	if (id >= 0) {
+		d = _obj(doc, value);
+		if (d.has("node")) {
+			id = _ref_id(d["node"]);
+		}
+		if (Node *const *node = doc->node_of.getptr(id)) {
+			r_nodes.insert(*node);
+			return;
+		}
+		if (d.has("node") || type_of(d) == "cc.Node" || r_seen[doc].has(id)) {
+			return;
+		}
+		r_seen[doc].insert(id);
+	}
+	for (const Variant *k = d.next(); k; k = d.next(k)) {
+		_collect_references(doc, d[*k], r_seen, r_nodes, p_depth + 1);
+	}
+}
+
 void CocosSceneBuilder::_build_skinned_models() {
 	// Group skinned meshes by their skinning root.
 	HashMap<Node *, LocalVector<PendingSkin>> by_root;
@@ -231,6 +341,8 @@ void CocosSceneBuilder::_build_skinned_models() {
 	}
 	for (const PendingScript &ps : pending_scripts) {
 		used.insert(ps.node);
+		HashMap<Doc *, HashSet<int>> seen;
+		_collect_references(ps.doc, ps.component, seen, used, 0);
 	}
 	for (const PendingMeta &pm : pending_meta) {
 		used.insert(pm.node);
@@ -328,6 +440,14 @@ void CocosSceneBuilder::_build_skinned_models() {
 			continue;
 		}
 
+		// What only holds joints (e.g. "cocos_skel") is not needed without them.
+		HashSet<Node *> containers;
+		for (Node3D *jn : joints) {
+			for (Node *a = jn->get_parent(); a && a != skin_root; a = a->get_parent()) {
+				containers.insert(a);
+			}
+		}
+
 		Skeleton3D *skel = memnew(Skeleton3D);
 		skel->set_name("Skeleton3D");
 		skin_root->add_child(skel, true);
@@ -407,10 +527,10 @@ void CocosSceneBuilder::_build_skinned_models() {
 			_forget_node(jn);
 			memdelete(jn);
 		}
-		// Remove now-empty containers of the joint hierarchy (e.g. "cocos_skel").
+		// Remove the containers that are empty now.
 		for (int i = skin_root->get_child_count(false) - 1; i >= 0; i--) {
 			Node *c = skin_root->get_child(i, false);
-			if (c != skel && Object::cast_to<Node3D>(c) && !Object::cast_to<MeshInstance3D>(c) && c->get_child_count(false) == 0 && c->get_class_name() == SNAME("Node3D") && !used.has(c)) {
+			if (c != skel && containers.has(c) && Object::cast_to<Node3D>(c) && !Object::cast_to<MeshInstance3D>(c) && c->get_child_count(false) == 0 && c->get_class_name() == SNAME("Node3D") && !used.has(c)) {
 				skin_root->remove_child(c);
 				_forget_node(c);
 				memdelete(c);
@@ -422,6 +542,18 @@ void CocosSceneBuilder::_build_skinned_models() {
 			if (mi && skins[i].is_valid()) {
 				mi->set_skin(skins[i]);
 				mi->set_skeleton_path(mi->get_path_to(skel));
+				// Bones already place the vertices: whatever is between the root and
+				// the mesh must not move them again.
+				Transform3D above;
+				for (Node *a = mi->get_parent(); a && a != skin_root; a = a->get_parent()) {
+					if (Node3D *a3 = Object::cast_to<Node3D>(a)) {
+						above = a3->get_transform() * above;
+					}
+				}
+				if (Math::is_zero_approx(above.basis.determinant())) {
+					continue;
+				}
+				mi->set_transform(above.affine_inverse());
 			}
 		}
 	}
@@ -435,6 +567,29 @@ void CocosSceneBuilder::_build_skinned_models() {
 		}
 		Skeleton3D *skel = *skel_ptr;
 		const String skel_path = String(sa.node->get_path_to(skel));
+		// Sockets: nodes that follow a joint (weapons, hats). They keep their place
+		// in the tree; an attachment on the bone moves them.
+		const Array sockets = prop(sa.component, "sockets", Array());
+		for (int i = 0; i < sockets.size(); i++) {
+			const Dictionary socket = _obj(sa.doc, sockets[i]);
+			const String joint = String(prop(socket, "path", String())).get_file().validate_node_name();
+			Node3D *target = Object::cast_to<Node3D>(_node_of_component(sa.doc, prop(socket, "target")));
+			if (!target || joint.is_empty()) {
+				continue;
+			}
+			if (skel->find_bone(joint) < 0) {
+				_warn_once("socket:" + joint, "Socket joint '" + joint + "' is not a bone of the skeleton.");
+				continue;
+			}
+			BoneAttachment3D *att = memnew(BoneAttachment3D);
+			att->set_name(joint + "_Socket");
+			skel->add_child(att, true);
+			att->set_bone_name(joint);
+			RemoteTransform3D *remote = memnew(RemoteTransform3D);
+			remote->set_name("Socket");
+			att->add_child(remote);
+			remote->set_remote_node(remote->get_path_to(target));
+		}
 		Ref<AnimationLibrary> lib;
 		lib.instantiate();
 		String autoplay;
@@ -487,6 +642,7 @@ void CocosSceneBuilder::_build_skinned_models() {
 			if (anim->get_track_count() < source_tracks) {
 				_warn_once("clip_partial:" + uuid, vformat("Clip '%s' from '%s': %d of %d tracks match no bone of the rebuilt skeleton and were dropped.", want, e->path, source_tracks - anim->get_track_count(), source_tracks));
 			}
+			_clip_settings(anim, e->data);
 			String name = want.is_empty() ? String("clip") : want.replace("/", "_").replace(":", "_");
 			while (lib->has_animation(name)) {
 				name += "_";

@@ -57,6 +57,11 @@ public:
 		bool control = false; // The node itself is a Control (top-left positioned).
 		Vector2 position_offset; // Added to the Y-flipped Cocos position.
 		Vector2 size; // Content size at import.
+		Vector2 position; // Control: its top-left at import, in the parent.
+		// What the node has at import, as Cocos stores it: tracks may leave out axes.
+		Vector3 rest_position;
+		Vector3 rest_euler;
+		Vector3 rest_scale = Vector3(1, 1, 1);
 	};
 
 	virtual Target resolve(const String &p_cocos_path) = 0;
@@ -70,6 +75,9 @@ namespace CocosAnimation {
 // single object of a 2.x .anim) to a Blazium Animation. Unsupported tracks are
 // skipped and described in r_warnings.
 Ref<Animation> convert(const Array &p_objects, CocosAnimationResolver *p_resolver, PackedStringArray &r_warnings);
+
+// Cocos' euler angles (degrees), which turn around Y, then Z, then X.
+Quaternion euler_to_quaternion(const Vector3 &p_degrees);
 
 // Parses an .anim file. Returns an empty array if it is not a Cocos clip.
 Array load_clip_json(const String &p_path);

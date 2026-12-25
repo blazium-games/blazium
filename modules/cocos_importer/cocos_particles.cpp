@@ -38,12 +38,12 @@
 
 #include "core/crypto/crypto_core.h"
 #include "core/io/compression.h"
-#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/io/xml_parser.h"
 #include "scene/2d/cpu_particles_2d.h"
 #include "scene/3d/cpu_particles_3d.h"
+#include "scene/main/timer.h"
 #include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/canvas_item_material.h"
 #include "scene/resources/curve.h"
@@ -83,14 +83,26 @@ Dictionary _deref(const Array &p_objects, const Variant &p_ref) {
 	return id >= 0 && id < p_objects.size() && p_objects[id].get_type() == Variant::DICTIONARY ? Dictionary(p_objects[id]) : Dictionary();
 }
 
-// Keys of a cc.RealCurve (times are already normalized to the lifetime).
-void _real_curve_keys(const Dictionary &p_curve, Vector<double> &r_times, Vector<double> &r_values) {
-	Array times = p_curve.get("_times", Array());
-	Array values = p_curve.get("_values", Array());
+// Keys of a range's curve (times are already normalized to the lifetime):
+// "spline..." is a cc.RealCurve; older files have "curve...", a
+// cc.AnimationCurve.
+void _range_keys(const Array &p_objects, const Dictionary &p_range, const String &p_name, Vector<double> &r_times, Vector<double> &r_values) {
+	const Dictionary curve = _deref(p_objects, p_range.get(p_name, Variant()));
+	Array times = curve.get("_times", Array());
+	Array values = curve.get("_values", Array());
 	for (int i = 0; i < times.size() && i < values.size(); i++) {
 		r_times.push_back(times[i]);
 		const Variant v = values[i];
 		r_values.push_back(v.get_type() == Variant::DICTIONARY ? double(Dictionary(v).get("value", 0.0)) : double(v));
+	}
+	if (!r_times.is_empty()) {
+		return;
+	}
+	const Array keys = _deref(p_objects, p_range.get(p_name.replace("spline", "curve"), Variant())).get("keyFrames", Array());
+	for (const Variant &k : keys) {
+		const Dictionary key = _deref(p_objects, k);
+		r_times.push_back(key.get("time", 0.0));
+		r_values.push_back(key.get("value", 0.0));
 	}
 }
 } // namespace
@@ -115,7 +127,7 @@ void CocosSceneBuilder::_curve_range(Doc *p_doc, const Variant &p_ref, double &r
 			r_max = -DBL_MAX;
 			for (const char *k : { "spline", "splineMin", "splineMax" }) {
 				Vector<double> t, v;
-				_real_curve_keys(_deref(p_doc->objects, r.get(k, Variant())), t, v);
+				_range_keys(p_doc->objects, r, k, t, v);
 				for (double x : v) {
 					r_min = MIN(r_min, x * mult);
 					r_max = MAX(r_max, x * mult);
@@ -141,7 +153,7 @@ Ref<Curve> CocosSceneBuilder::_curve_of(Doc *p_doc, const Variant &p_range_ref) 
 		return Ref<Curve>();
 	}
 	Vector<double> t, v;
-	_real_curve_keys(_deref(p_doc->objects, r.get(mode == RANGE_CURVE ? "spline" : "splineMax", Variant())), t, v);
+	_range_keys(p_doc->objects, r, mode == RANGE_CURVE ? "spline" : "splineMax", t, v);
 	if (t.is_empty()) {
 		return Ref<Curve>();
 	}
@@ -250,6 +262,18 @@ Ref<Gradient> CocosSceneBuilder::_gradient_of(Doc *p_doc, const Variant &p_range
 	return g;
 }
 
+// Blazium's one-shot particles emit for a single lifetime. A system that emits
+// for a while and stops does so through a timer.
+static void _stop_after(Node *p_particles, double p_seconds, bool p_playing) {
+	Timer *timer = memnew(Timer);
+	timer->set_name("StopEmitting");
+	timer->set_one_shot(true);
+	timer->set_wait_time(MAX(p_seconds, 0.001));
+	timer->set_autostart(p_playing);
+	p_particles->add_child(timer, true);
+	timer->connect(SNAME("timeout"), Callable(p_particles, "set_emitting").bind(false), Object::CONNECT_PERSIST);
+}
+
 Node *CocosSceneBuilder::_make_particles_3d(Doc *p_doc, const Dictionary &c) {
 	CPUParticles3D *p = memnew(CPUParticles3D);
 	p->set_name("Particles");
@@ -279,8 +303,21 @@ Node *CocosSceneBuilder::_make_particles_3d(Doc *p_doc, const Dictionary &c) {
 		p->set_explosiveness_ratio(1.0); // Bursts only.
 	}
 	const bool loop = prop(c, "loop", true);
-	p->set_one_shot(!loop);
-	p->set_emitting(prop(c, "playOnAwake", true));
+	const bool playing = bool(prop(c, "playOnAwake", true)) && (rate_max > 0.0 || burst_count > 0);
+	if (!loop && rate_max > 0.0) {
+		_stop_after(p, double(prop(c, "duration", 5.0)) / MAX(0.001, double(prop(c, "simulationSpeed", 1.0))), playing);
+	} else {
+		p->set_one_shot(!loop);
+	}
+	p->set_emitting(playing);
+	if (rate_max <= 0.0 && burst_count == 0) {
+		_warn_once("particles_silent", "Particle systems that only emit by distance are imported stopped.");
+	}
+	double delay_min, delay_max;
+	_curve_range(p_doc, prop(c, "startDelay"), delay_min, delay_max);
+	if (delay_max > 0.0) {
+		_warn_once("particles_delay", "The start delay of particle systems is not converted.");
+	}
 	if (bool(prop(c, "prewarm", false))) {
 		p->set_pre_process_time(life_max);
 	}
@@ -291,7 +328,7 @@ Node *CocosSceneBuilder::_make_particles_3d(Doc *p_doc, const Dictionary &c) {
 	_curve_range(p_doc, prop(c, "startSpeed"), vmin, vmax);
 	p->set_param_min(CPUParticles3D::PARAM_INITIAL_LINEAR_VELOCITY, vmin);
 	p->set_param_max(CPUParticles3D::PARAM_INITIAL_LINEAR_VELOCITY, vmax);
-	p->set_direction(Vector3(0, 0, 1)); // Cocos emits along the node's +Z.
+	p->set_direction(Vector3(0, 0, -1)); // Cocos emits along the node's -Z.
 	p->set_spread(0.0);
 
 	double smin, smax;
@@ -345,7 +382,7 @@ Node *CocosSceneBuilder::_make_particles_3d(Doc *p_doc, const Dictionary &c) {
 				p->set_emission_sphere_radius(radius);
 				p->set_spread(type == 3 ? 180.0 : 90.0);
 				break;
-			default: // Cone: emit within the cone angle around +Z.
+			default: // Cone: emit within the cone angle around -Z.
 				p->set_emission_shape(radius > 0.001 ? CPUParticles3D::EMISSION_SHAPE_SPHERE : CPUParticles3D::EMISSION_SHAPE_POINT);
 				p->set_emission_sphere_radius(radius);
 				p->set_spread(Math::rad_to_deg(double(shape.get("_angle", Math::deg_to_rad(25.0)))));
@@ -424,9 +461,11 @@ Node *CocosSceneBuilder::_make_particles_3d(Doc *p_doc, const Dictionary &c) {
 		quad.instantiate();
 		quad->set_size(Size2(1, 1));
 		mesh = quad;
+	} else {
+		mat->set_billboard_mode(BaseMaterial3D::BILLBOARD_DISABLED);
 	}
-	mesh->surface_set_material(0, mat);
 	p->set_mesh(mesh);
+	p->set_material_override(mat); // The mesh can be a model's, which others use.
 	return p;
 }
 
@@ -557,8 +596,11 @@ Node *CocosSceneBuilder::_make_particles_2d(Doc *p_doc, const Dictionary &c) {
 	p->set_lifetime(lifetime);
 	p->set_lifetime_randomness(CLAMP(2.0 * life_var / lifetime, 0.0, 1.0));
 	p->set_amount(int(CLAMP(Math::ceil(rate * lifetime), 1.0, double(total))));
-	p->set_one_shot(duration >= 0.0);
-	p->set_emitting(prop(c, "playOnLoad", true));
+	const bool playing = prop(c, "playOnLoad", true);
+	if (duration >= 0.0) {
+		_stop_after(p, duration, playing);
+	}
+	p->set_emitting(playing);
 	p->set_use_local_coordinates(int(num("positionType", "positionType", 0)) == 2); // FREE, RELATIVE, GROUPED
 
 	const double angle = Math::deg_to_rad(num("angle", "angle", 90.0));

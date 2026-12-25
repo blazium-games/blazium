@@ -38,6 +38,7 @@
 #include "core/variant/array.h"
 #include "scene/main/node.h"
 
+class Animation;
 class Texture2D;
 class Mesh;
 class Material;
@@ -111,6 +112,10 @@ private:
 		// Patches for prefab instances nested in this document, keyed by the
 		// fileId of the nested instance's root.
 		HashMap<String, LocalVector<PrefabPatch>> forwarded;
+		// Nested prefab instances: by the object index of their placeholder, and
+		// that index by the instance's own fileId.
+		HashMap<int, Doc *> instance_doc;
+		HashMap<String, int> instance_ids;
 	};
 
 	// What animation tracks need to know about each imported Cocos node.
@@ -123,6 +128,7 @@ private:
 		bool control = false; // The node itself is a Control.
 		Vector2 position_offset; // Added to the flipped Cocos position.
 		Vector2 size;
+		Vector3 rest_position, rest_euler, rest_scale = Vector3(1, 1, 1); // As Cocos stores them.
 		Rect2 baked_rect; // Where Cocos placed it, in the parent Control's space.
 	};
 
@@ -157,6 +163,11 @@ private:
 		Variant handlers; // Array of cc.ClickEvent / cc.EventHandler.
 		String signal;
 		int signal_args = 0;
+	};
+
+	struct PendingCamera {
+		Node *camera = nullptr;
+		double priority = 0.0;
 	};
 
 	struct PendingMeta {
@@ -218,6 +229,11 @@ private:
 	LocalVector<PendingSkin> pending_skinned_meshes;
 	LocalVector<PendingScript> pending_scripts;
 	LocalVector<PendingEvent> pending_events;
+	LocalVector<PendingCamera> pending_cameras;
+	LocalVector<Pair<Node *, Ref<Animation>>> event_animations; // Animated node, clip with events.
+	// Objects in other documents that a reference was pointed at (see _external).
+	LocalVector<Pair<Doc *, int>> external_refs;
+	HashMap<int, uint32_t> collision_matrix; // Collision group index -> mask.
 	LocalVector<PendingSkin> pending_skeletal_animations;
 	HashMap<String, Node *> model_instances; // Imported model scenes, for skins and clips.
 	HashMap<Node *, NodeInfo> node_info;
@@ -232,6 +248,7 @@ private:
 	Node *root = nullptr;
 	LocalVector<String> prefab_stack; // The prefabs being expanded.
 	int node_count = 0;
+	int value_count = 0;
 
 	bool _enter_prefab(const String &p_path);
 	String _source_name(const String &p_path) const;
@@ -245,8 +262,18 @@ private:
 	// Node building.
 	Node *_build_node(Doc *p_doc, int p_id, const Parent &p_parent, int p_depth);
 	Node *_instantiate_prefab(Doc *p_outer, int p_node_id, const Dictionary &p_prefab_info, const LocalVector<PrefabPatch> &p_inherited, const Parent &p_parent, int p_depth);
-	Node *_instance_model_scene(const String &p_path, const LocalVector<PrefabPatch> &p_root_patches);
+	Node *_instance_model_scene(const String &p_path, const LocalVector<PrefabPatch> &p_patches, const String &p_root_id, int p_depth);
 	void _collect_instance_patches(Doc *p_outer, const Dictionary &p_instance, LocalVector<PrefabPatch> &r_patches);
+	void _apply_target_overrides();
+	bool _find_in_instance(Doc *p_doc, int p_node_id, const Array &p_local_id, Doc *&r_doc, int &r_id) const;
+	// Follows a reference into another document; leaves other references alone.
+	Variant _external(Doc *&r_doc, const Variant &p_ref) const;
+	void _set_collision_bits(Object *p_body, const Dictionary &p_node, const Dictionary &p_body_comp, bool p_v2) const;
+	void _bake_body_scale(Node *p_body);
+	void _pick_current_camera();
+	void _route_animation_events();
+	Variant _transplant(Doc *p_from, Doc *p_to, const Variant &p_value, HashMap<int, int> &r_copied, int p_depth);
+	void _collect_references(Doc *p_doc, const Variant &p_value, HashMap<Doc *, HashSet<int>> &r_seen, HashSet<Node *> &r_nodes, int p_depth) const;
 	void _apply_property_patch(Doc *p_doc, int p_obj_id, const PrefabPatch &p_patch);
 	void _index_file_ids(Doc *p_doc);
 	String _file_id_of(const Doc *p_doc, const Dictionary &p_obj) const;
@@ -286,7 +313,9 @@ private:
 	void _build_skinned_models();
 	void _attach_scripts();
 	void _queue_events(Doc *p_doc, Node *p_control, const Variant &p_handlers, const String &p_signal, int p_signal_args);
-	Variant _script_value(Doc *p_doc, const Variant &p_raw, Variant::Type p_type);
+	Variant _data_value(Doc *p_doc, const Variant &p_raw, int p_depth);
+	bool _is_data(Doc *p_doc, const Variant &p_raw) const;
+	Variant _script_value(Doc *p_doc, const Variant &p_raw, Variant::Type p_type, int p_depth = 0);
 	Node *_component_node(Node *p_node, const String &p_type) const;
 	Node *_model_instance(const String &p_path);
 	Ref<Resource> _skin_from_skeleton_asset(const Variant &p_skeleton_ref);
@@ -329,6 +358,8 @@ public:
 	static String rich_text_to_bbcode(const String &p_cocos);
 
 	void set_options(const Options &p_options) { options = p_options; }
+	// The project's physics settings: which groups each collision group meets.
+	void set_collision_matrix(const HashMap<int, uint32_t> &p_matrix) { collision_matrix = p_matrix; }
 	void set_asset_db(const Ref<CocosAssetDB> &p_db) { db = p_db; }
 
 	// Texture for a sprite frame reference (with trimming applied), for

@@ -45,6 +45,8 @@
 // the new project once, headless; CocosConversionPlugin builds the .tscn and
 // .gd files from the staged sources and removes the staging folder.
 class CocosProjectConverter : public ProjectConverter {
+	static int failed_items;
+
 public:
 	static constexpr const char *STAGING_DIR = "res://.godot/cocos_conversion";
 
@@ -53,10 +55,14 @@ public:
 	virtual String get_project_name(const String &p_source_dir) const override;
 	virtual Error prepare(const String &p_source_dir, const String &p_dest_dir, String &r_error) override;
 	virtual Vector<String> get_editor_pass_args() const override;
+	virtual void canceled(const String &p_project_dir) override;
 
 	// The headless pass, in the new project.
 	static bool has_pending_job();
+	static bool is_job_running(); // By this or another process.
 	static String run_pending_job();
+	// Of the last job: scenes, scripts and files that were left out.
+	static int get_failed_items() { return failed_items; }
 };
 
 class CocosConversionPlugin : public EditorPlugin {
@@ -64,6 +70,7 @@ class CocosConversionPlugin : public EditorPlugin {
 
 	int idle_frames = 0;
 	bool done = false;
+	bool waiting = false;
 
 protected:
 	void _notification(int p_what);
@@ -73,7 +80,8 @@ public:
 	virtual String get_plugin_name() const override { return "CocosConversion"; }
 
 	// Scripting/automation: lay out a new project from a Cocos project
-	// (returns an error message, empty on success). Open it once with
+	// (returns an error message, empty on success; the folder must be new or
+	// empty). Open it once with
 	// "--headless --editor --path <dest> -- --cocos-convert" to finish.
 	static String prepare_project(const String &p_source_dir, const String &p_dest_dir);
 };

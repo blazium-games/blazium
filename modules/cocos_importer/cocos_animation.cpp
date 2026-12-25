@@ -36,7 +36,9 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/math/math_funcs.h"
-#include "scene/resources/texture.h"
+#include "scene/animation/tween.h"
+#include "scene/main/node.h"
+#include "scene/resources/texture.h" // IWYU pragma: keep. For Ref<Texture2D>.
 
 namespace {
 
@@ -53,7 +55,121 @@ struct Key {
 	double time = 0.0;
 	Variant value;
 	int interp = INTERP_LINEAR;
+	// INTERP_CUBIC: slopes per second, and their weights where they have one.
+	double in_tangent = 0.0, out_tangent = 0.0;
+	double in_weight = -1.0, out_weight = -1.0;
+	// How the way to the next key is eased: a cubic Bezier or a named easing.
+	bool has_bezier = false;
+	double bezier[4] = { 0.0, 0.0, 1.0, 1.0 };
+	int trans = -1; // Tween::TransitionType
+	int ease = Tween::EASE_IN;
+
+	// Two keys and a straight line (or a step) are not the whole story.
+	bool curved() const { return interp == INTERP_CUBIC || has_bezier || trans >= 0; }
 };
+
+// y of the cubic Bezier (0,0) (x1,y1) (x2,y2) (1,1) at x.
+double _bezier_at(double p_x1, double p_y1, double p_x2, double p_y2, double p_x) {
+	double low = 0.0;
+	double high = 1.0;
+	for (int i = 0; i < 40; i++) {
+		const double middle = (low + high) * 0.5;
+		(Math::bezier_interpolate(0.0, p_x1, p_x2, 1.0, middle) < p_x ? low : high) = middle;
+	}
+	return Math::bezier_interpolate(0.0, p_y1, p_y2, 1.0, (low + high) * 0.5);
+}
+
+// Between two keys, as Cocos evaluates its RealCurve.
+double _between(const Key &a, const Key &b, double p_time) {
+	const double from = a.value;
+	const double to = b.value;
+	const double dt = MAX(b.time - a.time, CMP_EPSILON);
+	double t = CLAMP((p_time - a.time) / dt, 0.0, 1.0);
+	if (a.interp == INTERP_CUBIC) {
+		double y1 = from + a.out_tangent * dt / 3.0;
+		double y2 = to - b.in_tangent * dt / 3.0;
+		if (a.out_weight < 0.0 && b.in_weight < 0.0) {
+			return Math::bezier_interpolate(from, y1, y2, to, t);
+		}
+		auto handle = [&](double p_tangent, double p_weight, double &r_x, double &r_y) {
+			const double angle = Math::atan(p_tangent);
+			const double w = p_weight >= 0.0 ? p_weight : Math::sqrt(dt * dt * (1.0 + p_tangent * p_tangent)) / 3.0;
+			r_x = Math::cos(angle) * w / dt;
+			r_y = Math::sin(angle) * w;
+		};
+		double ax, ay, bx, by;
+		handle(a.out_tangent, a.out_weight, ax, ay);
+		handle(b.in_tangent, b.in_weight, bx, by);
+		y1 = from + ay;
+		y2 = to - by;
+		double low = 0.0;
+		double high = 1.0;
+		for (int i = 0; i < 40; i++) {
+			const double middle = (low + high) * 0.5;
+			(Math::bezier_interpolate(0.0, CLAMP(ax, 0.0, 1.0), CLAMP(1.0 - bx, 0.0, 1.0), 1.0, middle) < t ? low : high) = middle;
+		}
+		return Math::bezier_interpolate(from, y1, y2, to, (low + high) * 0.5);
+	}
+	if (a.has_bezier) {
+		t = _bezier_at(a.bezier[0], a.bezier[1], a.bezier[2], a.bezier[3], t);
+	} else if (a.trans >= 0) {
+		t = Tween::run_equation(Tween::TransitionType(a.trans), Tween::EaseType(a.ease), t, 0.0, 1.0, 1.0);
+	}
+	return from + (to - from) * t;
+}
+
+// "quadOut", "sineInOut"... (2.x and 3.0 names).
+void _named_easing(const String &p_name, Key &r_key) {
+	static const struct {
+		const char *name;
+		Tween::TransitionType trans;
+	} kinds[] = { { "quad", Tween::TRANS_QUAD }, { "cubic", Tween::TRANS_CUBIC }, { "quart", Tween::TRANS_QUART }, { "quint", Tween::TRANS_QUINT }, { "sine", Tween::TRANS_SINE }, { "expo", Tween::TRANS_EXPO }, { "circ", Tween::TRANS_CIRC }, { "elastic", Tween::TRANS_ELASTIC }, { "back", Tween::TRANS_BACK }, { "bounce", Tween::TRANS_BOUNCE } };
+	if (p_name == "constant") {
+		r_key.interp = INTERP_CONSTANT;
+		return;
+	}
+	for (const auto &k : kinds) {
+		if (!p_name.begins_with(k.name)) {
+			continue;
+		}
+		const String way = p_name.trim_prefix(k.name);
+		r_key.trans = k.trans;
+		r_key.ease = way == "Out" ? Tween::EASE_OUT : (way == "InOut" ? Tween::EASE_IN_OUT : (way == "OutIn" ? Tween::EASE_OUT_IN : Tween::EASE_IN));
+		return;
+	}
+	if (p_name == "smooth" || p_name == "fade") {
+		// 3t^2 - 2t^3; close to it for "fade".
+		r_key.has_bezier = true;
+		r_key.bezier[0] = 1.0 / 3.0;
+		r_key.bezier[1] = 0.0;
+		r_key.bezier[2] = 2.0 / 3.0;
+		r_key.bezier[3] = 1.0;
+	}
+}
+
+// cc.easing / EasingMethod values: LINEAR, CONSTANT, then four of each kind.
+void _easing_method(const Variant &p_method, Key &r_key) {
+	if (p_method.get_type() == Variant::STRING) {
+		_named_easing(p_method, r_key);
+	} else if (p_method.get_type() == Variant::ARRAY && Array(p_method).size() == 4) {
+		const Array a = p_method;
+		r_key.has_bezier = true;
+		for (int i = 0; i < 4; i++) {
+			r_key.bezier[i] = a[i];
+		}
+	} else if (p_method.get_type() == Variant::FLOAT || p_method.get_type() == Variant::INT) {
+		static const char *kinds[] = { "quad", "cubic", "quart", "quint", "sine", "expo", "circ", "elastic", "back", "bounce" };
+		static const char *ways[] = { "In", "Out", "InOut", "OutIn" };
+		const int m = p_method;
+		if (m == 1) {
+			r_key.interp = INTERP_CONSTANT;
+		} else if (m >= 2 && m < 42) {
+			_named_easing(String(kinds[(m - 2) / 4]) + ways[(m - 2) % 4], r_key);
+		} else if (m == 42 || m == 43) {
+			_named_easing("smooth", r_key);
+		}
+	}
+}
 
 // One scalar (or object) curve.
 struct Curve {
@@ -73,8 +189,7 @@ struct Curve {
 				if (a.interp == INTERP_CONSTANT || a.value.get_type() != Variant::FLOAT) {
 					return a.value;
 				}
-				const double t = (p_time - a.time) / MAX(b.time - a.time, CMP_EPSILON);
-				return Math::lerp(double(a.value), double(b.value), t);
+				return _between(a, b, p_time);
 			}
 		}
 		return keys[keys.size() - 1].value;
@@ -88,9 +203,9 @@ struct Prop {
 	String property;
 	HashMap<String, Curve> channels; // "value", "x"/"y"/"z"/"w", "r"/"g"/"b"/"a", "width"/"height"...
 	LocalVector<String> channel_order;
-	bool any_cubic = false;
 	bool all_constant = true;
 	bool quat = false;
+	String part; // Only this part of the property is animated: position's "x".
 
 	Curve &channel(const String &p_name) {
 		if (!channels.has(p_name)) {
@@ -99,16 +214,38 @@ struct Prop {
 		return channels[p_name];
 	}
 
+	// Key times. Blazium's tracks interpolate one way for all keys, so curves are
+	// sampled 30 times a second, and a step in a track that isn't all steps gets
+	// a second key right before it.
 	Vector<double> times() const {
-		Vector<double> out;
+		Vector<double> all;
 		for (const KeyValue<String, Curve> &kv : channels) {
-			for (const Key &k : kv.value.keys) {
-				if (!out.has(k.time)) {
-					out.push_back(k.time);
+			const LocalVector<Key> &keys = kv.value.keys;
+			for (uint32_t i = 0; i < keys.size(); i++) {
+				all.push_back(keys[i].time);
+				if (i + 1 >= keys.size() || all_constant || keys[i].value.get_type() != Variant::FLOAT) {
+					continue;
+				}
+				const double length = keys[i + 1].time - keys[i].time;
+				if (keys[i].interp == INTERP_CONSTANT) {
+					if (length > 0.002) {
+						all.push_back(keys[i + 1].time - 0.001);
+					}
+				} else if (keys[i].curved()) {
+					const int steps = CLAMP(int(Math::ceil(length * 30.0)), 1, 3000);
+					for (int s = 1; s < steps; s++) {
+						all.push_back(keys[i].time + length * s / steps);
+					}
 				}
 			}
 		}
-		out.sort();
+		all.sort();
+		Vector<double> out;
+		for (double t : all) {
+			if (out.is_empty() || t - out[out.size() - 1] > 0.00001) {
+				out.push_back(t);
+			}
+		}
 		return out;
 	}
 
@@ -135,7 +272,6 @@ Dictionary _obj(const Array &p_objects, const Variant &p_ref) {
 }
 
 void _note_interp(Prop &p_prop, int p_interp) {
-	p_prop.any_cubic = p_prop.any_cubic || p_interp == INTERP_CUBIC;
 	p_prop.all_constant = p_prop.all_constant && p_interp == INTERP_CONSTANT;
 }
 
@@ -156,6 +292,14 @@ Curve _read_curve(const Array &p_objects, const Dictionary &p_curve, Prop &r_pro
 			Dictionary kv = v;
 			k.interp = kv.get("interpolationMode", INTERP_LINEAR);
 			k.value = kv["value"];
+			k.in_tangent = kv.get("leftTangent", 0.0);
+			k.out_tangent = kv.get("rightTangent", 0.0);
+			const int weights = kv.get("tangentWeightMode", 0); // LEFT = 1, RIGHT = 2.
+			k.in_weight = weights & 1 ? double(kv.get("leftTangentWeight", 0.0)) : -1.0;
+			k.out_weight = weights & 2 ? double(kv.get("rightTangentWeight", 0.0)) : -1.0;
+			if (k.interp == INTERP_LINEAR) {
+				_easing_method(kv.get("easingMethod", 0), k);
+			}
 		} else {
 			k.value = v;
 		}
@@ -177,7 +321,11 @@ bool _read_binding(const Array &p_objects, const Dictionary &p_track, Prop &r_pr
 	for (int i = 0; i < parts.size(); i++) {
 		if (parts[i].get_type() == Variant::STRING) {
 			if (!r_prop.property.is_empty()) {
-				return false; // Nested property paths ("position.x") are not supported.
+				if (!r_prop.part.is_empty()) {
+					return false;
+				}
+				r_prop.part = parts[i];
+				continue;
 			}
 			r_prop.property = parts[i];
 			continue;
@@ -288,14 +436,23 @@ void _read_v3_legacy(const Array &p_objects, const Dictionary &p_clip, LocalVect
 	for (int i = 0; i < curves.size(); i++) {
 		Dictionary curve = curves[i];
 		Prop prop;
-		Array modifiers = curve.get("modifiers", Array());
+		Array modifiers;
+		const int common = curve.get("commonTarget", -1); // Shared by several curves.
+		const Array commons = p_clip.get("_commonTargets", Array());
+		if (common >= 0 && common < commons.size()) {
+			modifiers = Array(_obj(p_objects, commons[common]).get("modifiers", Array())).duplicate();
+		}
+		modifiers.append_array(curve.get("modifiers", Array()));
 		bool ok = true;
 		for (int m = 0; m < modifiers.size(); m++) {
 			if (modifiers[m].get_type() == Variant::STRING) {
-				if (!prop.property.is_empty()) {
+				if (prop.property.is_empty()) {
+					prop.property = modifiers[m];
+				} else if (prop.part.is_empty()) {
+					prop.part = modifiers[m];
+				} else {
 					ok = false;
 				}
-				prop.property = modifiers[m];
 				continue;
 			}
 			Dictionary seg = _obj(p_objects, modifiers[m]);
@@ -323,6 +480,21 @@ void _read_v3_legacy(const Array &p_objects, const Dictionary &p_clip, LocalVect
 			_note_interp(prop, discrete ? INTERP_CONSTANT : interp);
 			_add_value_key(prop, times[k], values[k], discrete ? INTERP_CONSTANT : interp);
 		}
+		// One easing for all keys, or one per key (sparse: { "0": ... }).
+		const Variant easings = data.get("easingMethods", Variant());
+		for (KeyValue<String, Curve> &kv : prop.channels) {
+			for (uint32_t k = 0; k < kv.value.keys.size(); k++) {
+				Variant method = data.get("easingMethod", Variant());
+				if (easings.get_type() == Variant::ARRAY && int(k) < Array(easings).size()) {
+					method = Array(easings)[k];
+				} else if (easings.get_type() == Variant::DICTIONARY) {
+					method = Dictionary(easings).get(itos(k), method);
+				}
+				if (kv.value.keys[k].interp == INTERP_LINEAR) {
+					_easing_method(method, kv.value.keys[k]);
+				}
+			}
+		}
 		if (!prop.channels.is_empty()) {
 			r_props.push_back(prop);
 		}
@@ -343,8 +515,6 @@ void _read_v2_props(const Dictionary &p_props, const String &p_path, const Strin
 			const Variant curve = f.get("curve", Variant());
 			if (curve.get_type() == Variant::STRING && String(curve) == "constant") {
 				interp = INTERP_CONSTANT;
-			} else if (curve.get_type() == Variant::ARRAY) {
-				interp = INTERP_CUBIC;
 			}
 			_note_interp(prop, interp);
 			const double t = f.get("frame", 0.0);
@@ -354,6 +524,9 @@ void _read_v2_props(const Dictionary &p_props, const String &p_path, const Strin
 				key.time = t;
 				key.value = p_v.get_type() == Variant::INT ? Variant(double(p_v)) : p_v;
 				key.interp = interp;
+				if (interp == INTERP_LINEAR) {
+					_easing_method(curve, key);
+				}
 				prop.channel(p_ch).keys.push_back(key);
 			};
 			if (v.get_type() == Variant::ARRAY) { // [x, y] / [x, y, z]
@@ -395,11 +568,47 @@ void _read_v2(const Dictionary &p_clip, LocalVector<Prop> &r_props) {
 	}
 }
 
+// Several curves on parts of one property ("x" and "y" of a position, a 2.x width
+// and height) become one track: two on the same property would add up.
+void _merge_parts(LocalVector<Prop> &r_props) {
+	for (Prop &p : r_props) {
+		if (p.component.is_empty() && (p.property == "width" || p.property == "height") && p.channels.has("value")) {
+			p.part = p.property;
+			p.property = "size";
+		}
+		if (!p.part.is_empty() && p.channels.has("value")) {
+			const Curve c = p.channels["value"];
+			p.channels.erase("value");
+			p.channel(p.part) = c;
+		}
+	}
+	for (uint32_t i = 0; i < r_props.size(); i++) {
+		for (uint32_t j = i + 1; j < r_props.size();) {
+			Prop &a = r_props[i];
+			const Prop &b = r_props[j];
+			if (a.part.is_empty() || b.part.is_empty() || a.path != b.path || a.component != b.component || a.property != b.property) {
+				j++;
+				continue;
+			}
+			for (const KeyValue<String, Curve> &kv : b.channels) {
+				a.channel(kv.key) = kv.value;
+			}
+			a.all_constant = a.all_constant && b.all_constant;
+			r_props.remove_at(j);
+		}
+	}
+}
+
 // --- Emitting Blazium tracks ---
 
 struct Emitter {
 	Ref<Animation> anim;
 	PackedStringArray *warnings = nullptr;
+	double speed = 1.0; // Of the clip: its keys come that much sooner.
+
+	void key(int p_track, double p_time, const Variant &p_value) {
+		anim->track_insert_key(p_track, p_time / speed, p_value);
+	}
 
 	int track(const NodePath &p_node, const String &p_property, const Prop &p_prop, bool p_discrete = false) {
 		const int t = anim->add_track(Animation::TYPE_VALUE);
@@ -409,9 +618,9 @@ struct Emitter {
 			anim->value_track_set_update_mode(t, Animation::UPDATE_DISCRETE);
 		} else if (p_prop.all_constant) {
 			anim->track_set_interpolation_type(t, Animation::INTERPOLATION_NEAREST);
-		} else if (p_prop.any_cubic) {
-			anim->track_set_interpolation_type(t, Animation::INTERPOLATION_CUBIC);
 		}
+		// Cocos holds the last value until the clip starts over.
+		anim->track_set_interpolation_loop_wrap(t, false);
 		return t;
 	}
 
@@ -422,14 +631,20 @@ struct Emitter {
 	}
 };
 
+bool _is_on(const Prop &p_prop, double p_time) {
+	const Curve *c = p_prop.channels.getptr("value");
+	return !c || c->sample(p_time).booleanize();
+}
+
 void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver *p_resolver) {
 	const Vector<double> times = p.times();
 	const String &prop = p.property;
 	const String &comp = p.component;
 	const bool v2_node_prop = comp.is_empty();
 
-	auto vec3_at = [&](double t, double def) {
-		return Vector3(p.num("x", t, def), p.num("y", t, def), p.num("z", t, def));
+	// Parts without keys keep the node's own value.
+	auto vec3_at = [&](double t, const Vector3 &def) {
+		return Vector3(p.num("x", t, def.x), p.num("y", t, def.y), p.num("z", t, def.z));
 	};
 	auto quat_at = [&](double t) {
 		const Curve *c = p.channels.getptr("value");
@@ -443,8 +658,8 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 	if (v2_node_prop && prop == "position") {
 		const int t = e.track(tgt.node, "position", p);
 		for (double time : times) {
-			const Vector3 v = vec3_at(time, 0.0);
-			e.anim->track_insert_key(t, time, tgt.is_2d ? Variant(Vector2(v.x, -v.y) + tgt.position_offset) : Variant(v));
+			const Vector3 v = vec3_at(time, tgt.rest_position);
+			e.key(t, time, tgt.is_2d ? Variant(Vector2(v.x, -v.y) + tgt.position_offset) : Variant(v));
 		}
 		return;
 	}
@@ -452,7 +667,7 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 		const int t = e.track(tgt.node, "position:" + prop, p);
 		for (double time : times) {
 			const double v = p.num("value", time);
-			e.anim->track_insert_key(t, time, prop == "y" ? -v + tgt.position_offset.y : v + tgt.position_offset.x);
+			e.key(t, time, prop == "y" ? -v + tgt.position_offset.y : v + tgt.position_offset.x);
 		}
 		return;
 	}
@@ -461,15 +676,15 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 		for (double time : times) {
 			// 2.x stores uniform scale as a single number.
 			const double uniform = p.num("value", time, 1.0);
-			const Vector3 v = p.channels.has("value") ? Vector3(uniform, uniform, uniform) : vec3_at(time, 1.0);
-			e.anim->track_insert_key(t, time, tgt.is_2d ? Variant(Vector2(v.x, v.y)) : Variant(v));
+			const Vector3 v = p.channels.has("value") ? Vector3(uniform, uniform, uniform) : vec3_at(time, tgt.rest_scale);
+			e.key(t, time, tgt.is_2d ? Variant(Vector2(v.x, v.y)) : Variant(v));
 		}
 		return;
 	}
 	if (v2_node_prop && (prop == "scaleX" || prop == "scaleY")) {
 		const int t = e.track(tgt.node, String("scale:") + (prop == "scaleX" ? "x" : "y"), p);
 		for (double time : times) {
-			e.anim->track_insert_key(t, time, p.num("value", time, 1.0));
+			e.key(t, time, p.num("value", time, 1.0));
 		}
 		return;
 	}
@@ -479,18 +694,30 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 			for (double time : times) {
 				double deg;
 				if (prop == "eulerAngles") {
-					deg = p.num("z", time);
+					deg = p.num("z", time, tgt.rest_euler.z);
 				} else if (prop == "angle") {
 					deg = p.num("value", time);
 				} else {
 					deg = -p.num("value", time); // 2.x "rotation" is clockwise.
 				}
-				e.anim->track_insert_key(t, time, -Math::deg_to_rad(deg));
+				e.key(t, time, -Math::deg_to_rad(deg));
 			}
 		} else {
-			const int t = e.track(tgt.node, "rotation_degrees", p);
-			for (double time : times) {
-				e.anim->track_insert_key(t, time, vec3_at(time, 0.0));
+			// Cocos turns in the order Y, Z, X, which a quaternion takes care of.
+			// Turns are split up, so that none is long enough to go the other way.
+			const int t = e.track(tgt.node, "quaternion", p);
+			for (int i = 0; i < times.size(); i++) {
+				const Vector3 at = vec3_at(times[i], tgt.rest_euler);
+				e.key(t, times[i], CocosAnimation::euler_to_quaternion(at));
+				if (i + 1 < times.size() && !p.all_constant) {
+					const Vector3 next = vec3_at(times[i + 1], tgt.rest_euler);
+					const Vector3 turn = (next - at).abs();
+					const int steps = CLAMP(int(Math::ceil(MAX(turn.x, MAX(turn.y, turn.z)) / 15.0)), 1, 1000);
+					for (int s = 1; s < steps; s++) {
+						const double f = double(s) / steps;
+						e.key(t, Math::lerp(times[i], times[i + 1], f), CocosAnimation::euler_to_quaternion(at.lerp(next, f)));
+					}
+				}
 			}
 		}
 		return;
@@ -498,14 +725,20 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 	if (v2_node_prop && prop == "rotation" && p.quat) {
 		if (tgt.is_2d) {
 			const int t = e.track(tgt.node, "rotation", p);
-			for (double time : times) {
-				const Quaternion q = quat_at(time);
-				e.anim->track_insert_key(t, time, -2.0 * Math::atan2((double)q.z, (double)q.w));
+			double previous = 0.0;
+			for (int i = 0; i < times.size(); i++) {
+				const Quaternion q = quat_at(times[i]);
+				double angle = -2.0 * Math::atan2((double)q.z, (double)q.w);
+				if (i > 0) {
+					angle = previous + Math::wrapf(angle - previous, -Math::PI, Math::PI); // The short way.
+				}
+				e.key(t, times[i], angle);
+				previous = angle;
 			}
 		} else {
 			const int t = e.track(tgt.node, "quaternion", p);
 			for (double time : times) {
-				e.anim->track_insert_key(t, time, quat_at(time));
+				e.key(t, time, quat_at(time));
 			}
 		}
 		return;
@@ -514,7 +747,12 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 		const int t = e.track(tgt.node, "visible", p, true);
 		for (double time : times) {
 			const Curve *c = p.channels.getptr("value");
-			e.anim->track_insert_key(t, time, c ? c->sample(time).booleanize() : true);
+			e.key(t, time, c ? c->sample(time).booleanize() : true);
+		}
+		// Inactive nodes don't run scripts or physics, either.
+		const int m = e.track(tgt.node, "process_mode", p, true);
+		for (double time : times) {
+			e.key(m, time, _is_on(p, time) ? Node::PROCESS_MODE_INHERIT : Node::PROCESS_MODE_DISABLED);
 		}
 		return;
 	}
@@ -523,7 +761,7 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 	if ((comp == "cc.UIOpacity" || v2_node_prop) && prop == "opacity") {
 		const int t = e.track(tgt.node, "modulate:a", p);
 		for (double time : times) {
-			e.anim->track_insert_key(t, time, p.num("value", time, 255.0) / 255.0);
+			e.key(t, time, p.num("value", time, 255.0) / 255.0);
 		}
 		return;
 	}
@@ -534,12 +772,12 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 		if (label && !tgt.label.is_empty()) {
 			const int t = e.track(tgt.label, "theme_override_colors/font_color", p);
 			for (double time : times) {
-				e.anim->track_insert_key(t, time, color_at(time));
+				e.key(t, time, color_at(time));
 			}
 		} else {
 			const int t = e.track(tgt.visual.is_empty() ? tgt.node : tgt.visual, "self_modulate", p);
 			for (double time : times) {
-				e.anim->track_insert_key(t, time, color_at(time));
+				e.key(t, time, color_at(time));
 			}
 		}
 		return;
@@ -550,7 +788,7 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 		const int t = e.track(tgt.visual.is_empty() ? tgt.node : tgt.visual, "texture", p, true);
 		const Curve *c = p.channels.getptr("value");
 		for (double time : times) {
-			e.anim->track_insert_key(t, time, c ? Variant(p_resolver->load_sprite_frame(c->sample(time))) : Variant());
+			e.key(t, time, c ? Variant(p_resolver->load_sprite_frame(c->sample(time))) : Variant());
 		}
 		return;
 	}
@@ -566,25 +804,23 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 		const Curve *c = p.channels.getptr("value");
 		for (double time : times) {
 			const Variant v = c ? c->sample(time) : Variant();
-			e.anim->track_insert_key(t, time, text ? Variant(String(v)) : Variant(int(Math::round(double(v)))));
+			e.key(t, time, text ? Variant(String(v)) : Variant(int(Math::round(double(v)))));
 		}
 		return;
 	}
 
 	// Content size: re-lay out the Control children (sprite rect, label, button).
-	if ((comp == "cc.UITransform" && prop == "contentSize") || (v2_node_prop && (prop == "width" || prop == "height" || prop == "size"))) {
+	if ((comp == "cc.UITransform" && prop == "contentSize") || (v2_node_prop && prop == "size")) {
 		if (tgt.control) {
 			// Resize the Control, keeping its Cocos anchor point in place.
-			const Vector2 anchor_pt = tgt.position_offset + Vector2(tgt.anchor.x * tgt.size.x, (1.0 - tgt.anchor.y) * tgt.size.y);
-			const bool only_w = prop == "width";
-			const bool only_h = prop == "height";
+			const Vector2 anchor_pt = tgt.position + Vector2(tgt.anchor.x * tgt.size.x, (1.0 - tgt.anchor.y) * tgt.size.y);
 			const int ts = e.track(tgt.node, "size", p);
 			const int tp = e.track(tgt.node, "position", p);
 			for (double time : times) {
-				const double w = only_h ? tgt.size.x : p.num(only_w ? "value" : "width", time);
-				const double h = only_w ? tgt.size.y : p.num(only_h ? "value" : "height", time);
-				e.anim->track_insert_key(ts, time, Vector2(w, h));
-				e.anim->track_insert_key(tp, time, anchor_pt - Vector2(tgt.anchor.x * w, (1.0 - tgt.anchor.y) * h));
+				const double w = p.num("width", time, tgt.size.x);
+				const double h = p.num("height", time, tgt.size.y);
+				e.key(ts, time, Vector2(w, h));
+				e.key(tp, time, anchor_pt - Vector2(tgt.anchor.x * w, (1.0 - tgt.anchor.y) * h));
 			}
 			e.warn("Content-size tracks on Controls also animate position; combine them with position tracks by hand if both are animated.");
 			return;
@@ -593,25 +829,14 @@ void _emit(Emitter &e, const Prop &p, const Target &tgt, CocosAnimationResolver 
 			e.warn("Content-size tracks on '" + (p.path.is_empty() ? String("/") : p.path) + "' only resize Control children; this node has none.");
 			return;
 		}
-		const bool only_w = prop == "width";
-		const bool only_h = prop == "height";
 		for (const NodePath &ctrl : tgt.controls) {
-			const int ts = e.track(ctrl, only_w ? "size:x" : (only_h ? "size:y" : "size"), p);
-			const int tp = e.track(ctrl, only_w ? "position:x" : (only_h ? "position:y" : "position"), p);
+			const int ts = e.track(ctrl, "size", p);
+			const int tp = e.track(ctrl, "position", p);
 			for (double time : times) {
-				const double w = only_h ? 0.0 : p.num(only_w ? "value" : "width", time);
-				const double h = only_w ? 0.0 : p.num(only_h ? "value" : "height", time);
-				const Vector2 pos(-tgt.anchor.x * w, -(1.0 - tgt.anchor.y) * h);
-				if (only_w) {
-					e.anim->track_insert_key(ts, time, w);
-					e.anim->track_insert_key(tp, time, pos.x);
-				} else if (only_h) {
-					e.anim->track_insert_key(ts, time, h);
-					e.anim->track_insert_key(tp, time, pos.y);
-				} else {
-					e.anim->track_insert_key(ts, time, Vector2(w, h));
-					e.anim->track_insert_key(tp, time, pos);
-				}
+				const double w = p.num("width", time, tgt.size.x);
+				const double h = p.num("height", time, tgt.size.y);
+				e.key(ts, time, Vector2(w, h));
+				e.key(tp, time, Vector2(-tgt.anchor.x * w, -(1.0 - tgt.anchor.y) * h));
 			}
 		}
 		return;
@@ -661,6 +886,11 @@ bool CocosAnimation::guess_is_2d(const Array &p_objects) {
 	return false;
 }
 
+Quaternion CocosAnimation::euler_to_quaternion(const Vector3 &p_degrees) {
+	const Vector3 r(Math::deg_to_rad(p_degrees.x), Math::deg_to_rad(p_degrees.y), Math::deg_to_rad(p_degrees.z));
+	return Basis::from_euler(r, EulerOrder::YZX).get_rotation_quaternion();
+}
+
 Ref<Animation> CocosAnimation::convert(const Array &p_objects, CocosAnimationResolver *p_resolver, PackedStringArray &r_warnings) {
 	ERR_FAIL_COND_V(p_objects.is_empty(), Ref<Animation>());
 	const Dictionary clip = p_objects[0];
@@ -676,7 +906,13 @@ Ref<Animation> CocosAnimation::convert(const Array &p_objects, CocosAnimationRes
 		r_warnings.push_back("Animation clip '" + String(clip.get("_name", "")) + "' has no tracks in a known format.");
 	}
 
+	_merge_parts(props);
+
 	Emitter e;
+	e.speed = Math::abs(double(clip.get("speed", 1.0)));
+	if (e.speed < 0.0001) {
+		e.speed = 1.0; // Would never move.
+	}
 	e.anim.instantiate();
 	e.warnings = &r_warnings;
 	e.anim->set_name(clip.get("_name", String()));
@@ -705,11 +941,11 @@ Ref<Animation> CocosAnimation::convert(const Array &p_objects, CocosAnimationRes
 			Dictionary key;
 			key["method"] = StringName(String(ev.get("func", "")));
 			key["args"] = ev.get("params", Array());
-			e.anim->track_insert_key(t, ev.get("frame", 0.0), key);
+			e.key(t, ev.get("frame", 0.0), key);
 		}
 	}
 
-	e.anim->set_length(MAX(length, 0.001));
+	e.anim->set_length(MAX(length / e.speed, 0.001));
 	const int wrap = clip.get("wrapMode", 1);
 	// WrapMode: Normal=1, Loop=2, PingPong=22, Reverse=36, LoopReverse=38, PingPongReverse=54.
 	if (wrap == 22 || wrap == 54) {
@@ -720,9 +956,8 @@ Ref<Animation> CocosAnimation::convert(const Array &p_objects, CocosAnimationRes
 	if (wrap & 32) {
 		e.warn("Reverse wrap modes are imported playing forwards.");
 	}
-	const double speed = clip.get("speed", 1.0);
-	if (!Math::is_equal_approx(speed, 1.0)) {
-		e.anim->set_meta("cocos_speed", speed);
+	if (e.speed != 1.0) {
+		e.anim->set_meta("cocos_speed", e.speed); // Already in the key times; scripts read and set it.
 	}
 	return e.anim;
 }

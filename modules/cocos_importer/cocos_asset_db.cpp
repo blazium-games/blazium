@@ -62,6 +62,9 @@ void CocosAssetDB::_scan_dir(const String &p_dir, int p_depth) {
 		return;
 	}
 	da->set_include_hidden(false);
+	// In a fixed order, which decides between files with the same UUID.
+	Vector<String> folders;
+	Vector<String> metas;
 	da->list_dir_begin();
 	for (String name = da->get_next(); !name.is_empty(); name = da->get_next()) {
 		if (name == "." || name == "..") {
@@ -73,12 +76,20 @@ void CocosAssetDB::_scan_dir(const String &p_dir, int p_depth) {
 			if (name == ".godot" || name == ".blazium" || name == "node_modules") {
 				continue;
 			}
-			_scan_dir(full, p_depth + 1);
+			folders.push_back(full);
 		} else if (name.ends_with(".meta")) {
-			_add_meta(full);
+			metas.push_back(full);
 		}
 	}
 	da->list_dir_end();
+	folders.sort();
+	metas.sort();
+	for (const String &meta : metas) {
+		_add_meta(meta);
+	}
+	for (const String &folder : folders) {
+		_scan_dir(folder, p_depth + 1);
+	}
 }
 
 void CocosAssetDB::_add_meta(const String &p_meta_path) {

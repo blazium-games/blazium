@@ -247,6 +247,7 @@ namespace json11 {
 
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstdio>
 #include <limits>
@@ -2600,7 +2601,7 @@ error.what()
 
 			[[nodiscard]] inline int32_t getInt32() override
 			{
-				return static_cast<int32_t>(getDouble());
+				return static_cast<int32_t>(static_cast<int64_t>(getDouble())); // Flipped tiles set the highest bit.
 			}
 
 			[[nodiscard]] inline uint32_t getUInt32() override
@@ -2966,7 +2967,7 @@ error.what()
 
 			[[nodiscard]] inline int32_t getInt32() override
 			{
-				return static_cast<int32_t>(getDouble());
+				return static_cast<int32_t>(static_cast<int64_t>(getDouble())); // Flipped tiles set the highest bit.
 			}
 
 			[[nodiscard]] inline uint32_t getUInt32() override
@@ -8750,7 +8751,10 @@ tson::Tile tson::Tile::CreateFlippedTile(uint32_t gid, tson::Map* map)
 	tile.m_gid = gid;
 
 	// Compute local id from global id
-	tile.m_id = tile.m_gid - tile.m_map->getTilesetByGid(tile.m_gid)->getFirstgid() + 1;
+	// A map can name tiles that no tileset has. The caller skips them, because their gid is not in the tile map.
+	tson::Tileset *tileset = tile.m_map->getTilesetByGid(tile.m_gid);
+	if (tileset != nullptr)
+		tile.m_id = tile.m_gid - tileset->getFirstgid() + 1;
 
 	return tile;
 }

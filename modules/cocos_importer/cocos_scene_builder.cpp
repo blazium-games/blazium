@@ -86,7 +86,7 @@
 #include "scene/resources/2d/rectangle_shape_2d.h"
 #include "scene/resources/3d/box_shape_3d.h"
 #include "scene/resources/3d/capsule_shape_3d.h"
-#include "scene/resources/3d/concave_polygon_shape_3d.h"
+#include "scene/resources/3d/concave_polygon_shape_3d.h" // IWYU pragma: keep. For Ref<ConcavePolygonShape3D>.
 #include "scene/resources/3d/convex_polygon_shape_3d.h"
 #include "scene/resources/3d/cylinder_shape_3d.h"
 #include "scene/resources/3d/primitive_meshes.h"
@@ -146,9 +146,12 @@ const char *BUILTIN_UNLIT_EFFECT = "a3cd009f-0ab0-420d-9278-b9fdab939bbc";
 const int MAX_DEPTH = 64;
 // Prefabs inside of prefabs multiply. Far more than any real scene has.
 const int MAX_NODES = 200000;
+// Values below one property.
+const int MAX_VALUES = 50000;
 // Larger sizes only come from damaged files, and don't fit in memory.
 const int MAX_FONT_SIZE = 4096;
 const int MAX_COLUMNS = 4096;
+const double PIXELS_PER_METER = 32.0; // Cocos' PHYSICS_2D_PTM_RATIO.
 
 bool _is_any(const String &p_type, std::initializer_list<const char *> p_types) {
 	for (const char *t : p_types) {
@@ -159,17 +162,81 @@ bool _is_any(const String &p_type, std::initializer_list<const char *> p_types) 
 	return false;
 }
 
-bool _is_collider_2d(const String &p_type, bool p_v2) {
-	if (_is_any(p_type, { "cc.BoxCollider2D", "cc.CircleCollider2D", "cc.PolygonCollider2D", "cc.PhysicsBoxCollider", "cc.PhysicsCircleCollider", "cc.PhysicsPolygonCollider" })) {
-		return true;
-	}
-	// Creator 2.x also has a lightweight, non-physics collision system that
-	// reuses the 3D names. In a 2.x scene they are always 2D.
-	return p_v2 && _is_any(p_type, { "cc.BoxCollider", "cc.CircleCollider", "cc.PolygonCollider" });
+bool _is_collider_2d(const String &p_type) {
+	return _is_any(p_type, { "cc.BoxCollider2D", "cc.CircleCollider2D", "cc.PolygonCollider2D" });
 }
 
 bool _is_collider_3d(const String &p_type) {
-	return _is_any(p_type, { "cc.BoxCollider", "cc.SphereCollider", "cc.CapsuleCollider", "cc.CylinderCollider", "cc.ConeCollider", "cc.MeshCollider", "cc.PlaneCollider" });
+	return _is_any(p_type, { "cc.BoxCollider", "cc.SphereCollider", "cc.CapsuleCollider", "cc.CylinderCollider", "cc.ConeCollider", "cc.MeshCollider", "cc.PlaneCollider", "cc.SimplexCollider" });
+}
+
+// Creator 2.x joints, by their 3.x names.
+String _joint_type(const String &p_type) {
+	static const char *names[][2] = { { "cc.RevoluteJoint", "cc.HingeJoint2D" }, { "cc.DistanceJoint", "cc.DistanceJoint2D" }, { "cc.RopeJoint", "cc.DistanceJoint2D" }, { "cc.PrismaticJoint", "cc.SliderJoint2D" }, { "cc.WeldJoint", "cc.FixedJoint2D" }, { "cc.WheelJoint", "cc.WheelJoint2D" } };
+	for (const auto &n : names) {
+		if (p_type == n[0]) {
+			return n[1];
+		}
+	}
+	return p_type;
+}
+
+// Creator 2.x used some names for other things: "cc.RigidBody" and
+// "cc.ParticleSystem" are 2D there. Gives a component its 3.x name and fields.
+void _upgrade_component(Dictionary &p_comp) {
+	static const char *names[][2] = {
+		{ "cc.RigidBody", "cc.RigidBody2D" },
+		{ "cc.PhysicsBoxCollider", "cc.BoxCollider2D" },
+		{ "cc.PhysicsCircleCollider", "cc.CircleCollider2D" },
+		{ "cc.PhysicsPolygonCollider", "cc.PolygonCollider2D" },
+		{ "cc.ParticleSystem", "cc.ParticleSystem2D" },
+		{ "cc.RigidBody3D", "cc.RigidBody" },
+		{ "cc.BoxCollider3D", "cc.BoxCollider" },
+		{ "cc.SphereCollider3D", "cc.SphereCollider" },
+		{ "cc.CapsuleCollider3D", "cc.CapsuleCollider" },
+		{ "cc.CylinderCollider3D", "cc.CylinderCollider" },
+		{ "cc.MeshCollider3D", "cc.MeshCollider" },
+		{ "cc.ParticleSystem3D", "cc.ParticleSystem" },
+		{ "cc.SkeletonAnimation", "cc.SkeletalAnimation" },
+	};
+	const String type = p_comp.get("__type__", String());
+	if (_is_any(type, { "cc.BoxCollider", "cc.CircleCollider", "cc.PolygonCollider" })) {
+		// The lightweight collision system: always 2D, only reports overlaps.
+		p_comp["__type__"] = type + "2D";
+		p_comp["_sensor"] = true;
+		return;
+	}
+	if (type == "cc.Light") {
+		// Directional, point, spot, ambient.
+		static const char *lights[] = { "cc.DirectionalLight", "cc.PointLight", "cc.SpotLight" };
+		const int kind = p_comp.get("_type", 0);
+		if (kind >= 0 && kind < 3) {
+			p_comp["__type__"] = lights[kind];
+			p_comp["_shadowEnabled"] = int(p_comp.get("_shadowType", 0)) != 0;
+			p_comp["_energy"] = p_comp.get("_intensity", 1.0);
+		}
+		return;
+	}
+	if (type == "cc.Camera") {
+		p_comp["_projection"] = bool(p_comp.get("_ortho", true)) ? 0 : 1;
+		p_comp["_orthoHeight"] = p_comp.get("_orthoSize", 10.0);
+		p_comp["_near"] = p_comp.get("_nearClip", 1.0);
+		p_comp["_far"] = p_comp.get("_farClip", 4096.0);
+		p_comp["_priority"] = p_comp.get("_depth", 0.0);
+		return;
+	}
+	if (type == "cc.RigidBody3D") {
+		p_comp["_type"] = bool(p_comp.get("_isKinematic", false)) ? RB3D_KINEMATIC : RB3D_DYNAMIC;
+		if (double(p_comp.get("_mass", 1.0)) <= 0.0) {
+			p_comp["_type"] = RB3D_STATIC;
+		}
+	}
+	for (const auto &n : names) {
+		if (type == n[0]) {
+			p_comp["__type__"] = n[1];
+			return;
+		}
+	}
 }
 
 bool _is_2d_component(const String &p_type) {
@@ -177,7 +244,7 @@ bool _is_2d_component(const String &p_type) {
 }
 
 bool _is_3d_component(const String &p_type) {
-	return _is_any(p_type, { "cc.MeshRenderer", "cc.SkinnedMeshRenderer", "cc.SkinnedMeshBatchRenderer", "cc.DirectionalLight", "cc.SphereLight", "cc.SpotLight", "cc.PointLight", "cc.RigidBody", "cc.SkeletalAnimation", "cc.ParticleSystem", "cc.Terrain", "cc.SphereCollider", "cc.CapsuleCollider", "cc.CylinderCollider", "cc.ConeCollider", "cc.MeshCollider", "cc.PlaneCollider", "cc.ReflectionProbe", "cc.LightProbeGroup" });
+	return _is_any(p_type, { "cc.MeshRenderer", "cc.SkinnedMeshRenderer", "cc.SkinnedMeshBatchRenderer", "cc.DirectionalLight", "cc.SphereLight", "cc.SpotLight", "cc.PointLight", "cc.RigidBody", "cc.SkeletalAnimation", "cc.ParticleSystem", "cc.Terrain", "cc.SphereCollider", "cc.CapsuleCollider", "cc.CylinderCollider", "cc.ConeCollider", "cc.MeshCollider", "cc.PlaneCollider", "cc.SimplexCollider", "cc.ReflectionProbe", "cc.LightProbeGroup" });
 }
 
 // Components whose data ends up entirely in Blazium nodes; everything else is
@@ -208,7 +275,13 @@ void _set_owner_recursive(Node *p_node, Node *p_owner) {
 	if (p_node != p_owner) {
 		p_node->set_owner(p_owner);
 		if (!p_node->get_scene_file_path().is_empty()) {
-			return; // Instanced scene: its insides belong to it.
+			// Instanced scene: its insides belong to it, what was added doesn't.
+			for (int i = 0; i < p_node->get_child_count(false); i++) {
+				if (!p_node->get_child(i, false)->get_owner()) {
+					_set_owner_recursive(p_node->get_child(i, false), p_owner);
+				}
+			}
+			return;
 		}
 	}
 	// Skip internal children (a RichTextLabel's scrollbar, for example).
@@ -309,6 +382,21 @@ String CocosSceneBuilder::rich_text_to_bbcode(const String &p_cocos) {
 			out += "[lb]";
 			i++;
 			continue;
+		}
+		if (c == '&') {
+			static const char *entities[][2] = { { "&lt;", "<" }, { "&gt;", ">" }, { "&quot;", "\"" }, { "&apos;", "'" }, { "&nbsp;", " " }, { "&amp;", "&" } };
+			bool found = false;
+			for (const auto &entity : entities) {
+				if (p_cocos.substr(i, strlen(entity[0])) == entity[0]) {
+					out += entity[1];
+					i += strlen(entity[0]);
+					found = true;
+					break;
+				}
+			}
+			if (found) {
+				continue;
+			}
 		}
 		if (c != '<') {
 			out += String::chr(c);
@@ -450,8 +538,26 @@ CocosSceneBuilder::Doc *CocosSceneBuilder::_load_doc(const String &p_path) {
 			break;
 		}
 	}
+	for (int i = 0; doc->is_v2 && i < doc->objects.size(); i++) {
+		if (doc->objects[i].get_type() == Variant::DICTIONARY) {
+			Dictionary o = doc->objects[i];
+			_upgrade_component(o);
+		}
+	}
 	docs.push_back(doc);
 	return doc;
+}
+
+Variant CocosSceneBuilder::_external(Doc *&r_doc, const Variant &p_ref) const {
+	if (p_ref.get_type() != Variant::DICTIONARY || !Dictionary(p_ref).has("__external__")) {
+		return p_ref;
+	}
+	const int index = Dictionary(p_ref)["__external__"];
+	ERR_FAIL_INDEX_V(index, int(external_refs.size()), Variant());
+	r_doc = external_refs[index].first;
+	Dictionary ref;
+	ref["__id__"] = external_refs[index].second;
+	return ref;
 }
 
 int CocosSceneBuilder::_ref_id(const Variant &p_ref) const {
@@ -688,7 +794,9 @@ Ref<Texture2D> CocosSceneBuilder::_unrotated_frame(const CocosAssetEntry &p_fram
 		return frame_cache[key];
 	}
 	const String folder = db->resource_path(p_frame.path).get_basename() + "_frames";
-	const String path = folder.path_join(p_frame.uuid.get_slicec('@', 1).is_empty() ? p_frame.uuid : p_frame.name.validate_filename() + "_" + p_frame.uuid.get_slicec('@', 1)) + ".res";
+	const String id = p_frame.uuid.get_slicec('@', 1);
+	// The UUID is whatever the .meta says, so it must not lead to another folder.
+	const String path = folder.path_join((id.is_empty() ? p_frame.uuid : p_frame.name + "_" + id).validate_filename()) + ".res";
 	Ref<Texture2D> texture;
 	if (ResourceLoader::exists(path, "Texture2D")) {
 		texture = ResourceLoader::load(path, "Texture2D");
@@ -722,6 +830,8 @@ Ref<Texture2D> CocosSceneBuilder::_builtin_sprite(const String &p_uuid, int *r_b
 	enum Kind {
 		WHITE,
 		PANEL,
+		PRESSED, // Darker panels.
+		DISABLED,
 		CIRCLE,
 		CHECK,
 	};
@@ -734,7 +844,25 @@ Ref<Texture2D> CocosSceneBuilder::_builtin_sprite(const String &p_uuid, int *r_b
 		{ "7d8f9b89-4fd1-4c9f-a3ab-38ec7cded7ca", "default_sprite_splash", WHITE },
 		{ "20835ba4-6145-4fbc-a58a-051ce700aa3e", "default_btn_normal", PANEL },
 		{ "b730527c-3233-41c2-aaf7-7cdab58f9749", "default_panel", PANEL },
+		{ "544e49d6-3f05-4fa8-9a9e-091f98fc2ce8", "default_btn_pressed", PRESSED },
+		{ "951249e0-9f16-456d-8b85-a6ca954da16b", "default_btn_disabled", DISABLED },
+		{ "bd1bcaba-bd7d-4a71-b143-997c882383e4", "default_editbox_bg", PANEL },
+		{ "45828f25-b50d-4c52-a591-e19491a62b8c", "default_radio_button_on", CIRCLE },
+		{ "afc47931-f066-46b0-90be-9fe61f213428", "default_scrollbar_vertical", PANEL },
+		{ "ffb88a8f-af62-48f4-8f1d-3cb606443a43", "default_scrollbar_vertical_bg", PANEL },
 		{ "28765e2f-040a-4c65-8e8c-f9d0bb79d863", "default_progressbar_bg", PANEL },
+		// Creator 2.x.
+		{ "a23235d1-15db-4b95-8439-a2e005bfff91", "default_sprite_splash", WHITE },
+		{ "8cdb44ac-a3f6-449f-b354-7cd48cf84061", "default_sprite", PANEL },
+		{ "f0048c10-f03e-4c97-b9d3-3506e1d58952", "default_btn_normal", PANEL },
+		{ "e9ec654c-97a2-4787-9325-e6a10375219a", "default_btn_pressed", PRESSED },
+		{ "29158224-f8dd-4661-a796-1ffab537140e", "default_btn_disabled", DISABLED },
+		{ "9bbda31e-ad49-43c9-aaf2-f7d9896bac69", "default_panel", PANEL },
+		{ "ff0e91c7-55c6-4086-a39f-cb6e457b8c3b", "default_editbox_bg", PANEL },
+		{ "31d8962d-babb-4ec7-be19-8e9f54a4ea99", "default_scrollbar_bg", PANEL },
+		{ "6827ca32-0107-4552-bab2-dfb31799bb44", "default_toggle_normal", PANEL },
+		{ "90004ad6-2f6d-40e1-93ef-b714375c6f06", "default_toggle_checkmark", CHECK },
+		{ "e7aba14b-f956-4480-b254-8d57832e273f", "default_radio_button_off", CIRCLE },
 		{ "11bdc4b0-64a8-4eb7-a2a7-9fb9e233e977", "default_toggle_normal", PANEL },
 		{ "57520716-48c8-4a19-8acf-41c9f8777fb0", "default_sprite", PANEL },
 		{ "f12a23c4-b924-4322-a260-3d982428f1e8", "default_radio_button", CIRCLE },
@@ -751,20 +879,22 @@ Ref<Texture2D> CocosSceneBuilder::_builtin_sprite(const String &p_uuid, int *r_b
 	if (!found) {
 		return Ref<Texture2D>();
 	}
-	*r_border = found->kind == PANEL ? 10 : 0;
+	const bool panel = found->kind == PANEL || found->kind == PRESSED || found->kind == DISABLED;
+	*r_border = panel ? 10 : 0;
 	if (builtin_cache.has(base)) {
 		return builtin_cache[base];
 	}
 
 	const int size = found->kind == WHITE ? 2 : 32;
 	Ref<Image> img = Image::create_empty(size, size, false, Image::FORMAT_RGBA8);
-	const Color fill(0.95, 0.95, 0.95, 1.0);
+	const float shade = found->kind == PRESSED ? 0.75 : (found->kind == DISABLED ? 0.6 : 0.95);
+	const Color fill(shade, shade, shade, 1.0);
 	const Color edge(0.55, 0.55, 0.58, 1.0);
 	for (int y = 0; y < size; y++) {
 		for (int x = 0; x < size; x++) {
 			Color c(1, 1, 1, 1);
 			const Vector2 p(x + 0.5, y + 0.5);
-			if (found->kind == PANEL) {
+			if (panel) {
 				// Rounded rectangle, radius 6, 1px border.
 				const float r = 6.0;
 				const Vector2 q(MAX(MAX(r - p.x, p.x - (size - r)), 0.0f), MAX(MAX(r - p.y, p.y - (size - r)), 0.0f));
@@ -980,6 +1110,14 @@ Ref<Mesh> CocosSceneBuilder::_load_mesh(const Variant &p_ref, const String &p_no
 				}
 			}
 		}
+		// Creator 2.x's own.
+		if (uuid == "046f172c-1574-488b-bbb8-6415a9adb96d") {
+			n = "box";
+		} else if (uuid == "3bbdb0f6-c5f6-45de-9f33-8b5cbafb4d6d") {
+			n = "sphere";
+		} else if (uuid == "a1ef2fc9-9c57-418a-8f69-6bed9a7a0e7f") {
+			n = "plane";
+		}
 		Ref<PrimitiveMesh> prim;
 		if (n.begins_with("cube") || n.begins_with("box")) {
 			prim = memnew(BoxMesh);
@@ -1036,12 +1174,19 @@ Ref<Mesh> CocosSceneBuilder::_load_mesh(const Variant &p_ref, const String &p_no
 	const Vector<Ref<Mesh>> &meshes = model_mesh_cache[model_path];
 	const Vector<String> &names = model_mesh_names[model_path];
 	const String want = e->name.trim_suffix(".mesh");
-	for (int i = 0; i < meshes.size(); i++) {
-		if (names[i] == want) {
-			return meshes[i];
+	// Blazium puts the file's name in front of the mesh's.
+	const String prefixed = model_path.get_file().get_basename() + "_" + want;
+	for (const String &name : { want, prefixed, prefixed.validate_node_name() }) {
+		for (int i = 0; i < meshes.size(); i++) {
+			if (names[i] == name) {
+				return meshes[i];
+			}
 		}
 	}
 	const int index = e->data.get("gltfIndex", -1);
+	if (meshes.size() > 1) {
+		_warn_once("mesh_guess:" + model_path, "Model '" + model_path + "' has several meshes, and '" + want + "' was not found by its name: check that the right one is shown.");
+	}
 	if (index >= 0 && index < meshes.size()) {
 		return meshes[index];
 	}
@@ -1250,12 +1395,25 @@ Rect2 CocosSceneBuilder::_apply_ui_layout(Control *c, const Dictionary &n, bool 
 		const double dy_top = (1.0 - scale.y) * pivot.y;
 		const double dy_bottom = scale.y * size.y + (1.0 - scale.y) * pivot.y - size.y;
 		const double dy_center = scale.y * size.y * 0.5 + (1.0 - scale.y) * pivot.y - size.y * 0.5;
+		// Between two sides, the scaled box is the one that fills the space.
+		auto unscale = [&](Side p_from, Side p_to, double p_scale, double p_pivot) {
+			if (p_scale <= 0.0 || Math::is_equal_approx(p_scale, 1.0)) {
+				return;
+			}
+			const double length = anchors[p_to] - anchors[p_from];
+			const double extra = offsets[p_to] - offsets[p_from];
+			anchors[p_from] += p_pivot * length * (1.0 - 1.0 / p_scale);
+			offsets[p_from] += p_pivot * extra * (1.0 - 1.0 / p_scale);
+			anchors[p_to] = anchors[p_from] + length / p_scale;
+			offsets[p_to] = offsets[p_from] + extra / p_scale;
+		};
 		if (l || r) {
 			anchors[SIDE_LEFT] = l ? (al ? 0.0 : left) : (ar ? 1.0 : 1.0 - right);
 			anchors[SIDE_RIGHT] = r ? (ar ? 1.0 : 1.0 - right) : anchors[SIDE_LEFT];
 			if (l && r) {
 				offsets[SIDE_LEFT] = al ? left : 0.0;
 				offsets[SIDE_RIGHT] = ar ? -right : 0.0;
+				unscale(SIDE_LEFT, SIDE_RIGHT, scale.x, size.x > 0.0 ? pivot.x / size.x : 0.5);
 			} else if (l) {
 				offsets[SIDE_LEFT] = (al ? left : 0.0) - dx_left;
 				offsets[SIDE_RIGHT] = offsets[SIDE_LEFT] + size.x;
@@ -1274,6 +1432,7 @@ Rect2 CocosSceneBuilder::_apply_ui_layout(Control *c, const Dictionary &n, bool 
 			if (t && b) {
 				offsets[SIDE_TOP] = at ? top : 0.0;
 				offsets[SIDE_BOTTOM] = ab ? -bottom : 0.0;
+				unscale(SIDE_TOP, SIDE_BOTTOM, scale.y, size.y > 0.0 ? pivot.y / size.y : 0.5);
 			} else if (t) {
 				offsets[SIDE_TOP] = (at ? top : 0.0) - dy_top;
 				offsets[SIDE_BOTTOM] = offsets[SIDE_TOP] + size.y;
@@ -1440,8 +1599,8 @@ void CocosSceneBuilder::_apply_transform_3d(Node *p_node, const Dictionary &n) {
 	} else if (trs.size() >= 10) {
 		n3->set_quaternion(Quaternion(trs[3], trs[4], trs[5], trs[6]).normalized());
 	} else if (n.has("_euler")) {
-		Vector3 e = to_vec3(n["_euler"]);
-		n3->set_rotation_degrees(e);
+		const Vector3 e = to_vec3(n["_euler"]);
+		n3->set_quaternion(CocosAnimation::euler_to_quaternion(e));
 	}
 	if (n.has("_lscale")) {
 		n3->set_scale(to_vec3(n["_lscale"], Vector3(1, 1, 1)));
@@ -1587,7 +1746,7 @@ Node *CocosSceneBuilder::_make_label(Doc *p_doc, const Dictionary &p_comp, const
 
 	Ref<Font> font;
 	if (!bool(prop(p_comp, "isSystemFontUsed", false))) {
-		font = _load_asset(prop(p_comp, "font"), "Font");
+		font = _load_asset(prop(p_comp, "font", prop(p_comp, "file")), "Font"); // "_N$file" in 2.x.
 		if (font.is_valid()) {
 			l->add_theme_font_override("font", font);
 		}
@@ -1624,7 +1783,7 @@ Node *CocosSceneBuilder::_make_label(Doc *p_doc, const Dictionary &p_comp, const
 	if (line_height > 0.0) {
 		Ref<Font> metrics = font.is_valid() ? font : ThemeDB::get_singleton()->get_fallback_font();
 		if (metrics.is_valid()) {
-			l->add_theme_constant_override("line_spacing", int(Math::round(line_height - metrics->get_height(font_size))));
+			l->add_theme_constant_override("line_spacing", int(Math::round(line_height * l->get_theme_font_size("font_size") / MAX(font_size, 1) - metrics->get_height(l->get_theme_font_size("font_size")))));
 		}
 	}
 
@@ -1695,7 +1854,7 @@ Node *CocosSceneBuilder::_make_rich_text(Doc *p_doc, const Dictionary &p_comp, c
 	if (to_color(prop(p_comp, "fontColor"), Color(1, 1, 1)) != Color(1, 1, 1)) {
 		r->add_theme_color_override("default_color", to_color(prop(p_comp, "fontColor")));
 	}
-	Ref<Font> font = _load_asset(prop(p_comp, "font"), "Font");
+	Ref<Font> font = _load_asset(prop(p_comp, "font", prop(p_comp, "file")), "Font"); // "_N$file" in 2.x.
 	if (font.is_valid()) {
 		r->add_theme_font_override("normal_font", font);
 	}
@@ -1853,6 +2012,9 @@ Node *CocosSceneBuilder::_make_light(const String &p_type, const Dictionary &p_c
 		omni->set_param(Light3D::PARAM_RANGE, prop(p_comp, "range", 1.0));
 		light = omni;
 	}
+	if (p_comp.has("_energy")) {
+		light->set_param(Light3D::PARAM_ENERGY, CLAMP(double(p_comp["_energy"]), 0.0, 16.0)); // 2.x
+	}
 	light->set_name("Light");
 	light->set_color(to_color(prop(p_comp, "color"), Color(1, 1, 1)));
 	light->set_shadow(prop(p_comp, "shadowEnabled", false));
@@ -1927,9 +2089,10 @@ Node *CocosSceneBuilder::_make_body_2d(const Dictionary &p_body, bool p_has_body
 		rb->set_contact_monitor(true);
 		rb->set_max_contacts_reported(8);
 	}
+	// Box2D's units: meters (32 pixels each) and radians.
 	const Vector2 v = to_vec2(prop(p_body, "linearVelocity"));
-	rb->set_linear_velocity(Vector2(v.x, -v.y));
-	rb->set_angular_velocity(-Math::deg_to_rad(double(prop(p_body, "angularVelocity", 0.0))));
+	rb->set_linear_velocity(Vector2(v.x, -v.y) * PIXELS_PER_METER);
+	rb->set_angular_velocity(-double(prop(p_body, "angularVelocity", 0.0)));
 	return rb;
 }
 
@@ -1947,11 +2110,13 @@ Node *CocosSceneBuilder::_make_shape_2d(const String &p_type, const Dictionary &
 		}
 		cp->set_polygon(poly);
 		cp->set_position(pos);
+		cp->set_disabled(!bool(prop(p_comp, "enabled", true)));
 		return cp;
 	}
 	CollisionShape2D *cs = memnew(CollisionShape2D);
 	cs->set_name("CollisionShape");
 	cs->set_position(pos);
+	cs->set_disabled(!bool(prop(p_comp, "enabled", true)));
 	if (p_type.contains("Circle")) {
 		Ref<CircleShape2D> s;
 		s.instantiate();
@@ -1964,6 +2129,72 @@ Node *CocosSceneBuilder::_make_shape_2d(const String &p_type, const Dictionary &
 		cs->set_shape(s);
 	}
 	return cs;
+}
+
+// Layer and mask from the node's collision group and the project's matrix.
+void CocosSceneBuilder::_set_collision_bits(Object *p_body, const Dictionary &p_node, const Dictionary &p_body_comp, bool p_v2) const {
+	uint32_t group = 1;
+	if (p_v2) {
+		group = 1u << CLAMP(int(prop(p_node, "groupIndex", 0)), 0, 31);
+	} else {
+		group = uint32_t(int64_t(double(prop(p_body_comp, "group", 1))));
+	}
+	uint32_t mask = 0;
+	bool known = false;
+	for (int i = 0; i < 32; i++) {
+		if (group & (1u << i)) {
+			if (const uint32_t *m = collision_matrix.getptr(i)) {
+				mask |= *m;
+				known = true;
+			}
+		}
+	}
+	if (group == 1 && !known) {
+		return; // Blazium's defaults: layer 1 meets layer 1.
+	}
+	p_body->set("collision_layer", group);
+	p_body->set("collision_mask", known ? mask : 0xFFFFFFFFu);
+}
+
+// Physics resets the scale of a moving 2D body: give it to the children instead.
+void CocosSceneBuilder::_bake_body_scale(Node *p_body) {
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(p_body);
+	if (!body || body->get_scale().is_equal_approx(Vector2(1, 1))) {
+		return;
+	}
+	const Vector2 s = body->get_scale();
+	body->set_scale(Vector2(1, 1));
+	for (int i = 0; i < body->get_child_count(false); i++) {
+		Node *child = body->get_child(i, false);
+		if (Node2D *n2 = Object::cast_to<Node2D>(child)) {
+			n2->set_position(n2->get_position() * s);
+			n2->set_scale(n2->get_scale() * s);
+		} else if (Control *c = Object::cast_to<Control>(child)) {
+			c->set_position((c->get_position() + c->get_pivot_offset()) * s - c->get_pivot_offset());
+			c->set_scale(c->get_scale() * s);
+		}
+	}
+}
+
+// Cocos draws its cameras by priority, so the highest one is what is seen.
+void CocosSceneBuilder::_pick_current_camera() {
+	Camera3D *best = nullptr;
+	double priority = 0.0;
+	for (const PendingCamera &pc : pending_cameras) {
+		bool active = true;
+		for (Node *n = pc.camera; n; n = n->get_parent()) {
+			active = active && n->get_process_mode() != Node::PROCESS_MODE_DISABLED;
+		}
+		Camera3D *cam = Object::cast_to<Camera3D>(pc.camera);
+		if (active && cam && (!best || pc.priority > priority)) {
+			best = cam;
+			priority = pc.priority;
+		}
+	}
+	if (best) {
+		best->set_current(true);
+	}
+	pending_cameras.clear();
 }
 
 Node *CocosSceneBuilder::_make_body_3d(const Dictionary &p_body, bool p_has_body, bool p_all_triggers) {
@@ -1999,6 +2230,7 @@ Node *CocosSceneBuilder::_make_shape_3d(Doc *p_doc, const String &p_type, const 
 	CollisionShape3D *cs = memnew(CollisionShape3D);
 	cs->set_name("CollisionShape");
 	cs->set_position(to_vec3(prop(p_comp, "center")));
+	cs->set_disabled(!bool(prop(p_comp, "enabled", true)));
 
 	// Capsules and cylinders can point along X, Y or Z in Cocos; Blazium's are Y.
 	auto orient = [&]() {
@@ -2045,6 +2277,34 @@ Node *CocosSceneBuilder::_make_shape_3d(Doc *p_doc, const String &p_type, const 
 			} else {
 				cs->set_shape(mesh->create_trimesh_shape());
 			}
+		}
+	} else if (p_type == "cc.SimplexCollider") {
+		// Up to four corners: a point, a line, a triangle or a tetrahedron.
+		const Array vertices = prop(p_comp, "vertices", Array());
+		const int count = MIN(int(prop(p_comp, "shapeType", 4)), vertices.size());
+		if (count <= 1) {
+			Ref<SphereShape3D> s;
+			s.instantiate();
+			s->set_radius(0.02);
+			if (count == 1) {
+				cs->set_position(cs->get_position() + to_vec3(vertices[0]));
+			}
+			cs->set_shape(s);
+		} else {
+			Vector<Vector3> points;
+			for (int i = 0; i < count; i++) {
+				points.push_back(to_vec3(vertices[i]));
+				if (count < 4) {
+					points.push_back(to_vec3(vertices[i]) + Vector3(0, 0.02, 0)); // Hulls need some volume.
+				}
+			}
+			if (count == 2) {
+				points.push_back(points[0] + Vector3(0.02, 0, 0.02));
+			}
+			Ref<ConvexPolygonShape3D> s;
+			s.instantiate();
+			s->set_points(points);
+			cs->set_shape(s);
 		}
 	} else if (p_type == "cc.PlaneCollider") {
 		Ref<WorldBoundaryShape3D> s;
@@ -2093,7 +2353,8 @@ Ref<StyleBox> CocosSceneBuilder::_sprite_stylebox(const Dictionary &p_sprite, co
 	return sb;
 }
 
-Node *CocosSceneBuilder::_node_of_component(Doc *p_doc, const Variant &p_ref) const {
+Node *CocosSceneBuilder::_node_of_component(Doc *p_doc, const Variant &p_target) const {
+	const Variant p_ref = _external(p_doc, p_target);
 	const int id = _ref_id(p_ref);
 	if (id < 0) {
 		return nullptr;
@@ -2135,6 +2396,7 @@ Control *CocosSceneBuilder::_make_ui_primary(Doc *p_doc, const LocalVector<Pair<
 			}
 			r_hide_edit_box_labels = true;
 			_queue_events(eb->first, le, prop(eb->second, "textChanged", Array()), "text_changed", 1);
+			_queue_events(eb->first, le, prop(eb->second, "editingDidBegan", Array()), "focus_entered", 0);
 			_queue_events(eb->first, le, prop(eb->second, "editingReturn", Array()), "text_submitted", 1);
 			_queue_events(eb->first, le, prop(eb->second, "editingDidEnded", Array()), "focus_exited", 0);
 			PendingUI pu;
@@ -2222,9 +2484,16 @@ Control *CocosSceneBuilder::_make_ui_primary(Doc *p_doc, const LocalVector<Pair<
 			for (const State &st : states) {
 				Ref<StyleBox> sb = base;
 				if (own_sprite && transition == 1) {
-					sb = _sprite_stylebox(sprite_comp, Variant(), p_tint * to_color(prop(bc, st.color), Color(1, 1, 1)));
+					// The state's color replaces the sprite's.
+					Dictionary plain = sprite_comp.duplicate();
+					plain.erase("_color");
+					plain.erase("color");
+					sb = _sprite_stylebox(plain, Variant(), p_tint * to_color(prop(bc, st.color), Color(1, 1, 1)));
 				} else if (own_sprite && transition == 2 && prop(bc, st.sprite).get_type() == Variant::DICTIONARY) {
 					sb = _sprite_stylebox(sprite_comp, prop(bc, st.sprite), p_tint);
+					if (Object::cast_to<StyleBoxEmpty>(sb.ptr())) {
+						sb = base; // The state's picture is missing: better than nothing.
+					}
 				}
 				b->add_theme_style_override(st.style, sb);
 				if (String(st.style) == "pressed") {
@@ -2265,6 +2534,9 @@ Control *CocosSceneBuilder::_make_ui_primary(Doc *p_doc, const LocalVector<Pair<
 	}
 	if (!c && label) {
 		c = Object::cast_to<Control>(_make_label(label->first, label->second, p_comps, p_content, p_tint));
+		if (!bool(prop(label->second, "enabled", true))) {
+			c->set_self_modulate(Color(1, 1, 1, 0));
+		}
 		label_used = true;
 	}
 	if (!c && rich) {
@@ -2280,6 +2552,7 @@ Control *CocosSceneBuilder::_make_ui_primary(Doc *p_doc, const LocalVector<Pair<
 	}
 	if (label && !label_used) {
 		r_extras.push_back(_make_label(label->first, label->second, p_comps, p_content, p_tint));
+		_set_visible(r_extras[r_extras.size() - 1], prop(label->second, "enabled", true));
 	}
 	if (rich) {
 		r_extras.push_back(_make_rich_text(rich->first, rich->second, p_content, p_tint));
@@ -2502,6 +2775,7 @@ void CocosSceneBuilder::_build_ui_links() {
 		sc->set_rotation(view->get_rotation());
 		sc->set_scale(view->get_scale());
 		sc->set_visible(view->is_visible());
+		sc->set_process_mode(view->get_process_mode());
 		sc->set_modulate(view->get_modulate());
 		sc->set_clip_contents(true);
 		bool horizontal = prop(c, "horizontal", false);
@@ -2599,26 +2873,53 @@ void CocosSceneBuilder::_collect_instance_patches(Doc *p_outer, const Dictionary
 	}
 }
 
-static bool _contains_id_ref(const Variant &p_value) {
-	if (p_value.get_type() == Variant::DICTIONARY) {
-		Dictionary d = p_value;
-		if (d.has("__id__")) {
-			return true;
-		}
-		for (const Variant *k = d.next(); k; k = d.next(k)) {
-			if (_contains_id_ref(d[*k])) {
-				return true;
-			}
-		}
-	} else if (p_value.get_type() == Variant::ARRAY) {
-		Array a = p_value;
-		for (int i = 0; i < a.size(); i++) {
-			if (_contains_id_ref(a[i])) {
-				return true;
-			}
-		}
+// A value of p_from's file for use in p_to: the plain objects it refers to are
+// added to p_to, nodes and components stay references into p_from.
+Variant CocosSceneBuilder::_transplant(Doc *p_from, Doc *p_to, const Variant &p_value, HashMap<int, int> &r_copied, int p_depth) {
+	if (p_depth > 64) {
+		return Variant();
 	}
-	return false;
+	if (p_value.get_type() == Variant::ARRAY) {
+		Array out;
+		for (const Variant &v : Array(p_value)) {
+			out.push_back(_transplant(p_from, p_to, v, r_copied, p_depth + 1));
+		}
+		return out;
+	}
+	if (p_value.get_type() != Variant::DICTIONARY) {
+		return p_value;
+	}
+	const Dictionary d = p_value;
+	if (!d.has("__id__")) {
+		Dictionary out;
+		for (const Variant *k = d.next(); k; k = d.next(k)) {
+			out[*k] = _transplant(p_from, p_to, d[*k], r_copied, p_depth + 1);
+		}
+		return out;
+	}
+	const int id = d["__id__"];
+	const Dictionary obj = _obj(p_from, d);
+	if (obj.is_empty()) {
+		return Variant();
+	}
+	Dictionary ref;
+	if (type_of(obj) == "cc.Node" || type_of(obj) == "cc.Scene" || obj.has("node")) {
+		ref["__external__"] = int(external_refs.size());
+		external_refs.push_back(Pair<Doc *, int>(p_from, id));
+		return ref;
+	}
+	if (!r_copied.has(id)) {
+		const int at = p_to->objects.size();
+		r_copied[id] = at; // First: it can refer to itself.
+		p_to->objects.push_back(Dictionary());
+		Dictionary copy;
+		for (const Variant *k = obj.next(); k; k = obj.next(k)) {
+			copy[*k] = _transplant(p_from, p_to, obj[*k], r_copied, p_depth + 1);
+		}
+		p_to->objects[at] = copy;
+	}
+	ref["__id__"] = r_copied[id];
+	return ref;
 }
 
 void CocosSceneBuilder::_apply_property_patch(Doc *p_doc, int p_obj_id, const PrefabPatch &p_patch) {
@@ -2629,12 +2930,8 @@ void CocosSceneBuilder::_apply_property_patch(Doc *p_doc, int p_obj_id, const Pr
 	if (first_key == "lightmapSettings" || first_key == "_prefab" || first_key == "__editorExtras__") {
 		return; // Editor bookkeeping with no runtime meaning.
 	}
-	if (_contains_id_ref(p_patch.value)) {
-		// The value points at an object in the outer file (a node or component
-		// reference); it cannot be transplanted into the prefab's own objects.
-		_warn_once("override_ref:" + String(p_patch.property_path[0]), "Prefab overrides that reference other nodes ('" + String(p_patch.property_path[0]) + "') are not applied.");
-		return;
-	}
+	HashMap<int, int> copied;
+	const Variant value = p_patch.src_doc ? _transplant(p_patch.src_doc, p_doc, p_patch.value, copied, 0) : p_patch.value.duplicate(true);
 	Variant cur = p_doc->objects[p_obj_id];
 	for (int i = 0; i < p_patch.property_path.size() - 1; i++) {
 		const String key = p_patch.property_path[i];
@@ -2655,14 +2952,111 @@ void CocosSceneBuilder::_apply_property_patch(Doc *p_doc, int p_obj_id, const Pr
 	const String last = p_patch.property_path[p_patch.property_path.size() - 1];
 	if (cur.get_type() == Variant::DICTIONARY) {
 		Dictionary d = cur;
-		d[last] = p_patch.value.duplicate(true);
-	} else if (cur.get_type() == Variant::ARRAY && last.is_valid_int() && last.to_int() >= 0 && last.to_int() < Array(cur).size()) {
+		d[last] = value;
+	} else if (cur.get_type() == Variant::ARRAY) {
+		// Lists can grow: "length" comes first, then the new elements.
 		Array a = cur;
-		a[last.to_int()] = p_patch.value.duplicate(true);
+		if (last == "length") {
+			a.resize(CLAMP(int(value), 0, 4096));
+		} else if (last.is_valid_int() && last.to_int() >= 0 && last.to_int() < 4096) {
+			if (last.to_int() >= a.size()) {
+				a.resize(last.to_int() + 1);
+			}
+			a[last.to_int()] = value;
+		}
 	}
 }
 
-Node *CocosSceneBuilder::_instance_model_scene(const String &p_path, const LocalVector<PrefabPatch> &p_patches) {
+// The object p_local_id names inside the prefab instance at p_node_id: the
+// instances to go through, then the object itself.
+bool CocosSceneBuilder::_find_in_instance(Doc *p_doc, int p_node_id, const Array &p_local_id, Doc *&r_doc, int &r_id) const {
+	Doc *const *found = p_doc->instance_doc.getptr(p_node_id);
+	if (!found || p_local_id.is_empty()) {
+		return false;
+	}
+	Doc *doc = *found;
+	for (int i = 0; i < p_local_id.size() - 1; i++) {
+		const int *placeholder = doc->instance_ids.getptr(String(p_local_id[i]));
+		Doc *const *inner = placeholder ? doc->instance_doc.getptr(*placeholder) : nullptr;
+		if (!inner) {
+			return false;
+		}
+		doc = *inner;
+	}
+	const int *id = doc->file_id_to_obj.getptr(String(p_local_id[p_local_id.size() - 1]));
+	if (!id) {
+		return false;
+	}
+	r_doc = doc;
+	r_id = *id;
+	// The root of an instance nested right there is its placeholder's content.
+	return true;
+}
+
+// Creator 3.4+ stores references into (or from) prefab instances apart from the
+// component, whose own field is null. Puts them where they belong. Inner files
+// first, so that the outer ones win.
+void CocosSceneBuilder::_apply_target_overrides() {
+	for (int64_t d = int64_t(docs.size()) - 1; d >= 0; d--) {
+		Doc *doc = docs[d];
+		for (int i = 0; i < doc->objects.size(); i++) {
+			if (doc->objects[i].get_type() != Variant::DICTIONARY || type_of(doc->objects[i]) != "cc.TargetOverrideInfo") {
+				continue;
+			}
+			const Dictionary o = doc->objects[i];
+			const Array path = o.get("propertyPath", Array());
+			Doc *source_doc = doc;
+			int source = _ref_id(o.get("source", Variant()));
+			Doc *target_doc = doc;
+			int target = _ref_id(o.get("target", Variant()));
+			if (source < 0 || target < 0 || path.is_empty()) {
+				continue;
+			}
+			const Array source_id = _obj(doc, o.get("sourceInfo", Variant())).get("localID", Array());
+			const Array target_id = _obj(doc, o.get("targetInfo", Variant())).get("localID", Array());
+			bool ok = source_id.is_empty() || _find_in_instance(doc, source, source_id, source_doc, source);
+			if (ok && !target_id.is_empty() && !_find_in_instance(doc, target, target_id, target_doc, target)) {
+				// Part of a model: its instance is the closest there is.
+				ok = !doc->instance_doc.has(target) && doc->node_of.has(target);
+				target_doc = doc;
+			}
+			if (!ok || source >= source_doc->objects.size() || source_doc->objects[source].get_type() != Variant::DICTIONARY) {
+				_warn_once("target_override:" + String(path[0]), "A reference into a prefab ('" + String(path[0]) + "') could not be resolved.");
+				continue;
+			}
+			// Walk to the field and set it.
+			Variant cur = source_doc->objects[source];
+			for (int p = 0; p < path.size() - 1 && cur.get_type() != Variant::NIL; p++) {
+				const String key = path[p];
+				Variant next;
+				if (cur.get_type() == Variant::DICTIONARY) {
+					next = Dictionary(cur).get(key, Variant());
+				} else if (cur.get_type() == Variant::ARRAY && key.is_valid_int() && key.to_int() >= 0 && key.to_int() < Array(cur).size()) {
+					next = Array(cur)[key.to_int()];
+				}
+				cur = _ref_id(next) >= 0 ? Variant(_obj(source_doc, next)) : next;
+			}
+			Dictionary ref;
+			ref["__external__"] = int(external_refs.size());
+			const String last = path[path.size() - 1];
+			if (cur.get_type() == Variant::DICTIONARY) {
+				Dictionary fields = cur;
+				fields[last] = ref;
+			} else if (cur.get_type() == Variant::ARRAY && last.is_valid_int() && last.to_int() >= 0 && last.to_int() < 4096) {
+				Array a = cur;
+				if (last.to_int() >= a.size()) {
+					a.resize(last.to_int() + 1);
+				}
+				a[last.to_int()] = ref;
+			} else {
+				continue;
+			}
+			external_refs.push_back(Pair<Doc *, int>(target_doc, target));
+		}
+	}
+}
+
+Node *CocosSceneBuilder::_instance_model_scene(const String &p_path, const LocalVector<PrefabPatch> &p_patches, const String &p_root_id, int p_depth) {
 	if (!ResourceLoader::exists(db->resource_path(p_path), "PackedScene")) {
 		_warn_once("nomodel:" + p_path, "Model '" + p_path + "' could not be loaded.");
 		return nullptr;
@@ -2674,14 +3068,56 @@ Node *CocosSceneBuilder::_instance_model_scene(const String &p_path, const Local
 	}
 	inst->set_scene_file_path(db->resource_path(p_path));
 
-	// Model prefabs only get root-level overrides applied (name, transform,
-	// active); material overrides on their child meshes are not carried over.
+	// Overrides of the model's root (name, transform, active) are applied. Cocos
+	// names the nodes inside of a model by ids that only its own import knows.
 	Dictionary root_props;
+	Parent child_ctx;
+	child_ctx.kind = Parent::SPATIAL;
 	for (const PrefabPatch &p : p_patches) {
+		const bool on_root = p.local_id.is_empty() || p_root_id.is_empty() || (p.local_id.size() == 1 && p.local_id[0] == p_root_id);
+		if (p.kind == PrefabPatch::MOUNT_CHILDREN) {
+			for (int id : p.src_ids) {
+				if (Node *child = _build_node(p.src_doc, id, child_ctx, p_depth + 1)) {
+					inst->add_child(child, true);
+				}
+			}
+			if (!on_root) {
+				_warn_once("model_mount:" + p_path, "Nodes added below a part of the model '" + p_path + "' are put below the model itself.");
+			}
+			continue;
+		}
+		if (p.kind == PrefabPatch::MOUNT_COMPONENTS) {
+			for (int id : p.src_ids) {
+				if (id < 0 || id >= p.src_doc->objects.size() || p.src_doc->objects[id].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary c = p.src_doc->objects[id];
+				const String t = type_of(c);
+				_queue_meta(inst, p.src_doc, "cocos_components", c);
+				const String gd = CocosUUID::is_compressed(t) ? db->resource_path(db->get_path(CocosUUID::decompress(t))) : String();
+				if (options.attach_scripts && gd.get_extension() == "gd" && FileAccess::exists(gd)) {
+					PendingScript psc;
+					psc.doc = p.src_doc;
+					psc.node = inst;
+					psc.component = c;
+					psc.gd_path = gd;
+					pending_scripts.push_back(psc);
+				} else {
+					_warn_once("model_component:" + t, "Component '" + t + "' added to a model instance is kept as metadata.");
+				}
+			}
+			continue;
+		}
 		if (p.kind != PrefabPatch::SET_PROPERTY || p.property_path.size() != 1) {
 			continue;
 		}
 		const String key = p.property_path[0];
+		if (!on_root) {
+			if (!_is_any(key, { "lightmapSettings", "_prefab", "__editorExtras__", "_skinningRoot", "_name" })) {
+				_warn_once("model_part:" + p_path + key, "An override of '" + key + "' on a part of the model '" + p_path + "' is not applied.");
+			}
+			continue;
+		}
 		if (_is_any(key, { "_name", "_lpos", "_lrot", "_lscale", "_euler", "_active" })) {
 			root_props[key] = p.value;
 		} else if (_is_any(key, { "lightmapSettings", "_prefab", "__editorExtras__", "_skinningRoot" })) {
@@ -2696,6 +3132,7 @@ Node *CocosSceneBuilder::_instance_model_scene(const String &p_path, const Local
 	_apply_transform_3d(inst, root_props);
 	if (options.hide_inactive_nodes && !bool(root_props.get("_active", true))) {
 		_set_visible(inst, false);
+		inst->set_process_mode(Node::PROCESS_MODE_DISABLED);
 	}
 	return inst;
 }
@@ -2722,7 +3159,7 @@ Node *CocosSceneBuilder::_instantiate_prefab(Doc *p_outer, int p_node_id, const 
 	if (_is_model_file(path)) {
 		// Dropping an .fbx/.gltf into a Cocos scene instances the model's
 		// auto-generated prefab; use Blazium's import of the same model.
-		Node *n = _instance_model_scene(path, patches);
+		Node *n = _instance_model_scene(path, patches, p_prefab_info.get("fileId", String()), p_depth);
 		if (n) {
 			p_outer->node_of[p_node_id] = n;
 		}
@@ -2771,6 +3208,7 @@ Node *CocosSceneBuilder::_instantiate_prefab(Doc *p_outer, int p_node_id, const 
 	if (!_enter_prefab(path)) {
 		return nullptr;
 	}
+	p_outer->instance_doc[p_node_id] = pdoc;
 	Node *n = _build_node(pdoc, root_id, p_parent, p_depth + 1);
 	prefab_stack.remove_at(prefab_stack.size() - 1);
 	if (n) {
@@ -2785,7 +3223,11 @@ Node *CocosSceneBuilder::_instantiate_prefab(Doc *p_outer, int p_node_id, const 
 // ---------------------------------------------------------------------------
 
 Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_parent, int p_depth) {
-	if (p_depth > MAX_DEPTH || p_id < 0 || p_id >= p_doc->objects.size()) {
+	if (p_depth > MAX_DEPTH) {
+		_warn_once("too_deep:" + p_doc->path, vformat("'%s' has nodes more than %d levels deep, which are left out.", p_doc->path, MAX_DEPTH));
+		return nullptr;
+	}
+	if (p_id < 0 || p_id >= p_doc->objects.size()) {
 		return nullptr;
 	}
 	if (p_doc->visited.has(p_id)) {
@@ -2803,14 +3245,43 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 	// the real content comes from the prefab file plus overrides.
 	const Dictionary prefab_info = _obj(p_doc, n.get("_prefab", Variant()));
 	if (!prefab_info.is_empty() && !_obj(p_doc, prefab_info.get("instance", Variant())).is_empty()) {
-		const String fid = prefab_info.get("fileId", String());
+		// Outer files name a nested instance by the instance's own id.
+		const String fid = _obj(p_doc, prefab_info["instance"]).get("fileId", String());
 		static const LocalVector<PrefabPatch> no_patches;
-		const LocalVector<PrefabPatch> *fwd = p_doc->forwarded.getptr(fid);
+		const LocalVector<PrefabPatch> *fwd = fid.is_empty() ? nullptr : p_doc->forwarded.getptr(fid);
+		if (!fwd) {
+			fwd = p_doc->forwarded.getptr(prefab_info.get("fileId", String()));
+		}
+		p_doc->instance_ids[fid] = p_id;
 		Node *inst = _instantiate_prefab(p_doc, p_id, prefab_info, fwd ? *fwd : no_patches, p_parent, p_depth);
 		if (inst) {
 			return inst;
 		}
 		// Fall through and build whatever the placeholder holds.
+	}
+	if (p_doc->is_v2 && bool(prefab_info.get("sync", false)) && _ref_id(prefab_info.get("root", Variant())) == p_id && !prefab_stack.has(db->get_path(Dictionary(prefab_info.get("asset", Dictionary())).get("__uuid__", String())))) {
+		// Creator 2.x "auto sync" instances: the node keeps its name, place and
+		// rotation, all else comes from the prefab.
+		LocalVector<PrefabPatch> own;
+		auto keep = [&](const Array &p_path, const Variant &p_value) {
+			PrefabPatch p;
+			p.local_id.push_back(prefab_info.get("fileId", String()));
+			p.property_path = p_path;
+			p.value = p_value;
+			own.push_back(p);
+		};
+		for (const char *key : { "_name", "_active", "_position", "_quat", "_eulerAngles", "_rotationX", "_rotationY", "_zIndex" }) {
+			if (n.has(key)) {
+				keep(Array({ key }), n[key]);
+			}
+		}
+		const Array trs = _trs_array(n);
+		for (int i = 0; i < 7 && i < trs.size(); i++) {
+			keep(Array({ "_trs", "array", itos(i) }), trs[i]);
+		}
+		if (Node *inst = _instantiate_prefab(p_doc, p_id, prefab_info, own, p_parent, p_depth)) {
+			return inst;
+		}
 	}
 
 	const String node_fid = _file_id_of(p_doc, n);
@@ -2859,13 +3330,16 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 	bool has_3d = false;
 	for (const Pair<Doc *, Dictionary> &c : comps) {
 		const String t = type_of(c.second);
-		has_2d = has_2d || _is_2d_component(t) || _is_collider_2d(t, p_doc->is_v2);
-		has_3d = has_3d || (_is_3d_component(t) && !(p_doc->is_v2 && _is_collider_2d(t, true)));
+		has_2d = has_2d || _is_2d_component(t) || _is_collider_2d(t);
+		has_3d = has_3d || _is_3d_component(t);
 	}
-	const bool v2_3d = bool(n.get("_is3DNode", false));
+	bool v2_3d = p_doc->is_v2 && bool(n.get("_is3DNode", false));
+	if (const Pair<Doc *, Dictionary> *cam = p_doc->is_v2 ? find({ "cc.Camera" }) : nullptr) {
+		v2_3d = v2_3d || int(prop(cam->second, "projection", 0)) == 1;
+	}
 	// A 3D renderer (mesh, skinned mesh, particles, lights) makes a node 3D even
 	// with a UITransform: Cocos draws 3D inside UI through UIMeshRenderer.
-	const bool is_2d = !has_3d && (has_2d || (p_doc->is_v2 && !v2_3d) || p_parent.is_2d());
+	const bool is_2d = !has_3d && (has_2d || (p_doc->is_v2 ? !v2_3d : p_parent.is_2d()));
 
 	const Content content = _get_content(p_doc, n, comps);
 	const bool is_canvas = find({ "cc.Canvas" }) != nullptr;
@@ -2890,11 +3364,16 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 	// cameras, particles, skeletal 2D, tile maps) keeps the Node2D path.
 	bool needs_node2d = find({ "cc.Camera", "cc.ParticleSystem2D", "sp.Skeleton", "dragonBones.ArmatureDisplay", "cc.TiledMap", "cc.RigidBody2D" }) != nullptr;
 	for (const Pair<Doc *, Dictionary> &c : comps) {
-		needs_node2d = needs_node2d || _is_collider_2d(type_of(c.second), p_doc->is_v2) || (p_doc->is_v2 && type_of(c.second) == "cc.RigidBody");
+		needs_node2d = needs_node2d || _is_collider_2d(type_of(c.second));
 	}
 	// A node without a UITransform inside UI is a zero-size Control: its
 	// children then anchor to its position, as they do in Cocos.
-	const bool ui = options.ui_as_controls && is_2d && !needs_node2d && ((is_canvas && content.has_size) || p_parent.kind == Parent::CONTROL);
+	// The root of a UI prefab is a Control, too: it is instanced into UI later.
+	bool ui_prefab = p_parent.kind == Parent::ROOT && p_depth == 0;
+	if (ui_prefab) {
+		ui_prefab = p_doc->is_v2 ? find({ "cc.Button", "cc.Toggle", "cc.ToggleContainer", "cc.Slider", "cc.ProgressBar", "cc.EditBox", "cc.ScrollView", "cc.PageView", "cc.Layout", "cc.Widget" }) != nullptr : find({ "cc.UITransform" }) != nullptr;
+	}
+	const bool ui = options.ui_as_controls && is_2d && !needs_node2d && ((is_canvas && content.has_size) || p_parent.kind == Parent::CONTROL || ui_prefab);
 	const Pair<Doc *, Dictionary> *widget = find({ "cc.Widget" });
 
 	Container *layout_container = nullptr;
@@ -2955,23 +3434,44 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 	} else if (is_2d) {
 		// Physics body (or static/trigger body for bare colliders).
 		const Pair<Doc *, Dictionary> *body = find({ "cc.RigidBody2D" });
-		if (!body && p_doc->is_v2) {
-			body = find({ "cc.RigidBody" });
-		}
 		LocalVector<const Pair<Doc *, Dictionary> *> colliders;
 		for (const Pair<Doc *, Dictionary> &c : comps) {
-			if (_is_collider_2d(type_of(c.second), p_doc->is_v2)) {
+			if (_is_collider_2d(type_of(c.second))) {
 				colliders.push_back(&c);
 			}
 		}
 		if (options.import_physics && (body || !colliders.is_empty())) {
 			bool all_sensors = true;
 			for (const Pair<Doc *, Dictionary> *c : colliders) {
-				const String t = type_of(c->second);
-				const bool lightweight = !t.contains("2D") && !t.contains("Physics");
-				all_sensors = all_sensors && (lightweight || bool(prop(c->second, "sensor", false)));
+				all_sensors = all_sensors && bool(prop(c->second, "sensor", false));
 			}
 			primary = _make_body_2d(body ? body->second : Dictionary(), body != nullptr, all_sensors);
+			_set_collision_bits(primary, n, body ? body->second : Dictionary(), p_doc->is_v2);
+			if (RigidBody2D *rb = Object::cast_to<RigidBody2D>(primary)) {
+				// Box2D weighs shapes: density times area.
+				double mass = 0.0;
+				for (const Pair<Doc *, Dictionary> *c : colliders) {
+					const String t = type_of(c->second);
+					double area = 0.0;
+					if (t.contains("Circle")) {
+						area = Math::PI * Math::pow(double(prop(c->second, "radius", 50.0)), 2.0);
+					} else if (t.contains("Polygon")) {
+						const Array pts = prop(c->second, "points", Array());
+						for (int i = 0; i < pts.size(); i++) {
+							area += to_vec2(pts[i]).cross(to_vec2(pts[(i + 1) % pts.size()])) * 0.5;
+						}
+						area = Math::abs(area);
+					} else {
+						const Vector2 s = to_vec2(prop(c->second, "size"), Vector2(100, 100));
+						area = Math::abs(s.x * s.y);
+					}
+					mass += area * double(prop(c->second, "density", 1.0));
+				}
+				Vector2 pos, scale;
+				double angle;
+				_read_local_2d(n, pos, angle, scale);
+				rb->set_mass(CLAMP(mass * Math::abs(scale.x * scale.y) / (PIXELS_PER_METER * PIXELS_PER_METER), 0.001, 1000000.0));
+			}
 			const bool is_area = Object::cast_to<Area2D>(primary) != nullptr;
 			Area2D *sensor_area = nullptr;
 			for (const Pair<Doc *, Dictionary> *c : colliders) {
@@ -2981,6 +3481,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 					if (!sensor_area) {
 						sensor_area = memnew(Area2D);
 						sensor_area->set_name("Sensor");
+						_set_collision_bits(sensor_area, n, body ? body->second : Dictionary(), p_doc->is_v2);
 						shapes.push_back(sensor_area);
 					}
 					sensor_area->add_child(shape, true);
@@ -2992,7 +3493,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 				const Dictionary &c0 = colliders[0]->second;
 				const double friction = prop(c0, "friction", 0.2);
 				const double bounce = prop(c0, "restitution", 0.0);
-				if (!Math::is_equal_approx(friction, 0.2) || bounce != 0.0) {
+				{ // Always: Blazium's own default friction is 1.
 					Ref<PhysicsMaterial> pm;
 					pm.instantiate();
 					pm->set_friction(friction);
@@ -3009,7 +3510,11 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 		if (const Pair<Doc *, Dictionary> *cam = find({ "cc.Camera" })) {
 			if (options.import_cameras) {
 				Node *c = _make_camera(cam->second, true);
-				if (Camera2D *c2 = Object::cast_to<Camera2D>(c); c2 && p_parent.kind == Parent::CONTROL) {
+				const double zoom = prop(cam->second, "zoomRatio", 1.0); // 2.x
+				Object::cast_to<Camera2D>(c)->set_enabled(prop(cam->second, "enabled", true));
+				if (Camera2D *c2 = Object::cast_to<Camera2D>(c); c2 && zoom != 1.0 && zoom > 0.0) {
+					c2->set_zoom(Vector2(zoom, zoom)); // Around the center, so not anchored as below.
+				} else if (c2 && p_parent.kind == Parent::CONTROL) {
 					// UI canvases are Controls that follow the window size. A camera
 					// centered on the design resolution would shift them at any other
 					// size, so it is anchored top-left at the canvas origin instead;
@@ -3078,6 +3583,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 			if (const Pair<Doc *, Dictionary> *btn = find({ "cc.Button" })) {
 				Node *b = _make_button(btn->first, btn->second, content);
 				_queue_meta(b, btn->first, "cocos_click_events", prop(btn->second, "clickEvents", Array()));
+				_queue_events(btn->first, b, prop(btn->second, "clickEvents", Array()), "pressed", 0);
 				extras.push_back(b);
 			}
 		}
@@ -3135,6 +3641,26 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 				all_triggers = all_triggers && bool(prop(c->second, "isTrigger", false));
 			}
 			primary = _make_body_3d(body ? body->second : Dictionary(), body != nullptr, all_triggers);
+			_set_collision_bits(primary, n, body ? body->second : Dictionary(), p_doc->is_v2);
+			for (const Pair<Doc *, Dictionary> *c : colliders) {
+				// .pmtl physics material: Blazium has one per body.
+				const String pmtl = db->get_path(Dictionary(prop(c->second, "material", Dictionary())).get("__uuid__", String()));
+				if (pmtl.get_extension().to_lower() != "pmtl") {
+					continue;
+				}
+				const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(pmtl));
+				const Dictionary data = parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
+				Ref<PhysicsMaterial> pm;
+				pm.instantiate();
+				pm->set_friction(CLAMP(double(prop(data, "friction", 0.6)), 0.0, 1.0));
+				pm->set_bounce(CLAMP(double(prop(data, "restitution", 0.0)), 0.0, 1.0));
+				if (RigidBody3D *rb = Object::cast_to<RigidBody3D>(primary)) {
+					rb->set_physics_material_override(pm);
+				} else if (StaticBody3D *sb = Object::cast_to<StaticBody3D>(primary)) {
+					sb->set_physics_material_override(pm);
+				}
+				break;
+			}
 			const bool is_area = Object::cast_to<Area3D>(primary) != nullptr;
 			Area3D *trigger_area = nullptr;
 			for (const Pair<Doc *, Dictionary> *c : colliders) {
@@ -3143,6 +3669,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 					if (!trigger_area) {
 						trigger_area = memnew(Area3D);
 						trigger_area->set_name("Trigger");
+						_set_collision_bits(trigger_area, n, body ? body->second : Dictionary(), p_doc->is_v2);
 						shapes.push_back(trigger_area);
 					}
 					trigger_area->add_child(shape, true);
@@ -3164,12 +3691,20 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 		};
 		if (options.import_cameras) {
 			if (const Pair<Doc *, Dictionary> *cam = find({ "cc.Camera" })) {
-				claim(_make_camera(cam->second, false));
+				Node *c = _make_camera(cam->second, false);
+				if (bool(prop(cam->second, "enabled", true)) && !c->has_meta("cc_target_texture")) {
+					PendingCamera pc;
+					pc.camera = c;
+					pc.priority = prop(cam->second, "priority", 0.0);
+					pending_cameras.push_back(pc);
+				}
+				claim(c);
 			}
 		}
+		const Pair<Doc *, Dictionary> *claim_light = nullptr;
 		if (options.import_lights) {
 			if (const Pair<Doc *, Dictionary> *light = find({ "cc.DirectionalLight", "cc.SphereLight", "cc.PointLight", "cc.SpotLight" })) {
-				claim(_make_light(type_of(light->second), light->second));
+				claim_light = light;
 			}
 		}
 		// A disabled renderer is kept, hidden, beside the node rather than as
@@ -3185,6 +3720,9 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 			}
 			claim(p_feature);
 		};
+		if (claim_light) {
+			claim_renderer(_make_light(type_of(claim_light->second), claim_light->second), claim_light->second);
+		}
 		if (const Pair<Doc *, Dictionary> *ps = find({ "cc.ParticleSystem" })) {
 			claim_renderer(_make_particles_3d(ps->first, ps->second), ps->second);
 		}
@@ -3273,6 +3811,19 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 	p_doc->node_of[p_id] = primary;
 
 	NodeInfo info;
+	if (is_2d) {
+		Vector2 pos, scale;
+		double angle = 0.0;
+		_read_local_2d(n, pos, angle, scale);
+		info.rest_position = Vector3(pos.x, -pos.y, 0);
+		info.rest_euler = Vector3(0, 0, angle);
+		info.rest_scale = Vector3(scale.x, scale.y, 1);
+	} else if (Node3D *n3 = Object::cast_to<Node3D>(primary)) {
+		info.rest_position = n3->get_position();
+		const Vector3 e = n3->get_basis().orthonormalized().get_euler(EulerOrder::YZX);
+		info.rest_euler = n.has("_euler") ? to_vec3(n["_euler"]) : Vector3(Math::rad_to_deg(e.x), Math::rad_to_deg(e.y), Math::rad_to_deg(e.z));
+		info.rest_scale = n3->get_scale();
+	}
 	info.is_2d = is_2d;
 	info.anchor = content.anchor;
 	info.size = content.size;
@@ -3308,7 +3859,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 	if (options.import_physics && (Object::cast_to<PhysicsBody2D>(primary) || Object::cast_to<PhysicsBody3D>(primary))) {
 		for (const Pair<Doc *, Dictionary> &c : comps) {
 			const String t = type_of(c.second);
-			if (t.ends_with("Joint2D") || t.ends_with("Constraint")) {
+			if (_joint_type(t).ends_with("Joint2D") || t.ends_with("Constraint")) {
 				PendingJoint pj;
 				pj.doc = c.first;
 				pj.body = primary;
@@ -3358,6 +3909,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 			}
 		}
 	}
+	_bake_body_scale(primary);
 	if (layout_container) {
 		const Dictionary &lc = layout->second;
 		const int lt = prop(lc, "layoutType", prop(lc, "type", 0));
@@ -3484,7 +4036,7 @@ Node *CocosSceneBuilder::_build_node(Doc *p_doc, int p_id, const Parent &p_paren
 		}
 		if (_is_model_file(link_path)) {
 			// A model's auto-generated prefab: use Blazium's import of the model.
-			if (Node *model = _instance_model_scene(link_path, LocalVector<PrefabPatch>())) {
+			if (Node *model = _instance_model_scene(link_path, LocalVector<PrefabPatch>(), String(), p_depth)) {
 				primary->add_child(model, true);
 			}
 			continue;
@@ -3596,7 +4148,11 @@ void CocosSceneBuilder::_queue_meta(Node *p_node, Doc *p_doc, const String &p_ke
 }
 
 Variant CocosSceneBuilder::_to_variant(Doc *p_doc, const Variant &p_value, int p_depth) {
-	if (p_depth > 8) {
+	if (p_depth == 0) {
+		value_count = 0;
+	}
+	// Objects that all refer to each other would be written over and over.
+	if (p_depth > 8 || ++value_count > MAX_VALUES) {
 		return Variant();
 	}
 	if (p_value.get_type() == Variant::ARRAY) {
@@ -3612,6 +4168,11 @@ Variant CocosSceneBuilder::_to_variant(Doc *p_doc, const Variant &p_value, int p
 	}
 	Dictionary d = p_value;
 
+	if (d.has("__external__")) {
+		Doc *doc = p_doc;
+		const Variant ref = _external(doc, p_value);
+		return _to_variant(doc, ref, p_depth);
+	}
 	if (d.has("__id__")) {
 		const int id = d["__id__"];
 		if (id < 0 || id >= p_doc->objects.size()) {
@@ -3800,6 +4361,21 @@ Node *CocosSceneBuilder::build(const String &p_path, Error *r_error) {
 		for (Node *c : top) {
 			root->add_child(c, true);
 		}
+		if (doc->is_v2) {
+			// 2.x draws nodes outside of the Canvas, too, from the bottom left
+			// corner of the screen; the Canvas starts at the top left here.
+			double height = 0.0;
+			for (Node *c : top) {
+				height = MAX(height, Vector2(c->get_meta("cocos_design_resolution", Vector2())).y);
+			}
+			for (Node *c : top) {
+				Node2D *n2 = Object::cast_to<Node2D>(c);
+				if (n2 && height > 0.0 && !c->has_meta("cocos_design_resolution")) {
+					n2->set_position(n2->get_position() + Vector2(0, height));
+					_warn_once("outside_canvas", "Nodes outside of the Canvas are moved down by its height, because the origin is at the top left; add it to positions that scripts give them.");
+				}
+			}
+		}
 		if (any_3d) {
 			_setup_world_environment(doc, scene);
 		}
@@ -3809,11 +4385,14 @@ Node *CocosSceneBuilder::build(const String &p_path, Error *r_error) {
 		*r_error = ERR_PARSE_ERROR;
 		return nullptr;
 	}
+	_apply_target_overrides();
 	_build_ui_links();
 	_build_skinned_models();
 	_build_animations();
 	_build_joints();
 	_attach_scripts();
+	_route_animation_events();
+	_pick_current_camera();
 	if (_uses_render_textures(root) && ResourceLoader::exists(CocosScript::render_texture_binder_path())) {
 		// First child: binds before the other scripts' _ready runs.
 		Node *binder = memnew(Node);
@@ -3821,6 +4400,12 @@ Node *CocosSceneBuilder::build(const String &p_path, Error *r_error) {
 		binder->set_script(ResourceLoader::load(CocosScript::render_texture_binder_path()));
 		root->add_child(binder);
 		root->move_child(binder, 0);
+	}
+	if (root->has_meta("cocos_edit_events") && ResourceLoader::exists(CocosScript::event_binder_path())) {
+		Node *binder = memnew(Node);
+		binder->set_name("CocosEditBoxEvents");
+		binder->set_script(ResourceLoader::load(CocosScript::event_binder_path()));
+		root->add_child(binder, true);
 	}
 	_set_owner_recursive(root, root);
 	_flush_meta();
@@ -3873,6 +4458,10 @@ public:
 			t.control = info->control;
 			t.position_offset = info->position_offset;
 			t.size = info->size;
+			t.position = info->baked_rect.position;
+			t.rest_position = info->rest_position;
+			t.rest_euler = info->rest_euler;
+			t.rest_scale = info->rest_scale;
 			if (info->visual) {
 				t.visual = base->get_path_to(info->visual);
 			}
@@ -3946,6 +4535,7 @@ void CocosSceneBuilder::_build_animations() {
 				name += "_";
 			}
 			lib->add_animation(name, anim);
+			event_animations.push_back(Pair<Node *, Ref<Animation>>(pa.node, anim));
 			if (uuid == default_uuid) {
 				autoplay = name;
 			}
@@ -3964,6 +4554,65 @@ void CocosSceneBuilder::_build_animations() {
 	pending_animations.clear();
 }
 
+// Cocos calls an event's function on every component of the animated node. Here
+// those are the node's script and the children that hold the others.
+void CocosSceneBuilder::_route_animation_events() {
+	for (const Pair<Node *, Ref<Animation>> &ea : event_animations) {
+		Ref<Animation> anim = ea.second;
+		int track = -1;
+		for (int t = 0; t < anim->get_track_count(); t++) {
+			if (anim->track_get_type(t) == Animation::TYPE_METHOD) {
+				track = t;
+			}
+		}
+		if (track < 0) {
+			continue;
+		}
+		LocalVector<Node *> hosts;
+		hosts.push_back(ea.first);
+		for (int i = 0; i < ea.first->get_child_count(false); i++) {
+			if (ea.first->get_child(i, false)->has_meta("cocos_component_host")) {
+				hosts.push_back(ea.first->get_child(i, false));
+			}
+		}
+		LocalVector<Pair<double, Dictionary>> events;
+		for (int k = 0; k < anim->track_get_key_count(track); k++) {
+			events.push_back(Pair<double, Dictionary>(anim->track_get_key_time(track, k), anim->track_get_key_value(track, k)));
+		}
+		anim->remove_track(track);
+		HashSet<String> called;
+		for (Node *host : hosts) {
+			const Ref<Script> script = host->get_script();
+			if (script.is_null()) {
+				continue;
+			}
+			int out = -1;
+			for (const Pair<double, Dictionary> &ev : events) {
+				const String name = ev.second.get("method", String());
+				const StringName method = CocosScript::gd_member_name(name);
+				if (!script->has_method(method)) {
+					continue;
+				}
+				if (out < 0) {
+					out = anim->add_track(Animation::TYPE_METHOD);
+					anim->track_set_path(out, ea.first->get_path_to(host));
+				}
+				Dictionary key = ev.second.duplicate();
+				key["method"] = method;
+				anim->track_insert_key(out, ev.first, key);
+				called.insert(name);
+			}
+		}
+		for (const Pair<double, Dictionary> &ev : events) {
+			const String name = ev.second.get("method", String());
+			if (!called.has(name)) {
+				_warn_once("event_function:" + name, "Animation event '" + name + "' has no function in the scripts of '" + String(ea.first->get_name()) + "'.");
+			}
+		}
+	}
+	event_animations.clear();
+}
+
 // ---------------------------------------------------------------------------
 // Joints
 // ---------------------------------------------------------------------------
@@ -3978,8 +4627,9 @@ static Transform2D _global_xform_2d(Node *p_node) {
 	return g;
 }
 
-Node *CocosSceneBuilder::_joint_target(Doc *p_doc, const Variant &p_body_ref) const {
+Node *CocosSceneBuilder::_joint_target(Doc *p_doc, const Variant &p_target) const {
 	// connectedBody points at the other body's RigidBody component.
+	const Variant p_body_ref = _external(p_doc, p_target);
 	const Dictionary comp = _obj(p_doc, p_body_ref);
 	if (comp.is_empty()) {
 		return nullptr;
@@ -3991,7 +4641,7 @@ Node *CocosSceneBuilder::_joint_target(Doc *p_doc, const Variant &p_body_ref) co
 void CocosSceneBuilder::_build_joints() {
 	for (const PendingJoint &pj : pending_joints) {
 		const Dictionary &c = pj.component;
-		const String type = type_of(c);
+		const String type = _joint_type(type_of(c));
 		if (!bool(prop(c, "enabled", true))) {
 			continue;
 		}
@@ -4050,9 +4700,14 @@ void CocosSceneBuilder::_build_joints() {
 				} else if (type == "cc.DistanceJoint2D" && !bool(prop(c, "autoCalcDistance", true))) {
 					rest = prop(c, "maxLength", current);
 				}
+				if (type_of(c) == "cc.DistanceJoint") {
+					rest = prop(c, "distance", current); // 2.x
+				} else if (type_of(c) == "cc.RopeJoint") {
+					rest = prop(c, "maxLength", current);
+				}
 				spring->set_position(anchor_a);
 				spring->set_rotation(Math::atan2(-dir.x, dir.y)); // Spring runs along local +Y.
-				spring->set_length(MAX(current, rest));
+				spring->set_length(current); // Where the other end is attached.
 				spring->set_rest_length(rest);
 				if (type == "cc.DistanceJoint2D") {
 					spring->set_stiffness(64.0); // Stiffest spring: approximates a rope/rod.
@@ -4097,6 +4752,18 @@ void CocosSceneBuilder::_build_joints() {
 		const Vector3 pivot = to_vec3(prop(c, "pivotA"));
 		if (type == "cc.HingeConstraint") {
 			HingeJoint3D *hinge = memnew(HingeJoint3D);
+			const Dictionary limit = _obj(pj.doc, prop(c, "limitData"));
+			if (bool(prop(limit, "enabled", false))) {
+				hinge->set_flag(HingeJoint3D::FLAG_USE_LIMIT, true);
+				hinge->set_param(HingeJoint3D::PARAM_LIMIT_LOWER, Math::deg_to_rad(CLAMP(double(prop(limit, "lowerLimit", 0.0)), -180.0, 180.0)));
+				hinge->set_param(HingeJoint3D::PARAM_LIMIT_UPPER, Math::deg_to_rad(CLAMP(double(prop(limit, "upperLimit", 0.0)), -180.0, 180.0)));
+			}
+			const Dictionary motor = _obj(pj.doc, prop(c, "motorData"));
+			if (bool(prop(motor, "enabled", false))) {
+				hinge->set_flag(HingeJoint3D::FLAG_ENABLE_MOTOR, true);
+				hinge->set_param(HingeJoint3D::PARAM_MOTOR_TARGET_VELOCITY, Math::deg_to_rad(double(prop(motor, "motorVelocity", 0.0))));
+				hinge->set_param(HingeJoint3D::PARAM_MOTOR_MAX_IMPULSE, MAX(0.0, double(prop(motor, "motorForceLimit", 0.0))) / 60.0); // Per physics step.
+			}
 			// The hinge turns around the joint's local Z axis.
 			const Vector3 axis = to_vec3(prop(c, "axis", prop(c, "axisA")), Vector3(0, 1, 0)).normalized();
 			if (axis.length_squared() > CMP_EPSILON) {
@@ -4107,9 +4774,43 @@ void CocosSceneBuilder::_build_joints() {
 			joint = memnew(PinJoint3D);
 		} else if (type == "cc.FixedConstraint" || type == "cc.ConfigurableConstraint") {
 			// Generic6DOF locks every axis by default, which is a fixed joint.
-			joint = memnew(Generic6DOFJoint3D);
+			Generic6DOFJoint3D *dof = memnew(Generic6DOFJoint3D);
+			joint = dof;
 			if (type == "cc.ConfigurableConstraint") {
-				_warn_once("configurable", "ConfigurableConstraint limits and drives are not converted; the Generic6DOFJoint3D starts fully locked.");
+				// Motion: FREE = 0, LIMITED = 1, LOCKED = 2.
+				const Vector3 x = to_vec3(prop(c, "axis"), Vector3(1, 0, 0)).normalized();
+				Vector3 y = to_vec3(prop(c, "secondaryAxis"), Vector3(0, 1, 0));
+				y = (y - x * x.dot(y)).normalized();
+				if (x.is_normalized() && y.is_normalized()) {
+					dof->set_basis(Basis(x, y, x.cross(y)));
+				}
+				const Dictionary linear = _obj(pj.doc, prop(c, "linearLimitSettings"));
+				const Dictionary angular = _obj(pj.doc, prop(c, "angularLimitSettings"));
+				const Vector3 lower = to_vec3(prop(linear, "lower"));
+				const Vector3 upper = to_vec3(prop(linear, "upper"));
+				const char *motions[] = { "xMotion", "yMotion", "zMotion" };
+				const char *turns[] = { "twistMotion", "swing1Motion", "swing2Motion" };
+				const char *extents[] = { "twistExtent", "swingExtent1", "swingExtent2" };
+				for (int axis = 0; axis < 3; axis++) {
+					const String suffix = String::chr('x' + axis);
+					const int motion = prop(linear, motions[axis], 2);
+					dof->set("linear_limit_" + suffix + "/enabled", motion != 0);
+					dof->set("linear_limit_" + suffix + "/lower_distance", motion == 1 ? lower[axis] : 0.0);
+					dof->set("linear_limit_" + suffix + "/upper_distance", motion == 1 ? upper[axis] : 0.0);
+					const int turn = prop(angular, turns[axis], 2);
+					const double extent = Math::deg_to_rad(double(prop(angular, extents[axis], 0.0))) * 0.5; // The whole range.
+					dof->set("angular_limit_" + suffix + "/enabled", turn != 0);
+					dof->set("angular_limit_" + suffix + "/lower_angle", turn == 1 ? -extent : 0.0);
+					dof->set("angular_limit_" + suffix + "/upper_angle", turn == 1 ? extent : 0.0);
+				}
+				for (const char *driver : { "linearDriverSettings", "angularDriverSettings" }) {
+					const Dictionary d = _obj(pj.doc, prop(c, driver));
+					for (const char *drive : { "xDrive", "yDrive", "zDrive", "twistDrive", "swingDrive1", "swingDrive2" }) {
+						if (int(prop(d, drive, 0)) != 0) {
+							_warn_once("configurable_drive", "The motors of ConfigurableConstraints are not converted.");
+						}
+					}
+				}
 			}
 		} else {
 			continue;
@@ -4143,9 +4844,56 @@ void CocosSceneBuilder::_queue_events(Doc *p_doc, Node *p_control, const Variant
 	pending_events.push_back(pe);
 }
 
+// The values of a plain (non-component) class in a script property.
+Variant CocosSceneBuilder::_data_value(Doc *p_doc, const Variant &p_raw, int p_depth) {
+	Doc *doc = p_doc;
+	const Variant raw = _external(doc, p_raw);
+	if (p_depth == 0) {
+		value_count = 0;
+	}
+	if (p_depth > 8 || ++value_count > MAX_VALUES) {
+		return Variant();
+	}
+	if (raw.get_type() == Variant::ARRAY) {
+		Array out;
+		for (const Variant &v : Array(raw)) {
+			out.push_back(_data_value(doc, v, p_depth + 1));
+		}
+		return out;
+	}
+	if (raw.get_type() != Variant::DICTIONARY) {
+		return raw;
+	}
+	const Dictionary obj = _obj(doc, raw);
+	const String t = type_of(obj);
+	if (obj.has("__uuid__") || t == "cc.Node" || obj.has("node") || (t.begins_with("cc.") && !t.begins_with("cc.ClickEvent"))) {
+		const Variant v = _to_variant(doc, raw, 1);
+		return v.get_type() == Variant::NODE_PATH || v.get_type() == Variant::DICTIONARY || (v.get_type() == Variant::STRING && String(v).begins_with("res://")) ? _script_value(doc, raw, Variant::OBJECT, 1) : v;
+	}
+	Dictionary out;
+	for (const Variant *k = obj.next(); k; k = obj.next(k)) {
+		const String key = *k;
+		if (key != "__type__" && key != "_objFlags" && key != "__editorExtras__" && key != "__prefab") {
+			out[CocosScript::gd_member_name(key)] = _data_value(doc, obj[*k], p_depth + 1);
+		}
+	}
+	return out;
+}
+
+// Whether a serialized value is (a list of) objects of a script's plain class.
+bool CocosSceneBuilder::_is_data(Doc *p_doc, const Variant &p_raw) const {
+	if (p_raw.get_type() == Variant::ARRAY) {
+		const Array a = p_raw;
+		return !a.is_empty() && _is_data(p_doc, a[0]);
+	}
+	const Dictionary obj = _obj(p_doc, p_raw);
+	const String t = type_of(obj);
+	return !t.is_empty() && !t.begins_with("cc.") && !obj.has("node") && !obj.has("__uuid__") && t != "TypedArray";
+}
+
 // Converts a serialized Cocos value for an exported property of type p_type.
-Variant CocosSceneBuilder::_script_value(Doc *p_doc, const Variant &p_raw, Variant::Type p_type) {
-	const Variant v = _to_variant(p_doc, p_raw, 0);
+Variant CocosSceneBuilder::_script_value(Doc *p_doc, const Variant &p_raw, Variant::Type p_type, int p_depth) {
+	const Variant v = _to_variant(p_doc, p_raw, p_depth);
 	if (p_type == Variant::OBJECT) {
 		if (v.get_type() == Variant::NODE_PATH) {
 			return root->get_node_or_null(v); // Node references stay node references.
@@ -4205,9 +4953,11 @@ Node *CocosSceneBuilder::_component_node(Node *p_node, const String &p_type) con
 			base = db->get_path(CocosUUID::decompress(p_type)).get_file().get_basename();
 		}
 		for (Node *c : candidates) {
-			const Ref<Script> s = c->get_script();
-			if (s.is_valid() && s->get_path().get_file().get_basename() == base) {
-				return c;
+			// Also a script that extends the one asked for.
+			for (Ref<Script> s = c->get_script(); s.is_valid(); s = s->get_base_script()) {
+				if (s->get_path().get_file().get_basename() == base) {
+					return c;
+				}
 			}
 		}
 		return p_node;
@@ -4253,6 +5003,26 @@ Node *CocosSceneBuilder::_component_node(Node *p_node, const String &p_type) con
 	return p_node;
 }
 
+static Variant _nodes_to_paths(const Variant &p_value, Node *p_from) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		Array out;
+		for (const Variant &v : Array(p_value)) {
+			out.push_back(_nodes_to_paths(v, p_from));
+		}
+		return out;
+	}
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary in = p_value;
+		Dictionary out;
+		for (const Variant *k = in.next(); k; k = in.next(k)) {
+			out[*k] = _nodes_to_paths(in[*k], p_from);
+		}
+		return out;
+	}
+	Node *node = Object::cast_to<Node>(p_value.get_type() == Variant::OBJECT ? p_value.operator Object *() : nullptr);
+	return node ? Variant(p_from->get_path_to(node)) : p_value;
+}
+
 void CocosSceneBuilder::_attach_scripts() {
 	// Attach every script first, so references between script components
 	// resolve to their hosts whatever their order.
@@ -4271,6 +5041,13 @@ void CocosSceneBuilder::_attach_scripts() {
 			child->set_meta("cocos_component_host", true);
 			host->add_child(child, true);
 			host = child;
+		}
+		if (!ClassDB::is_parent_class(host->get_class_name(), script->get_instance_base_type())) {
+			_warn_once("script_base:" + ps.gd_path, "'" + ps.gd_path + "' is not a component, so it is not attached.");
+			continue;
+		}
+		if (!bool(prop(ps.component, "enabled", true))) {
+			host->set_meta("cocos_disabled", true); // Loads, but doesn't start.
 		}
 		host->set_script(script);
 		attached.push_back(Pair<const PendingScript *, Node *>(&ps, host));
@@ -4300,9 +5077,16 @@ void CocosSceneBuilder::_attach_scripts() {
 			const String gname = CocosScript::gd_member_name(key);
 			const Variant::Type *type = types.getptr(gname);
 			if (!type) {
+				// An object that the script makes itself: its values, for when it loads.
+				if (_obj(ps.doc, ps.component[*k]).size() > 0 && ps.component[*k].get_type() == Variant::DICTIONARY && _is_data(ps.doc, ps.component[*k])) {
+					Dictionary values = host->get_meta("cocos_data_values", Dictionary());
+					values[gname] = _nodes_to_paths(_data_value(ps.doc, ps.component[*k], 0), host);
+					host->set_meta("cocos_data_values", values);
+				}
 				continue;
 			}
-			Variant value = _script_value(ps.doc, ps.component[*k], *type);
+			const bool data = (*type == Variant::ARRAY || *type == Variant::DICTIONARY) && !array_elements.has(gname) && _is_data(ps.doc, ps.component[*k]);
+			Variant value = data ? _data_value(ps.doc, ps.component[*k], 0) : _script_value(ps.doc, ps.component[*k], *type);
 			if (const String *elem = array_elements.getptr(gname); elem && value.get_type() == Variant::ARRAY) {
 				// Typed export (Array[Node], Array[Texture2D]...): keep matching values.
 				Array typed;
@@ -4319,6 +5103,14 @@ void CocosSceneBuilder::_attach_scripts() {
 				value = typed;
 			}
 			if (value.get_type() != Variant::NIL) {
+				if (data) {
+					// Scenes can't store nodes inside of dictionaries: paths, which the
+					// component turns into nodes when it loads.
+					value = _nodes_to_paths(value, host);
+					Array fields = host->get_meta("cocos_data_fields", Array());
+					fields.push_back(gname);
+					host->set_meta("cocos_data_fields", fields);
+				}
 				host->set(gname, value);
 			}
 		}
@@ -4330,8 +5122,10 @@ void CocosSceneBuilder::_attach_scripts() {
 		Array handlers = pe.handlers;
 		for (int i = 0; i < handlers.size(); i++) {
 			const Dictionary h = _obj(pe.doc, handlers[i]);
-			Node *const *target_ptr = pe.doc->node_of.getptr(_ref_id(h.get("target", Variant())));
-			const String method = h.get("handler", String());
+			Doc *target_doc = pe.doc;
+			const int target_id = _ref_id(_external(target_doc, h.get("target", Variant())));
+			Node *const *target_ptr = target_doc->node_of.getptr(target_id);
+			const String method = CocosScript::gd_member_name(h.get("handler", String()));
 			if (!target_ptr || method.is_empty()) {
 				continue;
 			}
@@ -4371,6 +5165,20 @@ void CocosSceneBuilder::_attach_scripts() {
 			}
 			if (argc < 0) {
 				_warn_once("event_method:" + method, "Event handler '" + method + "' is not in the generated script.");
+				continue;
+			}
+			if (Object::cast_to<LineEdit>(pe.control)) {
+				// (editbox, custom), or (text, editbox, custom) for textChanged: a
+				// scene can't bind a node to a signal, so a helper connects these.
+				Dictionary ev;
+				ev["control"] = root->get_path_to(pe.control);
+				ev["signal"] = pe.signal;
+				ev["target"] = root->get_path_to(host);
+				ev["method"] = method;
+				ev["custom"] = h.get("customEventData", String());
+				Array list = root->get_meta("cocos_edit_events", Array());
+				list.push_back(ev);
+				root->set_meta("cocos_edit_events", list);
 				continue;
 			}
 			// Cocos calls handler(event, customEventData); the signal supplies

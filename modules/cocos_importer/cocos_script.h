@@ -33,9 +33,7 @@
 
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
-#include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
-#include "core/variant/dictionary.h"
 
 // Best-effort TypeScript (Cocos Creator component) to GDScript translation.
 //
@@ -49,6 +47,8 @@ namespace CocosScript {
 struct Stats {
 	int statements = 0;
 	int translated = 0;
+	bool missing_imports = false; // Checked before a file that it imports existed (an import cycle).
+	bool unreadable = false; // The file's braces don't match.
 	Vector<String> dependencies; // Other .ts files this one imports (res:// paths).
 };
 
@@ -71,6 +71,8 @@ String helper_source();
 const char *helper_path();
 
 // The node script the importer adds to scenes that use render textures.
+const char *event_binder_path(); // For EditBox event handlers.
+String event_binder_source();
 const char *render_texture_binder_path();
 String render_texture_binder_source();
 

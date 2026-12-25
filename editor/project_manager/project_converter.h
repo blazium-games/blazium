@@ -38,7 +38,7 @@
 // editor initialization level.
 //
 // Conversion writes a clean project into an empty destination folder:
-//  1. prepare() runs in the project manager (lay out project.godot, copy
+//  1. prepare() runs in the project manager (lay out project.blazium, copy
 //     media, stage the sources that still need converting).
 //  2. If the converter needs imported assets (scenes referencing textures,
 //     models...), the project manager then opens the new project once,
@@ -56,10 +56,12 @@ public:
 	virtual bool is_source_project(const String &p_dir) const = 0;
 	// A name for the new project, from the source project.
 	virtual String get_project_name(const String &p_source_dir) const;
-	// Writes the new project into p_dest_dir (empty, existing).
+	// Writes the new project into p_dest_dir, which is new or empty.
 	virtual Error prepare(const String &p_source_dir, const String &p_dest_dir, String &r_error) = 0;
 	// User arguments for the headless pass; empty when none is needed.
 	virtual Vector<String> get_editor_pass_args() const { return Vector<String>(); }
+	// The headless pass was stopped on request, not by a problem.
+	virtual void canceled(const String &p_project_dir) {}
 	// Written by the headless pass: a short summary for the project manager.
 	static String result_file(const String &p_project_dir) { return p_project_dir.path_join(".godot/project_conversion_result.txt"); }
 

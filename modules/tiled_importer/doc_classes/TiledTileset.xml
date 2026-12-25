@@ -97,6 +97,11 @@
 			<description>
 			</description>
 		</method>
+		<method name="get_tile_size" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+			</description>
+		</method>
 		<method name="get_tiles" qualifiers="const">
 			<return type="Array" />
 			<description>

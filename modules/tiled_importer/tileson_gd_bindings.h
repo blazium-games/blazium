@@ -31,12 +31,13 @@
 
 #pragma once
 
+#include "tileson.hpp"
+
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 
-#include "tileson.hpp"
 #include <memory>
 
 class TiledMap;
@@ -153,6 +154,7 @@ public:
 	Color get_transparent_color() const;
 	String get_type_str() const;
 	String get_class_type() const;
+	Vector2i get_tile_size() const;
 	Vector2i get_tile_offset() const;
 	int get_tile_render_size() const; // Cast from enum
 	int get_fill_mode() const; // Cast from enum

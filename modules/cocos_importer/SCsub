@@ -14,7 +14,7 @@ cocos_importer_sources = [
     "cocos_skinning.cpp",
     "cocos_script.cpp",
     "cocos_scene_builder.cpp",
-    "resource_importer_cocos.cpp",
+    "cocos_generate.cpp",
     "cocos_project_converter.cpp",
 ]
 

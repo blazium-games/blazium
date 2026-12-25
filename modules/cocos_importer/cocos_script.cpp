@@ -48,6 +48,7 @@ struct Tok {
 		NUM,
 		STR,
 		TEMPLATE,
+		REGEX, // /pattern/flags, kept as "flags/pattern".
 		PUNCT,
 		END,
 	};
@@ -81,6 +82,18 @@ bool _is_ident_start(char32_t c) {
 
 bool _is_ident_char(char32_t c) {
 	return _is_ident_start(c) || is_digit(c);
+}
+
+// Whether a "/" after this token starts a regular expression, not a division.
+bool _regex_can_follow(const Toks &p_toks) {
+	if (p_toks.size() == 0) {
+		return true;
+	}
+	const Tok &k = p_toks[p_toks.size() - 1];
+	if (k.type == Tok::PUNCT) {
+		return k.s != ")" && k.s != "]" && k.s != "}" && k.s != "++" && k.s != "--";
+	}
+	return k.type == Tok::IDENT && (k.s == "return" || k.s == "case" || k.s == "typeof" || k.s == "in" || k.s == "of");
 }
 
 Toks _tokenize(const String &src) {
@@ -122,7 +135,31 @@ Toks _tokenize(const String &src) {
 		Tok t;
 		t.line = line;
 		t.start = i;
-		if (_is_ident_start(c)) {
+		int regex_end = -1;
+		if (c == '/' && _regex_can_follow(out)) {
+			bool in_class = false;
+			for (int j = i + 1; j < len && src[j] != '\n'; j++) {
+				if (src[j] == '\\') {
+					j++;
+				} else if (src[j] == '[') {
+					in_class = true;
+				} else if (src[j] == ']') {
+					in_class = false;
+				} else if (src[j] == '/' && !in_class) {
+					regex_end = j;
+					break;
+				}
+			}
+		}
+		if (regex_end > 0) {
+			int j = regex_end + 1;
+			while (j < len && _is_ident_char(src[j])) {
+				j++;
+			}
+			t.type = Tok::REGEX;
+			t.s = src.substr(regex_end + 1, j - regex_end - 1) + "/" + src.substr(i + 1, regex_end - i - 1);
+			i = j;
+		} else if (_is_ident_start(c)) {
 			int j = i;
 			while (j < len && _is_ident_char(src[j])) {
 				j++;
@@ -227,6 +264,7 @@ struct Expr {
 		OPTCHAIN, // a?.b.c(): kids = [a, the whole chain with "?." read as "."].
 		LAMBDA, // Arrow function: params, and a body token range or kids[0].
 		TEMPLATE, // `text ${expr}`: s is the raw text between the backticks.
+		REGEX,
 		BAD,
 	};
 	Kind kind = BAD;
@@ -234,6 +272,7 @@ struct Expr {
 	LocalVector<int> kids;
 	int depth = 1; // Of the tree below, with this node.
 	LocalVector<String> params; // LAMBDA parameters; OBJECT keys.
+	LocalVector<String> types; // LAMBDA parameter types.
 	int from = -1, to = -1; // LAMBDA body tokens (a block's inside, or an expression).
 	bool block = false; // LAMBDA body is "{ ... }".
 };
@@ -245,9 +284,22 @@ struct Parser {
 	LocalVector<Expr> nodes;
 	bool failed = false;
 	int nesting = 0;
+	int start_pos;
+	LocalVector<String> lambda_types; // Of the parameters read last.
+
+	// Emitted code by node. Several attempts at one statement emit the same
+	// parts: without this, a chain of calls costs exponential time and the
+	// statements in its lambdas are counted more than once.
+	HashMap<String, String> emitted;
+	// "i++" inside a larger expression runs as a line of its own before or after
+	// it, when the statement allows that (hoist) and nothing makes it optional.
+	bool hoist = false;
+	int conditional_depth = 0;
+	LocalVector<String> lines_before;
+	LocalVector<String> lines_after;
 
 	Parser(const Toks &p_t, int p_start, int p_end) :
-			t(p_t), pos(p_start), end_pos(p_end) {}
+			t(p_t), pos(p_start), end_pos(p_end), start_pos(p_start) {}
 
 	const Tok &peek(int o = 0) const {
 		const int i = pos + o;
@@ -307,17 +359,24 @@ struct Parser {
 
 	// "(a, b: T, c?)" after the "(": the names; false on defaults/destructuring.
 	bool lambda_params(LocalVector<String> &r_params) {
+		lambda_types.clear();
 		while (!failed && !accept(")")) {
-			accept("...");
+			const bool rest = accept("...");
 			if (peek().type != Tok::IDENT) {
 				return false;
 			}
 			r_params.push_back(peek().s);
 			pos++;
 			accept("?");
+			String type;
 			if (accept(":")) {
+				const int from = pos;
 				skip_type();
+				for (int q = from; q < pos; q++) {
+					type += t[q].s;
+				}
 			}
+			lambda_types.push_back(rest ? "..." + type : type);
 			if (!at(")") && !accept(",")) {
 				return false;
 			}
@@ -348,6 +407,8 @@ struct Parser {
 	int arrow_body(const LocalVector<String> &p_params) {
 		const int n = add(Expr::LAMBDA);
 		nodes[n].params = p_params;
+		nodes[n].types = lambda_types;
+		lambda_types.clear();
 		if (at("{")) {
 			int depth = 0;
 			int j = pos;
@@ -412,6 +473,10 @@ struct Parser {
 		if (k.type == Tok::TEMPLATE) {
 			pos++;
 			return add(Expr::TEMPLATE, k.s);
+		}
+		if (k.type == Tok::REGEX) {
+			pos++;
+			return add(Expr::REGEX, k.s);
 		}
 		if (k.type == Tok::IDENT) {
 			if (k.s == "this") {
@@ -496,6 +561,7 @@ struct Parser {
 			if (peek(1).s == "=>") {
 				LocalVector<String> ps;
 				ps.push_back(k.s);
+				lambda_types.clear();
 				pos += 2;
 				return arrow_body(ps);
 			}
@@ -577,7 +643,7 @@ struct Parser {
 				} else {
 					return fail();
 				}
-				nodes[o].params.push_back(key.s);
+				nodes[o].params.push_back(key.s); // Numeric keys too: CC.at() finds them either way.
 				add_kid(o, value);
 				if (!at("}") && !accept(",")) {
 					return fail();
@@ -813,7 +879,7 @@ struct Parser {
 // Emitting GDScript
 // ---------------------------------------------------------------------------
 
-const char *GD_KEYWORDS[] = { "if", "elif", "else", "for", "while", "match", "break", "continue", "pass", "return", "class", "class_name", "extends", "is", "in", "as", "self", "signal", "func", "static", "const", "enum", "var", "breakpoint", "preload", "await", "yield", "assert", "void", "not", "and", "or", "super", "when", "PI", "TAU", "INF", "NAN", "node", "CC", "trait", "namespace", nullptr };
+const char *GD_KEYWORDS[] = { "if", "elif", "else", "for", "while", "match", "break", "continue", "pass", "return", "class", "class_name", "extends", "is", "in", "as", "self", "signal", "func", "static", "const", "enum", "var", "breakpoint", "preload", "await", "yield", "assert", "void", "not", "and", "or", "super", "when", "PI", "TAU", "INF", "NAN", "node", "CC", "trait", "namespace", "struct", nullptr };
 
 bool _is_gd_keyword(const String &s) {
 	for (int i = 0; GD_KEYWORDS[i]; i++) {
@@ -822,6 +888,16 @@ bool _is_gd_keyword(const String &s) {
 		}
 	}
 	return false;
+}
+
+// Global functions the generated code calls by name.
+bool _is_gd_function(const String &p_name) {
+	for (const char *name : { "range", "len", "load", "char", "ord", "convert", "is_instance_of", "Color8", "assert", "type_exists", "print_debug", "print_stack", "get_stack", "inst_to_dict", "dict_to_inst" }) {
+		if (p_name == name) {
+			return true;
+		}
+	}
+	return Variant::has_utility_function(p_name);
 }
 
 // Names the generated script must not redeclare: members of the node classes
@@ -846,7 +922,7 @@ const HashSet<String> &_reserved_members() {
 				names.insert(mi.name);
 			}
 		}
-		for (const char *extra : { "update", "lateUpdate", "onLoad", "start", "onEnable", "onDisable", "onDestroy" }) {
+		for (const char *extra : { "__preload", "update", "lateUpdate", "onLoad", "start", "onEnable", "onDisable", "onDestroy" }) {
 			names.erase(extra); // Lifecycle names are fine (Node has none of them).
 		}
 	}
@@ -856,7 +932,32 @@ const HashSet<String> &_reserved_members() {
 struct Ctx {
 	HashMap<String, String> members; // TS member/method name -> GDScript name.
 	HashMap<String, String> member_types; // TS member name -> TS type text.
+	HashMap<String, String> method_types; // TS method name -> TS return type.
 	HashSet<String> methods;
+	HashMap<String, String> user_classes; // Other translated classes -> GDScript expression.
+	// What translated classes declare, themselves or in a base class: member ->
+	// type, and "method()" -> what it returns. Empty types are not known.
+	HashMap<String, HashMap<String, String>> class_members;
+	HashMap<String, int> base_params; // Method of a base script -> how many parameters it has.
+	HashSet<String> base_rest; // Those that end with "...rest".
+	HashMap<String, String> enum_names; // Enums that had to be renamed.
+	HashSet<String> cocos_names; // Imported from 'cc'.
+	HashSet<String> optional_members; // "x?: T" of the interfaces: may be missing.
+	HashMap<String, String> super_names; // super.x() of a base class merged into this one.
+	bool script_base = false; // The class extends another translated class.
+	bool is_component = false;
+	bool in_static = false; // There is no "self".
+	HashSet<String> module_vars; // Of module_names: variables, not functions.
+	String self_path; // The script being generated.
+	HashMap<String, String> range_vars; // Loop variable -> the array whose indices it takes.
+
+	// The loops around the current statement (within its function).
+	struct Loop {
+		bool is_switch = false; // The one-pass loop that lets "break" leave a switch.
+		String continue_flag; // Switch: set when "continue" is meant for the loop around it.
+		LocalVector<String> before_continue; // What JavaScript runs on "continue".
+	};
+	LocalVector<Loop> loops;
 	HashSet<String> enums;
 	LocalVector<HashMap<String, String>> scopes; // TS local -> GDScript local.
 	HashMap<String, String> local_types; // GDScript local -> TS type (best effort).
@@ -882,13 +983,42 @@ struct Ctx {
 		}
 		return String();
 	}
+	bool in_scope(const String &p_gd) const {
+		for (const HashMap<String, String> &scope : scopes) {
+			for (const KeyValue<String, String> &kv : scope) {
+				if (kv.value == p_gd) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 	String declare(const String &p_ts) {
-		String g = p_ts;
-		while (_is_gd_keyword(g) || members.has(g) || _reserved_members().has(g)) {
+		String g = p_ts.replace("$", "S_");
+		while (_is_gd_keyword(g) || members.has(g) || _reserved_members().has(g) || _is_gd_function(g)) {
 			g += "_";
 		}
+		// GDScript has no shadowing: an inner "x" needs a name of its own.
+		const String base = g;
+		for (int n = 2; in_scope(g); n++) {
+			g = base + "_" + itos(n);
+		}
 		scopes[scopes.size() - 1][p_ts] = g;
+		local_types.erase(g);
+		range_vars.erase(g);
 		return g;
+	}
+	void push_scope() { scopes.push_back(HashMap<String, String>()); }
+	// p_same_block: the scope had no GDScript block of its own, so its names
+	// stay taken in the block around it.
+	void pop_scope(bool p_same_block = false) {
+		const HashMap<String, String> last(scopes[scopes.size() - 1]);
+		scopes.remove_at(scopes.size() - 1);
+		if (p_same_block) {
+			for (const KeyValue<String, String> &kv : last) {
+				scopes[scopes.size() - 1]["\x01" + kv.value] = kv.value;
+			}
+		}
 	}
 };
 
@@ -926,6 +1056,7 @@ String _quote(const String &p_ts_string) {
 	// TS escapes are close enough to GDScript's; normalize the quote style.
 	String s = p_ts_string.replace("\\'", "'").replace("\"", "\\\"");
 	s = s.replace("\\\\\"", "\\\""); // Already-escaped double quotes.
+	s = s.replace("\\\r\n", "").replace("\\\n", "").replace("\r", "").replace("\n", "\\n").replace("\\0", "").replace("\\$", "$").replace("\\`", "`");
 	return "\"" + s + "\"";
 }
 
@@ -935,7 +1066,7 @@ bool _is_component_method(const String &m) {
 }
 
 bool _is_node_method(const String &m) {
-	static const char *names[] = { "rotate", "setParent", "getParent", "getChildren", "translate", "setPosition", "getPosition", "setScale", "getScale", "setRotationFromEuler", "addChild", "removeFromParent", "destroy", "getChildByName", "setSiblingIndex", "getWorldPosition", "setWorldPosition", "removeAllChildren", "setRotation", "getRotation", "lookAt", "setWorldRotation", "getWorldRotation", "getWorldScale", "setWorldScale", "getChildByPath", "insertChild", "getSiblingIndex", "isChildOf", "setWorldRotationFromEuler", nullptr };
+	static const char *names[] = { "rotate", "setParent", "getParent", "getChildren", "translate", "setPosition", "getPosition", "setScale", "getScale", "setRotationFromEuler", "addChild", "removeFromParent", "destroy", "getChildByName", "setSiblingIndex", "getWorldPosition", "setWorldPosition", "removeAllChildren", "destroyAllChildren", "setRotation", "getRotation", "lookAt", "setWorldRotation", "getWorldRotation", "getWorldScale", "setWorldScale", "getChildByPath", "insertChild", "getSiblingIndex", "isChildOf", "setWorldRotationFromEuler", nullptr };
 	for (int i = 0; names[i]; i++) {
 		if (m == names[i]) {
 			return true;
@@ -946,13 +1077,140 @@ bool _is_node_method(const String &m) {
 
 String _decorator_type(const String &p_args, bool &r_array);
 
-// A TS type annotation reduced to a class name: "Label | null" -> "Label".
-String _simple_type(const String &p_ts) {
+// A TypeScript type annotation reduced to a name; arrays keep their "[]":
+// "Label", "number", "any[]", "Map", "object", "function". Empty if unknown.
+String _type_name(const String &p_ts) {
 	String ts = p_ts.strip_edges();
-	if (ts.ends_with("[]") || ts.begins_with("Array<") || ts.contains("{") || ts.contains("(")) {
+	if (ts.begins_with("(") && ts.contains("=>")) {
+		return "function";
+	}
+	if (ts.contains("|") && !ts.contains("(") && !ts.contains("<")) {
+		String kept;
+		for (const String &part : ts.split("|")) {
+			const String s = part.strip_edges();
+			if (s == "null" || s == "undefined" || s.is_empty()) {
+				continue;
+			}
+			if (!kept.is_empty()) {
+				return String(); // A real union.
+			}
+			kept = s;
+		}
+		ts = kept;
+	}
+	if (ts.ends_with("[]")) {
+		return ts.trim_prefix("cc.").trim_prefix("dragonBones.");
+	}
+	if (ts.begins_with("Array<") || ts.begins_with("ReadonlyArray<")) {
+		return ts.get_slicec('<', 1).get_slicec('>', 0).trim_prefix("cc.") + "[]";
+	}
+	if (ts.begins_with("[")) {
+		return "any[]";
+	}
+	if (ts.begins_with("{") || ts.begins_with("Record<")) {
+		return "object";
+	}
+	if (ts == "any" || ts == "unknown" || ts == "void") {
 		return String();
 	}
-	return ts.get_slicec('|', 0).strip_edges().trim_prefix("cc.").trim_prefix("dragonBones.");
+	if (ts == "Function") {
+		return "function";
+	}
+	return ts.get_slicec('<', 0).strip_edges().trim_prefix("cc.").trim_prefix("math.").trim_prefix("dragonBones.");
+}
+
+// GDScript copies these; JavaScript shares and changes them in place.
+bool _is_value_type(const String &p_type) {
+	return p_type == "Vec2" || p_type == "Vec3" || p_type == "Vec4" || p_type == "Color" || p_type == "Quat" || p_type == "Size" || p_type == "Rect" || p_type == "Mat4";
+}
+
+bool _is_vector_type(const String &p_type) {
+	return p_type == "Vec2" || p_type == "Vec3" || p_type == "Vec4" || p_type == "Size";
+}
+
+// The Blazium classes a Cocos type is imported as. A member that none of them
+// has is a Cocos API without a mapping: a TODO rather than a runtime error.
+Vector<StringName> _native_classes(const String &p_type) {
+	static const char *map[][3] = {
+		{ "Node", "Node3D", "Control" },
+		{ "Label", "Label", "" },
+		{ "RichText", "RichTextLabel", "" },
+		{ "Button", "BaseButton", "" },
+		{ "Toggle", "BaseButton", "" },
+		{ "EditBox", "LineEdit", "" },
+		{ "Slider", "Slider", "" },
+		{ "ProgressBar", "Range", "" },
+		{ "ScrollView", "ScrollContainer", "" },
+		{ "PageView", "ScrollContainer", "" },
+		{ "UITransform", "Control", "" },
+		{ "UIOpacity", "CanvasItem", "" },
+		{ "Widget", "Control", "" },
+		{ "Layout", "Control", "" },
+		{ "Mask", "Control", "" },
+		{ "Sprite", "TextureRect", "Sprite2D" },
+		{ "Camera", "Camera3D", "Camera2D" },
+		{ "DirectionalLight", "DirectionalLight3D", "" },
+		{ "SphereLight", "OmniLight3D", "" },
+		{ "SpotLight", "SpotLight3D", "" },
+		{ "MeshRenderer", "MeshInstance3D", "" },
+		{ "SkinnedMeshRenderer", "MeshInstance3D", "" },
+		{ "RigidBody", "RigidBody3D", "" },
+		{ "RigidBody2D", "RigidBody2D", "" },
+		{ "Canvas", "Control", "" },
+		{ "Collider", "CollisionObject3D", "" },
+		{ "BoxCollider", "CollisionObject3D", "" },
+		{ "SphereCollider", "CollisionObject3D", "" },
+		{ "CapsuleCollider", "CollisionObject3D", "" },
+		{ "CylinderCollider", "CollisionObject3D", "" },
+		{ "MeshCollider", "CollisionObject3D", "" },
+		{ "PlaneCollider", "CollisionObject3D", "" },
+		{ "Collider2D", "CollisionObject2D", "" },
+		{ "BoxCollider2D", "CollisionObject2D", "" },
+		{ "CircleCollider2D", "CollisionObject2D", "" },
+		{ "PolygonCollider2D", "CollisionObject2D", "" },
+		{ "AudioSource", "AudioStreamPlayer", "" },
+		{ "Animation", "AnimationPlayer", "" },
+		{ "SkeletalAnimation", "AnimationPlayer", "" },
+		{ "ParticleSystem", "CPUParticles3D", "" },
+		{ "ParticleSystem2D", "CPUParticles2D", "" },
+	};
+	Vector<StringName> out;
+	const String type = p_type.ends_with("Component") && p_type != "Component" ? p_type.trim_suffix("Component") : p_type;
+	for (const auto &m : map) {
+		if (type == m[0]) {
+			out.push_back(m[1]);
+			if (m[2][0]) {
+				out.push_back(m[2]);
+			}
+		}
+	}
+	return out;
+}
+
+// Helper functions that return nothing: a lambda must not "return" them.
+const HashSet<String> &_void_helpers() {
+	static HashSet<String> names;
+	if (names.is_empty()) {
+		for (const String &l : CocosScript::helper_source().split("\n")) {
+			if (l.begins_with("static func ") && l.contains("-> void:")) {
+				names.insert("CC." + l.trim_prefix("static func ").get_slicec('(', 0));
+			}
+		}
+	}
+	return names;
+}
+
+// Members of the helper's own objects (PhysicsSystem, events...).
+const HashSet<String> &_helper_members() {
+	static HashSet<String> names;
+	if (names.is_empty()) {
+		for (const String &l : CocosScript::helper_source().split("\n")) {
+			if (l.begins_with("\tvar ") || l.begins_with("\tfunc ")) {
+				names.insert(l.strip_edges().get_slicec(' ', 1).get_slicec(':', 0).get_slicec('(', 0));
+			}
+		}
+	}
+	return names;
 }
 
 // Cocos component property -> GDScript, by component type. "%s" is the
@@ -977,12 +1235,10 @@ const ComponentProp *_component_prop(const String &p_type_in, const String &p_pr
 		{ "Toggle", "isChecked", "CC.is_checked(%s)", "CC.set_checked(%s, %v)" },
 		{ "Button", "interactable", "(not %s.disabled)", "%s.disabled = not (%v)" },
 		{ "Toggle", "interactable", "(not %s.disabled)", "%s.disabled = not (%v)" },
-		{ "Label", "color", "%s.modulate", "%s.modulate = %v" },
-		{ "Sprite", "color", "%s.modulate", "%s.modulate = %v" },
 		{ "Label", "fontSize", "CC.get_font_size(%s)", "CC.set_font_size(%s, %v)" },
-		{ "UITransform", "contentSize", "%s.size", "%s.size = %v" },
-		{ "UITransform", "width", "%s.size.x", "%s.size.x = %v" },
-		{ "UITransform", "height", "%s.size.y", "%s.size.y = %v" },
+		{ "UITransform", "contentSize", "%s.size", "CC.set_content_size(%s, %v)" },
+		{ "UITransform", "width", "%s.size.x", "CC.set_width(%s, %v)" },
+		{ "UITransform", "height", "%s.size.y", "CC.set_height(%s, %v)" },
 		{ "UITransform", "anchorPoint", "CC.get_anchor(%s)", "CC.set_anchor(%s, %v)" },
 		{ "UIOpacity", "opacity", "CC.get_opacity(%s)", "CC.set_opacity(%s, %v)" },
 		{ "AudioSource", "volume", "%s.volume_linear", "%s.volume_linear = %v" },
@@ -991,10 +1247,20 @@ const ComponentProp *_component_prop(const String &p_type_in, const String &p_pr
 		{ "RigidBody", "linearDamping", "%s.linear_damp", "%s.linear_damp = %v" },
 		{ "RigidBody", "angularDamping", "%s.angular_damp", "%s.angular_damp = %v" },
 		{ "RigidBody", "mass", "%s.mass", "%s.mass = %v" },
+		{ "RigidBody", "linearVelocity", "%s.linear_velocity", "%s.linear_velocity = %v" },
+		{ "RigidBody", "angularVelocity", "%s.angular_velocity", "%s.angular_velocity = %v" },
+		{ "RigidBody", "useGravity", "(%s.gravity_scale != 0.0)", "%s.gravity_scale = 1.0 if %v else 0.0" },
+		{ "RigidBody", "isKinematic", "CC.is_body_type(%s, 4)", "CC.set_type(%s, 4 if %v else 1)" },
+		{ "RigidBody", "isStatic", "CC.is_body_type(%s, 2)", "CC.set_type(%s, 2 if %v else 1)" },
+		{ "RigidBody", "isDynamic", "CC.is_body_type(%s, 1)", "CC.set_type(%s, 1 if %v else 2)" },
 		{ "RigidBody2D", "linearVelocity", "CC.get_linear_velocity(%s)", "CC.set_linear_velocity(%s, %v)" },
 		{ "RigidBody2D", "angularVelocity", "CC.get_angular_velocity(%s)", "CC.set_angular_velocity(%s, %v)" },
 		{ "RigidBody2D", "gravityScale", "%s.gravity_scale", "%s.gravity_scale = %v" },
 		{ "Camera", "fov", "%s.fov", "%s.fov = %v" },
+		{ "Camera", "orthoHeight", "CC.get_ortho_height(%s)", "CC.set_ortho_height(%s, %v)" },
+		{ "Camera", "near", "%s.near", "%s.near = %v" },
+		{ "Camera", "far", "%s.far", "%s.far = %v" },
+		{ "AudioSource", "loop", "CC.get_loop(%s)", "CC.set_loop(%s, %v)" },
 		{ "SphereLight", "size", "%s.light_size", "%s.light_size = %v" },
 		{ "SphereLight", "luminance", "(%s.light_energy * 1700.0)", "%s.light_energy = (%v) / 1700.0" },
 		{ "SpotLight", "luminance", "(%s.light_energy * 1700.0)", "%s.light_energy = (%v) / 1700.0" },
@@ -1003,7 +1269,7 @@ const ComponentProp *_component_prop(const String &p_type_in, const String &p_pr
 		{ "PointLight", "range", "%s.omni_range", "%s.omni_range = %v" },
 		{ "SpotLight", "size", "%s.light_size", "%s.light_size = %v" },
 		{ "SpotLight", "range", "%s.spot_range", "%s.spot_range = %v" },
-		{ "SpotLight", "spotAngle", "rad_to_deg(%s.spot_angle) * 2.0", "%s.spot_angle = deg_to_rad(%v) / 2.0" },
+		{ "SpotLight", "spotAngle", "(%s.spot_angle * 2.0)", "%s.spot_angle = (%v) / 2.0" },
 		{ "ScrollView", "content", "CC.scroll_content(%s)", "" },
 		{ "PageView", "content", "CC.scroll_content(%s)", "" },
 		{ "AudioSource", "currentTime", "%s.get_playback_position()", "%s.seek(%v)" },
@@ -1051,6 +1317,7 @@ struct Emitter {
 	Parser &p;
 	Ctx &c;
 	bool ok = true;
+	bool plain_index = false; // Assigning to "a[i].x": elements are read in place.
 
 	Emitter(Parser &p_p, Ctx &p_c) :
 			p(p_p), c(p_c) {}
@@ -1064,7 +1331,43 @@ struct Emitter {
 
 	bool is_this_node(int id) const {
 		const Expr &e = n(id);
-		return e.kind == Expr::MEMBER && e.s == "node" && n(e.kids[0]).kind == Expr::THIS;
+		return e.kind == Expr::MEMBER && e.s == "node" && n(e.kids[0]).kind == Expr::THIS && !_own_node();
+	}
+	// A class that isn't a component can have a field called "node".
+	bool _own_node() const { return !c.is_component && c.members.has("node"); }
+
+	// The translated class whose member "x" is in "<id>.x": that of the value, or
+	// the class itself for a static one. Empty if it isn't known.
+	String receiver_class(int id) {
+		const Expr &e = n(id);
+		if (e.kind == Expr::THIS) {
+			return String();
+		}
+		if (e.kind == Expr::IDENT && c.class_members.has(e.s) && c.local(e.s).is_empty()) {
+			return e.s;
+		}
+		const String type = type_of(id);
+		return c.class_members.has(type) ? type : String();
+	}
+	// Whether an "a.b" is a member that a translated class declares. It comes
+	// before everything Cocos has under that name.
+	bool is_user_member(int id) {
+		const Expr &e = n(id);
+		if (e.kind != Expr::MEMBER) {
+			return false;
+		}
+		const Expr &recv = n(e.kids[0]);
+		if (recv.kind == Expr::IDENT && recv.s == c.class_name && c.local(recv.s).is_empty()) {
+			return false; // The class' own static members have their own case.
+		}
+		const String owner = receiver_class(e.kids[0]);
+		return !owner.is_empty() && c.class_members[owner].has(e.s);
+	}
+	String emit_user_member(int id) {
+		const Expr &e = n(id);
+		const Expr &recv = n(e.kids[0]);
+		const String *cls = recv.kind == Expr::IDENT && c.local(recv.s).is_empty() ? c.user_classes.getptr(recv.s) : nullptr;
+		return (cls ? *cls : emit(e.kids[0])) + "." + gd_member_name_of(e.s);
 	}
 
 	// An expression that is safe to evaluate twice (a?.b becomes "a.b if a").
@@ -1072,6 +1375,9 @@ struct Emitter {
 		const Expr &e = n(id);
 		if (e.kind == Expr::IDENT || e.kind == Expr::THIS) {
 			return true;
+		}
+		if (e.kind == Expr::INDEX) {
+			return is_pure(e.kids[0]) && (is_pure(e.kids[1]) || n(e.kids[1]).kind == Expr::NUM || n(e.kids[1]).kind == Expr::STR);
 		}
 		return e.kind == Expr::MEMBER && is_pure(e.kids[0]);
 	}
@@ -1108,32 +1414,101 @@ struct Emitter {
 		return c.local(p_name).is_empty() && !c.imports.has(p_name) && !c.module_names.has(p_name);
 	}
 
+	bool global_class(const String &p_name) const {
+		return c.local(p_name).is_empty() && !c.module_names.has(p_name);
+	}
+
 	// Best-effort Cocos type of an expression ("Label", "ProgressBar"...).
+	HashMap<int, String> known_types;
 	String type_of(int id) {
+		const Expr::Kind kind = n(id).kind;
+		if (kind != Expr::MEMBER && kind != Expr::CALL) {
+			return find_type(id);
+		}
+		// Long chains ask for the type of each part several times.
+		if (const String *known = known_types.getptr(id)) {
+			return *known;
+		}
+		const String type = find_type(id);
+		known_types[id] = type;
+		return type;
+	}
+	String find_type(int id) {
 		const Expr &e = n(id);
+		switch (e.kind) {
+			case Expr::NUM:
+				return "number";
+			case Expr::BOOL:
+				return "boolean";
+			case Expr::ARRAY:
+				return "any[]";
+			case Expr::OBJECT:
+				return "object";
+			case Expr::LAMBDA:
+				return "function";
+			case Expr::NEW:
+				return e.s == "Array" ? String("any[]") : e.s.trim_prefix("cc.").trim_prefix("math.");
+			case Expr::POSTFIX:
+			case Expr::PREFIX:
+				return "number";
+			case Expr::UNARY:
+				return e.s == "!" ? String("boolean") : (e.s == "await" ? String() : String("number"));
+			case Expr::TERNARY: {
+				const String a = type_of(e.kids[1]);
+				return a == type_of(e.kids[2]) ? a : String();
+			}
+			case Expr::BINARY: {
+				if (e.s == "==" || e.s == "===" || e.s == "!=" || e.s == "!==" || e.s == "<" || e.s == ">" || e.s == "<=" || e.s == ">=" || e.s == "in" || e.s == "instanceof") {
+					return "boolean";
+				}
+				const String a = type_of(e.kids[0]);
+				const String b = type_of(e.kids[1]);
+				if (e.s == "&&" || e.s == "||" || e.s == "??") {
+					return a == b ? a : String();
+				}
+				if (e.s == "+") {
+					return a == "string" || b == "string" ? String("string") : (a == "number" && b == "number" ? a : String());
+				}
+				return "number"; // The other operators only take numbers.
+			}
+			default:
+				break;
+		}
+		if (e.kind == Expr::MEMBER || (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::MEMBER)) {
+			const Expr &member = e.kind == Expr::MEMBER ? e : n(e.kids[0]);
+			const String owner = receiver_class(member.kids[0]);
+			if (!owner.is_empty()) {
+				if (const String *type = c.class_members[owner].getptr(e.kind == Expr::MEMBER ? member.s : member.s + "()")) {
+					return *type;
+				}
+			}
+			if (member.kids[0] >= 0 && n(member.kids[0]).kind != Expr::THIS && type_of(member.kids[0]) == "object" && member.s != "hasOwnProperty" && member.s != "toString") {
+				return String(); // Its keys only look like Cocos properties.
+			}
+		}
 		if (e.kind == Expr::MEMBER && n(e.kids[0]).kind == Expr::THIS) {
+			if (e.s == "node" && !_own_node()) {
+				return "Node";
+			}
 			const String *ts = c.member_types.getptr(e.s);
 			if (!ts) {
 				return String();
 			}
-			if (ts->contains("{") || ts->contains("(") || (ts->begins_with("[") && !ts->ends_with("]"))) {
+			if ((ts->contains("{") || ts->contains("(")) && !ts->contains("=>")) {
 				bool arr = false;
 				const String dt = _decorator_type(*ts, arr);
 				return arr ? dt + "[]" : dt;
 			}
-			const String raw = ts->strip_edges().get_slicec('|', 0).strip_edges().trim_prefix("cc.").trim_prefix("dragonBones.");
-			if (raw.ends_with("[]")) {
-				return raw; // Element type via INDEX.
-			}
-			return _simple_type(*ts);
+			return _type_name(*ts);
 		}
 		if (e.kind == Expr::INDEX) {
 			const String at = type_of(e.kids[0]);
-			return at.ends_with("[]") ? at.trim_suffix("[]").trim_prefix("cc.").trim_prefix("dragonBones.") : String();
+			const String item = at.ends_with("[]") ? at.trim_suffix("[]").trim_prefix("cc.").trim_prefix("dragonBones.") : String();
+			return item == "any" ? String() : item;
 		}
 		if (e.kind == Expr::IDENT) {
 			const String l = c.local(e.s);
-			const String *ts = l.is_empty() ? nullptr : c.local_types.getptr(l);
+			const String *ts = !l.is_empty() ? c.local_types.getptr(l) : (c.module_names.has(e.s) ? c.member_types.getptr("\x01" + e.s) : nullptr);
 			return ts ? *ts : String();
 		}
 		if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::MEMBER && e.kids.size() == 2) {
@@ -1168,20 +1543,196 @@ struct Emitter {
 		}
 		if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::MEMBER) {
 			const String m = n(e.kids[0]).s;
-			if (m == "toFixed" || m == "toString" || m == "join" || m == "substring" || m == "substr" || m == "toUpperCase" || m == "toLowerCase" || m == "trim" || m == "padStart" || m == "padEnd" || m == "charAt") {
+			if (m == "toFixed" || m == "toString" || m == "replaceAll" || m == "trimStart" || m == "trimEnd" || m == "stringify" || m == "fromCharCode" || m == "join" || m == "substring" || m == "substr" || m == "toUpperCase" || m == "toLowerCase" || m == "trim" || m == "padStart" || m == "padEnd" || m == "charAt") {
 				return "string";
 			}
 		}
-		if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::IDENT && n(e.kids[0]).s == "String") {
-			return "string";
+		if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::IDENT) {
+			const String &fn = n(e.kids[0]).s;
+			static const char *results[][2] = { { "String", "string" }, { "Number", "number" }, { "parseInt", "number" }, { "parseFloat", "number" }, { "isNaN", "boolean" }, { "isValid", "boolean" }, { "v2", "Vec2" }, { "v3", "Vec3" }, { "color", "Color" }, { "quat", "Quat" }, { "find", "Node" }, { "randomRange", "number" }, { "randomRangeInt", "number" }, { "clamp", "number" }, { "clamp01", "number" }, { "lerp", "number" }, { "toRadian", "number" }, { "toDegree", "number" } };
+			if (global(fn)) {
+				for (const auto &res : results) {
+					if (fn == res[0]) {
+						return res[1];
+					}
+				}
+			}
+			return String();
+		}
+		if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::MEMBER) {
+			const Expr &callee = n(e.kids[0]);
+			const String &m = callee.s;
+			const Expr &r = n(callee.kids[0]);
+			if (r.kind == Expr::THIS) {
+				const String *ts = c.method_types.getptr(m);
+				return ts ? _type_name(*ts) : String();
+			}
+			if (r.kind == Expr::IDENT && global(r.s) && (r.s == "Math" || r.s == "math" || r.s == "Date" || r.s == "performance")) {
+				return "number";
+			}
+			static const char *results[][2] = { { "getPosition", "Vec3" }, { "getWorldPosition", "Vec3" }, { "getScale", "Vec3" }, { "getWorldScale", "Vec3" }, { "getRotation", "Quat" }, { "getWorldRotation", "Quat" }, { "getLocation", "Vec2" }, { "getUILocation", "Vec2" }, { "getDelta", "Vec2" }, { "getUIDelta", "Vec2" }, { "getPreviousLocation", "Vec2" }, { "getStartLocation", "Vec2" }, { "getUIStartLocation", "Vec2" }, { "getChildByName", "Node" }, { "getChildByPath", "Node" }, { "getParent", "Node" }, { "getChildren", "Node[]" }, { "split", "string[]" }, { "indexOf", "number" }, { "lastIndexOf", "number" }, { "findIndex", "number" }, { "charCodeAt", "number" }, { "includes", "boolean" }, { "startsWith", "boolean" }, { "endsWith", "boolean" }, { "has", "boolean" }, { "hasOwnProperty", "boolean" }, { "some", "boolean" }, { "every", "boolean" }, { "map", "any[]" }, { "getComponents", "any[]" }, { "getComponentsInChildren", "any[]" }, { "keys", "any[]" }, { "values", "any[]" }, { "splice", "any[]" }, { "getLocationX", "number" }, { "getLocationY", "number" }, { "getDeltaX", "number" }, { "getDeltaY", "number" }, { "getSiblingIndex", "number" }, { "lengthSqr", "number" }, { "dot", "number" } };
+			for (const auto &res : results) {
+				if (m == res[0]) {
+					return res[1];
+				}
+			}
+			const String recv = type_of(callee.kids[0]);
+			if (m == "clone" || (recv.ends_with("[]") && (m == "filter" || m == "concat" || m == "slice" || m == "sort" || m == "reverse"))) {
+				return recv;
+			}
+			if (recv.ends_with("[]") && (m == "pop" || m == "shift" || m == "find")) {
+				const String item = recv.trim_suffix("[]");
+				return item == "any" ? String() : item;
+			}
+			if (recv == "string" && (m == "replace" || m == "slice" || m == "repeat" || m == "concat")) {
+				return "string";
+			}
+			if (_is_value_type(recv) && (m == "add" || m == "subtract" || m == "multiplyScalar" || m == "normalize" || m == "lerp" || m == "negative" || m == "set")) {
+				return recv;
+			}
+			if (_is_value_type(recv) && m == "length") {
+				return "number";
+			}
+			return String();
+		}
+		if (e.kind == Expr::MEMBER) {
+			static const char *results[][2] = { { "position", "Vec3" }, { "worldPosition", "Vec3" }, { "scale", "Vec3" }, { "worldScale", "Vec3" }, { "eulerAngles", "Vec3" }, { "worldRotation", "Quat" }, { "color", "Color" }, { "node", "Node" }, { "parent", "Node" }, { "children", "Node[]" }, { "anchorPoint", "Vec2" }, { "length", "number" }, { "width", "number" }, { "height", "number" }, { "activeInHierarchy", "boolean" }, { "active", "boolean" }, { "enabled", "boolean" } };
+			for (const auto &res : results) {
+				if (e.s == res[0]) {
+					return res[1];
+				}
+			}
+			if (_is_value_type(type_of(e.kids[0])) && e.s.length() == 1) {
+				return "number";
+			}
+			const Expr &r = n(e.kids[0]);
+			if (r.kind == Expr::IDENT && (r.s == "Vec2" || r.s == "Vec3") && global(r.s)) {
+				return r.s;
+			}
+			if (r.kind == Expr::IDENT && c.enums.has(r.s)) {
+				return "number";
+			}
+			if (r.kind == Expr::IDENT && r.s == "Math") {
+				return "number";
+			}
 		}
 		return String();
 	}
 
-	static String _decorator_type_of(const String &p_args) {
-		bool arr = false;
-		const String t = _decorator_type(p_args, arr);
-		return arr ? String() : t;
+	// A condition with JavaScript's idea of true: empty arrays and objects and
+	// zero vectors are true there and false in GDScript.
+	String emit_cond(int id) {
+		const Expr &e = n(id);
+		if (e.kind == Expr::BINARY && (e.s == "&&" || e.s == "||")) {
+			const String a = emit_cond(e.kids[0]);
+			p.conditional_depth++;
+			const String b = emit_cond(e.kids[1]);
+			p.conditional_depth--;
+			return "(" + a + (e.s == "&&" ? " and " : " or ") + b + ")";
+		}
+		if (e.kind == Expr::UNARY && e.s == "!") {
+			return "not (" + emit_cond(e.kids[0]) + ")";
+		}
+		const String code = emit(id);
+		if (e.kind == Expr::NULLV || e.kind == Expr::NUM) {
+			return code;
+		}
+		const String ts = type_of(id);
+		if (ts.ends_with("[]") || ts == "object" || ts.begins_with("Map") || _is_value_type(ts)) {
+			return "(" + code + " != null)";
+		}
+		if (ts.is_empty() || ts == "Set") {
+			return "CC.truthy(" + code + ")";
+		}
+		return code;
+	}
+
+	// "a || b" and "a && b" give one of the operands, not a boolean.
+	String emit_logical_value(int id) {
+		const Expr &e = n(id);
+		const bool is_or = e.s == "||";
+		if (type_of(e.kids[0]) == "boolean" && type_of(e.kids[1]) == "boolean") {
+			return emit_cond(id);
+		}
+		const String a = emit(e.kids[0]);
+		p.conditional_depth++;
+		const String b = emit(e.kids[1]);
+		p.conditional_depth--;
+		if (is_pure(e.kids[0])) {
+			const String cond = emit_cond(e.kids[0]);
+			return is_or ? "(" + a + " if " + cond + " else " + b + ")" : "(" + b + " if " + cond + " else " + a + ")";
+		}
+		if (b.contains("\n") || b.contains("await ")) {
+			return fail();
+		}
+		return String(is_or ? "CC.js_or(" : "CC.js_and(") + a + ", func(): return " + b + ")";
+	}
+
+	// The text JavaScript makes of a value when it is added to a string.
+	String emit_text(int id) {
+		return type_of(id) == "string" ? emit(id) : "CC.text(" + emit(id) + ")";
+	}
+
+	// JavaScript divides numbers as floats: 5 / 2 is 2.5.
+	String emit_divisor(int id) {
+		const Expr &e = n(id);
+		const String code = emit(id);
+		if (e.kind == Expr::NUM) {
+			return code.is_valid_int() ? code + ".0" : code;
+		}
+		return "float(" + code + ")";
+	}
+
+	// In-place vector method m as the value it leaves in the vector; empty if unknown.
+	String vector_method(const String &p_type, const String &m, const String &p_recv, const Expr &p_call) {
+		const int argc = p_call.kids.size() - 1;
+		auto a = [&](int k) { return emit(p_call.kids[k]); };
+		if (m == "set" && argc == 1) {
+			return a(1);
+		}
+		if (m == "set" && argc >= 2) {
+			if (p_type == "Color") {
+				return "Color8(" + args(p_call) + ")";
+			}
+			if (p_type == "Quat") {
+				return argc == 4 ? "Quaternion(" + args(p_call) + ")" : String();
+			}
+			if (p_type == "Rect") {
+				return argc == 4 ? "Rect2(" + args(p_call) + ")" : String();
+			}
+			const int want = p_type == "Vec3" ? 3 : (p_type == "Vec4" ? 4 : 2);
+			String v = args(p_call);
+			for (int k = argc; k < want; k++) {
+				v += ", 0";
+			}
+			return argc > want ? String() : String(want == 3 ? "Vector3(" : (want == 4 ? "Vector4(" : "Vector2(")) + v + ")";
+		}
+		if (m == "normalize" && argc == 0) {
+			return p_recv + ".normalized()";
+		}
+		if (m == "transformMat4" && argc == 1 && p_type == "Vec3") {
+			return "(" + a(1) + " * " + p_recv + ")";
+		}
+		if (m == "transformQuat" && argc == 1 && p_type == "Vec3") {
+			return "(" + a(1) + " * " + p_recv + ")";
+		}
+		if (!_is_vector_type(p_type)) {
+			return m == "lerp" && argc == 2 ? p_recv + ".lerp(" + args(p_call) + ")" : String();
+		}
+		if ((m == "add" || m == "subtract" || m == "multiply" || m == "divide" || m == "multiplyScalar" || m == "scale") && argc == 1) {
+			const char *op = m == "add" ? " + " : (m == "subtract" ? " - " : (m == "divide" ? " / " : " * "));
+			return "(" + p_recv + op + a(1) + ")";
+		}
+		if ((m == "negative" || m == "negate") && argc == 0) {
+			return "(-" + p_recv + ")";
+		}
+		if (m == "lerp" && argc == 2) {
+			return p_recv + ".lerp(" + args(p_call) + ")";
+		}
+		if (m == "cross" && argc == 1 && p_type == "Vec3") {
+			return p_recv + ".cross(" + a(1) + ")";
+		}
+		return String();
 	}
 
 	// A chain built on tween(target) (or a Tween-typed value).
@@ -1196,7 +1747,8 @@ struct Emitter {
 				return is_tween_chain(callee.kids[0]);
 			}
 		}
-		return type_of(id).begins_with("Tween");
+		const String type = type_of(id);
+		return type.begins_with("Tween") && !type.ends_with("[]");
 	}
 
 	// Value of a Cocos static "out" function (Vec3.add(out, a, b), Quat.fromEuler(out, x, y, z)...),
@@ -1420,7 +1972,7 @@ struct Emitter {
 					return fail();
 				}
 				flush();
-				out += (out.is_empty() ? "" : " + ") + String("str(") + code + ")";
+				out += (out.is_empty() ? "" : " + ") + String("CC.text(") + code + ")";
 				i = j;
 				continue;
 			}
@@ -1433,6 +1985,16 @@ struct Emitter {
 
 	// Type argument of getComponent(Label) / getComponent('Label').
 	String type_name(int id) {
+		const Expr &e = n(id);
+		if (e.kind == Expr::IDENT) {
+			if (const String *cls = c.user_classes.getptr(e.s)) {
+				return *cls; // The script: also finds the classes that extend it.
+			}
+		}
+		return _quote(type_text(id));
+	}
+
+	String type_text(int id) {
 		const Expr &e = n(id);
 		if (e.kind == Expr::IDENT || e.kind == Expr::STR) {
 			return e.s;
@@ -1468,27 +2030,29 @@ struct Emitter {
 			return "CC.set_world_position(" + obj + ", " + args(call) + ")";
 		}
 		if (m == "getComponent" && argc == 1) {
-			return "CC.get_component(" + obj + ", \"" + type_name(call.kids[1]) + "\")";
+			return "CC.get_component(" + obj + ", " + type_name(call.kids[1]) + ")";
 		}
 		if (m == "getComponentInChildren" && argc == 1) {
-			return "CC.get_component_in_children(" + obj + ", \"" + type_name(call.kids[1]) + "\")";
+			return "CC.get_component_in_children(" + obj + ", " + type_name(call.kids[1]) + ")";
 		}
 		if (m == "addChild" && argc == 1) {
-			return obj + ".add_child(" + args(call) + ")";
+			return "CC.set_parent(" + args(call) + ", " + obj + ")"; // Also moves a node that has a parent.
 		}
 		if (m == "removeFromParent") {
 			return "CC.remove_from_parent(" + obj + ")";
 		}
 		if (m == "destroy") {
-			return "CC.destroy(" + obj + ")"; // Nodes are freed; assets are freed when unreferenced.
+			const String ts = obj == "node" ? String("Node") : type_of(n(call.kids[0]).kids[0]);
+			const bool component = c.user_classes.has(ts) || (ts != "Node" && !_native_classes(ts).is_empty());
+			return String(component ? "CC.destroy_component(" : "CC.destroy(") + obj + ")"; // Assets are freed when unreferenced.
 		}
 		if (m == "getChildByName" && argc == 1) {
-			return obj + ".get_node_or_null(NodePath(" + args(call) + "))";
+			return "CC.child(" + obj + ", " + args(call) + ")";
 		}
 		if (m == "setSiblingIndex" && argc == 1) {
 			return "CC.set_sibling_index(" + obj + ", " + args(call) + ")";
 		}
-		if (m == "removeAllChildren") {
+		if (m == "removeAllChildren" || m == "destroyAllChildren") {
 			return "CC.remove_all_children(" + obj + ")";
 		}
 		if ((m == "setRotation" || m == "setWorldRotation") && argc >= 1) {
@@ -1510,7 +2074,7 @@ struct Emitter {
 			return "CC.get_children(" + obj + ")";
 		}
 		if (m == "setParent" && argc >= 1) {
-			return "CC.set_parent(" + obj + ", " + emit(call.kids[1]) + ")";
+			return "CC.set_parent(" + obj + ", " + args(call) + ")";
 		}
 		if (m == "setWorldScale" && argc >= 1) {
 			return "CC.set_world_scale(" + obj + ", " + args(call) + ")";
@@ -1522,7 +2086,7 @@ struct Emitter {
 			return "CC.look_at(" + obj + ", " + args(call) + ")";
 		}
 		if (m == "getChildByPath" && argc == 1) {
-			return obj + ".get_node_or_null(NodePath(" + args(call) + "))";
+			return "CC.child(" + obj + ", " + args(call) + ")";
 		}
 		if (m == "insertChild" && argc == 2) {
 			return "CC.insert_child(" + obj + ", " + args(call) + ")";
@@ -1534,43 +2098,73 @@ struct Emitter {
 			return "(" + emit(call.kids[1]) + ").is_ancestor_of(" + obj + ")";
 		}
 		if ((m == "getComponents" || m == "getComponentsInChildren") && argc == 1) {
-			return String(m == "getComponents" ? "CC.get_components(" : "CC.get_components_in_children(") + obj + ", \"" + type_name(call.kids[1]) + "\")";
+			return String(m == "getComponents" ? "CC.get_components(" : "CC.get_components_in_children(") + obj + ", " + type_name(call.kids[1]) + ")";
 		}
 		if (m == "addComponent" && argc == 1) {
 			const Expr &ty = n(call.kids[1]);
 			if (ty.kind == Expr::IDENT && c.imports.has(ty.s)) {
 				return "CC.add_component(" + obj + ", " + c.imports[ty.s] + ")";
 			}
-			return "CC.add_component(" + obj + ", \"" + type_name(call.kids[1]) + "\")";
+			return "CC.add_component(" + obj + ", " + type_name(call.kids[1]) + ")";
 		}
 		return fail();
 	}
 
-	// Arrow functions whose result is used, as opposed to the callbacks of events.
-	HashSet<int> value_lambdas;
-
-	static bool _uses_callback_result(const String &p_method) {
-		for (const char *name : { "map", "flatMap", "filter", "find", "findIndex", "findLast", "some", "every", "sort", "reduce", "reduceRight" }) {
-			if (p_method == name) {
-				return true;
+	// Whether "return <code>" is valid: calls that return nothing are not values.
+	static bool _returns_value(const String &p_code) {
+		if (p_code.contains("\n")) {
+			return false;
+		}
+		const String fn = p_code.get_slicec('(', 0);
+		if (_void_helpers().has(fn)) {
+			return false;
+		}
+		static const char *voids[] = { "print", "prints", "push_warning", "push_error", "set_process", "queue_free", nullptr };
+		for (int i = 0; voids[i]; i++) {
+			if (fn == voids[i]) {
+				return false;
 			}
 		}
-		return false;
+		return !p_code.begins_with("get_tree().") && !p_code.contains(" = ");
 	}
 
 	String emit_call(int id) {
 		const Expr &call = n(id);
 		const Expr &callee = n(call.kids[0]);
 		const int argc = call.kids.size() - 1;
-		if (callee.kind == Expr::MEMBER && argc > 0 && _uses_callback_result(callee.s) && n(call.kids[1]).kind == Expr::LAMBDA) {
-			value_lambdas.insert(call.kids[1]);
-		}
 
 		if (callee.kind == Expr::MEMBER) {
 			const String m = callee.s;
 			const int recv = callee.kids[0];
 			const Expr &r = n(recv);
 
+			if (r.kind == Expr::IDENT && r.s == "super") {
+				if (const String *merged = c.super_names.getptr(m)) {
+					return *merged + "(" + args(call) + ")";
+				}
+				if (!c.script_base || !c.methods.has(m)) {
+					return "CC.noop()"; // Cocos' own Component method.
+				}
+				return "super." + c.members[m] + "(" + args(call) + ")";
+			}
+			if (r.kind == Expr::REGEX || type_of(recv) == "RegExp") {
+				if ((m == "test" || m == "exec") && argc == 1) {
+					return emit(recv) + "." + m + "(" + args(call) + ")";
+				}
+				return fail();
+			}
+			if (is_user_member(call.kids[0])) {
+				return emit_user_member(call.kids[0]) + "(" + args(call) + ")";
+			}
+			if (r.kind != Expr::THIS && type_of(recv) == "object" && m != "hasOwnProperty" && m != "toString") {
+				return "CC.prop(" + emit(recv) + ", " + _quote(m) + ").call(" + args(call) + ")"; // A function in an object.
+			}
+			if (r.kind != Expr::THIS && c.user_classes.has(type_of(recv)) && !_is_component_method(m) && m != "on" && m != "off" && m != "once" && m != "emit" && m != "destroy") {
+				return emit(recv) + "." + gd_member_name_of(m) + "(" + args(call) + ")"; // Another translated class.
+			}
+			if (r.kind == Expr::IDENT && c.user_classes.has(r.s) && global_class(r.s)) {
+				return emit(recv) + "." + gd_member_name_of(m) + "(" + args(call) + ")"; // Its static function.
+			}
 			if (r.kind != Expr::THIS && (type_of(recv) == "Graphics" || type_of(recv) == "GraphicsComponent")) {
 				// Graphics calls: the drawing child of the node (made on first use).
 				return "CC.graphics(" + (is_this_node(recv) ? String("node") : emit(recv)) + ")." + m + "(" + args(call) + ")";
@@ -1582,7 +2176,7 @@ struct Emitter {
 					return "CC.map_set(" + o + ", " + args(call) + ")";
 				}
 				if (m == "get" && argc == 1) {
-					return o + ".get(" + args(call) + ")";
+					return "CC.at(" + o + ", " + args(call) + ")";
 				}
 				if (m == "has" && argc == 1) {
 					return o + ".has(" + args(call) + ")";
@@ -1617,7 +2211,7 @@ struct Emitter {
 			}
 			if (r.kind == Expr::IDENT && (r.s == "console")) {
 				if (m == "log" || m == "info" || m == "debug") {
-					return argc > 1 ? "prints(" + args(call) + ")" : "print(" + args(call) + ")";
+					return argc == 1 && type_of(call.kids[1]) == "number" ? "print(CC.text(" + args(call) + "))" : String(argc > 1 ? "prints(" : "print(") + args(call) + ")";
 				}
 				if (m == "warn") {
 					return "push_warning(" + args(call) + ")";
@@ -1632,8 +2226,12 @@ struct Emitter {
 					return "randf()";
 				}
 				if (const char *fn = _math_fn(m)) {
-					if ((m == "min" || m == "max") && argc > 2) {
-						// GDScript min/max take any number of arguments.
+					// Whole results are integers, so they work as text, keys and cases.
+					if ((m == "floor" || m == "ceil") && argc == 1) {
+						return String(m == "floor" ? "floori(" : "ceili(") + args(call) + ")";
+					}
+					if (m == "round" && argc == 1) {
+						return "floori(" + args(call) + " + 0.5)"; // Halves go up, also below zero.
 					}
 					return String(fn) + "(" + args(call) + ")";
 				}
@@ -1712,10 +2310,10 @@ struct Emitter {
 				}
 				if (ns == "director") {
 					if (m == "loadScene" && argc >= 1) {
-						return "CC.load_scene(self, " + a + ")";
+						return "CC.load_scene(" + a + ")";
 					}
 					if (m == "preloadScene" && argc >= 1) {
-						return "CC.preload_scene(self, " + a + ")";
+						return "CC.preload_scene(" + a + ")";
 					}
 					if (m == "getScene" && argc == 0) {
 						return "CC.get_scene(self)";
@@ -1730,10 +2328,10 @@ struct Emitter {
 						return "Time.get_ticks_msec()";
 					}
 					if ((m == "pause" || m == "resume") && argc == 0) {
-						return String("CC.set_paused(self, ") + (m == "pause" ? "true" : "false") + ")";
+						return String("CC.set_paused(") + (m == "pause" ? "true" : "false") + ")";
 					}
 					if (m == "isPaused" && argc == 0) {
-						return "get_tree().paused";
+						return "CC.paused";
 					}
 					if (m == "addPersistRootNode" && argc == 1) {
 						return "CC.persist(" + a + ")";
@@ -1745,14 +2343,17 @@ struct Emitter {
 						}
 						return "CC.director_on(self, " + emit(call.kids[1]) + ", " + fn + (m == "once" ? ", true)" : ")");
 					}
+					if (m == "emit" && argc >= 1 && argc <= 4) {
+						return "CC.director_emit(" + args(call) + ")";
+					}
 					return fail();
 				}
 				if (ns == "game") {
 					if ((m == "pause" || m == "resume") && argc == 0) {
-						return String("CC.set_paused(self, ") + (m == "pause" ? "true" : "false") + ")";
+						return String("CC.set_paused(") + (m == "pause" ? "true" : "false") + ")";
 					}
 					if (m == "isPaused" && argc == 0) {
-						return "get_tree().paused";
+						return "CC.paused";
 					}
 					if (m == "restart" && argc == 0) {
 						return "get_tree().reload_current_scene()";
@@ -1908,10 +2509,10 @@ struct Emitter {
 			}
 			if (r.kind == Expr::THIS) {
 				if (m == "getComponent" && argc == 1) {
-					return "CC.get_component(node, \"" + type_name(call.kids[1]) + "\")";
+					return "CC.get_component(node, " + type_name(call.kids[1]) + ")";
 				}
 				if (m == "getComponentInChildren" && argc == 1) {
-					return "CC.get_component_in_children(node, \"" + type_name(call.kids[1]) + "\")";
+					return "CC.get_component_in_children(node, " + type_name(call.kids[1]) + ")";
 				}
 				if (m == "schedule" && argc >= 1) {
 					return "CC.schedule(self, " + args(call) + ")";
@@ -1928,7 +2529,43 @@ struct Emitter {
 				if (c.methods.has(m)) {
 					return c.members[m] + "(" + args(call) + ")";
 				}
+				if (m == "destroy" && argc == 0 && c.is_component) {
+					return "CC.destroy_component(self)";
+				}
+				if (const String *held = c.members.getptr(m)) {
+					return "CC.call_fn(" + *held + ", [" + args(call) + "])"; // A callback kept in a field.
+				}
 				return fail();
+			}
+			// Value types: changed in place in JavaScript, new values in GDScript.
+			if (_is_value_type(type_of(recv))) {
+				const String ts = type_of(recv);
+				if (m == "lengthSqr" && argc == 0) {
+					return emit(recv) + ".length_squared()";
+				}
+				if (m == "dot" && argc == 1) {
+					return emit(recv) + ".dot(" + args(call) + ")";
+				}
+				if (m == "angle" && argc == 1) {
+					return emit(recv) + ".angle_to(" + args(call) + ")";
+				}
+				if (m == "strictEquals" && argc == 1) {
+					return "(" + emit(recv) + " == " + args(call) + ")";
+				}
+				const String o = emit(recv);
+				const String v = vector_method(ts, m, o, call);
+				if (!v.is_empty()) {
+					const bool temporary = r.kind == Expr::CALL || r.kind == Expr::NEW;
+					if (!temporary) {
+						// The variable changes too: do that on a line before.
+						if (!p.hoist || p.conditional_depth > 0 || !(r.kind == Expr::IDENT || (r.kind == Expr::MEMBER && n(r.kids[0]).kind == Expr::THIS)) || o.contains("(")) {
+							return fail();
+						}
+						p.lines_before.push_back(o + " = " + v);
+						return o;
+					}
+					return v;
+				}
 			}
 			if (_is_node_method(m) && !is_tween_chain(recv)) {
 				const String obj = is_this_node(recv) ? String("node") : emit(recv);
@@ -1957,19 +2594,46 @@ struct Emitter {
 				return emit(recv) + ".length()";
 			}
 			if (m == "toString" && argc == 0) {
-				return "str(" + emit(recv) + ")";
+				return "CC.text(" + emit(recv) + ")";
 			}
 			if (m == "push" && argc >= 1) {
+				if (argc > 1) {
+					return "CC.push(" + emit(recv) + ", [" + args(call) + "])";
+				}
 				return emit(recv) + ".append(" + args(call) + ")";
+			}
+			if (m == "replace" && argc == 2) {
+				return "CC.str_replace(" + emit(recv) + ", " + args(call) + ")";
+			}
+			if (m == "replaceAll" && argc == 2) {
+				return emit(recv) + ".replace(" + args(call) + ")";
+			}
+			if (m == "match" && argc == 1 && (n(call.kids[1]).kind == Expr::REGEX || type_of(call.kids[1]) == "RegExp")) {
+				return emit(call.kids[1]) + ".match_(" + emit(recv) + ")";
+			}
+			if (m == "split" && argc == 1) {
+				return "CC.split(" + emit(recv) + ", " + args(call) + ")";
+			}
+			if (m == "slice" && argc <= 2) {
+				return "CC.slice(" + emit(recv) + (argc ? ", " + args(call) : String()) + ")";
+			}
+			if ((m == "getTime" || m == "valueOf") && argc == 0 && type_of(recv) == "Date") {
+				return emit(recv);
+			}
+			if (m == "playOneShot" && argc >= 1) {
+				return "CC.play_one_shot(" + emit(recv) + ", " + args(call) + ")";
+			}
+			if ((m == "convertToNodeSpaceAR" || m == "convertToWorldSpaceAR") && argc == 1) {
+				return String(m == "convertToNodeSpaceAR" ? "CC.to_node_space(" : "CC.to_world_space(") + emit(recv) + ", " + args(call) + ")";
 			}
 			if (m == "indexOf" && argc == 1) {
 				return emit(recv) + ".find(" + args(call) + ")";
 			}
 			if (m == "includes" && argc == 1) {
-				return emit(recv) + ".has(" + args(call) + ")";
+				return "(" + args(call) + " in " + emit(recv) + ")"; // Arrays and strings.
 			}
 			if (m == "toFixed" && argc == 1) {
-				return "(\"%.\" + str(" + emit(call.kids[1]) + ") + \"f\") % " + emit(recv);
+				return "((\"%.\" + str(" + emit(call.kids[1]) + ") + \"f\") % float(" + emit(recv) + "))";
 			}
 			if ((m == "on" || m == "once" || m == "off") && argc >= 2) {
 				const String fn = emit(call.kids[2]);
@@ -2010,7 +2674,7 @@ struct Emitter {
 			}
 			// Rigid bodies (3D and 2D; 2D converts Cocos' Y-up).
 			{
-				static const char *body_methods[][2] = { { "applyForce", "apply_force" }, { "applyForceToCenter", "apply_central_force" }, { "applyImpulse", "apply_impulse" }, { "applyLinearImpulse", "apply_impulse" }, { "applyLinearImpulseToCenter", "apply_central_impulse" }, { "applyTorque", "apply_torque" }, { "applyAngularImpulse", "apply_torque_impulse" }, { "setLinearVelocity", "set_linear_velocity" }, { "getLinearVelocity", "get_linear_velocity" }, { "setAngularVelocity", "set_angular_velocity" }, { "getAngularVelocity", "get_angular_velocity" }, { "wakeUp", "wake_up" }, { "sleep", "sleep" }, { "clearState", "clear_state" } };
+				static const char *body_methods[][2] = { { "applyLocalForce", "apply_local_force" }, { "applyLocalImpulse", "apply_local_impulse" }, { "applyLocalTorque", "apply_local_torque" }, { "applyForce", "apply_force" }, { "applyForceToCenter", "apply_central_force" }, { "applyImpulse", "apply_impulse" }, { "applyLinearImpulse", "apply_impulse" }, { "applyLinearImpulseToCenter", "apply_central_impulse" }, { "applyTorque", "apply_torque" }, { "applyAngularImpulse", "apply_torque_impulse" }, { "setLinearVelocity", "set_linear_velocity" }, { "getLinearVelocity", "get_linear_velocity" }, { "setAngularVelocity", "set_angular_velocity" }, { "getAngularVelocity", "get_angular_velocity" }, { "wakeUp", "wake_up" }, { "sleep", "sleep" }, { "clearState", "clear_state" } };
 				for (const auto &bm : body_methods) {
 					if (m == bm[0]) {
 						if (String(bm[0]).begins_with("get") && argc != 0) {
@@ -2020,6 +2684,9 @@ struct Emitter {
 					}
 				}
 			}
+			if (m == "setTexture" && argc == 1) {
+				return "CC.set_texture(" + emit(recv) + ", " + args(call) + ")"; // 2.x sprite frame.
+			}
 			// JavaScript arrays and strings.
 			{
 				const String o = emit(recv);
@@ -2027,11 +2694,8 @@ struct Emitter {
 				if (m == "forEach" && argc == 1) {
 					return "CC.for_each(" + o + ", " + a + ")";
 				}
-				if (m == "some" && argc == 1) {
-					return o + ".any(" + a + ")";
-				}
-				if (m == "every" && argc == 1) {
-					return o + ".all(" + a + ")";
+				if ((m == "map" || m == "filter" || m == "some" || m == "every" || m == "reduce") && (argc == 1 || (m == "reduce" && argc == 2))) {
+					return "CC.array_" + m + "(" + o + ", " + a + ")"; // The callback also gets the index.
 				}
 				if (m == "find" && argc == 1) {
 					return "CC.array_find(" + o + ", " + a + ")";
@@ -2077,13 +2741,13 @@ struct Emitter {
 					return o + (m == "startsWith" ? ".begins_with(" : ".ends_with(") + a + ")";
 				}
 				if (m == "charAt" && argc == 1) {
-					return o + "[" + a + "]";
+					return "CC.char_at(" + o + ", " + a + ")";
 				}
 				if (m == "charCodeAt" && argc == 1) {
 					return o + ".unicode_at(" + a + ")";
 				}
 				if ((m == "padStart" || m == "padEnd") && argc == 2) {
-					return "str(" + o + ")" + (m == "padStart" ? ".lpad(" : ".rpad(") + a + ")";
+					return "CC.text(" + o + ")" + (m == "padStart" ? ".lpad(" : ".rpad(") + a + ")";
 				}
 				if (m == "hasOwnProperty" && argc == 1) {
 					return o + ".has(" + a + ")";
@@ -2122,7 +2786,7 @@ struct Emitter {
 				if ((m == "setProperty" || m == "getProperty") && argc >= (m == "setProperty" ? 2 : 1)) {
 					return String(m == "setProperty" ? "CC.mat_set(" : "CC.mat_get(") + o + ", " + args(call) + ")";
 				}
-				if (m == "initialize" && argc == 1 && n(call.kids[1]).kind == Expr::OBJECT) {
+				if (m == "initialize" && argc == 1 && (n(call.kids[1]).kind == Expr::OBJECT || type_of(recv).begins_with("Material"))) {
 					return "CC.mat_init(" + o + ", " + args(call) + ")";
 				}
 				if (m == "overridePipelineStates" && argc >= 1) {
@@ -2201,18 +2865,49 @@ struct Emitter {
 					return fail();
 				}
 			}
+			// A Cocos component or value: only methods its Blazium class has work.
+			const String recv_type = type_of(recv);
+			const Vector<StringName> natives = _native_classes(recv_type);
+			if (!natives.is_empty()) {
+				bool known = false;
+				for (const StringName &cls : natives) {
+					known = known || ClassDB::has_method(cls, m);
+				}
+				if (!known) {
+					return fail();
+				}
+			}
+			if (_is_value_type(recv_type) || recv_type == "string" || recv_type == "number" || recv_type.ends_with("[]")) {
+				static const HashMap<String, Variant::Type> types = { { "Vec2", Variant::VECTOR2 }, { "Size", Variant::VECTOR2 }, { "Vec3", Variant::VECTOR3 }, { "Vec4", Variant::VECTOR4 }, { "Color", Variant::COLOR }, { "Quat", Variant::QUATERNION }, { "Rect", Variant::RECT2 }, { "Mat4", Variant::TRANSFORM3D }, { "string", Variant::STRING }, { "number", Variant::FLOAT } };
+				const Variant::Type *vt = types.getptr(recv_type);
+				if (!Variant::has_builtin_method(vt ? *vt : Variant::ARRAY, m)) {
+					return fail();
+				}
+			}
 			// A method of another script or a GDScript object: resolved at runtime.
+			if (recv_type.is_empty() && gd_member_name_of(m) != m) {
+				return "CC.call_member(" + emit(recv) + ", " + _quote(m) + ", [" + args(call) + "])"; // Which has it under another name.
+			}
 			return emit(recv) + "." + m + "(" + args(call) + ")";
 		}
 		if (callee.kind == Expr::IDENT) {
 			const String f = callee.s;
 			if (!c.local(f).is_empty()) {
-				return c.local(f) + ".call(" + args(call) + ")"; // A function held in a variable.
+				return "CC.call_fn(" + c.local(f) + ", [" + args(call) + "])"; // A function held in a variable.
+			}
+			if (f == "super") {
+				if (const String *merged = c.super_names.getptr("constructor")) {
+					return *merged + "(" + args(call) + ")";
+				}
+				return c.script_base ? "super(" + args(call) + ")" : String("CC.noop()");
 			}
 			if (const String *imp = c.imports.getptr(f)) {
 				return *imp + "(" + args(call) + ")";
 			}
 			if (const String *mod = c.module_names.getptr(f)) {
+				if (c.module_vars.has(f)) {
+					return "CC.call_fn(" + *mod + ", [" + args(call) + "])";
+				}
 				return *mod + "(" + args(call) + ")";
 			}
 			if (f == "setTimeout" && (argc == 1 || argc == 2)) {
@@ -2260,14 +2955,17 @@ struct Emitter {
 			if (f == "parseInt" && argc >= 1) {
 				return "int(" + emit(call.kids[1]) + ")";
 			}
-			if ((f == "parseFloat" || f == "Number") && argc == 1) {
+			if (f == "Number" && argc == 1) {
+				return "CC.num(" + emit(call.kids[1]) + ")";
+			}
+			if (f == "parseFloat" && argc == 1) {
 				return "float(" + emit(call.kids[1]) + ")";
 			}
 			if (f == "String" && argc == 1) {
-				return "str(" + emit(call.kids[1]) + ")";
+				return "CC.text(" + emit(call.kids[1]) + ")";
 			}
 			if (f == "isValid" && argc >= 1) {
-				return "is_instance_valid(" + emit(call.kids[1]) + ")";
+				return "CC.is_valid(" + emit(call.kids[1]) + ")";
 			}
 			if ((f == "v3" || f == "v2" || f == "color") && c.local(f).is_empty()) {
 				const char *ctor = f == "v3" ? "Vector3" : (f == "v2" ? "Vector2" : "Color8");
@@ -2279,12 +2977,25 @@ struct Emitter {
 	}
 
 	String emit(int id) {
+		if (!ok) {
+			return String();
+		}
 		const bool was_ok = ok;
-		const String r = emit_node(id);
+		const String key = itos(id) + "/" + itos(c.depth) + (plain_index ? "p" : "");
+		if (const String *done = p.emitted.getptr(key)) {
+			return *done;
+		}
+		String r = emit_node(id);
+		if (c.in_static && (n(id).kind == Expr::CALL || n(id).kind == Expr::MEMBER)) {
+			r = r.replace("(self,", "(null,").replace("(self)", "(null)"); // The helper takes the current scene.
+		}
+		if (ok) {
+			p.emitted[key] = r;
+		}
 		if (was_ok && !ok && fail_reason.is_empty()) {
 			const Expr &e = n(id);
-			static const char *kinds[] = { "ident", "num", "str", "this", "null", "bool", "array", "object", "call", "member", "index", "unary", "binary", "ternary", "new", "assign", "postfix", "prefix", "optchain", "lambda", "template", "bad" };
-			String what = String(kinds[MIN((int)e.kind, 21)]) + " " + e.s;
+			static const char *kinds[] = { "ident", "num", "str", "this", "null", "bool", "array", "object", "call", "member", "index", "unary", "binary", "ternary", "new", "assign", "postfix", "prefix", "optchain", "lambda", "template", "regex", "bad" };
+			String what = String(kinds[MIN((int)e.kind, 22)]) + " " + e.s;
 			if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::MEMBER) {
 				what += "." + n(e.kids[0]).s + "()";
 			} else if (e.kind == Expr::CALL && n(e.kids[0]).kind == Expr::IDENT) {
@@ -2310,14 +3021,15 @@ struct Emitter {
 			case Expr::BOOL:
 				return e.s;
 			case Expr::THIS:
-				return "self";
+				return c.in_static ? fail() : String("self");
 			case Expr::IDENT: {
 				const String l = c.local(e.s);
 				if (!l.is_empty()) {
 					return l;
 				}
 				if (c.enums.has(e.s)) {
-					return e.s;
+					const String *renamed = c.enum_names.getptr(e.s);
+					return renamed ? *renamed : e.s;
 				}
 				if (e.s == "NaN") {
 					return "NAN";
@@ -2349,6 +3061,8 @@ struct Emitter {
 			}
 			case Expr::TEMPLATE:
 				return template_string(e.s);
+			case Expr::REGEX:
+				return String("CC.regex(\"") + e.s.substr(e.s.find_char('/') + 1).replace("\\", "\\\\").replace("\"", "\\\"") + "\", \"" + e.s.get_slicec('/', 0) + "\")";
 			case Expr::ARRAY: {
 				String out = "[";
 				for (uint32_t i = 0; i < e.kids.size(); i++) {
@@ -2362,6 +3076,12 @@ struct Emitter {
 					a += (i ? ", " : "") + emit(e.kids[i]);
 				}
 				const String cls = e.s.trim_prefix("cc.").trim_prefix("math.");
+				if (const String *user = c.user_classes.getptr(e.s)) {
+					return *user + ".new(" + a + ")";
+				}
+				if (e.s == c.class_name && !e.s.is_empty()) {
+					return String("load(\"") + c.self_path + "\").new(" + a + ")";
+				}
 				const bool single_number = e.kids.size() == 1 && (n(e.kids[0]).kind == Expr::NUM || (n(e.kids[0]).kind == Expr::UNARY && n(n(e.kids[0]).kids[0]).kind == Expr::NUM));
 				if (cls == "Vec3") {
 					if (e.kids.size() == 1 && !single_number) {
@@ -2448,6 +3168,9 @@ struct Emitter {
 				if (cls == "Array" && e.kids.is_empty()) {
 					return "[]";
 				}
+				if (cls == "Date" && e.kids.is_empty()) {
+					return "int(Time.get_unix_time_from_system() * 1000.0)"; // As the number most code makes of it.
+				}
 				if (cls == "Map" && e.kids.is_empty()) {
 					return "{}";
 				}
@@ -2457,16 +3180,35 @@ struct Emitter {
 				const int recv = e.kids[0];
 				const Expr &r = n(recv);
 				if (r.kind == Expr::THIS) {
-					if (e.s == "node") {
+					if (e.s == "node" && !_own_node()) {
 						return "node";
 					}
 					if (const String *g = c.members.getptr(e.s)) {
 						return *g;
 					}
 					if (e.s == "enabled") {
-						return "is_processing()";
+						return "CC.get_enabled(self)";
+					}
+					if (e.s == "enabledInHierarchy") {
+						return "(CC.get_enabled(self) and CC.is_active_in_hierarchy(node))";
+					}
+					if (e.s == "isValid") {
+						return "CC.is_valid(self)";
 					}
 					return fail();
+				}
+				if (is_user_member(id)) {
+					return emit_user_member(id);
+				}
+				if (r.kind == Expr::IDENT && c.user_classes.has(r.s) && global_class(r.s)) {
+					return c.user_classes[r.s] + "." + gd_member_name_of(e.s); // Its static member.
+				}
+				if (type_of(recv) == "object") {
+					// Its keys can have the names of Cocos properties, or be missing.
+					return plain_index ? emit(recv) + "[" + _quote(e.s) + "]" : "CC.prop(" + emit(recv) + ", " + _quote(e.s) + ")";
+				}
+				if (r.kind != Expr::THIS && c.user_classes.has(type_of(recv)) && e.s != "node" && e.s != "enabled" && e.s != "isValid" && e.s != "name" && e.s != "uuid") {
+					return emit(recv) + "." + gd_member_name_of(e.s); // Another translated class.
 				}
 				if (r.kind == Expr::IDENT && r.s == c.class_name && !c.class_name.is_empty() && global(r.s)) {
 					// ClassName.staticMember inside the class itself.
@@ -2502,7 +3244,9 @@ struct Emitter {
 						if (e.s == "deltaTime") {
 							return "get_process_delta_time()";
 						}
-						return fail();
+						if (e.s != "canvas") {
+							return fail();
+						}
 					}
 					if (r.s == "sys") {
 						if (e.s == "isMobile") {
@@ -2514,16 +3258,12 @@ struct Emitter {
 						if (e.s == "isNative") {
 							return "(not OS.has_feature(\"web\"))";
 						}
-						if (e.s == "platform" || e.s == "os") {
-							return "OS.get_name()";
-						}
 						if (e.s == "language" || e.s == "languageCode") {
 							return "OS.get_locale_language()";
 						}
 						if (e.s == "localStorage") {
 							return "CC.local_storage()";
 						}
-						return fail();
 					}
 					if (r.s == "screen") {
 						if (e.s == "windowSize") {
@@ -2534,9 +3274,6 @@ struct Emitter {
 						}
 						return fail();
 					}
-				}
-				if (r.kind == Expr::MEMBER && (r.s == "Platform" || r.s == "OS") && n(r.kids[0]).kind == Expr::IDENT && n(r.kids[0]).s == "sys") {
-					return "\"" + e.s + "\""; // sys.Platform.WECHAT_GAME: compared with OS.get_name().
 				}
 				if (r.kind == Expr::IDENT && r.s == "Math" && c.local("Math").is_empty()) {
 					if (e.s == "PI") {
@@ -2750,7 +3487,7 @@ struct Emitter {
 					return fail();
 				}
 				if (r.kind == Expr::IDENT && c.enums.has(r.s)) {
-					return r.s + "." + e.s;
+					return emit(recv) + "." + e.s;
 				}
 				const bool node_recv = is_this_node(recv);
 				const String obj = node_recv ? String("node") : emit(recv);
@@ -2762,6 +3499,18 @@ struct Emitter {
 				}
 				if (e.s == "worldRotation" || e.s == "worldScale" || (e.s == "rotation" && n(recv).kind != Expr::THIS)) {
 					return String(e.s == "worldRotation" ? "CC.get_world_rotation(" : (e.s == "worldScale" ? "CC.get_world_scale(" : "CC.get_rotation(")) + obj + ")";
+				}
+				if (e.s == "activeInHierarchy") {
+					return "CC.is_active_in_hierarchy(" + obj + ")";
+				}
+				if (e.s == "isValid") {
+					return "CC.is_valid(" + obj + ")";
+				}
+				if ((e.s == "forward" || e.s == "up" || e.s == "right") && (node_recv || type_of(recv) == "Node")) {
+					return "CC.node_axis(" + obj + ", \"" + e.s + "\")";
+				}
+				if (e.s.length() == 1 && String("rgba").contains(e.s) && type_of(recv) == "Color") {
+					return obj + "." + e.s + "8"; // Cocos colors count from 0 to 255.
 				}
 				if (node_recv && e.s == "scene") {
 					return "CC.get_scene(self)";
@@ -2870,7 +3619,7 @@ struct Emitter {
 				if (node_recv || e.s == "active" || e.s == "eulerAngles" || e.s == "worldPosition") {
 					// Cocos node properties.
 					if (e.s == "active") {
-						return obj + ".visible";
+						return "CC.is_active(" + obj + ")";
 					}
 					if (e.s == "position") {
 						return "CC.get_position(" + obj + ")";
@@ -2888,10 +3637,10 @@ struct Emitter {
 						return "CC.get_world_position(" + obj + ")";
 					}
 					if (e.s == "parent") {
-						return obj + ".get_parent()";
+						return "CC.get_parent(" + obj + ")";
 					}
 					if (e.s == "children") {
-						return obj + ".get_children()";
+						return "CC.get_children(" + obj + ")";
 					}
 					if (e.s == "name") {
 						return obj + ".name";
@@ -2909,11 +3658,36 @@ struct Emitter {
 				if (e.s == "spriteFrame") {
 					return obj + ".texture";
 				}
+				if (e.s == "isTrigger" || e.s == "attachedRigidBody") {
+					return String(e.s == "isTrigger" ? "CC.is_trigger(" : "CC.rigid_body_of(") + obj + ")";
+				}
+				if (e.s == "json") {
+					return "CC.json_of(" + obj + ")";
+				}
+				if ((obj.begins_with("CC.physics_3d()") || obj.begins_with("CC.physics_2d()")) && !_helper_members().has(e.s)) {
+					return fail(); // Not one of the settings the helper has.
+				}
+				const Vector<StringName> natives = _native_classes(type_of(recv));
+				if (!natives.is_empty()) {
+					bool known = false;
+					for (const StringName &cls : natives) {
+						known = known || ClassDB::has_property(cls, e.s);
+					}
+					if (!known) {
+						return fail(); // A Cocos property without a mapping.
+					}
+				}
 				static const char *cocos_props[] = { "uiTransform", "anchorX", "anchorY", "worldMatrix", "layer", "linearVelocity", "angularVelocity", nullptr };
 				for (int k = 0; cocos_props[k]; k++) {
 					if (e.s == cocos_props[k]) {
 						return fail();
 					}
+				}
+				if (!plain_index && c.optional_members.has(e.s) && type_of(recv) != "Node") {
+					return "CC.prop(" + obj + ", " + _quote(e.s) + ")"; // null when it isn't there.
+				}
+				if (!plain_index && type_of(recv).is_empty() && gd_member_name_of(e.s) != e.s) {
+					return "CC.member(" + obj + ", " + _quote(e.s) + ")"; // Another script has it under another name.
 				}
 				return obj + "." + e.s;
 			}
@@ -2923,19 +3697,43 @@ struct Emitter {
 					// can't be evaluated twice, so it is read as a plain access.
 					return emit(e.kids[1]);
 				}
+				p.conditional_depth++;
 				const String chain = emit(e.kids[1]);
-				return "(" + chain + " if " + emit(e.kids[0]) + " else null)";
+				p.conditional_depth--;
+				return "(" + chain + " if CC.exists(" + emit(e.kids[0]) + ") else null)";
 			}
 			case Expr::LAMBDA: {
-				c.scopes.push_back(HashMap<String, String>());
+				c.push_scope();
+				p.conditional_depth++;
 				String sig = "func(";
 				for (uint32_t i = 0; i < e.params.size(); i++) {
-					sig += (i ? ", " : "") + c.declare(e.params[i]) + " = null";
+					const String name = c.declare(e.params[i]);
+					if (i < e.types.size() && e.types[i].begins_with("...")) {
+						c.local_types[name] = "any[]";
+						sig += (i ? ", ..." : "...") + name;
+						continue;
+					}
+					if (i < e.types.size() && !_type_name(e.types[i]).is_empty()) {
+						c.local_types[name] = _type_name(e.types[i]);
+					}
+					sig += (i ? ", " : "") + name + " = null";
 				}
 				sig += "):";
 				String res;
 				const Expr *body = e.block ? nullptr : &n(e.kids[0]);
-				const bool value_body = body && body->kind != Expr::ASSIGN && body->kind != Expr::POSTFIX && body->kind != Expr::PREFIX && ((body->kind != Expr::CALL && body->kind != Expr::OPTCHAIN) || value_lambdas.has(id));
+				bool value_body = body && body->kind != Expr::ASSIGN && body->kind != Expr::POSTFIX && body->kind != Expr::PREFIX;
+				if (value_body && (body->kind == Expr::CALL || body->kind == Expr::OPTCHAIN || body->kind == Expr::UNARY)) {
+					// Its result may be used: return it unless there is none. Some
+					// calls only exist as statements (out parameters).
+					const bool was_ok = ok;
+					const String reason = fail_reason;
+					const String code = emit(e.kids[0]);
+					value_body = ok && _returns_value(code);
+					if (was_ok && !ok) {
+						ok = true;
+						fail_reason = reason;
+					}
+				}
 				if (value_body) {
 					res = sig + " return " + emit(e.kids[0]);
 				} else if (c.lambda_body && c.translator) {
@@ -2955,38 +3753,74 @@ struct Emitter {
 				} else {
 					ok = false;
 				}
-				c.scopes.remove_at(c.scopes.size() - 1);
+				p.conditional_depth--;
+				c.pop_scope();
 				return res;
 			}
-			case Expr::INDEX:
-				return emit(e.kids[0]) + "[" + emit(e.kids[1]) + "]";
+			case Expr::INDEX: {
+				const String obj = emit(e.kids[0]);
+				const String index = emit(e.kids[1]);
+				if (const Expr &list = n(e.kids[0]); !plain_index && list.kind == Expr::IDENT && c.enums.has(list.s) && c.local(list.s).is_empty()) {
+					return "CC.enum_at(" + obj + ", " + index + ")"; // State[1] is "RUN".
+				}
+				const String *over = c.range_vars.getptr(index);
+				if (plain_index || (over && *over == obj)) {
+					return obj + "[" + index + "]";
+				}
+				return "CC.at(" + obj + ", " + index + ")"; // null past the end, like undefined.
+			}
+			case Expr::POSTFIX:
+			case Expr::PREFIX: {
+				// a[i++]: the count changes on a line of its own, if the statement
+				// always runs it and doesn't read the variable elsewhere.
+				const Expr &v = n(e.kids[0]);
+				if (!p.hoist || p.conditional_depth > 0 || v.kind != Expr::IDENT || c.local(v.s).is_empty()) {
+					return fail();
+				}
+				int uses = 0;
+				for (int q = p.start_pos; q < p.end_pos; q++) {
+					uses += p.t[q].type == Tok::IDENT && p.t[q].s == v.s && (q == p.start_pos || p.t[q - 1].s != ".") ? 1 : 0;
+				}
+				if (uses != 1) {
+					return fail();
+				}
+				const String name = emit(e.kids[0]);
+				(e.kind == Expr::PREFIX ? p.lines_before : p.lines_after).push_back(name + (e.s == "++" ? " += 1" : " -= 1"));
+				return name;
+			}
 			case Expr::CALL:
 				return emit_call(id);
 			case Expr::UNARY: {
+				if (e.s == "!") {
+					return "(" + emit_cond(id) + ")";
+				}
 				const String v = emit(e.kids[0]);
 				if (e.s == "await") {
 					return "await " + v;
 				}
-				if (e.s == "!") {
-					return "not (" + v + ")";
-				}
 				if (e.s == "~") {
-					return "~" + v;
+					return "(~int(" + v + "))";
+				}
+				if (e.s == "+" && type_of(e.kids[0]) != "number") {
+					return "CC.num(" + v + ")";
 				}
 				return e.s + v;
 			}
-			case Expr::TERNARY:
-				return "(" + emit(e.kids[1]) + " if " + emit(e.kids[0]) + " else " + emit(e.kids[2]) + ")";
+			case Expr::TERNARY: {
+				const String cond = emit_cond(e.kids[0]);
+				p.conditional_depth++;
+				const String res = "(" + emit(e.kids[1]) + " if " + cond + " else " + emit(e.kids[2]) + ")";
+				p.conditional_depth--;
+				return res;
+			}
 			case Expr::BINARY: {
 				String op = e.s;
 				if (op == "===") {
 					op = "==";
 				} else if (op == "!==") {
 					op = "!=";
-				} else if (op == "&&") {
-					op = "and";
-				} else if (op == "||") {
-					op = "or";
+				} else if (op == "&&" || op == "||") {
+					return emit_logical_value(id);
 				} else if (op == "**") {
 					return "pow(" + emit(e.kids[0]) + ", " + emit(e.kids[1]) + ")";
 				} else if (op == "??") {
@@ -2997,8 +3831,16 @@ struct Emitter {
 					return "CC.coalesce(" + emit(e.kids[0]) + ", " + emit(e.kids[1]) + ")";
 				} else if (op == "in") {
 					return "(" + emit(e.kids[0]) + " in " + emit(e.kids[1]) + ")";
-				} else if (op == "instanceof" || op == ">>>") {
+				} else if (op == "instanceof") {
+					const Expr &cls = n(e.kids[1]);
+					if (cls.kind == Expr::IDENT && c.user_classes.has(cls.s)) {
+						return "is_instance_of(" + emit(e.kids[0]) + ", " + c.user_classes[cls.s] + ")";
+					}
 					return fail();
+				} else if (op == ">>>") {
+					return "((int(" + emit(e.kids[0]) + ") & 0xFFFFFFFF) >> int(" + emit(e.kids[1]) + "))";
+				} else if (op == "/") {
+					return "(" + emit(e.kids[0]) + " / " + emit_divisor(e.kids[1]) + ")";
 				}
 				if (op == "%" && !(n(e.kids[0]).kind == Expr::NUM && n(e.kids[1]).kind == Expr::NUM && n(e.kids[0]).s.is_valid_int() && n(e.kids[1]).s.is_valid_int())) {
 					return "CC.mod(" + emit(e.kids[0]) + ", " + emit(e.kids[1]) + ")"; // JS % works on floats.
@@ -3006,12 +3848,27 @@ struct Emitter {
 				if (op == "|" || op == "&" || op == "^" || op == "<<" || op == ">>") {
 					// JS bitwise operators work on any number (as 32-bit integers).
 					auto as_int = [&](int k) { return (n(k).kind == Expr::NUM && n(k).s.is_valid_int()) ? emit(k) : "int(" + emit(k) + ")"; };
-					return "(" + as_int(e.kids[0]) + " " + op + " " + as_int(e.kids[1]) + ")";
+					const String bits = as_int(e.kids[0]) + " " + op + " " + as_int(e.kids[1]);
+					return op == "<<" ? "CC.i32(" + bits + ")" : "(" + bits + ")";
 				}
 				if (op == "+" && (type_of(e.kids[0]) == "string" || type_of(e.kids[1]) == "string")) {
 					// String concatenation: GDScript needs both sides as strings.
-					auto as_str = [&](int k) { return type_of(k) == "string" ? emit(k) : "str(" + emit(k) + ")"; };
-					return "(" + as_str(e.kids[0]) + " + " + as_str(e.kids[1]) + ")";
+					return "(" + emit_text(e.kids[0]) + " + " + emit_text(e.kids[1]) + ")";
+				}
+				if (op == "+" && (type_of(e.kids[0]).is_empty() || type_of(e.kids[1]).is_empty())) {
+					return "CC.add(" + emit(e.kids[0]) + ", " + emit(e.kids[1]) + ")"; // Either may be text.
+				}
+				if (op == "==" || op == "!=") {
+					const String a = type_of(e.kids[0]);
+					const String b = type_of(e.kids[1]);
+					const bool nothing = n(e.kids[0]).kind == Expr::NULLV || n(e.kids[1]).kind == Expr::NULLV;
+					const String no = op == "!=" ? "not " : "";
+					if (!nothing && (a == "object" || b == "object" || a.ends_with("[]") || b.ends_with("[]"))) {
+						return "(" + no + "is_same(" + emit(e.kids[0]) + ", " + emit(e.kids[1]) + "))"; // Not by their content.
+					}
+					if (!nothing && a != b && ((a == "string" && (b.is_empty() || b == "number")) || (b == "string" && (a.is_empty() || a == "number")))) {
+						return "(" + no + "CC.eq(" + emit(e.kids[0]) + ", " + emit(e.kids[1]) + "))"; // GDScript can't compare text with numbers.
+					}
 				}
 				return "(" + emit(e.kids[0]) + " " + op + " " + emit(e.kids[1]) + ")";
 			}
@@ -3026,7 +3883,7 @@ struct Emitter {
 // ---------------------------------------------------------------------------
 
 bool _continues_expression(const String &p_tok) {
-	static const char *ops[] = { "+", "-", "*", "/", "%", "=", "==", "===", "!=", "!==", "<", ">", "<=", ">=", "&&", "||", "??", "?", ":", ",", ".", "(", "[", "{", "+=", "-=", "*=", "/=", "&", "|", "^", "=>", nullptr };
+	static const char *ops[] = { "+", "-", "*", "/", "%", "=", "==", "===", "!=", "!==", "<", ">", "<=", ">=", "&&", "||", "??", "?", ":", ",", ".", "(", "[", "{", "+=", "-=", "*=", "/=", "&", "|", "^", "=>", "?.", "**", "<<", ">>", ">>>", "%=", "|=", "&=", "^=", "<<=", ">>=", "**=", "?\?=", "||=", "&&=", nullptr };
 	for (int i = 0; ops[i]; i++) {
 		if (p_tok == ops[i]) {
 			return true;
@@ -3042,6 +3899,7 @@ struct Translator {
 	CocosScript::Stats &stats;
 	String out;
 	int code_lines = 0; // Executable lines emitted (to know when "pass" is needed).
+	int todo_count = 0; // Statements kept as TODOs.
 
 	Translator(const String &p_src, const Toks &p_t, Ctx &p_c, CocosScript::Stats &p_stats) :
 			src(p_src), t(p_t), c(p_c), stats(p_stats) {}
@@ -3183,6 +4041,8 @@ struct Translator {
 	static String lambda_thunk(void *p_self, int p_from, int p_to, bool p_block, int p_depth, bool &r_ok) {
 		Translator *self = static_cast<Translator *>(p_self);
 		Translator sub(self->src, self->t, self->c, self->stats);
+		const LocalVector<Ctx::Loop> outer_loops(self->c.loops); // "break" can't leave a function.
+		self->c.loops.clear();
 		void *prev = self->c.translator;
 		const int prev_depth = self->c.depth;
 		self->c.translator = &sub;
@@ -3197,6 +4057,7 @@ struct Translator {
 		if (sub.code_lines == 0) {
 			sub.line(p_depth + 1, "pass");
 		}
+		self->c.loops = outer_loops;
 		self->c.translator = prev;
 		self->c.depth = prev_depth;
 		return sub.out;
@@ -3225,6 +4086,17 @@ struct Translator {
 		return e.ok;
 	}
 
+	bool cond_expr(int from, int to, String &r_code) {
+		Parser p(t, from, to);
+		const int root = p.expression();
+		if (p.failed || p.pos != to) {
+			return false;
+		}
+		Emitter e(p, c);
+		r_code = e.emit_cond(root);
+		return e.ok;
+	}
+
 	// Set by lvalue() for targets assigned through a pattern ("%v" = value).
 	String set_pattern;
 
@@ -3232,6 +4104,15 @@ struct Translator {
 	bool lvalue(Parser &p, int id, String &r_code, String &r_setter, String &r_setter_obj) {
 		const Expr &e = p.nodes[id];
 		Emitter em(p, c);
+		em.plain_index = true;
+		if (em.is_user_member(id)) {
+			r_code = em.emit_user_member(id);
+			return em.ok;
+		}
+		if (p.nodes[id].kind == Expr::MEMBER && p.nodes[p.nodes[id].kids[0]].kind != Expr::THIS && em.type_of(p.nodes[id].kids[0]) == "object") {
+			r_code = em.emit(id);
+			return em.ok;
+		}
 		set_pattern = String();
 		if (e.kind == Expr::OPTCHAIN) {
 			return lvalue(p, e.kids[1], r_code, r_setter, r_setter_obj); // a?.b = v
@@ -3247,8 +4128,25 @@ struct Translator {
 				return em.ok;
 			}
 			if (p.nodes[recv].kind == Expr::THIS && e.s == "enabled" && !c.members.has("enabled")) {
-				set_pattern = "set_process(%v)";
+				set_pattern = "CC.set_enabled(self, %v)";
+				r_code = "CC.get_enabled(self)";
 				return true;
+			}
+			if (e.s == "active") {
+				const String obj = em.is_this_node(recv) ? String("node") : em.emit(recv);
+				set_pattern = "CC.set_active(" + obj + ", %v)";
+				r_code = "CC.is_active(" + obj + ")";
+				return em.ok;
+			}
+			if (e.s == "string") {
+				set_pattern = em.emit(recv) + ".text = %v"; // The value is made text when it isn't.
+				r_code = em.emit(recv) + ".text";
+				return em.ok;
+			}
+			if (e.s.length() == 1 && String("rgba").contains(e.s) && em.type_of(recv) == "Color" && em.is_pure(recv)) {
+				const String obj = em.emit(recv);
+				r_code = obj + "." + e.s + "8";
+				return em.ok && !obj.contains("(");
 			}
 			if (const ComponentProp *cp = _component_prop(em.type_of(recv), e.s); cp && cp->set[0]) {
 				const String obj = em.emit(recv);
@@ -3270,10 +4168,11 @@ struct Translator {
 		if (e.kind == Expr::MEMBER) {
 			const int recv = e.kids[0];
 			const bool node_recv = em.is_this_node(recv);
-			const String setters[][2] = { { "position", "CC.set_position" }, { "scale", "CC.set_scale" }, { "eulerAngles", "CC.set_euler" }, { "angle", "CC.set_angle" }, { "worldPosition", "CC.set_world_position" }, { "parent", "CC.set_parent" }, { "color", "CC.set_color" }, { "enabled", "CC.set_enabled" }, { "material", "CC.set_material" }, { "sharedMaterial", "CC.set_material" }, { "customMaterial", "CC.set_material" }, { "materials", "CC.set_materials" }, { "sharedMaterials", "CC.set_materials" }, { "isChecked", "CC.set_checked" }, { "allowSleep", "CC.set_allow_sleep" }, { "grayscale", "CC.set_grayscale" }, { "priority", "CC.set_priority" }, { "texture", "CC.set_texture" }, { "progress", "CC.set_progress" }, { "useCCD", "CC.set_ccd" }, { "targetTexture", "CC.set_target_texture" }, { "name", "CC.set_node_name" }, { "spriteFrame", "CC.set_texture" }, { "anchorX", "CC.set_anchor_x" }, { "anchorY", "CC.set_anchor_y" }, { "type", "CC.set_type" }, { "rotation", "CC.set_rotation" } };
+			const String setters[][2] = { { "position", "CC.set_position" }, { "scale", "CC.set_scale" }, { "eulerAngles", "CC.set_euler" }, { "angle", "CC.set_angle" }, { "worldPosition", "CC.set_world_position" }, { "parent", "CC.set_parent" }, { "color", "CC.set_color" }, { "contentSize", "CC.set_content_size" }, { "enabled", "CC.set_enabled" }, { "material", "CC.set_material" }, { "sharedMaterial", "CC.set_material" }, { "customMaterial", "CC.set_material" }, { "materials", "CC.set_materials" }, { "sharedMaterials", "CC.set_materials" }, { "isChecked", "CC.set_checked" }, { "allowSleep", "CC.set_allow_sleep" }, { "grayscale", "CC.set_grayscale" }, { "priority", "CC.set_priority" }, { "texture", "CC.set_texture" }, { "progress", "CC.set_progress" }, { "useCCD", "CC.set_ccd" }, { "targetTexture", "CC.set_target_texture" }, { "name", "CC.set_node_name" }, { "spriteFrame", "CC.set_texture" }, { "anchorX", "CC.set_anchor_x" }, { "anchorY", "CC.set_anchor_y" }, { "type", "CC.set_type" }, { "rotation", "CC.set_rotation" } };
 			for (const auto &st : setters) {
 				if (e.s == st[0] && p.nodes[recv].kind != Expr::THIS) {
 					r_setter = st[1];
+					em.plain_index = false;
 					r_setter_obj = node_recv ? String("node") : em.emit(recv);
 					return em.ok;
 				}
@@ -3304,7 +4203,7 @@ struct Translator {
 	bool assign_statement(Parser &p, int id, int d) {
 		const Expr &e = p.nodes[id];
 		Emitter em(p, c);
-		if (e.s == "=" && p.nodes[e.kids[0]].kind == Expr::MEMBER && p.nodes[e.kids[0]].s == "length") {
+		if (e.s == "=" && p.nodes[e.kids[0]].kind == Expr::MEMBER && p.nodes[e.kids[0]].s == "length" && !em.is_user_member(e.kids[0]) && em.type_of(p.nodes[e.kids[0]].kids[0]) != "object") {
 			// arr.length = 0 / n
 			const String obj = em.emit(p.nodes[e.kids[0]].kids[0]);
 			const Expr &v = p.nodes[e.kids[1]];
@@ -3316,6 +4215,17 @@ struct Translator {
 			return true;
 		}
 		const int rhs_id = e.kids[1];
+		const Expr &target = p.nodes[e.kids[0]];
+		if (e.s == "=" && target.kind == Expr::INDEX && p.nodes[rhs_id].kind != Expr::ASSIGN) {
+			// JavaScript arrays grow when written past their end.
+			const String obj = em.emit(target.kids[0]);
+			const String code = "CC.put(" + obj + ", " + em.emit(target.kids[1]) + ", " + em.emit(rhs_id) + ")";
+			if (!em.ok) {
+				return false;
+			}
+			line(d, code);
+			return true;
+		}
 		String rhs;
 		if (p.nodes[rhs_id].kind == Expr::ASSIGN) {
 			if (e.s != "=" || p.nodes[rhs_id].s != "=" || !assign_statement(p, rhs_id, d)) {
@@ -3327,6 +4237,19 @@ struct Translator {
 		}
 		String lhs, setter, setter_obj;
 		if (!em.ok || !lvalue(p, e.kids[0], lhs, setter, setter_obj)) {
+			return false;
+		}
+		const String target_type = em.type_of(e.kids[0]);
+		if ((e.s == "=" || e.s == "+=") && ((target.kind == Expr::MEMBER && target.s == "string" && !em.is_user_member(e.kids[0]) && em.type_of(target.kids[0]) != "object") || (e.s == "+=" && target_type == "string"))) {
+			rhs = em.emit_text(rhs_id);
+			if (e.s == "=" && !rhs.begins_with("CC.text(") && p.nodes[rhs_id].kind != Expr::STR && p.nodes[rhs_id].kind != Expr::TEMPLATE && p.nodes[rhs_id].kind != Expr::BINARY) {
+				rhs = "CC.text(" + rhs + ")"; // Typed as a string, but possibly not set yet.
+			}
+		}
+		if (e.s == "/=") {
+			rhs = em.emit_divisor(rhs_id);
+		}
+		if (!em.ok) {
 			return false;
 		}
 		if (!set_pattern.is_empty()) {
@@ -3361,7 +4284,12 @@ struct Translator {
 		}
 		if (e.s == "|=" || e.s == "&=" || e.s == "^=" || e.s == "<<=" || e.s == ">>=") {
 			// JS bitwise operators work on any number (as 32-bit integers).
-			line(d, lhs + " = int(" + lhs + ") " + e.s.substr(0, e.s.length() - 1) + " int(" + rhs + ")");
+			const String bits = "int(" + lhs + ") " + e.s.substr(0, e.s.length() - 1) + " int(" + rhs + ")";
+			line(d, lhs + " = " + (e.s == "<<=" ? "CC.i32(" + bits + ")" : bits));
+			return true;
+		}
+		if (e.s == "+=" && target_type.is_empty() && em.is_pure(e.kids[0])) {
+			line(d, lhs + " = CC.add(" + lhs + ", " + rhs + ")"); // Either may be text.
 			return true;
 		}
 		line(d, lhs + " " + e.s + " " + rhs);
@@ -3369,13 +4297,74 @@ struct Translator {
 	}
 
 	bool expression_statement(int from, int to, int d) {
+		if (t[from].type == Tok::IDENT && t[from].s == "delete") {
+			// delete map[key] / delete map.key
+			Parser dp(t, from + 1, to);
+			const int root = dp.expression();
+			if (dp.failed || dp.pos != to || (dp.nodes[root].kind != Expr::INDEX && dp.nodes[root].kind != Expr::MEMBER)) {
+				return false;
+			}
+			const Expr &e = dp.nodes[root];
+			Emitter em(dp, c);
+			const String code = em.emit(e.kids[0]) + ".erase(" + (e.kind == Expr::INDEX ? em.emit(e.kids[1]) : _quote(e.s)) + ")";
+			if (em.ok) {
+				line(d, code);
+			}
+			return em.ok;
+		}
 		Parser p(t, from, to);
+		p.hoist = true;
 		const int root = p.expression();
 		if (p.failed || p.pos != to) {
 			return false;
 		}
+		const int at = out.length();
+		if (!statement_node(p, root, d)) {
+			return false;
+		}
+		hoisted(p, at, d);
+		return true;
+	}
+
+	// Lines for the "i++" and "v.add(x)" inside a statement emitted at p_at.
+	void hoisted(const Parser &p, int p_at, int d) {
+		String before;
+		for (const String &l : p.lines_before) {
+			before += indent(d) + l + "\n";
+			code_lines++;
+		}
+		if (!before.is_empty()) {
+			out = out.insert(p_at, before);
+		}
+		for (const String &l : p.lines_after) {
+			line(d, l);
+		}
+	}
+
+	bool statement_node(Parser &p, int root, int d) {
 		const Expr &e = p.nodes[root];
 		Emitter em(p, c);
+		if (e.kind == Expr::BINARY && (e.s == "&&" || e.s == "||")) {
+			// ready && this.go(): an if.
+			const String cond = em.emit_cond(e.kids[0]);
+			if (!em.ok) {
+				return false;
+			}
+			line(d, "if " + (e.s == "&&" ? cond : "not (" + cond + ")") + ":");
+			return optional_node(p, e.kids[1], d + 1);
+		}
+		if (e.kind == Expr::TERNARY) {
+			const String cond = em.emit_cond(e.kids[0]);
+			if (!em.ok) {
+				return false;
+			}
+			line(d, "if " + cond + ":");
+			if (!optional_node(p, e.kids[1], d + 1)) {
+				return false;
+			}
+			line(d, "else:");
+			return optional_node(p, e.kids[2], d + 1);
+		}
 		if (e.kind == Expr::OPTCHAIN && p.nodes[e.kids[1]].kind == Expr::ASSIGN) {
 			return false;
 		}
@@ -3400,7 +4389,7 @@ struct Translator {
 			if (!em.ok) {
 				return false;
 			}
-			line(d, "if " + base + ":");
+			line(d, "if CC.exists(" + base + "):");
 			line(d + 1, code);
 			return true;
 		}
@@ -3493,28 +4482,25 @@ struct Translator {
 				}
 				// In-place vector methods.
 				const String m = callee.s;
-				if ((m == "set" || m == "normalize" || m == "add" || m == "subtract" || m == "multiplyScalar") && r.kind != Expr::THIS && !em.type_of(callee.kids[0]).begins_with("Map")) {
+				const String recv_type = em.type_of(callee.kids[0]);
+				if (r.kind != Expr::THIS && _is_value_type(recv_type) && r.kind != Expr::CALL && r.kind != Expr::NEW) {
+					String target, s1, s2;
+					if (!lvalue(p, callee.kids[0], target, s1, s2) || !s1.is_empty() || !set_pattern.is_empty()) {
+						// node.position.add(v) changes a copy in Blazium: keep it as a TODO.
+						return false;
+					}
+					const String v = em.vector_method(recv_type, m, target, e);
+					if (!em.ok || v.is_empty()) {
+						return false;
+					}
+					line(d, target + " = " + v);
+					return true;
+				}
+				if ((m == "set" || m == "normalize" || m == "add" || m == "subtract" || m == "multiplyScalar") && r.kind != Expr::THIS && recv_type.is_empty() && !(r.kind == Expr::IDENT && em.global(r.s))) {
+					// Unknown type: a vector, a Map or another object, seen at runtime.
 					String target, s1, s2;
 					if (lvalue(p, callee.kids[0], target, s1, s2) && s1.is_empty() && set_pattern.is_empty()) {
-						String rhs;
-						if (m == "set" && argc == 1) {
-							rhs = em.emit(e.kids[1]);
-						} else if (m == "set" && (argc == 2 || argc == 3)) {
-							rhs = String(argc == 3 ? "Vector3(" : "Vector2(") + em.args(p.nodes[root]) + ")";
-						} else if (m == "normalize" && argc == 0) {
-							rhs = target + ".normalized()";
-						} else if (m == "add" && argc == 1) {
-							line(d, target + " += " + em.emit(e.kids[1]));
-							return em.ok;
-						} else if (m == "subtract" && argc == 1) {
-							line(d, target + " -= " + em.emit(e.kids[1]));
-							return em.ok;
-						} else if (m == "multiplyScalar" && argc == 1) {
-							line(d, target + " *= " + em.emit(e.kids[1]));
-							return em.ok;
-						} else {
-							return false;
-						}
+						const String rhs = "CC.change(" + target + ", \"" + m + "\", [" + em.args(e) + "])";
 						if (!em.ok) {
 							return false;
 						}
@@ -3531,6 +4517,16 @@ struct Translator {
 			return true;
 		}
 		return false; // A bare value is not a useful statement.
+	}
+
+	bool optional_node(Parser &p, int id, int d) {
+		const int prev_depth = c.depth;
+		c.depth = d;
+		p.conditional_depth++;
+		const bool done = statement_node(p, id, d);
+		p.conditional_depth--;
+		c.depth = prev_depth;
+		return done;
 	}
 
 	// Translates the statement at i; returns the index after it.
@@ -3559,10 +4555,22 @@ struct Translator {
 		stats.statements++;
 		const int before = out.length();
 		const int before_lines = code_lines;
+		const int before_translated = stats.translated;
+		const int before_todos = todo_count;
+		const uint32_t before_scopes = c.scopes.size();
+		const uint32_t before_loops = c.loops.size();
 		fail_reason = String();
 		auto give_up = [&]() {
 			out = out.substr(0, before);
 			code_lines = before_lines;
+			stats.translated = before_translated; // What was translated inside is gone, too.
+			todo_count = before_todos + 1;
+			while (c.scopes.size() > before_scopes) {
+				c.scopes.remove_at(c.scopes.size() - 1);
+			}
+			while (c.loops.size() > before_loops) {
+				c.loops.remove_at(c.loops.size() - 1);
+			}
 			const int at = out.length();
 			todo(d, i, stmt_end);
 			static const bool debug = OS::get_singleton()->has_environment("COCOS_TS_DEBUG");
@@ -3582,9 +4590,9 @@ struct Translator {
 		if (k.type == Tok::PUNCT && k.s == "{") {
 			stats.statements--;
 			const int m = match_close(i, end);
-			c.scopes.push_back(HashMap<String, String>());
+			c.push_scope();
 			block(i + 1, m < 0 ? end : m, d);
-			c.scopes.remove_at(c.scopes.size() - 1);
+			c.pop_scope(true);
 			return m < 0 ? end : m + 1;
 		}
 		if (k.type == Tok::IDENT && k.s == "if") {
@@ -3593,7 +4601,7 @@ struct Translator {
 			}
 			const int close = match_close(i + 1, end);
 			String cond;
-			if (close < 0 || !expr(i + 2, close, cond)) {
+			if (close < 0 || !cond_expr(i + 2, close, cond)) {
 				return give_up();
 			}
 			line(d, "if " + cond + ":");
@@ -3602,7 +4610,7 @@ struct Translator {
 				if (t[j + 1].s == "if" && t[j + 2].s == "(") {
 					const int c2 = match_close(j + 2, end);
 					String cond2;
-					if (c2 < 0 || !expr(j + 3, c2, cond2)) {
+					if (c2 < 0 || !cond_expr(j + 3, c2, cond2)) {
 						return give_up();
 					}
 					line(d, "elif " + cond2 + ":");
@@ -3618,11 +4626,14 @@ struct Translator {
 		if (k.type == Tok::IDENT && k.s == "while") {
 			const int close = t[i + 1].s == "(" ? match_close(i + 1, end) : -1;
 			String cond;
-			if (close < 0 || !expr(i + 2, close, cond)) {
+			if (close < 0 || !cond_expr(i + 2, close, cond)) {
 				return give_up();
 			}
 			line(d, "while " + cond + ":");
-			const int j = body(close + 1, end, d + 1);
+			const int j = loop_body(close + 1, end, d + 1);
+			if (todo_count > before_todos) {
+				return give_up(); // The missing line may be the one that ends the loop.
+			}
 			stats.translated++;
 			return j;
 		}
@@ -3641,10 +4652,10 @@ struct Translator {
 				if (!expr(h + 2, close, iter)) {
 					return give_up();
 				}
-				c.scopes.push_back(HashMap<String, String>());
+				c.push_scope();
 				const String var = c.declare(t[h].s);
 				line(d, "for " + var + " in CC.keys(" + iter + "):");
-				const int j = body(close + 1, end, d + 1);
+				const int j = loop_body(close + 1, end, d + 1);
 				c.scopes.remove_at(c.scopes.size() - 1);
 				stats.translated++;
 				return j;
@@ -3654,138 +4665,30 @@ struct Translator {
 				if (!expr(h + 2, close, iter)) {
 					return give_up();
 				}
-				c.scopes.push_back(HashMap<String, String>());
+				c.push_scope();
 				const String var = c.declare(t[h].s);
+				Parser ip(t, h + 2, close);
+				const int iroot = ip.expression();
+				const String iter_type = Emitter(ip, c).type_of(iroot);
+				if (iter_type.ends_with("[]") && iter_type != "any[]") {
+					c.local_types[var] = _type_name(iter_type.trim_suffix("[]"));
+				}
 				line(d, "for " + var + " in " + iter + ":");
-				const int j = body(close + 1, end, d + 1);
+				const int j = loop_body(close + 1, end, d + 1);
 				c.scopes.remove_at(c.scopes.size() - 1);
 				stats.translated++;
 				return j;
 			}
-			// for (let i = A; i <|<=|>|>= B; i++ / i-- / i += S)
-			if (t[h].type == Tok::IDENT && t[h + 1].s == "=") {
-				const String var_ts = t[h].s;
-				int semi1 = h + 2;
-				while (semi1 < close && t[semi1].s != ";") {
-					semi1++;
-				}
-				int semi2 = semi1 + 1;
-				while (semi2 < close && t[semi2].s != ";") {
-					semi2++;
-				}
-				if (semi1 >= close || semi2 >= close || t[semi1 + 1].s != var_ts) {
-					return give_up();
-				}
-				const String cmp = t[semi1 + 2].s;
-				String from, to, step = "1";
-				if (!expr(h + 2, semi1, from) || !expr(semi1 + 3, semi2, to)) {
-					return give_up();
-				}
-				const int u = semi2 + 1;
-				if (t[u].s == var_ts && (t[u + 1].s == "++" || t[u + 1].s == "--") && u + 2 == close) {
-					step = t[u + 1].s == "++" ? "1" : "-1";
-				} else if ((t[u].s == "++" || t[u].s == "--") && t[u + 1].s == var_ts && u + 2 == close) {
-					step = t[u].s == "++" ? "1" : "-1";
-				} else if (t[u].s == var_ts && (t[u + 1].s == "+=" || t[u + 1].s == "-=")) {
-					String sv;
-					if (!expr(u + 2, close, sv)) {
-						return give_up();
-					}
-					step = t[u + 1].s == "+=" ? sv : "-(" + sv + ")";
-				} else {
-					return give_up();
-				}
-				String limit;
-				if (cmp == "<" && step != "-1") {
-					limit = to;
-				} else if (cmp == "<=" && step != "-1") {
-					limit = "(" + to + ") + 1";
-				} else if (cmp == ">" && step == "-1") {
-					limit = to;
-				} else if (cmp == ">=" && step == "-1") {
-					limit = "(" + to + ") - 1";
-				} else {
-					return give_up();
-				}
-				c.scopes.push_back(HashMap<String, String>());
-				const String var = c.declare(var_ts);
-				line(d, "for " + var + " in range(" + from + ", " + limit + (step == "1" ? String() : ", " + step) + "):");
-				const int j = body(close + 1, end, d + 1);
-				c.scopes.remove_at(c.scopes.size() - 1);
-				stats.translated++;
-				return j;
-			}
-			return give_up();
+			return for_loop(i, close, end, d, [&]() { return give_up(); }, before_todos);
 		}
 		if (k.type == Tok::IDENT && k.s == "switch") {
 			const int close = t[i + 1].s == "(" ? match_close(i + 1, end) : -1;
-			String subject;
-			if (close < 0 || !expr(i + 2, close, subject) || t[close + 1].s != "{") {
+			if (close < 0 || t[close + 1].s != "{") {
 				return give_up();
 			}
 			const int bclose = match_close(close + 1, end);
-			if (bclose < 0) {
+			if (bclose < 0 || !switch_chain(i + 2, close, close + 2, bclose, d)) {
 				return give_up();
-			}
-			line(d, "match " + subject + ":");
-			int j = close + 2;
-			while (j < bclose) {
-				String pattern;
-				if (t[j].s == "case") {
-					int colon = j + 1;
-					while (colon < bclose && t[colon].s != ":") {
-						colon++;
-					}
-					if (!expr(j + 1, colon, pattern)) {
-						return give_up();
-					}
-					j = colon + 1;
-				} else if (t[j].s == "default" && t[j + 1].s == ":") {
-					pattern = "_";
-					j += 2;
-				} else {
-					return give_up();
-				}
-				// Case body up to the next case/default; must end with break/return.
-				int body_end = j;
-				int depth = 0;
-				while (body_end < bclose) {
-					const String &s = t[body_end].s;
-					if (s == "{" || s == "(" || s == "[") {
-						depth++;
-					} else if (s == "}" || s == ")" || s == "]") {
-						depth--;
-					} else if (depth == 0 && (s == "case" || s == "default") && t[body_end].type == Tok::IDENT) {
-						break;
-					}
-					body_end++;
-				}
-				int last = body_end - 1;
-				while (last > j && t[last].s == ";") {
-					last--;
-				}
-				const bool ends_ok = pattern == "_" || (last >= j && (t[last].s == "break" || t[last - 1].s == "return" || t[last].s == "return" || (last > j && t[last - 1].s == "break")));
-				if (!ends_ok && body_end > j) {
-					return give_up(); // Fall-through between cases.
-				}
-				line(d + 1, pattern + ":");
-				const int lines_before = code_lines;
-				int k2 = j;
-				while (k2 < body_end) {
-					if (t[k2].s == "break" && t[k2].type == Tok::IDENT) {
-						k2++;
-						if (k2 < body_end && t[k2].s == ";") {
-							k2++;
-						}
-						continue;
-					}
-					const int k3 = statement(k2, body_end, d + 2);
-					k2 = k3 > k2 ? k3 : k2 + 1;
-				}
-				if (code_lines == lines_before) {
-					line(d + 2, "pass");
-				}
-				j = body_end;
 			}
 			stats.translated++;
 			return bclose + 1;
@@ -3795,9 +4698,7 @@ struct Translator {
 			const int se = simple_end(i, end, next);
 			// let a (: T)? (= e)? (, b ...)*
 			int j = i + 1;
-			LocalVector<String> lines_out;
 			LocalVector<String> declared_ts;
-			LocalVector<String> types_out;
 			while (j < se) {
 				if (t[j].type != Tok::IDENT) {
 					return give_up(); // Destructuring.
@@ -3819,10 +4720,11 @@ struct Translator {
 						j++;
 					}
 					if (j > type_from) {
-						ts_type = _simple_type(src.substr(t[type_from].start, t[j - 1].end - t[type_from].start));
+						ts_type = _type_name(src.substr(t[type_from].start, t[j - 1].end - t[type_from].start));
 					}
 				}
 				String init;
+				LocalVector<String> after;
 				if (j < se && t[j].s == "=") {
 					int depth = 0;
 					int k2 = j + 1;
@@ -3831,10 +4733,22 @@ struct Translator {
 							depth++;
 						} else if (t[k2].s == ")" || t[k2].s == "]" || t[k2].s == "}") {
 							depth--;
+						} else if (t[k2].s == "<" && t[k2 - 1].type == Tok::IDENT && t[k2 - 2].s == "new") {
+							// The types of "new Map<string, number>()".
+							int nested = 0;
+							for (int q = k2; q < se; q++) {
+								nested += t[q].s == "<" ? 1 : 0;
+								nested -= t[q].type == Tok::PUNCT && (t[q].s == ">" || t[q].s == ">>" || t[q].s == ">>>") ? t[q].s.length() : 0;
+								if (nested <= 0) {
+									k2 = q;
+									break;
+								}
+							}
 						}
 						k2++;
 					}
 					Parser ip(t, j + 1, k2);
+					ip.hoist = true;
 					const int iroot = ip.expression();
 					if (ip.failed || ip.pos != k2) {
 						return give_up();
@@ -3855,23 +4769,27 @@ struct Translator {
 					if (!iem.ok) {
 						return give_up();
 					}
+					for (const String &l : ip.lines_before) {
+						line(d, l);
+					}
+					after = ip.lines_after;
 					j = k2;
 				}
+				const String g = c.declare(name_ts);
+				if (!ts_type.is_empty()) {
+					c.local_types[g] = ts_type;
+				}
+				line(d, "var " + g + (init.is_empty() ? String() : " = " + init));
+				for (const String &l : after) {
+					line(d, l);
+				}
 				declared_ts.push_back(name_ts);
-				lines_out.push_back(init);
-				types_out.push_back(ts_type);
 				if (j < se && t[j].s == ",") {
 					j++;
 				}
 			}
-			for (uint32_t q = 0; q < declared_ts.size(); q++) {
-				const String g = c.declare(declared_ts[q]);
-				if (!types_out[q].is_empty()) {
-					c.local_types[g] = types_out[q];
-				} else {
-					c.local_types.erase(g);
-				}
-				line(d, "var " + g + (lines_out[q].is_empty() ? String() : " = " + lines_out[q]));
+			if (declared_ts.is_empty()) {
+				return give_up();
 			}
 			stats.translated++;
 			return next;
@@ -3879,14 +4797,26 @@ struct Translator {
 		if (k.type == Tok::IDENT && (k.s == "return" || k.s == "break" || k.s == "continue")) {
 			int next;
 			const int se = simple_end(i, end, next);
+			if (k.s != "return" && se != i + 1) {
+				return give_up(); // A label.
+			}
+			if (k.s == "continue") {
+				emit_continue(c.loops.size(), d);
+				stats.translated++;
+				return next;
+			}
 			if (k.s != "return" || se == i + 1) {
-				line(d, k.s == "return" ? String("return") : k.s);
+				line(d, k.s);
 				stats.translated++;
 				return next;
 			}
 			String v;
 			if (!expr(i + 1, se, v)) {
 				return give_up();
+			}
+			if (_void_helpers().has(v.get_slicec('(', 0)) || v == "CC.noop()") {
+				line(d, v); // Nothing to return.
+				v = "null";
 			}
 			line(d, "return " + v);
 			stats.translated++;
@@ -3899,9 +4829,14 @@ struct Translator {
 			if (m < 0) {
 				return give_up();
 			}
-			c.scopes.push_back(HashMap<String, String>());
+			for (int q = m + 1; q < stmt_end && has_word(i + 2, m, "return"); q++) {
+				if (t[q].type == Tok::IDENT && t[q].s == "finally" && t[q + 1].s == "{") {
+					return give_up(); // The finally body would never run.
+				}
+			}
+			c.push_scope();
 			block(i + 2, m, d);
-			c.scopes.remove_at(c.scopes.size() - 1);
+			c.pop_scope(true);
 			int j = m + 1;
 			while (j < end && (t[j].s == "catch" || t[j].s == "finally")) {
 				const bool is_catch = t[j].s == "catch";
@@ -3921,9 +4856,9 @@ struct Translator {
 					out += indent(d) + "# TODO(cocos): catch (GDScript has no exceptions):\n";
 					todo(d, b + 1, bm);
 				} else {
-					c.scopes.push_back(HashMap<String, String>());
+					c.push_scope();
 					block(b + 1, bm, d);
-					c.scopes.remove_at(c.scopes.size() - 1);
+					c.pop_scope(true);
 				}
 				j = bm + 1;
 			}
@@ -3938,15 +4873,23 @@ struct Translator {
 			}
 			const int pc = match_close(m + 2, end);
 			String cond;
-			if (pc < 0 || !expr(m + 3, pc, cond)) {
+			if (pc < 0 || !cond_expr(m + 3, pc, cond)) {
 				return give_up();
 			}
 			line(d, "while true:");
-			c.scopes.push_back(HashMap<String, String>());
+			Ctx::Loop loop;
+			loop.before_continue.push_back("if not (" + cond + "):"); // "continue" checks the condition, too.
+			loop.before_continue.push_back("\tbreak");
+			c.loops.push_back(loop);
+			c.push_scope();
 			block(i + 2, m, d + 1);
-			c.scopes.remove_at(c.scopes.size() - 1);
+			c.pop_scope();
+			c.loops.remove_at(c.loops.size() - 1);
 			line(d + 1, "if not (" + cond + "):");
 			line(d + 2, "break");
+			if (todo_count > before_todos) {
+				return give_up(); // The missing line may be the one that ends the loop.
+			}
 			stats.translated++;
 			int next = pc + 1;
 			if (next < end && t[next].s == ";") {
@@ -3985,6 +4928,411 @@ struct Translator {
 		}
 		stats.translated++;
 		return next;
+	}
+
+	bool has_word(int from, int to, const char *p_word) const {
+		for (int q = from; q < to; q++) {
+			if (t[q].type == Tok::IDENT && t[q].s == p_word && t[q - 1].s != ".") {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Whether [from, to) changes the variable or property p_name.
+	bool assigns(int from, int to, const String &p_name) const {
+		for (int q = from; q < to; q++) {
+			if (t[q].type != Tok::IDENT || t[q].s != p_name) {
+				continue;
+			}
+			const String &after = t[q + 1].s;
+			const String &prev = t[q - 1].s;
+			if (after == "++" || after == "--" || prev == "++" || prev == "--" || (t[q + 1].type == Tok::PUNCT && after.ends_with("=") && after != "==" && after != "===" && after != "!=" && after != "!==" && after != "<=" && after != ">=")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	int loop_body(int i, int end, int d, const Ctx::Loop &p_loop = Ctx::Loop()) {
+		c.loops.push_back(p_loop);
+		const int j = body(i, end, d);
+		c.loops.remove_at(c.loops.size() - 1);
+		return j;
+	}
+
+	// "continue" for the innermost of the first p_loops loops.
+	void emit_continue(uint32_t p_loops, int d) {
+		if (p_loops > 0) {
+			const Ctx::Loop &loop = c.loops[p_loops - 1];
+			if (loop.is_switch) {
+				line(d, loop.continue_flag + " = true");
+				line(d, "break");
+				return;
+			}
+			for (const String &l : loop.before_continue) {
+				line(d, l);
+			}
+		}
+		line(d, "continue");
+	}
+
+	// for (init; condition; update). "for i in range()" when the loop provably
+	// counts like that; otherwise a while loop, which evaluates every part as often
+	// as JavaScript does.
+	template <typename G>
+	int for_loop(int i, int close, int end, int d, G p_give_up, int p_before_todos) {
+		int semi1 = -1;
+		int semi2 = -1;
+		int depth = 0;
+		for (int q = i + 2; q < close; q++) {
+			const String &s = t[q].s;
+			if (t[q].type != Tok::PUNCT) {
+				continue;
+			}
+			depth += (s == "(" || s == "[" || s == "{") ? 1 : ((s == ")" || s == "]" || s == "}") ? -1 : 0);
+			if (s == ";" && depth == 0) {
+				(semi1 < 0 ? semi1 : semi2) = q;
+			}
+		}
+		if (semi1 < 0 || semi2 < 0) {
+			return p_give_up();
+		}
+		const int body_end = statement_end(close + 1, end);
+		int h = i + 2;
+		if (t[h].s == "let" || t[h].s == "var") {
+			// let i = <int>; i < <int or list.length>; i++ / i += <int>
+			h++;
+			const String name = t[h].s;
+			const bool counts = t[semi2 + 1].s == name ? (t[semi2 + 2].s == "++" || t[semi2 + 2].s == "--") && semi2 + 3 == close : (t[semi2 + 1].s == "++" || t[semi2 + 1].s == "--") && t[semi2 + 2].s == name && semi2 + 3 == close;
+			const bool steps = !counts && t[semi2 + 1].s == name && t[semi2 + 2].s == "+=" && t[semi2 + 3].type == Tok::NUM && t[semi2 + 3].s.is_valid_int() && t[semi2 + 3].s.to_int() > 0 && semi2 + 4 == close;
+			const bool down = counts && (t[semi2 + 1].s == "--" || t[semi2 + 2].s == "--");
+			const String cmp = t[semi1 + 2].s;
+			bool simple = (counts || steps) && t[h].type == Tok::IDENT && t[h + 1].s == "=" && t[semi1 + 1].s == name && (down ? (cmp == ">" || cmp == ">=") : (cmp == "<" || cmp == "<=")) && !assigns(close + 1, body_end, name);
+			auto fixed = [&](int from, int to, String &r_list) {
+				// An integer that the body can't change.
+				if (to - from == 1 && t[from].type == Tok::NUM) {
+					return t[from].s.is_valid_int();
+				}
+				int q = from;
+				if (to - from == 3 && (t[from + 1].s == "+" || t[from + 1].s == "-") && t[from].type == Tok::NUM && t[from + 2].type == Tok::NUM) {
+					return t[from].s.is_valid_int() && t[from + 2].s.is_valid_int();
+				}
+				int tail = to;
+				if (to - from >= 5 && t[to - 2].s == "-" && t[to - 1].type == Tok::NUM && t[to - 1].s.is_valid_int()) {
+					tail = to - 2; // list.length - 1
+				}
+				bool of_this = false;
+				while (q + 1 < tail && t[q].type == Tok::IDENT && t[q + 1].s == ".") {
+					of_this = of_this || t[q].s == "this";
+					q += 2;
+				}
+				if (q != tail - 1 || q == from || t[q].s != "length") {
+					return false;
+				}
+				const String list = t[q - 2].s;
+				r_list = src.substr(t[from].start, t[q - 2].end - t[from].start);
+				for (int b = close + 1; b < body_end; b++) {
+					if (t[b].type != Tok::IDENT) {
+						continue;
+					}
+					if (t[b + 1].s == "(" && (t[b].s == "splice" || t[b].s == "push" || t[b].s == "pop" || t[b].s == "shift" || t[b].s == "unshift")) {
+						return false;
+					}
+					if (of_this && t[b + 1].s == "(" && t[b - 1].s == "." && t[b - 2].s == "this") {
+						return false; // A method that may change the list.
+					}
+					if (of_this && t[b].s == list && t[b + 1].s == "[") {
+						// this.items[i].die(), which may take it out of the list.
+						const int m = match_close(b + 1, body_end);
+						if (m > 0 && t[m + 1].s == "." && t[m + 3].s == "(") {
+							for (const KeyValue<String, HashMap<String, String>> &kv : c.class_members) {
+								if (kv.value.has(t[m + 2].s + "()")) {
+									return false;
+								}
+							}
+						}
+					}
+					if (t[b].s == list && t[b + 1].s == ".") {
+						if (t[b + 2].s == "length" && t[b + 3].s == "=") {
+							return false;
+						}
+					}
+				}
+				return !assigns(close + 1, body_end, list);
+			};
+			String list, list_from;
+			simple = simple && fixed(h + 2, semi1, list_from) && fixed(semi1 + 3, semi2, list);
+			String from, to;
+			if (simple && expr(h + 2, semi1, from) && expr(semi1 + 3, semi2, to)) {
+				if (cmp == "<=" || cmp == ">=") {
+					to += down ? " - 1" : " + 1";
+				}
+				c.push_scope();
+				const String var = c.declare(name);
+				c.local_types[var] = "number";
+				if (!list.is_empty() && !down && from == "0" && to.begins_with("len(") && cmp == "<") {
+					c.range_vars[var] = to.substr(4, to.length() - 5);
+				}
+				const String step = down ? String("-1") : (steps ? t[semi2 + 3].s : String());
+				line(d, "for " + var + " in range(" + (from == "0" && step.is_empty() ? String() : from + ", ") + to + (step.is_empty() ? String() : ", " + step) + "):");
+				const int j = loop_body(close + 1, end, d + 1);
+				c.pop_scope();
+				stats.translated++;
+				return j;
+			}
+		}
+		c.push_scope();
+		if (semi1 > i + 2) {
+			const int todos = todo_count;
+			const int counted = stats.statements;
+			const int counted_ok = stats.translated;
+			statement(i + 2, semi1 + 1, d);
+			stats.statements = counted;
+			stats.translated = counted_ok;
+			if (todo_count > todos) {
+				return p_give_up();
+			}
+		}
+		String cond = "true";
+		if (semi2 > semi1 + 1 && !cond_expr(semi1 + 1, semi2, cond)) {
+			return p_give_up();
+		}
+		Ctx::Loop loop;
+		int from = semi2 + 1;
+		while (from < close) {
+			// Each part of "i++, j--".
+			int to = from;
+			int nested = 0;
+			while (to < close && !(nested == 0 && t[to].s == ",")) {
+				nested += (t[to].s == "(" || t[to].s == "[") ? 1 : ((t[to].s == ")" || t[to].s == "]") ? -1 : 0);
+				to++;
+			}
+			const String kept = out;
+			const int kept_lines = code_lines;
+			out = String();
+			const bool done = expression_statement(from, to, 0);
+			const String update = out;
+			out = kept;
+			code_lines = kept_lines;
+			if (!done) {
+				return p_give_up();
+			}
+			for (const String &l : update.split("\n", false)) {
+				loop.before_continue.push_back(l);
+			}
+			from = to + 1;
+		}
+		line(d, "while " + cond + ":");
+		const int j = loop_body(close + 1, end, d + 1, loop);
+		if (loop.before_continue.is_empty() && todo_count > p_before_todos) {
+			return p_give_up(); // The missing line may be the one that ends the loop.
+		}
+		for (const String &l : loop.before_continue) {
+			line(d + 1, l);
+		}
+		c.pop_scope(true);
+		stats.translated++;
+		return j;
+	}
+
+	// Start of the last statement in [from, to), or -1.
+	int last_statement(int from, int to) const {
+		int last = -1;
+		int q = from;
+		while (q < to) {
+			if (t[q].s == ";") {
+				q++;
+				continue;
+			}
+			last = q;
+			const int next = statement_end(q, to);
+			q = next > q ? next : q + 1;
+		}
+		return last;
+	}
+
+	// Whether running [from, to) never reaches its end.
+	bool leaves(int from, int to) const {
+		const int last = last_statement(from, to);
+		if (last < 0) {
+			return false;
+		}
+		const String &s = t[last].s;
+		if (s == "break" || s == "return" || s == "continue" || s == "throw") {
+			return true;
+		}
+		if (s == "{") {
+			const int m = match_close(last, to);
+			return m > 0 && leaves(last + 1, m);
+		}
+		if (s == "if" && t[last + 1].s == "(") {
+			const int then = match_close(last + 1, to) + 1;
+			const int other = statement_end(then, to);
+			return then > 0 && other < to && t[other].s == "else" && leaves(then, other) && leaves(other + 1, to);
+		}
+		return false;
+	}
+
+	// A "break" that leaves the switch from inside another statement.
+	bool has_break(int from, int to) const {
+		int q = from;
+		while (q < to) {
+			if (t[q].type == Tok::IDENT && t[q - 1].s != "." && (t[q].s == "for" || t[q].s == "while" || t[q].s == "do" || t[q].s == "switch")) {
+				const int next = statement_end(q, to);
+				q = next > q ? next : q + 1;
+				continue;
+			}
+			if (t[q].type == Tok::IDENT && t[q].s == "break") {
+				return true;
+			}
+			q++;
+		}
+		return false;
+	}
+
+	// switch -> if/elif/else on ==. A GDScript "match" would tell 1 from 1.0.
+	bool switch_chain(int subject_from, int subject_to, int from, int to, int d) {
+		struct Clause {
+			LocalVector<Pair<int, int>> labels;
+			bool is_default = false;
+			int from = 0, to = 0;
+			bool ends = false;
+		};
+		LocalVector<Clause> clauses;
+		int j = from;
+		while (j < to) {
+			Clause cl;
+			while (j < to && (t[j].s == "case" || (t[j].s == "default" && t[j + 1].s == ":"))) {
+				if (t[j].s == "default") {
+					cl.is_default = true;
+					j += 2;
+					continue;
+				}
+				int colon = j + 1;
+				int depth = 0;
+				while (colon < to && !(depth == 0 && t[colon].s == ":" && t[colon].type == Tok::PUNCT)) {
+					depth += (t[colon].s == "(" || t[colon].s == "[" || t[colon].s == "?") ? 1 : ((t[colon].s == ")" || t[colon].s == "]" || (depth > 0 && t[colon].s == ":")) ? -1 : 0);
+					colon++;
+				}
+				cl.labels.push_back(Pair<int, int>(j + 1, colon));
+				j = colon + 1;
+			}
+			if (cl.labels.is_empty() && !cl.is_default) {
+				return false;
+			}
+			cl.from = j;
+			int depth = 0;
+			while (j < to && !(depth == 0 && t[j].type == Tok::IDENT && (t[j].s == "case" || (t[j].s == "default" && t[j + 1].s == ":")))) {
+				depth += (t[j].type == Tok::PUNCT && (t[j].s == "{" || t[j].s == "(" || t[j].s == "[")) ? 1 : ((t[j].type == Tok::PUNCT && (t[j].s == "}" || t[j].s == ")" || t[j].s == "]")) ? -1 : 0);
+				j++;
+			}
+			cl.to = j;
+			if (cl.from < cl.to && t[cl.from].s == "{" && match_close(cl.from, cl.to) == cl.to - 1) {
+				cl.from++;
+				cl.to--;
+			}
+			cl.ends = leaves(cl.from, cl.to);
+			const int last = last_statement(cl.from, cl.to);
+			if (last >= 0 && t[last].s == "break") {
+				cl.to = last;
+			}
+			clauses.push_back(cl);
+		}
+
+		c.push_scope();
+		Parser sp(t, subject_from, subject_to);
+		const int root = sp.expression();
+		if (sp.failed || sp.pos != subject_to) {
+			return false;
+		}
+		Emitter em(sp, c);
+		String subject = em.emit(root);
+		if (!em.ok) {
+			return false;
+		}
+		if (!em.is_pure(root)) {
+			const String var = c.declare("_value");
+			line(d, "var " + var + " = " + subject);
+			subject = var;
+		}
+		bool wrap = false;
+		for (const Clause &cl : clauses) {
+			wrap = wrap || has_break(cl.from, cl.to);
+		}
+		String flag;
+		int bd = d;
+		if (wrap) {
+			// One pass, so that a "break" inside an "if" leaves the switch only.
+			Ctx::Loop loop;
+			loop.is_switch = true;
+			if (has_word(from, to, "continue")) {
+				flag = c.declare("_continue");
+				line(d, "var " + flag + " = false");
+			}
+			loop.continue_flag = flag;
+			line(d, "while true:");
+			c.loops.push_back(loop);
+			bd = d + 1;
+		}
+		auto emit_clause = [&](uint32_t p_first) {
+			const int lines_before = code_lines;
+			c.push_scope();
+			for (uint32_t q = p_first; q < clauses.size(); q++) {
+				block(clauses[q].from, clauses[q].to, bd + 1);
+				if (clauses[q].ends) {
+					break; // Otherwise the next clause's body runs, too.
+				}
+			}
+			c.pop_scope();
+			if (code_lines == lines_before) {
+				line(bd + 1, "pass");
+			}
+		};
+		bool with_text = false;
+		bool all_text = true;
+		for (const Clause &cl : clauses) {
+			for (const Pair<int, int> &label : cl.labels) {
+				with_text = with_text || t[label.first].type == Tok::STR;
+				all_text = all_text && t[label.first].type == Tok::STR;
+			}
+		}
+		with_text = em.type_of(root) == "string" ? !all_text : with_text;
+		int default_clause = -1;
+		bool first = true;
+		for (uint32_t q = 0; q < clauses.size(); q++) {
+			if (clauses[q].is_default) {
+				default_clause = q; // Its other labels go there anyway.
+				continue;
+			}
+			String cond;
+			for (const Pair<int, int> &label : clauses[q].labels) {
+				String value;
+				if (!expr(label.first, label.second, value)) {
+					return false;
+				}
+				cond += (cond.is_empty() ? "" : " or ") + (with_text ? "CC.eq(" + subject + ", " + value + ")" : subject + " == " + value);
+			}
+			line(bd, (first ? "if " : "elif ") + cond + ":");
+			first = false;
+			emit_clause(q);
+		}
+		if (default_clause >= 0) {
+			line(bd, first ? "if true:" : "else:");
+			emit_clause(default_clause);
+		} else if (first) {
+			line(bd, "pass");
+		}
+		if (wrap) {
+			line(bd, "break");
+			c.loops.remove_at(c.loops.size() - 1);
+			if (!flag.is_empty()) {
+				line(d, "if " + flag + ":");
+				emit_continue(c.loops.size(), d + 1);
+			}
+		}
+		c.pop_scope(true);
+		return true;
 	}
 
 	int body(int i, int end, int d) {
@@ -4036,11 +5384,18 @@ struct Field {
 
 struct Method {
 	String name;
+	String ts_name; // Merged from a base class and renamed: what it was called.
+	int level = 0; // Merged from the base class this many levels up.
 	LocalVector<String> params;
+	LocalVector<String> param_types;
 	LocalVector<Pair<int, int>> param_defaults; // Token ranges, (-1,-1) if none.
+	LocalVector<String> property_params; // constructor(private x): also fields.
+	String return_type;
 	int body_from = -1, body_to = -1;
+	bool expression_body = false; // "f = (x) => x + 1": the body is a value.
 	bool is_static = false;
 	bool accessor = false;
+	bool rest = false; // The last parameter is "...x".
 };
 
 String _godot_type(const String &p_ts) {
@@ -4180,10 +5535,666 @@ String _decorator_type(const String &p_args, bool &r_array) {
 	return String();
 }
 
-} // namespace
+// ---------------------------------------------------------------------------
+// Reading classes and modules
+// ---------------------------------------------------------------------------
+
+int _match_close(const Toks &t, int i, int end) {
+	int depth = 0;
+	for (int j = i; j < end; j++) {
+		if (t[j].type != Tok::PUNCT) {
+			continue;
+		}
+		if (t[j].s == "(" || t[j].s == "[" || t[j].s == "{") {
+			depth++;
+		} else if (t[j].s == ")" || t[j].s == "]" || t[j].s == "}") {
+			if (--depth == 0) {
+				return j;
+			}
+		}
+	}
+	return -1;
+}
+
+// "(a: T, private b = 1, {x, y})", with p_open and p_close at the parentheses.
+void _parse_params(const Toks &t, const String &src, int p_open, int p_close, Method &r_method) {
+	int start = p_open + 1;
+	int depth = 0;
+	for (int q = p_open + 1; q <= p_close; q++) {
+		const String &s = t[q].s;
+		if (q < p_close && t[q].type == Tok::PUNCT) {
+			if (s == "(" || s == "[" || s == "{" || s == "<") {
+				depth++;
+			} else if (s == ")" || s == "]" || s == "}" || s == ">") {
+				depth--;
+			}
+		}
+		if (!(q == p_close || (s == "," && depth == 0))) {
+			continue;
+		}
+		int a = start;
+		start = q + 1;
+		if (a >= q) {
+			continue; // Trailing comma, or no parameters.
+		}
+		bool property = false;
+		while (a + 1 < q && t[a].type == Tok::IDENT && t[a + 1].type == Tok::IDENT && (t[a].s == "public" || t[a].s == "private" || t[a].s == "protected" || t[a].s == "readonly")) {
+			property = true;
+			a++;
+		}
+		if (t[a].s == "...") {
+			r_method.rest = true;
+			a++;
+		}
+		if (t[a].s == "this") {
+			continue; // Only a type.
+		}
+		String type;
+		Pair<int, int> value(-1, -1);
+		int nested = 0;
+		int type_from = -1;
+		int name_end = a + 1;
+		if (t[a].type != Tok::IDENT) {
+			const int m = _match_close(t, a, q);
+			name_end = m < 0 ? q : m + 1;
+		}
+		for (int b = name_end; b < q; b++) {
+			if (t[b].type == Tok::PUNCT) {
+				if (nested == 0 && t[b].s == ":" && type_from < 0) {
+					type_from = b + 1;
+				} else if (nested == 0 && t[b].s == "=") {
+					value = Pair<int, int>(b + 1, q);
+					if (type_from >= 0) {
+						type = src.substr(t[type_from].start, t[b - 1].end - t[type_from].start);
+					}
+					type_from = -1;
+					break;
+				}
+				nested += (t[b].s == "(" || t[b].s == "[" || t[b].s == "{" || t[b].s == "<") ? 1 : ((t[b].s == ")" || t[b].s == "]" || t[b].s == "}" || t[b].s == ">") ? -1 : 0);
+			}
+		}
+		if (type_from >= 0 && type_from < q) {
+			type = src.substr(t[type_from].start, t[q - 1].end - t[type_from].start);
+		}
+		// A destructured parameter keeps its place, so the others stay right.
+		const String name = t[a].type == Tok::IDENT ? t[a].s : "_arg" + itos(r_method.params.size());
+		r_method.params.push_back(name);
+		r_method.param_types.push_back(type);
+		r_method.param_defaults.push_back(value);
+		if (property) {
+			r_method.property_params.push_back(name);
+		}
+	}
+}
+
+// Past a ": Type" at i, up to the "{" of a body, "=>" or the end.
+int _skip_return_type(const Toks &t, int i, int end) {
+	if (t[i].s != ":") {
+		return i;
+	}
+	int j = i + 1;
+	bool operand = true; // A "{" here is an object type, not the body.
+	while (j < end) {
+		const String &s = t[j].s;
+		if (s == "{" && !operand) {
+			return j;
+		}
+		if (s == "=>" || s == ";") {
+			return j;
+		}
+		if (s == "{" || s == "(" || s == "[") {
+			const int m = _match_close(t, j, end);
+			if (m < 0) {
+				return end;
+			}
+			j = m + 1;
+			operand = false;
+			continue;
+		}
+		operand = s == "|" || s == "&" || s == "<" || s == ",";
+		j++;
+	}
+	return j;
+}
+
+// The type an initial value shows, for fields without an annotation.
+String _type_of_init(const Toks &t, int from, int to) {
+	if (from < 0 || from >= to) {
+		return String();
+	}
+	const Tok &k = t[from];
+	if (to - from == 1 || (to - from == 2 && k.s == "-")) {
+		if (k.type == Tok::NUM || k.s == "-") {
+			return "number";
+		}
+		if (k.s == "true" || k.s == "false") {
+			return "boolean";
+		}
+		if (k.type == Tok::STR || k.type == Tok::TEMPLATE) {
+			return "string";
+		}
+	}
+	if (k.s == "[" && _match_close(t, from, to) == to - 1) {
+		return "any[]";
+	}
+	if (k.s == "{" && _match_close(t, from, to) == to - 1) {
+		return "object";
+	}
+	if (k.s == "new" && t[from + 1].type == Tok::IDENT) {
+		int n = from + 1;
+		while (n + 2 < to && t[n + 1].s == ".") {
+			n += 2;
+		}
+		// Not "new Vec3().length()".
+		int j = n + 1;
+		int angle = 0;
+		while (j < to && (t[j].s == "<" || angle > 0)) {
+			angle += t[j].s == "<" ? 1 : (t[j].s == ">" ? -1 : (t[j].s == ">>" ? -2 : 0));
+			j++;
+		}
+		if (j >= to || (t[j].s == "(" && _match_close(t, j, to) == to - 1)) {
+			return t[n].s == "Array" ? String("any[]") : t[n].s;
+		}
+	}
+	if (to - from >= 3 && t[from + 1].s == "(" && _match_close(t, from + 1, to) == to - 1) {
+		if (k.s == "v3") {
+			return "Vec3";
+		}
+		if (k.s == "v2") {
+			return "Vec2";
+		}
+		if (k.s == "color") {
+			return "Color";
+		}
+		if (k.s == "quat") {
+			return "Quat";
+		}
+	}
+	return String();
+}
+
+struct ClassDecl {
+	String name;
+	String base; // Name after "extends", without "cc.".
+	int open = -1, close = -1;
+	bool decorated = false; // Has @ccclass.
+	LocalVector<Field> fields;
+	LocalVector<Method> methods;
+
+	bool has_method(const String &p_name) const {
+		for (const Method &m : methods) {
+			if (m.name == p_name) {
+				return true;
+			}
+		}
+		return false;
+	}
+	bool has_field(const String &p_name) const {
+		for (const Field &f : fields) {
+			if (f.name == p_name) {
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
+// Every class declared at the top level of the file.
+LocalVector<ClassDecl> _find_classes(const Toks &t, const String &p_file_name) {
+	LocalVector<ClassDecl> out;
+	const int n = t.size() - 1;
+	bool decorated = false;
+	int depth = 0;
+	for (int i = 0; i < n; i++) {
+		if (t[i].type == Tok::PUNCT) {
+			if (t[i].s == "@" && depth == 0 && (t[i + 1].s == "ccclass" || t[i + 1].s == "ccclass_")) {
+				decorated = true;
+			}
+			depth += (t[i].s == "{" || t[i].s == "(") ? 1 : ((t[i].s == "}" || t[i].s == ")") ? -1 : 0);
+			if (t[i].s == ";" && depth == 0) {
+				decorated = false;
+			}
+			continue;
+		}
+		if (depth != 0 || t[i].type != Tok::IDENT || t[i].s != "class") {
+			continue;
+		}
+		ClassDecl cd;
+		int j = i + 1;
+		if (t[j].type == Tok::IDENT && t[j].s != "extends") {
+			cd.name = t[j].s;
+			j++;
+		} else {
+			cd.name = p_file_name.validate_ascii_identifier(); // export default class extends ...
+		}
+		while (j < n && t[j].s != "{") {
+			if (t[j].s == "extends" && t[j + 1].type == Tok::IDENT) {
+				j++;
+				while (t[j + 1].s == "." && t[j + 2].type == Tok::IDENT) {
+					j += 2;
+				}
+				cd.base = t[j].s;
+			}
+			j++;
+		}
+		cd.open = j;
+		cd.close = j < n ? _match_close(t, j, n) : -1;
+		cd.decorated = decorated;
+		decorated = false;
+		out.push_back(cd);
+		if (cd.close < 0) {
+			break;
+		}
+		i = cd.close;
+	}
+	return out;
+}
+
+// The class scenes know the file by: its component. Cocos allows one per file.
+int _main_class(const LocalVector<ClassDecl> &p_classes, const String &p_file_name) {
+	if (p_classes.is_empty()) {
+		return -1;
+	}
+	int best = 0;
+	int best_score = -1;
+	for (uint32_t i = 0; i < p_classes.size(); i++) {
+		const ClassDecl &cd = p_classes[i];
+		const int score = (!cd.base.is_empty() ? 4 : 0) + (cd.decorated ? 2 : 0) + (cd.name == p_file_name ? 1 : 0);
+		if (score >= best_score + (cd.name == p_file_name || best_score < 0 ? 0 : 1)) {
+			best = i;
+			best_score = score;
+		}
+	}
+	return best;
+}
+
+void _parse_members(const Toks &t, const String &p_source, ClassDecl &r_class) {
+	const int class_close = r_class.close;
+	int i = r_class.open + 1;
+	String pending_decorator;
+	bool pending_export = false;
+	while (i < class_close) {
+		const Tok &k = t[i];
+		if (k.s == ";" || k.s == ",") {
+			i++;
+			continue;
+		}
+		if (k.s == "@") {
+			const String dec = t[i + 1].s;
+			i += 2;
+			String args;
+			if (t[i].s == "(") {
+				const int close = _match_close(t, i, class_close);
+				if (close < 0) {
+					return;
+				}
+				args = p_source.substr(t[i].start + 1, t[close].start - t[i].start - 1);
+				i = close + 1;
+			}
+			if (dec == "property" || dec == "type" || dec == "serializable") {
+				pending_export = true;
+				if (!args.is_empty()) {
+					pending_decorator = args;
+				}
+			}
+			continue;
+		}
+		bool is_static = false;
+		bool accessor = false;
+		while (t[i].type == Tok::IDENT && (t[i].s == "public" || t[i].s == "private" || t[i].s == "protected" || t[i].s == "static" || t[i].s == "readonly" || t[i].s == "declare" || t[i].s == "override" || t[i].s == "abstract" || t[i].s == "async") && t[i + 1].s != "(" && t[i + 1].s != ":" && t[i + 1].s != "=") {
+			is_static = is_static || t[i].s == "static";
+			i++;
+		}
+		if (t[i].type == Tok::IDENT && (t[i].s == "get" || t[i].s == "set") && t[i + 1].type == Tok::IDENT && t[i + 2].s == "(") {
+			accessor = true;
+			i++;
+		}
+		if (t[i].type != Tok::IDENT) {
+			i++;
+			continue;
+		}
+		const String name = t[i].s;
+		const int name_line = t[i].line;
+		i++;
+		if (t[i].s == "?" || t[i].s == "!") {
+			i++;
+		}
+		if (t[i].s == "<") {
+			// Generic method: name<T>(...).
+			int angle = 0;
+			while (i < class_close) {
+				angle += t[i].s == "<" ? 1 : (t[i].s == ">" ? -1 : 0);
+				i++;
+				if (angle == 0) {
+					break;
+				}
+			}
+		}
+		if (t[i].s == "(") {
+			Method m;
+			m.name = accessor ? (t[i - 2].s + "_" + name) : name;
+			m.is_static = is_static;
+			m.accessor = accessor;
+			const int close = _match_close(t, i, class_close);
+			if (close < 0) {
+				return;
+			}
+			_parse_params(t, p_source, i, close, m);
+			const int j = _skip_return_type(t, close + 1, class_close);
+			if (j > close + 2) {
+				m.return_type = p_source.substr(t[close + 2].start, t[j - 1].end - t[close + 2].start);
+			}
+			pending_export = false;
+			pending_decorator = String();
+			if (t[j].s == "{") {
+				const int b = _match_close(t, j, class_close);
+				if (b < 0) {
+					return;
+				}
+				m.body_from = j + 1;
+				m.body_to = b;
+				i = b + 1;
+				r_class.methods.push_back(m);
+			} else {
+				i = j + 1; // An overload or an abstract method: only a declaration.
+			}
+			continue;
+		}
+		Field f;
+		f.name = name;
+		f.line = name_line;
+		f.exported = pending_export;
+		f.decorator_args = pending_decorator;
+		f.is_static = is_static;
+		pending_export = false;
+		pending_decorator = String();
+		if (t[i].s == ":") {
+			const int from = i + 1;
+			int depth = 0;
+			i++;
+			while (i < class_close) {
+				const String &s = t[i].s;
+				if (depth == 0 && (s == "=" || s == ";" || (t[i].line > t[i - 1].line && t[i - 1].s != "|" && s != "|" && i > from))) {
+					break;
+				}
+				if (s == "<" || s == "(" || s == "[" || s == "{") {
+					depth++;
+				} else if (s == ">" || s == ")" || s == "]" || s == "}") {
+					depth--;
+				}
+				i++;
+			}
+			f.ts_type = p_source.substr(t[from].start, t[i - 1].end - t[from].start).strip_edges();
+		}
+		if (t[i].s == "=") {
+			f.init_from = i + 1;
+			int depth = 0;
+			i++;
+			while (i < class_close) {
+				const String &s = t[i].s;
+				if (depth == 0 && (s == ";" || (t[i].line > t[i - 1].line && i > f.init_from && !_continues_expression(t[i - 1].s) && !(t[i].type == Tok::PUNCT && _continues_expression(s) && s != "(" && s != "[")))) {
+					break;
+				}
+				if (t[i].type == Tok::PUNCT) {
+					if (s == "(" || s == "[" || s == "{") {
+						depth++;
+					} else if (s == ")" || s == "]" || s == "}") {
+						depth--;
+					}
+				}
+				i++;
+			}
+			f.init_to = i;
+			// "onHit = (e) => { ... }" is a method, unless something replaces it.
+			int a = f.init_from;
+			if (t[a].s == "async") {
+				a++;
+			}
+			if (t[a].s == "function") {
+				a += t[a + 1].type == Tok::IDENT ? 2 : 1;
+			}
+			Method m;
+			m.name = name;
+			m.is_static = is_static;
+			int after = -1;
+			if (t[a].s == "(") {
+				const int close = _match_close(t, a, f.init_to);
+				if (close > 0) {
+					_parse_params(t, p_source, a, close, m);
+					after = _skip_return_type(t, close + 1, f.init_to);
+				}
+			} else if (t[a].type == Tok::IDENT && t[a + 1].s == "=>") {
+				m.params.push_back(t[a].s);
+				m.param_types.push_back(String());
+				m.param_defaults.push_back(Pair<int, int>(-1, -1));
+				after = a + 1;
+			}
+			const bool arrow = after > 0 && t[after].s == "=>";
+			const int body = arrow ? after + 1 : after;
+			if (after > 0 && (arrow || t[a - 1].s == "function" || t[a - 2].s == "function")) {
+				if (t[body].s == "{" && _match_close(t, body, f.init_to) == f.init_to - 1) {
+					m.body_from = body + 1;
+					m.body_to = f.init_to - 1;
+				} else if (arrow && t[body].s != "{") {
+					m.body_from = body;
+					m.body_to = f.init_to;
+					m.expression_body = true;
+				}
+			}
+			bool replaced = false;
+			for (int q = r_class.open; q < class_close; q++) {
+				replaced = replaced || (t[q].s == name && t[q - 1].s == "." && t[q - 2].s == "this" && t[q + 1].s == "=");
+			}
+			if (m.body_from >= 0 && !replaced && !f.exported) {
+				r_class.methods.push_back(m);
+				continue;
+			}
+		}
+		r_class.fields.push_back(f);
+	}
+	// constructor(private x: T): a field that the constructor fills.
+	for (const Method &m : r_class.methods) {
+		for (const String &p : m.property_params) {
+			if (!r_class.has_field(p)) {
+				Field f;
+				f.name = p;
+				for (uint32_t q = 0; q < m.params.size(); q++) {
+					if (m.params[q] == p) {
+						f.ts_type = m.param_types[q];
+					}
+				}
+				r_class.fields.push_back(f);
+			}
+		}
+	}
+}
 
 static String output_source_root;
 static String output_root;
+
+// The .ts file an import names, or an empty string (packages, 'cc').
+String _resolve_import(const String &p_from, const String &p_spec) {
+	String path;
+	if (p_spec.begins_with(".")) {
+		path = p_from.get_base_dir().path_join(p_spec).simplify_path();
+	} else if (p_spec.begins_with("db://assets/") && !output_source_root.is_empty()) {
+		path = output_source_root.path_join(p_spec.trim_prefix("db://assets/")).simplify_path();
+	} else {
+		return String();
+	}
+	if (!path.ends_with(".ts")) {
+		path = FileAccess::exists(path + ".ts") ? path + ".ts" : path.path_join("index.ts");
+	}
+	return FileAccess::exists(path) && path != p_from ? path : String();
+}
+
+struct ImportedName {
+	String local, orig; // orig: "*" for a namespace import, "default".
+	String spec;
+};
+
+// The names each "import ... from" statement brings in.
+LocalVector<ImportedName> _read_imports(const Toks &t) {
+	LocalVector<ImportedName> out;
+	const int n = t.size() - 1;
+	int depth = 0;
+	for (int i = 0; i < n; i++) {
+		if (t[i].type == Tok::PUNCT) {
+			depth += t[i].s == "{" ? 1 : (t[i].s == "}" ? -1 : 0);
+			continue;
+		}
+		if (depth != 0 || t[i].type != Tok::IDENT || t[i].s != "import" || t[i + 1].s == "(" || t[i + 1].s == "." || t[i - 1].s == ".") {
+			continue;
+		}
+		int j = i + 1;
+		if (t[j].s == "type" && t[j + 1].s != "from") {
+			while (j < n && t[j].type != Tok::STR) {
+				j++;
+			}
+			i = j;
+			continue;
+		}
+		LocalVector<ImportedName> names;
+		auto add = [&](const String &p_local, const String &p_orig) {
+			ImportedName in;
+			in.local = p_local;
+			in.orig = p_orig;
+			names.push_back(in);
+		};
+		if (t[j].type == Tok::IDENT && t[j].s != "from") {
+			add(t[j].s, "default");
+			j++;
+			if (t[j].s == ",") {
+				j++;
+			}
+		}
+		if (t[j].s == "*" && t[j + 1].s == "as") {
+			add(t[j + 2].s, "*");
+			j += 3;
+		}
+		if (t[j].s == "{") {
+			j++;
+			while (j < n && t[j].s != "}") {
+				if (t[j].type == Tok::IDENT && !(t[j].s == "type" && t[j + 1].type == Tok::IDENT && t[j + 1].s != "as")) {
+					const String orig = t[j].s;
+					String local = orig;
+					if (t[j + 1].s == "as" && t[j + 2].type == Tok::IDENT) {
+						local = t[j + 2].s;
+						j += 2;
+					}
+					add(local, orig);
+				}
+				j++;
+			}
+			j++;
+		}
+		if (t[j].s == "from") {
+			j++;
+		}
+		if (t[j].type == Tok::STR) {
+			for (ImportedName &in : names) {
+				in.spec = t[j].s;
+				out.push_back(in);
+			}
+			i = j;
+		}
+	}
+	return out;
+}
+
+// Another module, as far as this one needs to know it.
+// Names declared as "name?: type" in the file's interfaces and object types.
+void _optional_members(const Toks &t, HashSet<String> &r_names) {
+	for (uint32_t i = 0; i + 2 < t.size(); i++) {
+		if (t[i].type != Tok::IDENT || t[i + 1].type != Tok::IDENT || !(t[i].s == "interface" || (t[i].s == "type" && t[i + 2].s == "="))) {
+			continue;
+		}
+		uint32_t k = i + 2;
+		while (k < t.size() && t[k].s != "{" && t[k].s != ";" && t[k].s != "}") {
+			k++;
+		}
+		if (k >= t.size() || t[k].s != "{") {
+			continue;
+		}
+		int depth = 0;
+		for (; k + 2 < t.size(); k++) {
+			if (t[k].type == Tok::PUNCT) {
+				depth += t[k].s == "{" || t[k].s == "(" ? 1 : (t[k].s == "}" || t[k].s == ")" ? -1 : 0);
+				if (depth <= 0) {
+					break;
+				}
+			} else if (t[k].type == Tok::IDENT && t[k + 1].s == "?" && t[k + 2].s == ":" && t[k - 1].s != "(" && t[k - 1].s != ",") {
+				r_names.insert(t[k].s);
+			}
+		}
+		i = k;
+	}
+}
+
+struct Module {
+	String path;
+	bool has_content = false; // Anything that produces a script (not only types).
+	HashSet<String> namespaces;
+	HashSet<String> names; // Everything declared at the top level, and imports.
+	LocalVector<ClassDecl> classes;
+	int main = -1;
+	LocalVector<ImportedName> imports;
+	HashSet<String> optional_members;
+
+	const ClassDecl *main_class() const { return main < 0 ? nullptr : &classes[main]; }
+};
+
+Module _load_module(const String &p_path) {
+	Module mod;
+	mod.path = p_path;
+	const String source = FileAccess::get_file_as_string(p_path);
+	const Toks t = _tokenize(source);
+	_optional_members(t, mod.optional_members);
+	mod.classes = _find_classes(t, p_path.get_file().get_basename());
+	mod.main = _main_class(mod.classes, p_path.get_file().get_basename());
+	for (ClassDecl &cd : mod.classes) {
+		if (cd.close > 0) {
+			_parse_members(t, source, cd);
+		}
+		mod.names.insert(cd.name);
+		mod.has_content = true;
+	}
+	mod.imports = _read_imports(t);
+	for (const ImportedName &in : mod.imports) {
+		mod.names.insert(in.local);
+	}
+	int depth = 0;
+	for (uint32_t q = 0; q + 1 < t.size(); q++) {
+		if (t[q].type == Tok::PUNCT) {
+			depth += t[q].s == "{" ? 1 : (t[q].s == "}" ? -1 : 0);
+			continue;
+		}
+		if (t[q].type != Tok::IDENT || depth != 0 || t[q + 1].type != Tok::IDENT) {
+			continue;
+		}
+		const String &s = t[q].s;
+		if ((s == "module" || s == "namespace") && t[q + 2].s == "{") {
+			mod.namespaces.insert(t[q + 1].s);
+			mod.has_content = true;
+		} else if (s == "enum" || s == "function" || s == "const" || s == "let" || s == "var") {
+			mod.names.insert(t[q + 1].s);
+			mod.has_content = true;
+		}
+	}
+	return mod;
+}
+
+// Classes of 'cc' that are not components: their subclasses are plain objects.
+bool _is_plain_cocos_class(const String &p_name) {
+	for (const char *name : { "EventTarget", "Event", "Asset", "CCObject", "ValueType", "ScriptableObject", "Tween", "Error", "Array", "Map" }) {
+		if (p_name == name) {
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
 
 void CocosScript::set_output_mapping(const String &p_source_root, const String &p_output_root) {
 	output_source_root = p_source_root.trim_suffix("/") + "/";
@@ -4203,9 +6214,9 @@ static String _gd_path_for(const String &p_ts_path) {
 }
 
 String CocosScript::gd_member_name(const String &p_name) {
-	String g = p_name;
+	String g = p_name.replace("$", "S_");
 	// A member named like an engine class (this.ProgressBar) would read as the class.
-	while (_is_gd_keyword(g) || _reserved_members().has(g) || ClassDB::class_exists(g)) {
+	while (_is_gd_keyword(g) || _is_gd_function(g) || _reserved_members().has(g) || ClassDB::class_exists(g)) {
 		g = "cc_" + g;
 	}
 	return g;
@@ -4224,6 +6235,35 @@ String CocosScript::render_texture_binder_source() {
 			"\tCC.bind_render_textures(owner if owner != null else get_parent())\n";
 }
 
+const char *CocosScript::event_binder_path() {
+	return "res://cocos_runtime/cc_events.gd";
+}
+
+String CocosScript::event_binder_source() {
+	return String("# Added by the Cocos Creator importer to scenes with EditBox event handlers:\n") +
+			"# calls them with the edit box, as Cocos does.\n" +
+			"extends Node\n\n\n" +
+			"func _ready() -> void:\n" +
+			"\tvar root: Node = owner if owner != null else get_parent()\n" +
+			"\tfor ev in root.get_meta(&\"cocos_edit_events\", []):\n" +
+			"\t\tvar edit := root.get_node_or_null(ev.control)\n" +
+			"\t\tvar target := root.get_node_or_null(ev.target)\n" +
+			"\t\tif edit == null or target == null:\n" +
+			"\t\t\tcontinue\n" +
+			"\t\tvar handler := Callable(target, ev.method)\n" +
+			"\t\tvar custom: String = str(ev.custom)\n" +
+			"\t\tmatch ev.signal:\n" +
+			"\t\t\t\"text_changed\":\n" +
+			"\t\t\t\tedit.text_changed.connect(func(text): _call(handler, [text, edit, custom]))\n" +
+			"\t\t\t\"text_submitted\":\n" +
+			"\t\t\t\tedit.text_submitted.connect(func(_text): _call(handler, [edit, custom]))\n" +
+			"\t\t\t_:\n" +
+			"\t\t\t\tedit.connect(ev.signal, func(): _call(handler, [edit, custom]))\n\n\n" +
+			"func _call(handler: Callable, args: Array) -> void:\n" +
+			"\tif handler.is_valid():\n" +
+			"\t\thandler.callv(args.slice(0, handler.get_argument_count()))\n";
+}
+
 const char *CocosScript::helper_path() {
 	return "res://cocos_runtime/cc.gd";
 }
@@ -4231,10 +6271,8 @@ const char *CocosScript::helper_path() {
 String CocosScript::translate(const String &p_source, const String &p_source_path, const HashMap<String, PropertyHint> &p_hints, Stats &r_stats, String &r_class_name) {
 	const Toks t = _tokenize(p_source);
 	const int n = t.size() - 1; // Excluding END.
+	const String file_name = p_source_path.get_file().get_basename();
 
-	// Find "class X ... {" and any top-level enums.
-	int class_open = -1;
-	String class_name;
 	LocalVector<Pair<int, int>> top_enums; // [start, end) of "enum X { ... }"
 	for (int i = 0; i < n; i++) {
 		if (t[i].type == Tok::IDENT && t[i].s == "enum" && i + 2 < n && t[i + 1].type == Tok::IDENT && t[i + 2].s == "{") {
@@ -4244,294 +6282,107 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 			}
 			top_enums.push_back(Pair<int, int>(i, j + 1));
 		}
-		if (t[i].type == Tok::IDENT && t[i].s == "class" && i + 1 < n && t[i + 1].type == Tok::IDENT && class_open < 0) {
-			class_name = t[i + 1].s;
-			int j = i + 2;
-			while (j < n && t[j].s != "{") {
-				j++;
-			}
-			class_open = j;
-		}
 	}
+	LocalVector<ClassDecl> classes = _find_classes(t, file_name);
+	for (ClassDecl &cd : classes) {
+		if (cd.close < 0) {
+			r_class_name = cd.name;
+			r_stats.unreadable = true;
+			return String();
+		}
+		_parse_members(t, p_source, cd);
+	}
+	const int main_index = _main_class(classes, file_name);
+	const String class_name = main_index >= 0 ? classes[main_index].name : String();
 	r_class_name = class_name;
-	if (class_open >= n) {
-		class_open = -1;
-		class_name = String();
-		r_class_name = String();
-	}
-	// Matching brace of the class body.
-	int class_close = -1;
-	if (class_open >= 0) {
-		int depth = 0;
-		for (int j = class_open; j < n; j++) {
-			if (t[j].s == "{" && t[j].type == Tok::PUNCT) {
-				depth++;
-			} else if (t[j].s == "}" && t[j].type == Tok::PUNCT) {
-				depth--;
-				if (depth == 0) {
-					class_close = j;
-					break;
-				}
-			}
-		}
-	}
-	if (class_open >= 0 && class_close < 0) {
-		return String();
-	}
 
-	// Members.
-	LocalVector<Field> fields;
-	LocalVector<Method> methods;
-	{
-		int i = class_open + 1;
-		String pending_decorator;
-		bool pending_export = false;
-		while (i < class_close) {
-			const Tok &k = t[i];
-			if (k.s == ";" || k.s == ",") {
-				i++;
-				continue;
-			}
-			if (k.s == "@") {
-				const String dec = t[i + 1].s;
-				i += 2;
-				String args;
-				if (t[i].s == "(") {
-					int depth = 0;
-					const int from = i;
-					while (i < class_close) {
-						if (t[i].s == "(") {
-							depth++;
-						} else if (t[i].s == ")") {
-							depth--;
-							if (depth == 0) {
-								i++;
-								break;
-							}
-						}
-						i++;
-					}
-					args = p_source.substr(t[from].start + 1, t[i - 1].start - t[from].start - 1);
-				}
-				if (dec == "property" || dec == "type" || dec == "serializable") {
-					pending_export = true;
-					if (!args.is_empty()) {
-						pending_decorator = args;
-					}
-				}
-				continue;
-			}
-			bool is_static = false;
-			bool accessor = false;
-			while (t[i].type == Tok::IDENT && (t[i].s == "public" || t[i].s == "private" || t[i].s == "protected" || t[i].s == "static" || t[i].s == "readonly" || t[i].s == "declare" || t[i].s == "override" || t[i].s == "abstract" || t[i].s == "async") && t[i + 1].s != "(" && t[i + 1].s != ":" && t[i + 1].s != "=") {
-				is_static = is_static || t[i].s == "static";
-				i++;
-			}
-			if (t[i].type == Tok::IDENT && (t[i].s == "get" || t[i].s == "set") && t[i + 1].type == Tok::IDENT && t[i + 2].s == "(") {
-				accessor = true;
-				i++;
-			}
-			if (t[i].type != Tok::IDENT) {
-				i++;
-				continue;
-			}
-			const String name = t[i].s;
-			const int name_line = t[i].line;
-			i++;
-			if (t[i].s == "?" || t[i].s == "!") {
-				i++;
-			}
-			if (t[i].s == "(") {
-				Method m;
-				m.name = accessor ? (t[i - 2].s + "_" + name) : name;
-				m.is_static = is_static;
-				m.accessor = accessor;
-				// Parameters.
-				int depth = 0;
-				int j = i;
-				int param_start = i + 1;
-				while (j < class_close) {
-					const String &s = t[j].s;
-					if (s == "(" || s == "[" || s == "{" || s == "<") {
-						depth++;
-					} else if (s == ")" || s == "]" || s == "}" || s == ">") {
-						depth--;
-						if (depth == 0) {
-							break;
-						}
-					}
-					if (depth == 1 && (s == "," || j == param_start)) {
-						const int ps = s == "," ? j + 1 : j;
-						int q = ps;
-						if (t[q].s == "...") {
-							q++;
-						}
-						if (t[q].type == Tok::IDENT && t[q].s != "this") {
-							m.params.push_back(t[q].s);
-							// Default value: "= expr" up to the next ',' or ')' at depth 1.
-							int r = q + 1;
-							while (r < class_close && t[r].s != "=" && t[r].s != "," && t[r].s != ")") {
-								r++;
-							}
-							if (t[r].s == "=") {
-								int dd = 0;
-								int e2 = r + 1;
-								while (e2 < class_close && !(dd == 0 && (t[e2].s == "," || t[e2].s == ")"))) {
-									if (t[e2].s == "(" || t[e2].s == "[" || t[e2].s == "{") {
-										dd++;
-									} else if (t[e2].s == ")" || t[e2].s == "]" || t[e2].s == "}") {
-										dd--;
-									}
-									e2++;
-								}
-								m.param_defaults.push_back(Pair<int, int>(r + 1, e2));
-							} else {
-								m.param_defaults.push_back(Pair<int, int>(-1, -1));
-							}
-						}
-					}
-					j++;
-				}
-				// Return type, then the body.
-				while (j < class_close && t[j].s != "{" && t[j].s != ";") {
-					j++;
-				}
-				if (t[j].s == "{") {
-					int bd = 0;
-					int b = j;
-					for (; b < class_close; b++) {
-						if (t[b].s == "{" && t[b].type == Tok::PUNCT) {
-							bd++;
-						} else if (t[b].s == "}" && t[b].type == Tok::PUNCT) {
-							bd--;
-							if (bd == 0) {
-								break;
-							}
-						}
-					}
-					m.body_from = j + 1;
-					m.body_to = b;
-					i = b + 1;
-				} else {
-					i = j + 1;
-				}
-				methods.push_back(m);
-				pending_export = false;
-				pending_decorator = String();
-				continue;
-			}
-			// Field.
-			Field f;
-			f.name = name;
-			f.line = name_line;
-			f.exported = pending_export;
-			f.decorator_args = pending_decorator;
-			f.is_static = is_static;
-			pending_export = false;
-			pending_decorator = String();
-			if (t[i].s == ":") {
-				const int from = i + 1;
-				int depth = 0;
-				i++;
-				while (i < class_close) {
-					const String &s = t[i].s;
-					if (depth == 0 && (s == "=" || s == ";" || (t[i].line > name_line && t[i - 1].s != "|" && s != "|"))) {
-						break;
-					}
-					if (s == "<" || s == "(" || s == "[" || s == "{") {
-						depth++;
-					} else if (s == ">" || s == ")" || s == "]" || s == "}") {
-						depth--;
-					}
-					i++;
-				}
-				f.ts_type = p_source.substr(t[from].start, t[i - 1].end - t[from].start).strip_edges();
-			}
-			if (t[i].s == "=") {
-				f.init_from = i + 1;
-				int depth = 0;
-				i++;
-				while (i < class_close) {
-					const String &s = t[i].s;
-					if (depth == 0 && (s == ";" || (t[i].line > t[i - 1].line && i > f.init_from && !_continues_expression(t[i - 1].s) && !(t[i].type == Tok::PUNCT && _continues_expression(s) && s != "(" && s != "[")))) {
-						break;
-					}
-					if (s == "(" || s == "[" || s == "{") {
-						depth++;
-					} else if (s == ")" || s == "]" || s == "}") {
-						depth--;
-					}
-					i++;
-				}
-				f.init_to = i;
-			}
-			fields.push_back(f);
-		}
-	}
-
-	// Module level: imports, functions and variables outside the class.
+	// Module level: imports, functions and variables outside the classes.
 	struct Import {
 		String local, orig, gd_path;
 		bool is_class = false, is_namespace = false, is_ts_module = false;
+	};
+	HashMap<String, Module> modules; // By path; also the base classes' files.
+	auto module_at = [&](const String &p_path) -> const Module & {
+		if (!modules.has(p_path)) {
+			modules[p_path] = _load_module(p_path);
+		}
+		return modules[p_path];
 	};
 	LocalVector<String> namespaces;
 	LocalVector<Pair<String, Method>> namespace_functions; // (TS name inside the namespace, method)
 	LocalVector<Import> imports;
 	LocalVector<Method> module_functions;
 	LocalVector<Field> module_vars;
+	HashSet<String> cocos_names;
+	HashSet<String> optional_members;
+	_optional_members(t, optional_members);
+	HashMap<String, Pair<String, String>> import_of; // Local name -> (path, name there).
+	LocalVector<Pair<int, int>> untranslated; // Statements of the module itself.
+
+	for (const ImportedName &in : _read_imports(t)) {
+		if (in.spec == "cc") {
+			cocos_names.insert(in.local);
+			continue;
+		}
+		const String ts_path = _resolve_import(p_source_path, in.spec);
+		if (ts_path.is_empty()) {
+			continue;
+		}
+		const Module &info = module_at(ts_path);
+		for (const String &name : info.optional_members) {
+			optional_members.insert(name);
+		}
+		if (!info.has_content) {
+			continue; // Types only: nothing to preload.
+		}
+		const String main = info.main_class() ? info.main_class()->name : String();
+		if (!r_stats.dependencies.has(ts_path)) {
+			r_stats.dependencies.push_back(ts_path);
+		}
+		Import im;
+		im.local = in.local;
+		im.orig = in.orig == "default" ? main : in.orig;
+		im.gd_path = _gd_path_for(ts_path);
+		im.is_namespace = in.orig == "*";
+		im.is_class = !im.is_namespace && !main.is_empty() && im.orig == main;
+		im.is_ts_module = !im.is_namespace && info.namespaces.has(im.orig);
+		if (!im.is_namespace && !im.is_class && !im.is_ts_module && !info.names.has(im.orig)) {
+			continue; // An interface or a type.
+		}
+		imports.push_back(im);
+		import_of[in.local] = Pair<String, String>(ts_path, im.orig);
+	}
 	{
 		Ctx scan_ctx;
 		CocosScript::Stats scan_stats;
 		Translator scan(p_source, t, scan_ctx, scan_stats);
-		struct ModuleInfo {
-			String main_class;
-			bool has_content = false; // Anything that produces a script (not only types).
-			HashSet<String> namespaces;
-		};
-		auto module_info = [](const String &p_ts_path) -> ModuleInfo {
-			ModuleInfo mi;
-			const Toks tt = _tokenize(FileAccess::get_file_as_string(p_ts_path));
-			int depth = 0;
-			for (uint32_t q = 0; q + 1 < tt.size(); q++) {
-				const Tok &tk = tt[q];
-				if (tk.type == Tok::PUNCT) {
-					depth += tk.s == "{" ? 1 : (tk.s == "}" ? -1 : 0);
-					continue;
-				}
-				if (tk.type != Tok::IDENT || depth != 0) {
-					continue;
-				}
-				if (tk.s == "class" && tt[q + 1].type == Tok::IDENT && mi.main_class.is_empty()) {
-					mi.main_class = tt[q + 1].s;
-					mi.has_content = true;
-				} else if ((tk.s == "module" || tk.s == "namespace") && tt[q + 1].type == Tok::IDENT && q + 2 < tt.size() && tt[q + 2].s == "{") {
-					mi.namespaces.insert(tt[q + 1].s);
-					mi.has_content = true;
-				} else if (tk.s == "enum" || tk.s == "function" || ((tk.s == "const" || tk.s == "let" || tk.s == "var") && tt[q + 1].type == Tok::IDENT)) {
-					mi.has_content = true;
-				}
-			}
-			return mi;
-		};
 		int i = 0;
 		while (i < n) {
-			if (class_open >= 0 && i >= class_open && i <= class_close) {
-				i = class_close + 1;
-				continue;
+			bool skipped = false;
+			for (const ClassDecl &cd : classes) {
+				if (i >= cd.open && i <= cd.close) {
+					i = cd.close + 1;
+					skipped = true;
+				}
 			}
-			bool in_enum = false;
 			for (const Pair<int, int> &en : top_enums) {
 				if (i >= en.first && i < en.second) {
 					i = en.second;
-					in_enum = true;
+					skipped = true;
 				}
 			}
-			if (in_enum) {
+			if (skipped) {
 				continue;
 			}
 			const Tok &k = t[i];
 			if (k.s == ";" || (k.type == Tok::IDENT && (k.s == "export" || k.s == "declare" || k.s == "default" || k.s == "abstract"))) {
 				i++;
+				continue;
+			}
+			if (k.type == Tok::IDENT && k.s == "class") {
+				while (i < n && t[i].s != "{") {
+					i++;
+				}
 				continue;
 			}
 			if (k.s == "@") {
@@ -4542,73 +6393,15 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 				}
 				continue;
 			}
-			if (k.type == Tok::IDENT && k.s == "import") {
-				int j = i + 1;
-				LocalVector<Pair<String, String>> names; // local, orig ("*" = namespace, "default").
-				if (t[j].s == "type") {
-					i = scan.statement_end(i, n);
-					continue;
-				}
-				if (t[j].type == Tok::IDENT && t[j].s != "from") {
-					names.push_back(Pair<String, String>(t[j].s, "default"));
-					j++;
-					if (t[j].s == ",") {
-						j++;
+			if (k.type == Tok::IDENT && (k.s == "import" || k.s == "interface" || (k.s == "type" && t[i + 1].type == Tok::IDENT))) {
+				const bool braces = k.s == "interface";
+				if (braces) {
+					while (i < n && t[i].s != "{") {
+						i++;
 					}
 				}
-				if (t[j].s == "*" && t[j + 1].s == "as") {
-					names.push_back(Pair<String, String>(t[j + 2].s, "*"));
-					j += 3;
-				}
-				if (t[j].s == "{") {
-					j++;
-					while (j < n && t[j].s != "}") {
-						if (t[j].type == Tok::IDENT && t[j].s != "type") {
-							String orig = t[j].s;
-							String local = orig;
-							if (t[j + 1].s == "as" && t[j + 2].type == Tok::IDENT) {
-								local = t[j + 2].s;
-								j += 2;
-							}
-							names.push_back(Pair<String, String>(local, orig));
-						}
-						j++;
-					}
-					j++;
-				}
-				String spec;
-				if (t[j].s == "from" && t[j + 1].type == Tok::STR) {
-					spec = t[j + 1].s;
-				}
-				i = scan.statement_end(i, n);
-				if (!spec.begins_with(".")) {
-					continue; // 'cc' and packages.
-				}
-				String ts_path = p_source_path.get_base_dir().path_join(spec).simplify_path();
-				if (!ts_path.ends_with(".ts")) {
-					ts_path = FileAccess::exists(ts_path + ".ts") ? ts_path + ".ts" : ts_path.path_join("index.ts");
-				}
-				if (!FileAccess::exists(ts_path) || ts_path == p_source_path) {
-					continue;
-				}
-				const ModuleInfo info = module_info(ts_path);
-				if (!info.has_content) {
-					continue; // Types only: nothing to preload.
-				}
-				const String main = info.main_class;
-				r_stats.dependencies.push_back(ts_path);
-				for (const Pair<String, String> &nm : names) {
-					Import im;
-					im.local = nm.first;
-					im.orig = nm.second == "default" ? main : nm.second;
-					im.gd_path = _gd_path_for(ts_path);
-					im.is_namespace = nm.second == "*";
-					im.is_class = !im.is_namespace && !main.is_empty() && im.orig == main;
-					im.is_ts_module = !im.is_namespace && info.namespaces.has(im.orig);
-					if (!im.orig.is_empty() || im.is_namespace) {
-						imports.push_back(im);
-					}
-				}
+				const int nx = scan.statement_end(i, n);
+				i = nx > i ? nx : i + 1;
 				continue;
 			}
 			if (k.type == Tok::IDENT && (k.s == "module" || k.s == "namespace") && t[i + 1].type == Tok::IDENT && t[i + 2].s == "{") {
@@ -4629,36 +6422,9 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 						if (pc < 0) {
 							break;
 						}
-						int start = q + 3;
-						int depth = 0;
-						for (int a = q + 3; a <= pc; a++) {
-							const String &ps = t[a].s;
-							if (ps == "(" || ps == "[" || ps == "{" || ps == "<") {
-								depth++;
-							} else if ((ps == ")" || ps == "]" || ps == "}" || ps == ">") && a != pc) {
-								depth--;
-							}
-							if ((ps == "," && depth == 0) || a == pc) {
-								int pa = start;
-								if (t[pa].s == "...") {
-									pa++;
-								}
-								if (pa < a && t[pa].type == Tok::IDENT) {
-									m.params.push_back(t[pa].s);
-									int eq = pa + 1;
-									while (eq < a && t[eq].s != "=") {
-										eq++;
-									}
-									m.param_defaults.push_back(eq < a ? Pair<int, int>(eq + 1, a) : Pair<int, int>(-1, -1));
-								}
-								start = a + 1;
-							}
-						}
-						int b = pc + 1;
-						while (b < close && t[b].s != "{") {
-							b++;
-						}
-						const int bm = b < close ? scan.match_close(b, close) : -1;
+						_parse_params(t, p_source, q + 2, pc, m);
+						const int b = _skip_return_type(t, pc + 1, close);
+						const int bm = b < close && t[b].s == "{" ? scan.match_close(b, close) : -1;
 						if (bm < 0) {
 							break;
 						}
@@ -4666,6 +6432,12 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 						m.body_to = bm;
 						namespace_functions.push_back(Pair<String, Method>(t[q + 1].s, m));
 						q = bm + 1;
+						continue;
+					}
+					if (t[q].type == Tok::IDENT && (t[q].s == "const" || t[q].s == "let" || t[q].s == "var")) {
+						const int nx = scan.statement_end(q, close);
+						untranslated.push_back(Pair<int, int>(q, nx));
+						q = MAX(nx, q + 1);
 						continue;
 					}
 					q++;
@@ -4687,70 +6459,45 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 				if (t[j].s == "async") {
 					j++;
 				}
-				if (t[j].s == "function") {
-					j++;
-					if (t[j].type == Tok::IDENT) {
-						j++;
-					}
+				const bool is_fn = t[j].s == "function";
+				if (is_fn) {
+					j += t[j + 1].type == Tok::IDENT ? 2 : 1;
 				}
 				if (t[j].s == "(") {
 					const int pc = scan.match_close(j, n);
-					int after = pc + 1;
-					if (pc > 0 && t[after].s == ":") {
-						while (after < n && t[after].s != "=>" && t[after].s != "{") {
-							after++;
-						}
-					}
-					const bool is_fn = pc > 0 && (t[j - 1].s == "function" || t[j - 1].type == Tok::IDENT) && t[i + 3].s != "(" ? true : false;
-					if (pc > 0 && (is_fn ? t[after].s == "{" : (t[after].s == "=>" && t[after + 1].s == "{"))) {
+					const int after = pc > 0 ? _skip_return_type(t, pc + 1, n) : -1;
+					if (pc > 0 && (is_fn ? t[after].s == "{" : t[after].s == "=>")) {
 						fn_name = i + 1;
 						fn_open = j;
 					}
 				}
 			}
 			if (fn_open >= 0) {
-				const int j = fn_name;
 				Method m;
-				m.name = t[j].s;
+				m.name = t[fn_name].s;
 				m.is_static = true;
-				const int open = fn_open;
-				const int close = scan.match_close(open, n);
+				const int close = scan.match_close(fn_open, n);
 				if (close < 0) {
 					break;
 				}
-				// Parameters: names and "= default" ranges at depth 1.
-				int depth = 0;
-				int start = open + 1;
-				for (int q = open + 1; q <= close; q++) {
-					const String &ps = t[q].s;
-					if (ps == "(" || ps == "[" || ps == "{" || ps == "<") {
-						depth++;
-					} else if ((ps == ")" || ps == "]" || ps == "}" || ps == ">") && q != close) {
-						depth--;
-					}
-					if ((ps == "," && depth == 0) || q == close) {
-						int a = start;
-						if (t[a].s == "...") {
-							a++;
-						}
-						if (a < q && t[a].type == Tok::IDENT) {
-							m.params.push_back(t[a].s);
-							int eq = a + 1;
-							while (eq < q && t[eq].s != "=") {
-								eq++;
-							}
-							m.param_defaults.push_back(eq < q ? Pair<int, int>(eq + 1, q) : Pair<int, int>(-1, -1));
-						}
-						start = q + 1;
-					}
-				}
-				int b = close + 1;
-				while (b < n && t[b].s != "{") {
+				_parse_params(t, p_source, fn_open, close, m);
+				int b = _skip_return_type(t, close + 1, n);
+				if (t[b].s == "=>") {
 					b++;
+					if (t[b].s != "{") {
+						int next;
+						m.body_from = b;
+						m.body_to = scan.simple_end(b, n, next);
+						m.expression_body = true;
+						module_functions.push_back(m);
+						i = MAX(next, b + 1);
+						continue;
+					}
 				}
-				const int bm = b < n ? scan.match_close(b, n) : -1;
+				const int bm = t[b].s == "{" ? scan.match_close(b, n) : -1;
 				if (bm < 0) {
-					break;
+					i = MAX(b, i + 1); // An overload's declaration.
+					continue;
 				}
 				m.body_from = b + 1;
 				m.body_to = bm;
@@ -4777,6 +6524,9 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 					}
 					j++;
 				}
+				if (t[i + 2].s == ":" && j > i + 3) {
+					f.ts_type = p_source.substr(t[i + 3].start, t[j - 1].end - t[i + 3].start);
+				}
 				if (j < se) {
 					f.init_from = j + 1;
 					f.init_to = se;
@@ -4786,110 +6536,392 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 				continue;
 			}
 			const int nx = scan.statement_end(i, n);
+			// "const { ccclass, property } = _decorator" is bookkeeping.
+			if (!(t[i + 1].s == "{" && nx >= 2 && (t[nx - 1].s == "_decorator" || t[nx - 2].s == "_decorator")) && k.type != Tok::PUNCT) {
+				untranslated.push_back(Pair<int, int>(i, MAX(nx, i + 1)));
+			}
 			i = nx > i ? nx : i + 1;
 		}
 	}
-	if (class_open < 0 && module_functions.is_empty() && module_vars.is_empty() && top_enums.is_empty() && namespace_functions.is_empty()) {
+	if (classes.is_empty() && module_functions.is_empty() && module_vars.is_empty() && top_enums.is_empty() && namespace_functions.is_empty()) {
 		return String(); // Types only (interfaces, declarations).
 	}
 	for (const Pair<String, Method> &nf : namespace_functions) {
 		module_functions.push_back(nf.second);
 	}
 
-	// Context: members and methods, renamed away from Node members/keywords.
-	Ctx c;
-	c.class_name = class_name;
-	c.ui_script = p_source.contains("UITransform") || p_source.contains("Sprite") || p_source.contains("Label") || p_source.contains("Canvas") || p_source.contains("Graphics");
-	c.scopes.push_back(HashMap<String, String>());
+	// Whether a class, by the name it has in a module, is a component.
+	const auto class_in = [&](const LocalVector<ClassDecl> &p_classes, const String &p_name) -> const ClassDecl * {
+		for (const ClassDecl &cd : p_classes) {
+			if (cd.name == p_name) {
+				return &cd;
+			}
+		}
+		return nullptr;
+	};
+	// The base of p_class: in the same file (r_path empty) or in another.
+	const auto base_of = [&](const LocalVector<ClassDecl> &p_classes, const LocalVector<ImportedName> &p_imports, const String &p_path, const ClassDecl &p_class, String &r_path) -> const ClassDecl * {
+		r_path = String();
+		if (p_class.base.is_empty() || p_class.base == p_class.name) {
+			return nullptr;
+		}
+		if (const ClassDecl *cd = class_in(p_classes, p_class.base)) {
+			return cd;
+		}
+		for (const ImportedName &in : p_imports) {
+			if (in.local != p_class.base) {
+				continue;
+			}
+			const String path = _resolve_import(p_path, in.spec);
+			if (path.is_empty() || path == p_source_path) {
+				return nullptr;
+			}
+			const Module &mod = module_at(path);
+			const ClassDecl *cd = in.orig == "default" ? mod.main_class() : class_in(mod.classes, in.orig);
+			if (cd) {
+				r_path = path;
+			}
+			return cd;
+		}
+		return nullptr;
+	};
+	const LocalVector<ImportedName> own_imports = _read_imports(t);
+	struct Ancestor {
+		const ClassDecl *decl = nullptr;
+		String path; // Empty: this file.
+	};
+	// The translated classes p_class extends, nearest first.
+	const auto ancestors_of = [&](const ClassDecl &p_class, bool &r_component) {
+		LocalVector<Ancestor> out;
+		const ClassDecl *cd = &p_class;
+		String path;
+		for (int guard = 0; guard < 32; guard++) {
+			String next_path;
+			const ClassDecl *base = nullptr;
+			if (path.is_empty()) {
+				base = base_of(classes, own_imports, p_source_path, *cd, next_path);
+			} else {
+				const Module &mod = modules[path];
+				base = base_of(mod.classes, mod.imports, path, *cd, next_path);
+				if (base && next_path.is_empty()) {
+					next_path = path;
+				}
+			}
+			if (!base) {
+				r_component = !cd->base.is_empty() && !_is_plain_cocos_class(cd->base);
+				return out;
+			}
+			Ancestor a;
+			a.decl = base;
+			a.path = next_path;
+			out.push_back(a);
+			cd = base;
+			path = next_path;
+		}
+		r_component = false;
+		return out;
+	};
+
+	// What all classes of the file share.
+	Ctx shared;
+	shared.self_path = _gd_path_for(p_source_path);
+	shared.cocos_names = cocos_names;
+	shared.optional_members = optional_members;
+	shared.ui_script = p_source.contains("UITransform") || p_source.contains("Sprite") || p_source.contains("Label") || p_source.contains("Canvas") || p_source.contains("Graphics");
+	shared.push_scope();
 	for (const Pair<int, int> &en : top_enums) {
-		c.enums.insert(t[en.first + 1].s);
+		shared.enums.insert(t[en.first + 1].s);
 	}
-	for (const Field &f : fields) {
-		c.members[f.name] = gd_member_name(f.name);
-		c.member_types[f.name] = f.ts_type.is_empty() ? f.decorator_args : f.ts_type;
-	}
-	for (const Method &m : methods) {
-		c.members[m.name] = gd_member_name(m.name);
-		c.methods.insert(m.name);
-	}
-	for (const Method &m : module_functions) {
-		if (!c.members.has(m.name)) {
-			c.module_names[m.name] = gd_member_name(m.name);
+
+	// The main class: with the members of base classes in this file merged in
+	// (a script can't extend a class of its own), and extending the script of a
+	// base class from another file.
+	ClassDecl main_class;
+	bool main_component = false;
+	LocalVector<Ancestor> main_ancestors;
+	HashSet<String> merged_classes;
+	HashSet<String> inherited_names; // GDScript names the base scripts already use.
+	if (main_index >= 0) {
+		main_class = classes[main_index];
+		LocalVector<Ancestor> all = ancestors_of(main_class, main_component);
+		int level = 0;
+		uint32_t first_script = 0;
+		for (; first_script < all.size() && all[first_script].path.is_empty(); first_script++) {
+			const ClassDecl &base = *all[first_script].decl;
+			merged_classes.insert(base.name);
+			level++;
+			for (const Field &f : base.fields) {
+				if (!main_class.has_field(f.name)) {
+					main_class.fields.push_back(f);
+				}
+			}
+			for (const Method &m : base.methods) {
+				Method copy = m;
+				copy.level = level;
+				if (main_class.has_method(m.name)) {
+					copy.ts_name = m.name;
+					copy.name = "_super" + itos(level) + "_" + m.name; // Reached by super.x().
+				}
+				main_class.methods.push_back(copy);
+			}
+			main_class.base = base.base;
+		}
+		for (uint32_t q = first_script; q < all.size(); q++) {
+			main_ancestors.push_back(all[q]);
+			for (const Field &f : all[q].decl->fields) {
+				inherited_names.insert(gd_member_name(f.name));
+			}
+			for (const Method &m : all[q].decl->methods) {
+				inherited_names.insert(m.accessor ? gd_member_name(m.name.substr(4)) : gd_member_name(m.name));
+			}
+			for (const String &name : modules[all[q].path].names) {
+				inherited_names.insert(name);
+				inherited_names.insert(gd_member_name(name));
+				inherited_names.insert("_" + name);
+			}
+			inherited_names.insert("_mod_" + all[q].path.get_file().get_basename().validate_ascii_identifier());
 		}
 	}
+	const bool script_base = !main_ancestors.is_empty();
+	// TypeScript keeps a field "Foo" and an imported class "Foo" apart; a script can't.
+	for (const Field &f : main_class.fields) {
+		inherited_names.insert(gd_member_name(f.name));
+	}
+	for (const Method &m : main_class.methods) {
+		inherited_names.insert(gd_member_name(m.accessor ? m.name.substr(4) : m.name));
+	}
+	const auto free_name = [&](String p_name) {
+		while (inherited_names.has(p_name)) {
+			p_name += "_";
+		}
+		return p_name;
+	};
+
+	for (const Pair<int, int> &en : top_enums) {
+		const String ename = t[en.first + 1].s;
+		if (inherited_names.has(ename)) {
+			shared.enum_names[ename] = free_name(ename); // The base script's file has one, too.
+		}
+	}
+	for (const Method &m : module_functions) {
+		shared.module_names[m.name] = free_name(gd_member_name(m.name));
+	}
 	for (const Field &f : module_vars) {
-		if (!c.members.has(f.name)) {
-			c.module_names[f.name] = gd_member_name(f.name);
+		shared.module_names[f.name] = free_name(gd_member_name(f.name));
+		shared.module_vars.insert(f.name);
+		const String type = f.ts_type.is_empty() ? _type_of_init(t, f.init_from, f.init_to) : _type_name(f.ts_type);
+		if (!type.is_empty()) {
+			shared.member_types["\x01" + f.name] = type;
 		}
 	}
 	for (const String &ns : namespaces) {
-		c.namespaces[ns] = ns + "_";
+		shared.namespaces[ns] = ns + "_";
 	}
 	for (const Pair<String, Method> &nf : namespace_functions) {
 		// Inside the namespace, siblings are called by their bare names.
-		if (!c.module_names.has(nf.first) && !c.members.has(nf.first)) {
-			c.module_names[nf.first] = gd_member_name(nf.second.name);
+		if (!shared.module_names.has(nf.first)) {
+			shared.module_names[nf.first] = shared.module_names.has(nf.second.name) ? shared.module_names[nf.second.name] : gd_member_name(nf.second.name);
+		}
+	}
+	// Classes of this file: the main one is the script, the others are inside it.
+	for (uint32_t q = 0; q < classes.size(); q++) {
+		if (int(q) != main_index && !merged_classes.has(classes[q].name)) {
+			shared.user_classes[classes[q].name] = free_name(gd_member_name(classes[q].name));
 		}
 	}
 	// Imports: a class is its script; other names live in the module's script.
 	String import_lines;
+	HashSet<String> plain_classes; // User classes that aren't nodes.
 	{
 		HashMap<String, String> module_consts; // .gd path -> const name.
 		HashSet<String> used;
 		for (const Import &im : imports) {
-			if (c.members.has(im.local) || c.module_names.has(im.local)) {
+			if (shared.module_names.has(im.local)) {
 				continue;
 			}
 			if (im.is_class) {
 				String name = im.local;
-				while (_is_gd_keyword(name) || _reserved_members().has(name) || name == "CC" || used.has(name)) {
+				while (_is_gd_keyword(name) || _reserved_members().has(name) || name == "CC" || used.has(name) || inherited_names.has(name) || ClassDB::class_exists(name)) {
 					name = "_" + name;
 				}
 				used.insert(name);
 				import_lines += "const " + name + " = preload(\"" + im.gd_path + "\")\n";
-				c.imports[im.local] = name;
-				continue;
-			}
-			if (!module_consts.has(im.gd_path)) {
-				String name = "_mod_" + im.gd_path.get_file().get_basename().validate_ascii_identifier();
-				while (used.has(name)) {
-					name += "_";
+				shared.imports[im.local] = name;
+				shared.user_classes[im.local] = name;
+			} else {
+				if (!module_consts.has(im.gd_path)) {
+					String name = "_mod_" + im.gd_path.get_file().get_basename().validate_ascii_identifier();
+					while (used.has(name) || inherited_names.has(name)) {
+						name += "_";
+					}
+					used.insert(name);
+					module_consts[im.gd_path] = name;
+					import_lines += "const " + name + " = preload(\"" + im.gd_path + "\")\n";
 				}
-				used.insert(name);
-				module_consts[im.gd_path] = name;
-				import_lines += "const " + name + " = preload(\"" + im.gd_path + "\")\n";
+				if (im.is_ts_module) {
+					shared.namespaces[im.local] = module_consts[im.gd_path] + "." + im.orig + "_";
+					continue;
+				}
+				shared.imports[im.local] = im.is_namespace ? module_consts[im.gd_path] : module_consts[im.gd_path] + "." + gd_member_name(im.orig);
 			}
-			if (im.is_ts_module) {
-				c.namespaces[im.local] = module_consts[im.gd_path] + "." + im.orig + "_";
-				continue;
+			// Whether it is a component, for the types of fields.
+			const Pair<String, String> *source = import_of.getptr(im.local);
+			const ClassDecl *cd = source ? class_in(modules[source->first].classes, source->second) : nullptr;
+			if (cd) {
+				shared.user_classes[im.local] = shared.imports[im.local];
+				String path = source->first;
+				const ClassDecl *top = cd;
+				for (int guard = 0; guard < 32; guard++) {
+					String next;
+					const Module &mod = module_at(path);
+					const ClassDecl *base = base_of(mod.classes, mod.imports, path, *top, next);
+					if (!base) {
+						break;
+					}
+					top = base;
+					path = next.is_empty() ? path : next;
+				}
+				if (top->base.is_empty() || _is_plain_cocos_class(top->base)) {
+					plain_classes.insert(im.local);
+				}
 			}
-			c.imports[im.local] = im.is_namespace ? module_consts[im.gd_path] : module_consts[im.gd_path] + "." + gd_member_name(im.orig);
 		}
 	}
-	// "get x() / set x(v)" accessors become a GDScript property using them.
-	LocalVector<String> accessor_props;
-	for (const Method &m : methods) {
-		if (m.accessor && !m.is_static) {
-			const String prop = m.name.substr(4);
-			if (!c.members.has(prop)) {
-				c.members[prop] = gd_member_name(prop);
-				accessor_props.push_back(prop);
-			}
+	for (uint32_t q = 0; q < classes.size(); q++) {
+		bool component = false;
+		ancestors_of(classes[q], component);
+		if (!component) {
+			plain_classes.insert(classes[q].name);
 		}
 	}
+	// What the classes that this file can reach declare.
+	struct Reachable {
+		String name; // As this file (or the class that led here) calls it.
+		String path; // Empty: this file.
+		const ClassDecl *decl = nullptr;
+		int depth = 0;
+	};
+	LocalVector<Reachable> reachable;
+	for (const ClassDecl &cd : classes) {
+		Reachable known;
+		known.name = cd.name;
+		known.decl = &cd;
+		reachable.push_back(known);
+	}
+	for (const KeyValue<String, Pair<String, String>> &kv : import_of) {
+		Reachable known;
+		known.name = kv.key;
+		known.path = kv.value.first;
+		const Module &mod = module_at(known.path);
+		known.decl = kv.value.second == "default" ? mod.main_class() : class_in(mod.classes, kv.value.second);
+		if (known.decl) {
+			reachable.push_back(known);
+		}
+	}
+	for (uint32_t q = 0; q < reachable.size(); q++) {
+		const Reachable known = reachable[q];
+		if (shared.class_members.has(known.name)) {
+			continue;
+		}
+		HashMap<String, String> members;
+		const ClassDecl *cd = known.decl;
+		String path = known.path;
+		for (int guard = 0; cd && guard < 32; guard++) {
+			LocalVector<String> types;
+			// "static instance = null" and "static get instance()" of a singleton.
+			const auto own_type = [&](const String &p_name, bool p_static) {
+				const String lower = p_name.to_lower();
+				return p_static && (lower.contains("instance") || lower == "ins" || lower == "inst" || lower == "i") ? known.name : String();
+			};
+			const auto add = [&](const String &p_name, String p_type, bool p_static) {
+				if (p_type.is_empty()) {
+					p_type = own_type(p_name.trim_suffix("()"), p_static);
+				}
+				if (!members.has(p_name)) {
+					members[p_name] = p_type;
+					types.push_back(p_type.trim_suffix("[]"));
+				}
+			};
+			for (const Field &f : cd->fields) {
+				String type = _type_name(f.ts_type);
+				if (type.is_empty() && !f.decorator_args.is_empty()) {
+					bool list = false;
+					type = _decorator_type(f.decorator_args, list);
+					type += list && !type.is_empty() ? "[]" : "";
+				}
+				if (type.is_empty() && f.ts_type.is_empty() && path.is_empty()) {
+					type = _type_of_init(t, f.init_from, f.init_to);
+				}
+				add(f.name, type, f.is_static);
+			}
+			for (const Method &m : cd->methods) {
+				if (m.accessor) {
+					if (m.name.begins_with("get_") || !cd->has_method("get_" + m.name.substr(4))) {
+						add(m.name.substr(4), _type_name(m.return_type), m.is_static);
+					}
+				} else if (m.name != "constructor") {
+					add(m.name + "()", _type_name(m.return_type), m.is_static);
+					add(m.name, "function", false);
+				}
+			}
+			// The classes of its members, which can be unknown in this file.
+			for (const String &type : types) {
+				if (known.depth >= 2 || type.is_empty() || shared.class_members.has(type)) {
+					continue;
+				}
+				Reachable next;
+				next.name = type;
+				next.depth = known.depth + 1;
+				const Module *mod = path.is_empty() ? nullptr : &module_at(path);
+				next.decl = class_in(mod ? mod->classes : classes, type);
+				next.path = path;
+				if (!next.decl) {
+					for (const ImportedName &in : mod ? mod->imports : own_imports) {
+						if (in.local == type) {
+							next.path = _resolve_import(mod ? path : p_source_path, in.spec);
+							if (!next.path.is_empty() && next.path != p_source_path) {
+								const Module &other = module_at(next.path);
+								next.decl = in.orig == "default" ? other.main_class() : class_in(other.classes, in.orig);
+							}
+							break;
+						}
+					}
+				}
+				if (next.decl) {
+					reachable.push_back(next);
+				}
+			}
+			String next_path;
+			const Module *mod = path.is_empty() ? nullptr : &module_at(path);
+			const ClassDecl *base = mod ? base_of(mod->classes, mod->imports, path, *cd, next_path) : base_of(classes, own_imports, p_source_path, *cd, next_path);
+			path = next_path.is_empty() ? path : next_path;
+			cd = base;
+		}
+		shared.class_members[known.name] = members;
+	}
+	shared.lambda_body = &Translator::lambda_thunk;
+	shared.template_code = &Translator::template_thunk;
 
 	String out;
 	out += "# Generated by the Cocos Creator importer from " + p_source_path.get_file() + ".\n";
 	out += "# TypeScript that could not be translated safely is kept as \"# TODO(cocos):\"\n";
 	out += "# comments. Cocos API calls go through " + String(helper_path()) + ", which converts\n";
 	out += "# between Cocos' Y-up coordinates and Blazium's.\n";
-	out += "extends Node\n\n";
-	out += "const CC = preload(\"" + String(helper_path()) + "\")\n";
+	if (script_base) {
+		const Ancestor &base = main_ancestors[0];
+		const ClassDecl *file_class = modules[base.path].main_class();
+		out += "extends \"" + _gd_path_for(base.path) + "\"" + (file_class && file_class->name != base.decl->name ? "." + gd_member_name(base.decl->name) : String()) + "\n\n";
+	} else {
+		out += (main_component || main_index < 0) ? "extends Node\n\n" : "extends RefCounted\n\n";
+		out += "const CC = preload(\"" + String(helper_path()) + "\")\n";
+	}
 	out += import_lines + "\n";
 	for (const Pair<int, int> &en : top_enums) {
 		// "enum X { A, B = 2 }" is valid GDScript once members stop naming their
 		// enum ("X.A + X.B"); string-valued enums become a constant dictionary.
 		const String ename = t[en.first + 1].s;
+		const String *renamed = shared.enum_names.getptr(ename);
+		const String gd_ename = renamed ? *renamed : ename;
 		LocalVector<Pair<String, String>> items; // name, value text
 		bool string_valued = false;
 		int q = en.first + 3;
@@ -4912,7 +6944,16 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 					string_valued = true;
 					value = _quote(t[r + 1].s);
 				} else {
-					value = p_source.substr(t[r + 1].start, t[v - 1].end - t[r + 1].start).replace(ename + ".", "").replace("\r", " ").replace("\n", " ").replace("\t", " ");
+					Parser vp(t, r + 1, v);
+					const int root = vp.expression();
+					Emitter vem(vp, shared);
+					if (!vp.failed && vp.pos == v && vp.nodes[root].kind == Expr::MEMBER && vp.nodes[vp.nodes[root].kids[0]].s == "KeyCode") {
+						value = vem.emit(root);
+					}
+					if (value.is_empty()) {
+						value = p_source.substr(t[r + 1].start, t[v - 1].end - t[r + 1].start);
+					}
+					value = value.replace(ename + ".", "").replace("\r", " ").replace("\n", " ").replace("\t", " ");
 				}
 				r = v;
 			}
@@ -4920,13 +6961,13 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 			q = r + 1;
 		}
 		if (string_valued) {
-			out += "const " + ename + " = {";
+			out += "const " + gd_ename + " = {";
 			for (uint32_t k = 0; k < items.size(); k++) {
 				out += (k ? ", " : "") + _quote(items[k].first) + ": " + (items[k].second.is_empty() ? itos(k) : items[k].second);
 			}
 			out += "}\n";
 		} else {
-			out += "enum " + ename + " {";
+			out += "enum " + gd_ename + " {";
 			for (uint32_t k = 0; k < items.size(); k++) {
 				out += (k ? ", " : " ") + items[k].first + (items[k].second.is_empty() ? String() : " = " + items[k].second);
 			}
@@ -4936,14 +6977,327 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 	if (!top_enums.is_empty()) {
 		out += "\n";
 	}
-	if (class_open >= 0) {
-		out += "## The node this component lives on (the node itself, or the parent when the\n";
-		out += "## component was imported as a child of a node with several scripts).\n";
-		out += "var node:\n\tget:\n\t\treturn get_parent() if has_meta(&\"cocos_component_host\") else self\n\n";
+
+	const auto emit_function = [&](Ctx &c, const Method &m, const String &p_name, const String &p_first_lines) -> String {
+		Translator tr(p_source, t, c, r_stats);
+		c.translator = &tr;
+		c.in_static = m.is_static;
+		c.loops.clear();
+		c.push_scope();
+		String sig = String(m.is_static ? "static func " : "func ") + p_name + "(";
+		String lost;
+		// JavaScript lets an override leave parameters out.
+		const auto pad = [&]() {
+			const int *wanted = m.is_static ? nullptr : c.base_params.getptr(m.name);
+			for (int i = m.params.size() - (m.rest ? 1 : 0); wanted && i < *wanted; i++) {
+				sig += (sig.ends_with("(") ? "" : ", ") + c.declare("_unused" + itos(i)) + " = null";
+			}
+		};
+		for (uint32_t i = 0; i < m.params.size(); i++) {
+			const String pg = c.declare(m.params[i]);
+			const String type = _type_name(m.param_types[i]);
+			if (!type.is_empty()) {
+				c.local_types[pg] = type;
+			}
+			if (m.rest && i + 1 == m.params.size()) {
+				if (type.is_empty()) {
+					c.local_types[pg] = "any[]";
+				}
+				pad();
+				sig += (sig.ends_with("(") ? "..." : ", ...") + pg;
+				continue;
+			}
+			String def = "null";
+			const Pair<int, int> &dr = m.param_defaults[i];
+			String v;
+			if (dr.first >= 0 && tr.expr(dr.first, dr.second, v) && !v.contains("\n")) {
+				def = v;
+				if (type.is_empty() && !_type_of_init(t, dr.first, dr.second).is_empty()) {
+					c.local_types[pg] = _type_of_init(t, dr.first, dr.second);
+				}
+			} else if (dr.first >= 0) {
+				lost += "\t# TODO(cocos): default value: " + pg + " = " + p_source.substr(t[dr.first].start, t[dr.second - 1].end - t[dr.first].start).strip_edges().replace("\n", " ") + "\n";
+			}
+			sig += (i ? ", " : "") + pg + " = " + def;
+		}
+		if (!m.rest) {
+			pad();
+			if (!m.is_static && c.base_rest.has(m.name)) {
+				sig += (sig.ends_with("(") ? "..." : ", ...") + c.declare("_rest");
+			}
+		}
+		String text = sig + "):\n" + lost + p_first_lines;
+		tr.code_lines = p_first_lines.is_empty() ? 0 : 1;
+		for (const String &p : m.property_params) {
+			tr.line(1, c.members[p] + " = " + c.local(p));
+		}
+		if (m.expression_body) {
+			String v;
+			r_stats.statements++;
+			if (tr.expr(m.body_from, m.body_to, v) && Emitter::_returns_value(v)) {
+				tr.line(1, "return " + v);
+				r_stats.translated++;
+			} else if (tr.expression_statement(m.body_from, m.body_to, 1)) {
+				r_stats.translated++;
+			} else {
+				tr.todo(1, m.body_from, m.body_to);
+			}
+		} else if (m.body_from >= 0) {
+			tr.block(m.body_from, m.body_to, 1);
+		}
+		if (tr.code_lines == 0) {
+			tr.out += "\tpass\n";
+		}
+		c.pop_scope();
+		c.in_static = false;
+		c.translator = nullptr;
+		return text + tr.out + "\n";
+	};
+
+	// The members of a class, as GDScript at no indentation.
+	const auto emit_class = [&](const ClassDecl &cd, bool p_component, bool p_script_base, const LocalVector<Ancestor> &p_ancestors, Ctx &c) -> String {
+		String text;
+		c.class_name = cd.name;
+		c.is_component = p_component;
+		c.script_base = p_script_base;
+		HashSet<String> inherited; // TS names of the base scripts' members.
+		LocalVector<String> accessor_props;
+		const auto know_member = [&](const Field &f) {
+			c.members[f.name] = gd_member_name(f.name);
+			c.member_types[f.name] = !f.ts_type.is_empty() ? f.ts_type : (f.decorator_args.is_empty() ? _type_of_init(t, f.init_from, f.init_to) : f.decorator_args);
+		};
+		const auto know_method = [&](const Method &m, bool p_own) {
+			const String gname = m.name == "constructor" ? String("_init") : gd_member_name(m.name);
+			c.members[m.name] = gname;
+			c.methods.insert(m.name);
+			c.method_types[m.name] = m.return_type;
+			if (m.accessor) {
+				const String prop = m.name.substr(4);
+				if (!c.members.has(prop)) {
+					c.members[prop] = gd_member_name(prop);
+					if (p_own) {
+						accessor_props.push_back(prop);
+					}
+				}
+				if (m.name.begins_with("get_")) {
+					c.member_types[prop] = m.return_type;
+				}
+			}
+		};
+		for (int64_t q = int64_t(p_ancestors.size()) - 1; q >= 0; q--) {
+			for (const Field &f : p_ancestors[q].decl->fields) {
+				c.members[f.name] = gd_member_name(f.name);
+				c.member_types[f.name] = f.ts_type.is_empty() ? f.decorator_args : f.ts_type;
+				inherited.insert(f.name);
+			}
+			for (const Method &m : p_ancestors[q].decl->methods) {
+				know_method(m, false);
+				const int count = m.params.size() - (m.rest ? 1 : 0);
+				c.base_params[m.name] = MAX(count, c.base_params.has(m.name) ? c.base_params[m.name] : 0);
+				if (m.rest) {
+					c.base_rest.insert(m.name);
+				}
+				inherited.insert(m.name);
+				if (m.accessor) {
+					inherited.insert(m.name.substr(4));
+				}
+			}
+		}
+		for (const Field &f : cd.fields) {
+			know_member(f);
+		}
+		for (const Method &m : cd.methods) {
+			know_method(m, true);
+		}
+
+		if (p_component) {
+			if (!p_script_base) {
+				text += "## The node this component lives on (the node itself, or the parent when the\n";
+				text += "## component was imported as a child of a node with several scripts).\n";
+				text += "var node:\n\tget:\n\t\treturn get_parent() if has_meta(&\"cocos_component_host\") else self\n\n";
+			}
+			text += "func _cc_classes() -> Array:\n\treturn [\"" + cd.name + "\"";
+			for (const String &name : merged_classes) {
+				text += main_class.name == cd.name ? ", \"" + name + "\"" : String();
+			}
+			for (const Ancestor &a : p_ancestors) {
+				text += ", \"" + a.decl->name + "\"";
+			}
+			text += "]\n\n";
+		}
+
+		String init_lines; // Values for fields the base script declares.
+		for (const Field &f : cd.fields) {
+			const String gname = c.members[f.name];
+			bool decor_array = false;
+			String ts_type = f.ts_type;
+			if (!f.decorator_args.is_empty()) {
+				const String dt = _decorator_type(f.decorator_args, decor_array);
+				if (!dt.is_empty()) {
+					ts_type = decor_array ? dt + "[]" : dt;
+				}
+			}
+			String gtype = _godot_type(ts_type);
+			const String simple = ts_type.get_slicec('|', 0).strip_edges();
+			if (gtype.is_empty() && !simple.is_empty() && is_ascii_upper_case(simple[0]) && !plain_classes.has(simple) && !shared.enums.has(simple) && !simple.contains("<")) {
+				gtype = "Node"; // Another component class.
+			}
+			// A plain class in a property: the scene's values become dictionaries,
+			// which read the same ("item.id").
+			const bool plain_array = plain_classes.has(simple.trim_suffix("[]")) && simple.ends_with("[]");
+			const bool plain_value = plain_classes.has(simple);
+			if (plain_array) {
+				gtype = "Array";
+			} else if (plain_value && f.exported) {
+				// "= new X()": the object itself, which the scene's values go into.
+				gtype = f.init_from >= 0 && t[f.init_from].s == "new" ? String() : String("Dictionary");
+			}
+			if (const PropertyHint *h = plain_array || plain_value ? nullptr : p_hints.getptr(f.name)) {
+				if (gtype.is_empty() || (gtype == "Node" && !h->godot_type.is_empty() && h->godot_type != "Node" && !ClassDB::is_parent_class(h->godot_type, "Node"))) {
+					gtype = h->godot_type;
+				}
+			}
+			String init;
+			if (f.init_from >= 0) {
+				Parser p(t, f.init_from, f.init_to);
+				const int root = p.expression();
+				if (!p.failed && p.pos == f.init_to) {
+					Emitter em(p, c);
+					init = em.emit(root);
+					if (!em.ok || init.contains("\n")) {
+						init = String();
+					}
+				}
+			}
+			const bool init_null = init == "null" || (f.init_to - f.init_from == 1 && f.init_from >= 0 && t[f.init_from].s == "undefined");
+			if (init_null) {
+				init = String();
+			}
+			const bool can_export = f.exported && !gtype.is_empty() && !f.is_static && p_component;
+			// Integer-looking defaults on float exports stay floats. Others keep
+			// the whole number, like JavaScript.
+			if (gtype == "float" && can_export && !init.is_empty() && init.is_valid_int()) {
+				init += ".0";
+			}
+			if (inherited.has(f.name)) {
+				if (f.init_from >= 0 && !f.is_static && (init_null || !init.is_empty())) {
+					init_lines += "\t" + gname + " = " + (init_null ? String("null") : init) + "\n";
+				} else if (f.init_from >= 0) {
+					text += "# TODO(cocos): " + String(f.is_static ? "static " : "") + "value over the base class': " + f.name + " = " + p_source.substr(t[f.init_from].start, t[f.init_to - 1].end - t[f.init_from].start).strip_edges().replace("\n", " ") + "\n";
+				}
+				continue;
+			}
+			String decl = String(f.is_static ? "static var " : (can_export ? "@export var " : "var ")) + gname;
+			if (!gtype.is_empty() && can_export) {
+				decl += ": " + gtype; // Exports need a type; private fields stay dynamic.
+			}
+			if (init.is_empty() && !gtype.is_empty() && !_default_for(gtype).is_empty() && !can_export && f.init_from < 0) {
+				init = gtype == "float" ? String("0") : _default_for(gtype);
+			}
+			if (!can_export) {
+				gtype = String();
+			}
+			if (!init.is_empty()) {
+				// A typed var needs a compatible value; drop the type if unsure.
+				const bool literal_ok = gtype.is_empty() || (gtype == "float" && (init.is_valid_float() || init.begins_with("-") || init.begins_with("("))) || (gtype == "int" && init.is_valid_int()) || (gtype == "String" && init.begins_with("\"")) || (gtype == "bool" && (init == "true" || init == "false")) || (gtype != "float" && gtype != "int" && gtype != "String" && gtype != "bool" && init.begins_with(gtype)) || (gtype.begins_with("Array") && init == "[]") || (gtype == "Dictionary" && init.begins_with("{"));
+				if (!literal_ok) {
+					init = String();
+				}
+				if (!init.is_empty()) {
+					decl += " = " + init;
+				}
+			}
+			if (init.is_empty() && f.init_from >= 0 && f.init_to > f.init_from && !(f.init_to - f.init_from <= 2 && (t[f.init_from].s == "null" || t[f.init_from].s == "undefined"))) {
+				text += "# TODO(cocos): initial value: " + p_source.substr(t[f.init_from].start, t[f.init_to - 1].end - t[f.init_from].start).strip_edges().replace("\n", " ") + "\n";
+			}
+			if (f.exported && !can_export && p_component && !plain_value) {
+				text += "# TODO(cocos): @property " + f.name + (ts_type.is_empty() ? String() : ": " + ts_type.replace("\n", " ")) + " has no Blazium export type.\n";
+			}
+			text += decl + "\n";
+		}
+		for (const String &prop : accessor_props) {
+			String parts;
+			bool is_static = false;
+			for (const Method &m : cd.methods) {
+				is_static = is_static || (m.accessor && m.is_static && m.name.substr(4) == prop);
+			}
+			if (c.methods.has("get_" + prop)) {
+				parts = "get = " + c.members["get_" + prop];
+			}
+			if (c.methods.has("set_" + prop)) {
+				parts += (parts.is_empty() ? "" : ", ") + String("set = ") + c.members["set_" + prop];
+			}
+			text += String(is_static ? "static var " : "var ") + c.members[prop] + ":\n\t" + parts + "\n";
+		}
+		text += "\n";
+
+		// Lifecycle: the helper calls onLoad, onEnable, start, onDisable and
+		// onDestroy when Cocos would (see CC.component_ready).
+		const auto any_method = [](const ClassDecl &p_class, std::initializer_list<const char *> p_names) {
+			for (const char *name : p_names) {
+				if (p_class.has_method(name)) {
+					return true;
+				}
+			}
+			return false;
+		};
+		const std::initializer_list<const char *> hooks = { "__preload", "onLoad", "onEnable", "start", "update", "lateUpdate", "onDisable", "onDestroy" };
+		bool base_hooks = false;
+		bool base_updates = false;
+		for (const Ancestor &a : p_ancestors) {
+			base_hooks = base_hooks || any_method(*a.decl, hooks);
+			base_updates = base_updates || any_method(*a.decl, { "update", "lateUpdate" });
+		}
+		if (p_component && !base_hooks && any_method(cd, hooks)) {
+			text += "func _ready() -> void:\n\tCC.component_ready(self)\n\n";
+			text += "func _enter_tree() -> void:\n\tCC.component_enter(self)\n\n";
+			text += "func _exit_tree() -> void:\n\tCC.component_exit(self)\n\n";
+		}
+		if (p_component && any_method(cd, { "update", "lateUpdate" })) {
+			text += "func _process(delta: float) -> void:\n\tif CC.paused:\n\t\treturn\n";
+			for (const char *name : { "update", "lateUpdate" }) {
+				const Method *found = nullptr;
+				for (const Method &m : cd.methods) {
+					found = !found && m.name == name && !m.is_static ? &m : found;
+				}
+				for (const Ancestor &a : p_ancestors) {
+					for (const Method &m : a.decl->methods) {
+						found = !found && m.name == name && !m.is_static ? &m : found;
+					}
+				}
+				if (found) {
+					text += "\t" + c.members[name] + (found->params.is_empty() ? String("()") : String("(delta)")) + "\n";
+				}
+			}
+			text += "\n";
+		}
+		if (!init_lines.is_empty() && !cd.has_method("constructor")) {
+			text += "func _init():\n" + init_lines + "\n";
+		}
+		for (const Method &m : cd.methods) {
+			c.super_names.clear();
+			const String own = m.ts_name.is_empty() ? m.name : m.ts_name;
+			for (const Method &other : cd.methods) {
+				// The nearest declaration above m's own.
+				const String name = other.ts_name.is_empty() ? other.name : other.ts_name;
+				if (other.level > m.level && !c.super_names.has(name)) {
+					c.super_names[name] = c.members[other.name];
+				}
+			}
+			text += emit_function(c, m, c.members[m.name], own == "constructor" ? init_lines : String());
+		}
+		c.super_names.clear();
+		return text;
+	};
+
+	Ctx c = shared;
+	c.class_name = class_name;
+	String main_text;
+	if (main_index >= 0) {
+		main_text = emit_class(main_class, main_component, script_base, main_ancestors, c);
 	}
+
 	// Module-level variables: shared, like a module's variables in TypeScript.
-	c.lambda_body = &Translator::lambda_thunk;
-	c.template_code = &Translator::template_thunk;
 	for (const Field &f : module_vars) {
 		if (!c.module_names.has(f.name)) {
 			continue;
@@ -4968,195 +7322,73 @@ String CocosScript::translate(const String &p_source, const String &p_source_pat
 	if (!module_vars.is_empty()) {
 		out += "\n";
 	}
-
-	for (const Field &f : fields) {
-		const String gname = c.members[f.name];
-		bool decor_array = false;
-		String ts_type = f.ts_type;
-		if (!f.decorator_args.is_empty()) {
-			const String dt = _decorator_type(f.decorator_args, decor_array);
-			if (!dt.is_empty()) {
-				ts_type = decor_array ? dt + "[]" : dt;
-			}
-		}
-		String gtype = _godot_type(ts_type);
-		if (gtype.is_empty() && !ts_type.is_empty() && ts_type.get_slicec('|', 0).strip_edges().length() > 0 && is_ascii_upper_case(ts_type[0])) {
-			gtype = "Node"; // Another component class.
-		}
-		if (const PropertyHint *h = p_hints.getptr(f.name)) {
-			if (gtype.is_empty() || (gtype == "Node" && !h->godot_type.is_empty() && h->godot_type != "Node" && !ClassDB::is_parent_class(h->godot_type, "Node"))) {
-				gtype = h->godot_type;
-			}
-		}
-		String init;
-		if (f.init_from >= 0) {
-			Parser p(t, f.init_from, f.init_to);
-			const int root = p.expression();
-			if (!p.failed && p.pos == f.init_to) {
-				Emitter em(p, c);
-				init = em.emit(root);
-				if (!em.ok) {
-					init = String();
-				}
-			}
-		}
-		if (init == "null") {
-			init = String();
-		}
-		// Integer-looking defaults on float fields stay floats.
-		if (gtype == "float" && !init.is_empty() && init.is_valid_int()) {
-			init += ".0";
-		}
-		const bool can_export = f.exported && !gtype.is_empty() && !f.is_static;
-		String decl = String(f.is_static ? "static var " : (can_export ? "@export var " : "var ")) + gname;
-		if (!gtype.is_empty() && can_export) {
-			decl += ": " + gtype; // Exports need a type; private fields stay dynamic.
-		}
-		if (init.is_empty() && !gtype.is_empty() && !_default_for(gtype).is_empty() && !can_export) {
-			init = _default_for(gtype);
-		}
-		if (!can_export) {
-			gtype = String();
-		}
-		if (!init.is_empty()) {
-			// A typed var needs a compatible value; drop the type if unsure.
-			const bool literal_ok = gtype.is_empty() || (gtype == "float" && (init.is_valid_float() || init.begins_with("-"))) || (gtype == "int" && init.is_valid_int()) || (gtype == "String" && init.begins_with("\"")) || (gtype == "bool" && (init == "true" || init == "false")) || (gtype != "float" && gtype != "int" && gtype != "String" && gtype != "bool" && init.begins_with(gtype)) || (gtype.begins_with("Array") && init == "[]");
-			if (!literal_ok) {
-				if (can_export) {
-					init = String();
-				} else {
-					decl = "var " + gname; // Untyped keeps any value.
-				}
-			}
-			if (!init.is_empty()) {
-				decl += " = " + init;
-			}
-		} else if (f.init_from >= 0 && f.init_to > f.init_from && !(f.init_to - f.init_from <= 2 && (t[f.init_from].s == "null" || t[f.init_from].s == "undefined"))) {
-			out += "# TODO(cocos): initial value: " + p_source.substr(t[f.init_from].start, t[f.init_to - 1].end - t[f.init_from].start).strip_edges().replace("\n", " ") + "\n";
-		}
-		if (f.exported && !can_export) {
-			out += "# TODO(cocos): @property " + f.name + (ts_type.is_empty() ? String() : ": " + ts_type) + " has no Blazium export type.\n";
-		}
-		out += decl + "\n";
+	for (const Pair<int, int> &u : untranslated) {
+		// Code the module runs when it is loaded.
+		Translator tr(p_source, t, shared, r_stats);
+		r_stats.statements++;
+		tr.todo(0, u.first, u.second);
+		out += tr.out;
 	}
-	for (const String &prop : accessor_props) {
-		String parts;
-		if (c.methods.has("get_" + prop)) {
-			parts = "get = " + c.members["get_" + prop];
-		}
-		if (c.methods.has("set_" + prop)) {
-			parts += (parts.is_empty() ? "" : ", ") + String("set = ") + c.members["set_" + prop];
-		}
-		out += "var " + c.members[prop] + ":\n\t" + parts + "\n";
-	}
-	out += "\n";
-
-	// Lifecycle: Cocos calls onLoad, onEnable, start, update, lateUpdate, onDisable, onDestroy.
-	auto find_method = [&](const char *p_name) -> const Method * {
-		for (const Method &m : methods) {
-			if (m.name == p_name && !m.is_static) {
-				return &m;
-			}
-		}
-		return nullptr;
-	};
-	if (find_method("onLoad") || find_method("onEnable") || find_method("start")) {
-		out += "func _ready() -> void:\n";
-		for (const char *m : { "onLoad", "onEnable", "start" }) {
-			if (find_method(m)) {
-				out += "\t" + c.members[m] + "()\n";
-			}
-		}
-		out += "\n";
-	}
-	if (find_method("update") || find_method("lateUpdate")) {
-		out += "func _process(delta: float) -> void:\n";
-		for (const char *m : { "update", "lateUpdate" }) {
-			if (const Method *mm = find_method(m)) {
-				out += "\t" + c.members[m] + (mm->params.is_empty() ? String("()") : String("(delta)")) + "\n";
-			}
-		}
-		out += "\n";
-	}
-	if (find_method("onDisable") || find_method("onDestroy")) {
-		out += "func _exit_tree() -> void:\n";
-		for (const char *m : { "onDisable", "onDestroy" }) {
-			if (find_method(m)) {
-				out += "\t" + c.members[m] + "()\n";
-			}
-		}
+	if (!untranslated.is_empty()) {
 		out += "\n";
 	}
 
-	c.lambda_body = &Translator::lambda_thunk;
-	c.template_code = &Translator::template_thunk;
-	for (const Method &m : methods) {
-		Translator tr(p_source, t, c, r_stats);
-		c.translator = &tr;
-		c.scopes.push_back(HashMap<String, String>());
-		String sig = String(m.is_static ? "static func " : "func ") + c.members[m.name] + "(";
-		for (uint32_t i = 0; i < m.params.size(); i++) {
-			const String pg = c.declare(m.params[i]);
-			String def = "null";
-			const Pair<int, int> &dr = m.param_defaults[i];
-			if (dr.first >= 0) {
-				String v;
-				if (tr.expr(dr.first, dr.second, v)) {
-					def = v;
-				}
-			}
-			sig += (i ? ", " : "") + pg + " = " + def;
-		}
-		sig += "):";
-		out += sig + "\n";
-		if (m.body_from >= 0) {
-			tr.block(m.body_from, m.body_to, 1);
-		}
-		if (tr.code_lines == 0) {
-			tr.out += "\tpass\n";
-		}
-		out += tr.out + "\n";
-		c.scopes.remove_at(c.scopes.size() - 1);
-	}
-	for (const Method &m : module_functions) {
-		if (!c.module_names.has(m.name)) {
+	// The file's other classes.
+	for (uint32_t q = 0; q < classes.size(); q++) {
+		const ClassDecl &cd = classes[q];
+		if (int(q) == main_index || merged_classes.has(cd.name)) {
 			continue;
 		}
-		Translator tr(p_source, t, c, r_stats);
-		c.translator = &tr;
-		c.scopes.push_back(HashMap<String, String>());
-		String sig = "static func " + c.module_names[m.name] + "(";
-		for (uint32_t i = 0; i < m.params.size(); i++) {
-			const String pg = c.declare(m.params[i]);
-			String def = "null";
-			const Pair<int, int> &dr = m.param_defaults[i];
-			String v;
-			if (dr.first >= 0 && tr.expr(dr.first, dr.second, v)) {
-				def = v;
+		bool component = false;
+		const LocalVector<Ancestor> ancestors = ancestors_of(cd, component);
+		String base = component ? "Node" : "RefCounted";
+		if (!ancestors.is_empty()) {
+			const Ancestor &a = ancestors[0];
+			if (a.path.is_empty() && (a.decl->name == class_name || merged_classes.has(a.decl->name))) {
+				Translator tr(p_source, t, shared, r_stats);
+				r_stats.statements++;
+				tr.out = "# TODO(cocos): move this class to its own file; a class can't extend the script it is in.\n";
+				tr.todo(0, cd.open - 1, cd.close + 1);
+				out += tr.out + "\n";
+				continue;
 			}
-			sig += (i ? ", " : "") + pg + " = " + def;
+			if (a.path.is_empty()) {
+				base = shared.user_classes[a.decl->name];
+			} else {
+				const ClassDecl *file_class = modules[a.path].main_class();
+				base = "\"" + _gd_path_for(a.path) + "\"" + (file_class && file_class->name != a.decl->name ? "." + gd_member_name(a.decl->name) : String());
+			}
 		}
-		out += sig + "):\n";
-		tr.block(m.body_from, m.body_to, 1);
-		if (tr.code_lines == 0) {
-			tr.out += "\tpass\n";
+		Ctx inner = shared;
+		for (KeyValue<String, String> &kv : inner.module_names) {
+			// An inner class doesn't see the static members of the script around it.
+			kv.value = String("load(\"") + shared.self_path + "\")." + kv.value;
 		}
-		out += tr.out + "\n";
-		c.scopes.remove_at(c.scopes.size() - 1);
+		String text = emit_class(cd, component, !ancestors.is_empty(), ancestors, inner);
+		out += "class " + shared.user_classes[cd.name] + " extends " + base + ":\n";
+		bool code = false;
+		for (const String &l : text.split("\n")) {
+			out += l.is_empty() ? String("\n") : "\t" + l + "\n";
+			code = code || (!l.is_empty() && !l.begins_with("#"));
+		}
+		out += code ? "\n" : "\tpass\n\n";
 	}
-	c.translator = nullptr;
+	out += main_text;
+
+	for (const Method &m : module_functions) {
+		if (c.module_names.has(m.name)) {
+			out += emit_function(c, m, c.module_names[m.name], String());
+		}
+	}
 	return out;
 }
 
 String CocosScript::helper_source() {
-	return R"GD(# Runtime helper for scripts generated by the Cocos Creator importer.
+	// In parts: some compilers limit the length of one literal.
+	return String(R"GD(# Runtime helper for scripts generated by the Cocos Creator importer.
 # Cocos is Y-up; Blazium 2D is Y-down. These functions take and return Cocos-style
 # values (Vector3 positions, degrees) so translated code keeps its meaning.
 extends RefCounted
-
-
-static func _is_2d(n) -> bool:
-	return n is Node2D or n is Control
 
 
 static func get_position(n) -> Vector3:
@@ -5168,6 +7400,8 @@ static func get_position(n) -> Vector3:
 		var parent = n.get_parent()
 		if parent is Control:
 			p -= parent.pivot_offset
+		elif parent == null and n.has_meta(&"_cc_detached"):
+			return n.get_meta(&"_cc_detached")
 		return Vector3(p.x, -p.y, 0)
 	if n is Node2D:
 		var p2: Vector2 = n.position
@@ -5191,6 +7425,12 @@ static func set_position(n, a, b = null, c = null) -> void:
 		var parent = n.get_parent()
 		if parent is Control:
 			base = parent.pivot_offset
+		elif parent == null:
+			# set_parent() places it. Without a parent, one that stretches with it
+			# has no size to keep.
+			n.set_meta(&"_cc_detached", v)
+			if n.anchor_left != n.anchor_right or n.anchor_top != n.anchor_bottom:
+				return
 		n.position = base + Vector2(v.x, -v.y) - n.pivot_offset
 	elif n is Node2D:
 		var base2 := Vector2()
@@ -5220,9 +7460,15 @@ static func set_world_position(n, a, b = null, c = null) -> void:
 		var h: float = n.get_viewport_rect().size.y
 		var target := Vector2(v.x, h - v.y)
 		if n is Control:
-			n.global_position = target - n.pivot_offset
+			# The anchor point is what Cocos positions; it doesn't move when the node turns or scales.
+			n.position = _parent_transform(n).affine_inverse() * target - n.pivot_offset
 		else:
 			n.global_position = target
+
+
+static func _parent_transform(n: CanvasItem) -> Transform2D:
+	var parent = n.get_parent()
+	return parent.get_global_transform() if parent is CanvasItem else Transform2D()
 
 
 static func get_scale(n) -> Vector3:
@@ -5245,7 +7491,11 @@ static func set_scale(n, a, b = null, c = null) -> void:
 
 static func get_euler(n) -> Vector3:
 	if n is Node3D:
-		return n.rotation_degrees
+		# The angles that were set, as long as nothing else turned the node.
+		var known: Array = n.get_meta(&"_cc_euler", [])
+		if known.size() == 2 and known[1].is_equal_approx(n.quaternion):
+			return known[0]
+		return quat_to_euler(n.quaternion)
 	if n is CanvasItem:
 		return Vector3(0, 0, -rad_to_deg(n.rotation))
 	return Vector3()
@@ -5254,7 +7504,8 @@ static func get_euler(n) -> Vector3:
 static func set_euler(n, a, b = null, c = null) -> void:
 	var v: Vector3 = Vector3(a.x, a.y, a.z) if b == null else Vector3(a, b, c if c != null else 0.0)
 	if n is Node3D:
-		n.rotation_degrees = v
+		n.quaternion = quat_from_euler(v.x, v.y, v.z)
+		n.set_meta(&"_cc_euler", [v, n.quaternion])
 	elif n is CanvasItem:
 		n.rotation = -deg_to_rad(v.z)
 
@@ -5265,6 +7516,11 @@ static func get_angle(n) -> float:
 
 # A property of something that is not a scene node (a script object or a
 # dictionary standing in for a Cocos value).
+## An optional member of a plain object: null when it is missing.
+static func prop(n, key: String):
+	return _plain_get(n, key, null)
+
+
 static func _plain_get(n, key: String, default_value):
 	if n is Dictionary:
 		return n.get(key, default_value)
@@ -5290,24 +7546,42 @@ static func get_parent(n):
 	return n.get_parent() if n is Node else _plain_get(n, "parent", null)
 
 
+## getChildByName / getChildByPath: names as Cocos had them.
+static func child(n, path):
+	if n is CCCollider:
+		n = n.node
+	if not n is Node:
+		return null
+	return n.get_node_or_null(NodePath(str(path))) if n.has_node(NodePath(str(path))) else find(n, str(path), n)
+
+
 static func get_children(n) -> Array:
 	if n is CCCollider:
 		n = n.node
-	return n.get_children() if n is Node else _plain_get(n, "children", [])
+	if n is Node:
+		return n.get_children().filter(func(x): return not x.has_meta(&"cocos_component_host"))
+	return _plain_get(n, "children", [])
 
 
 ## .color: a tint on 2D/UI nodes, a light's colour, or a plain property.
 static func get_color(n) -> Color:
+	if n is Label:
+		return n.get_theme_color(&"font_color") * n.self_modulate
+	if n is RichTextLabel:
+		return n.get_theme_color(&"default_color") * n.self_modulate
 	if n is CanvasItem:
-		return n.modulate
+		return n.self_modulate
 	if n is Light3D:
 		return n.light_color
 	return _plain_get(n, "color", Color.WHITE)
 
 
 static func set_color(n, c) -> void:
-	if n is CanvasItem:
-		n.modulate = c
+	if n is Label or n is RichTextLabel:
+		n.add_theme_color_override(&"font_color" if n is Label else &"default_color", c)
+		n.self_modulate = Color.WHITE
+	elif n is CanvasItem:
+		n.self_modulate = c # Like Cocos, a tint is not passed on to the children.
 	elif n is Light3D:
 		n.light_color = c
 	elif n != null:
@@ -5319,8 +7593,8 @@ static func set_color(n, c) -> void:
 static func get_enabled(n) -> bool:
 	if n is CCCollider:
 		n = n.node
-	if n is Node and n.get_script() != null:
-		return n.is_processing() or not n.has_method("update")
+	if _is_component(n):
+		return not n.get_meta(&"cocos_disabled", false)
 	if n is CPUParticles3D or n is CPUParticles2D or n is GPUParticles3D or n is GPUParticles2D:
 		return n.emitting
 	if n is CanvasItem or n is Node3D:
@@ -5334,9 +7608,10 @@ static func set_enabled(n, value) -> void:
 	if n is CCCollider:
 		n = n.node
 	var on := bool(value)
-	if n is Node and n.get_script() != null:
-		n.set_process(on)
-		n.set_physics_process(on)
+	if _is_component(n):
+		if get_enabled(n) != on:
+			n.set_meta(&"cocos_disabled", not on)
+			_update_component(n)
 	elif n is CPUParticles3D or n is CPUParticles2D or n is GPUParticles3D or n is GPUParticles2D:
 		n.emitting = on
 	elif n is CollisionObject3D or n is CollisionObject2D:
@@ -5408,7 +7683,7 @@ static func translate(n, v, space = 0) -> void:
 		if int(space) == 1:
 			n.global_position += v
 		else:
-			n.position += n.basis * v
+			n.position += n.quaternion * v # Not scaled.
 	elif n is CanvasItem:
 		set_position(n, get_position(n) + Vector3(v.x, v.y, 0))
 
@@ -5425,22 +7700,325 @@ static func set_angle(n, degrees: float) -> void:
 		n.rotation = -deg_to_rad(degrees)
 
 
-static func set_parent(n, parent) -> void:
-	if n.get_parent():
+## node.parent = p / setParent(p, keepWorldTransform) / p.addChild(node). The
+## local position is kept, relative to the new parent's anchor point.
+static func set_parent(n, parent, keep_world = false) -> void:
+	if not n is Node:
+		return
+	if parent is CCCollider:
+		parent = parent.node
+	if parent == null:
+		remove_from_parent(n)
+		return
+	if n.get_parent() == parent:
+		return
+	var inside: bool = n.is_inside_tree() and parent.is_inside_tree()
+	var local = get_position(n) if n is CanvasItem else null
+	var world = world_matrix(n) if inside and bool(keep_world) else null
+	var spot = get_world_position(n) if inside and bool(keep_world) else null
+	if inside:
+		_moving += 1 # Not a removal: no onDisable, no onDestroy.
 		n.get_parent().remove_child(n)
-	if parent:
-		parent.add_child(n)
+	elif n.get_parent():
+		remove_from_parent(n)
+	# onLoad runs once the node is in its place, so that it can move it.
+	var outer = _held
+	_held = []
+	parent.add_child(n)
+	n.remove_meta(&"_cc_detached")
+	if world != null and n is Node3D:
+		n.global_transform = world
+	elif spot != null:
+		set_world_position(n, spot)
+	elif local != null:
+		set_position(n, local)
+	if inside:
+		_moving -= 1
+	var added: Array = _held
+	_held = outer
+	for c in added:
+		if is_instance_valid(c):
+			component_ready(c)
+	# Its new parents can be on when the old ones were off, or the reverse.
+	if outer == null and is_instance_valid(n):
+		for c in _components_under(n):
+			if is_instance_valid(c) and c.has_meta(&"_cc_state"):
+				_update_component(c)
 
 
-static func remove_from_parent(n) -> void:
-	if n.get_parent():
+)GD"
+				  R"GD(static func remove_from_parent(n) -> void:
+	if n is Node and n.get_parent():
+		var local = get_position(n) if n is CanvasItem else null
+		_detaching += 1 # onDisable, but not onDestroy: it can come back.
 		n.get_parent().remove_child(n)
+		_detaching -= 1
+		if local != null and is_instance_valid(n):
+			set_position(n, local)
 
 
 static func remove_all_children(n) -> void:
-	for c in n.get_children():
-		n.remove_child(c)
-		c.queue_free()
+	for c in get_children(n):
+		remove_from_parent(c)
+		destroy(c)
+
+
+# ---------------------------------------------------------------------------
+# Component lifecycle. Cocos calls onLoad once the node is first active,
+# onEnable whenever node and component are both on, start before the first
+# update, onDisable when either goes off and onDestroy when the node is freed.
+# ---------------------------------------------------------------------------
+
+static var _moving := 0
+static var _detaching := 0
+static var _held = null # While set_parent() adds a node: components that are new.
+static var _waiting := {} # A node that isn't ready -> the components to start after it.
+static var _launching := false # During the onLoad calls of a new scene.
+static var paused := false # director.pause()
+
+
+static func _is_component(n) -> bool:
+	return n is Node and n.has_method(&"_cc_classes")
+
+
+## node.active / node.activeInHierarchy.
+static func is_active(n) -> bool:
+	if n is CCCollider:
+		n = n.node
+	if not n is Node:
+		return bool(_plain_get(n, "active", n != null))
+	return n.process_mode != Node.PROCESS_MODE_DISABLED and not (n is CanvasItem and not n.visible)
+
+
+static func is_active_in_hierarchy(n) -> bool:
+	if n is CCCollider:
+		n = n.node
+	if not n is Node or not n.is_inside_tree():
+		return false
+	while n is Node:
+		if n.process_mode == Node.PROCESS_MODE_DISABLED:
+			return false
+		n = n.get_parent()
+	return true
+
+
+static func set_active(n, value) -> void:
+	if n is CCCollider:
+		n = n.node
+	if not n is Node:
+		if n != null:
+			_plain_set(n, "active", value)
+		return
+	var on := bool(value)
+	if "visible" in n:
+		n.visible = on
+	# Stops scripts, input, timers and physics below it, too.
+	n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	for c in _components_under(n):
+		if is_instance_valid(c):
+			_update_component(c)
+
+
+static func _components_under(n: Node, out: Array = []) -> Array:
+	if _is_component(n):
+		out.append(n)
+	# A node's own components come before its child nodes.
+	var children := n.get_children()
+	for c in children:
+		if c.has_meta(&"cocos_component_host"):
+			_components_under(c, out)
+	for c in children:
+		if not c.has_meta(&"cocos_component_host"):
+			_components_under(c, out)
+	return out
+
+
+# Where a component is in its life. Copies of a node start their own.
+static func _state_of(c: Node) -> Dictionary:
+	var state: Dictionary = c.get_meta(&"_cc_state", {})
+	if state.get("id", 0) != c.get_instance_id():
+		state = {"id": c.get_instance_id()}
+		c.set_meta(&"_cc_state", state)
+	return state
+
+
+# Nodes inside of dictionaries are saved as paths.
+static func _resolve_nodes(from: Node, v):
+	if v is NodePath:
+		return from.get_node_or_null(v)
+	if v is Array:
+		return v.map(func(x): return _resolve_nodes(from, x))
+	if v is Dictionary:
+		var out := {}
+		for k in v:
+			out[k] = _resolve_nodes(from, v[k])
+		return out
+	return v
+
+
+# Calls what a component's current state asks for.
+static func _update_component(c: Node) -> void:
+	var state := _state_of(c)
+	var active: bool = is_active_in_hierarchy(c) and not state.get("destroyed", false)
+	if active and not state.get("loaded", false):
+		state["loaded"] = true
+		for field in c.get_meta(&"cocos_data_fields", []):
+			c.set(field, _resolve_nodes(c, c.get(field)))
+		var data: Dictionary = c.get_meta(&"cocos_data_values", {})
+		for field in data:
+			var values: Dictionary = _resolve_nodes(c, data[field])
+			if c.get(field) is Object:
+				for k in values:
+					c.get(field).set(k, values[k])
+		if c.has_method(&"__preload"):
+			c.call(&"__preload")
+		if c.has_method(&"onLoad"):
+			c.call(&"onLoad")
+		active = is_instance_valid(c) and is_active_in_hierarchy(c)
+	if not is_instance_valid(c):
+		return
+	var on: bool = active and get_enabled(c)
+	if on == state.get("on", false):
+		c.set_process(on and state.get("started", false))
+		return
+	state["on"] = on
+	for timer in c.get_children(true):
+		if timer is Timer and timer.has_meta(&"cocos_callback"):
+			timer.paused = not on
+	if on:
+		c.set_process(state.get("started", false))
+		if c.has_method(&"onEnable"):
+			c.call(&"onEnable")
+		if not state.get("started", false):
+			_start_component.call_deferred(c.get_instance_id())
+	else:
+		c.set_process(false)
+		if c.has_method(&"onDisable"):
+			c.call(&"onDisable")
+
+
+static func _start_component(id: int) -> void:
+	var c = instance_from_id(id)
+	if c == null or not c.is_inside_tree():
+		return
+	var state := _state_of(c)
+	if state.get("started", false) or not state.get("on", false):
+		return # Turned off before its first frame: starts when it is on again.
+	state["started"] = true
+	c.set_process(true)
+	if c.has_method(&"start"):
+		c.call(&"start")
+
+
+## Called from _ready(). While a scene (or a branch) is being added, Blazium
+## can't add nodes to its upper part, but onLoad may: it runs when all of it is
+## there, parents first as in Cocos.
+static func component_ready(c: Node) -> void:
+	if _held != null:
+		_held.append(c)
+		return
+	var top: Node = null
+	var p := c.get_parent()
+	while p != null:
+		if not p.is_node_ready():
+			top = p
+		p = p.get_parent()
+	if top == null:
+		_begin_component(c)
+		return
+	var id := top.get_instance_id()
+	if not _waiting.has(id):
+		_waiting[id] = {}
+		top.ready.connect(_begin_waiting.bind(id), CONNECT_ONE_SHOT)
+	_waiting[id][c.get_instance_id()] = true
+
+
+static func _begin_waiting(id: int) -> void:
+	var ids: Dictionary = _waiting.get(id, {})
+	_waiting.erase(id)
+	var top = instance_from_id(id)
+	if top == null:
+		return
+	var before := _launching
+	_launching = true
+	for c in _components_under(top):
+		if is_instance_valid(c) and ids.erase(c.get_instance_id()):
+			_begin_component(c)
+	for left in ids: # Moved away by another one's onLoad.
+		var c = instance_from_id(left)
+		if c != null:
+			_begin_component(c)
+	_launching = before
+
+
+static func _begin_component(c: Node) -> void:
+	_update_component(c)
+	if not is_instance_valid(c) or c.get_parent() == null:
+		return
+	# An animation or another scene part may turn the node on, too.
+	var host: Node = c.get_parent() if c.has_meta(&"cocos_component_host") else c
+	if host.has_signal(&"visibility_changed"):
+		var id := c.get_instance_id()
+		host.connect(&"visibility_changed", func(): _refresh_component.call_deferred(id))
+
+
+static func _refresh_component(id: int) -> void:
+	var c = instance_from_id(id)
+	if c != null and c.is_inside_tree():
+		_update_component(c)
+
+
+static func component_enter(c: Node) -> void:
+	if _moving == 0 and c.has_meta(&"_cc_state"):
+		_update_component.call_deferred(c)
+
+
+static func component_exit(c: Node) -> void:
+	if _moving > 0 or not c.has_meta(&"_cc_state"):
+		return
+	var state := _state_of(c)
+	if state.get("on", false):
+		state["on"] = false
+		c.set_process(false)
+		if c.has_method(&"onDisable"):
+			c.call(&"onDisable")
+	if _detaching == 0:
+		_component_destroyed(c)
+
+
+static func _component_destroyed(c: Node) -> void:
+	var state := _state_of(c)
+	if state.get("loaded", false) and not state.get("destroyed", false):
+		state["destroyed"] = true
+		if c.has_method(&"onDestroy"):
+			c.call(&"onDestroy")
+
+
+## component.destroy(): only the component goes, its node stays.
+static func destroy_component(c) -> void:
+	if c is CCCollider:
+		c = c.node
+	if not c is Node:
+		if c is Object and is_instance_valid(c) and c.has_method(&"destroy"):
+			c.destroy() # A class of the game with a destroy() of its own.
+		return
+	if not _is_component(c) or c.has_meta(&"cocos_component_host"):
+		if c.has_meta(&"cocos_component_host") or c.has_meta(&"cocos_component"):
+			c.queue_free()
+		else:
+			set_enabled(c, false) # The node itself: what it does stops.
+		return
+	c.set_meta(&"cocos_disabled", true)
+	_update_component(c)
+	unschedule_all(c)
+	_component_destroyed(c)
+
+
+## isValid(x) / x.isValid.
+static func is_valid(x) -> bool:
+	if typeof(x) != TYPE_OBJECT:
+		return x != null
+	return is_instance_valid(x) and not (x is Node and x.is_queued_for_deletion())
 
 
 static func set_sibling_index(n, index: int) -> void:
@@ -5452,17 +8030,31 @@ static func instantiate(prefab):
 	if prefab is PackedScene:
 		return prefab.instantiate()
 	if prefab is Node:
-		return prefab.duplicate()
+		var copy: Node = prefab.duplicate()
+		for n in [copy] + copy.find_children("*", "", true, false):
+			n.remove_meta(&"_cc_listeners") # The original's; the copy adds its own.
+			for key in n.get_meta_list():
+				if key.begins_with("cc_material_instance"):
+					n.remove_meta(key)
+		if copy is CanvasItem:
+			set_position(copy, get_position(prefab))
+		return copy
 	return null
 
 
 ## Finds what a Cocos getComponent(Type) would: the node itself or the child the
 ## importer created for that component, or a node carrying that script.
-static func get_component(n, type_name: String):
+static func get_component(n, type):
 	if n is CCCollider:
 		n = n.node
 	if n == null:
 		return null
+	if type is Script:
+		for c in _hosted(n):
+			if is_instance_of(c, type):
+				return c
+		return null
+	var type_name := str(type)
 	var t := type_name.trim_prefix("cc.").trim_prefix("dragonBones.")
 	var native := {
 		"Label": "Label", "RichText": "RichTextLabel", "Button": "BaseButton", "Toggle": "BaseButton",
@@ -5501,14 +8093,19 @@ static func get_component(n, type_name: String):
 			if c.is_class(cls):
 				return c
 		return null
-	for c in [n] + n.get_children():
+	for c in _hosted(n):
 		var s = c.get_script()
-		if s and s.resource_path.get_file().get_basename() == t:
+		if (c.has_method(&"_cc_classes") and t in c._cc_classes()) or (s and s.resource_path.get_file().get_basename() == t):
 			return c
 	return null
 
 
-static func get_component_in_children(n, type_name: String):
+# The node and the children that hold its further components.
+static func _hosted(n) -> Array:
+	return [n] + n.get_children().filter(func(x): return x.has_meta(&"cocos_component_host")) if n is Node else []
+
+
+static func get_component_in_children(n, type_name):
 	var found = get_component(n, type_name)
 	if found:
 		return found
@@ -5564,11 +8161,17 @@ static func play_animation(n, clip: String = "") -> void:
 		if clip.is_empty():
 			player.play()
 		elif player.has_animation(clip):
-			player.play(clip, -1, player.get_meta(&"cocos_clip_speed", {}).get(clip, 1.0))
+			player.play(clip, -1, _clip_rate(player, clip))
+
+
+# The speed asked for, over the one that the clip's keys already have.
+static func _clip_rate(player: AnimationPlayer, clip: String) -> float:
+	var speeds: Dictionary = player.get_meta(&"cocos_clip_speed", {})
+	return speeds[clip] / player.get_animation(clip).get_meta(&"cocos_speed", 1.0) if speeds.has(clip) else 1.0
 
 
 )GD"
-		   R"GD(## animation.getState(clip).speed = v: kept per clip, applied when it plays.
+				  R"GD(## animation.getState(clip).speed = v: kept per clip, applied when it plays.
 static func set_clip_speed(n, clip: String, speed: float) -> void:
 	var player = _animation_player(n)
 	if player:
@@ -5577,7 +8180,7 @@ static func set_clip_speed(n, clip: String, speed: float) -> void:
 		player.set_meta(&"cocos_clip_speed", speeds)
 		if player.current_animation == clip:
 			player.speed_scale = 1.0
-			player.play(clip, -1, speed)
+			player.play(clip, -1, _clip_rate(player, clip))
 
 
 static func stop_animation(n) -> void:
@@ -5591,38 +8194,50 @@ static func stop_animation(n) -> void:
 
 
 ## Component.schedule / scheduleOnce, as Timers owned by the component.
-static func schedule(owner: Node, callback: Callable, interval: float = 0.0, repeat: int = -1, delay: float = 0.0) -> void:
+static func schedule(owner: Node, callback: Callable, interval: float = 0.0, repeat = -1, delay: float = 0.0) -> void:
+	unschedule(owner, callback) # Scheduling again replaces it.
 	var timer := Timer.new()
-	timer.wait_time = max(interval, 0.0001)
-	timer.one_shot = repeat == 0
+	timer.one_shot = true
 	timer.set_meta(&"cocos_callback", callback)
-	owner.add_child(timer)
-	# Cocos passes the time since the last call, and runs `repeat` extra times.
+	owner.add_child(timer, false, Node.INTERNAL_MODE_BACK) # Not one of node.children.
+	# Cocos passes the time since the last call, and runs `repeat` extra times,
+	# the first after `delay`.
 	var state := [Time.get_ticks_usec(), 0]
+	var times := -1 if not (repeat is int or (repeat is float and is_finite(repeat))) else int(repeat)
 	timer.timeout.connect(func():
 		var now := Time.get_ticks_usec()
 		var dt: float = (now - state[0]) / 1000000.0
 		state[0] = now
 		state[1] += 1
-		if repeat >= 0 and state[1] > repeat:
+		if times >= 0 and state[1] > times:
 			timer.queue_free()
+		else:
+			timer.start(maxf(interval, 0.0001))
 		_call(callback, [dt]))
-	timer.start(delay if delay > 0.0 else timer.wait_time)
+	# A component that is off gets no calls until it is on (again).
+	timer.paused = _is_component(owner) and owner.has_meta(&"_cc_state") and not _state_of(owner).get("on", false)
+	if timer.is_inside_tree():
+		timer.start(maxf(delay if delay > 0.0 else interval, 0.0001))
+	else:
+		timer.wait_time = maxf(delay if delay > 0.0 else interval, 0.0001)
+		timer.autostart = true
 
 
 static func schedule_once(owner: Node, callback: Callable, delay: float = 0.0) -> void:
-	owner.get_tree().create_timer(max(delay, 0.0)).timeout.connect(callback)
+	schedule(owner, callback, 0.0, 0, delay)
 
 
 static func unschedule(owner: Node, callback: Callable) -> void:
-	for c in owner.get_children():
+	for c in owner.get_children(true):
 		if c is Timer and c.get_meta(&"cocos_callback", Callable()) == callback:
+			c.stop()
 			c.queue_free()
 
 
 static func unschedule_all(owner: Node) -> void:
-	for c in owner.get_children():
+	for c in owner.get_children(true):
 		if c is Timer and c.has_meta(&"cocos_callback"):
+			c.stop()
 			c.queue_free()
 
 
@@ -5636,7 +8251,16 @@ static func set_interval(owner: Node, callback: Callable, ms = 0) -> Timer:
 	return _timer(owner, callback, ms, false)
 
 
+# Module functions have no component: the scene stands in.
+static func _owner_or_scene(owner: Node) -> Node:
+	if owner != null:
+		return owner
+	var tree: SceneTree = Engine.get_main_loop()
+	return tree.current_scene if tree.current_scene != null else tree.root
+
+
 static func _timer(owner: Node, callback: Callable, ms, one_shot: bool) -> Timer:
+	owner = _owner_or_scene(owner)
 	var t := Timer.new()
 	t.one_shot = one_shot
 	t.wait_time = maxf(float(ms) / 1000.0, 0.001)
@@ -5646,18 +8270,35 @@ static func _timer(owner: Node, callback: Callable, ms, one_shot: bool) -> Timer
 		if one_shot:
 			t.queue_free()
 	)
-	owner.add_child(t)
-	t.start()
+	owner.add_child(t, false, Node.INTERNAL_MODE_BACK)
+	if t.is_inside_tree():
+		t.start()
+	else:
+		t.autostart = true
 	return t
 
 
 ## clearTimeout / clearInterval.
 static func clear_timer(t) -> void:
-	if t is Timer and is_instance_valid(t):
+	if is_instance_valid(t) and t is Timer:
+		t.stop()
 		t.queue_free()
 
 
 # Calls a listener with as many arguments as it takes.
+# For collisions: nodes can't be turned off, moved or added while the physics
+# engine reports them, but the listeners do that.
+static func _call_later(callback: Callable, args: Array) -> void:
+	(func():
+		for x in args:
+			var side = x.selfCollider if x is CCCollisionEvent else x
+			var other = x.otherCollider if x is CCCollisionEvent else null
+			if (side is CCCollider and not is_instance_valid(side.node)) or (other is CCCollider and not is_instance_valid(other.node)):
+				return
+		_call(callback, args)
+	).call_deferred()
+
+
 static func _call(callback: Callable, args: Array) -> void:
 	if not callback.is_valid():
 		return
@@ -5675,7 +8316,22 @@ class CCEvent extends RefCounted:
 	var _delta := Vector2()
 	var _scroll := Vector2()
 	var _id := 0
+	var _start := Vector2()
 	var propagationStopped := false
+	var target = null
+	var currentTarget = null
+
+	func getPreviousLocation() -> Vector2:
+		return _location - _delta
+
+	func getUIPreviousLocation() -> Vector2:
+		return _location - _delta
+
+	func getStartLocation() -> Vector2:
+		return _start
+
+	func getUIStartLocation() -> Vector2:
+		return _start
 
 	func getButton() -> int:
 		return _button
@@ -5758,12 +8414,25 @@ static func _cocos_key(keycode: int) -> int:
 			return 39
 		KEY_DOWN:
 			return 40
+	if keycode >= KEY_KP_0 and keycode <= KEY_KP_9:
+		return 96 + keycode - KEY_KP_0
+	if keycode >= KEY_F1 and keycode <= KEY_F12:
+		return 112 + keycode - KEY_F1
 	return keycode
 
 
-# Wraps a Blazium input event; null when Cocos has no matching event.
-static func _wrap(e: InputEvent, viewport_height: float) -> CCEvent:
+static var _touch_start := {} # Touch index -> where it began.
+
+
+# Wraps a Blazium input event; null when Cocos has no matching event. p_xform
+# takes the event's coordinates to the viewport's.
+static func _wrap(e: InputEvent, viewport_height: float, p_xform := Transform2D()) -> CCEvent:
 	var ev := CCEvent.new()
+	if e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag:
+		var at: Vector2 = p_xform * e.position
+		ev._location = Vector2(at.x, viewport_height - at.y)
+	# A mouse event made from a touch: the touch event itself comes, too.
+	var emulated := e is InputEventMouse and e.device == InputEvent.DEVICE_ID_EMULATION
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			if not e.pressed:
@@ -5771,131 +8440,297 @@ static func _wrap(e: InputEvent, viewport_height: float) -> CCEvent:
 			ev.types = ["MOUSE_WHEEL"]
 			ev._scroll = Vector2(0, 120 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -120)
 		else:
-			ev.types = ["MOUSE_DOWN", "TOUCH_START"] if e.pressed else ["MOUSE_UP", "TOUCH_END"]
+			ev.types = ["MOUSE_DOWN"] if e.pressed else ["MOUSE_UP"]
+			if e.button_index == MOUSE_BUTTON_LEFT and not emulated:
+				ev.types.append("TOUCH_START" if e.pressed else "TOUCH_END")
 			ev._button = {MOUSE_BUTTON_LEFT: 0, MOUSE_BUTTON_MIDDLE: 1, MOUSE_BUTTON_RIGHT: 2}.get(e.button_index, 0)
-		ev._location = Vector2(e.position.x, viewport_height - e.position.y)
 	elif e is InputEventMouseMotion:
-		ev.types = ["MOUSE_MOVE", "TOUCH_MOVE"] if e.button_mask != 0 else ["MOUSE_MOVE"]
-		ev._location = Vector2(e.position.x, viewport_height - e.position.y)
-		ev._delta = Vector2(e.relative.x, -e.relative.y)
+		ev.types = ["MOUSE_MOVE"]
+		if e.button_mask & MOUSE_BUTTON_MASK_LEFT and not emulated:
+			ev.types.append("TOUCH_MOVE")
+		var moved := p_xform.basis_xform(e.relative)
+		ev._delta = Vector2(moved.x, -moved.y)
 	elif e is InputEventScreenTouch:
-		ev.types = ["TOUCH_START"] if e.pressed else ["TOUCH_END"]
-		ev._location = Vector2(e.position.x, viewport_height - e.position.y)
+		ev.types = ["TOUCH_START"] if e.pressed else (["TOUCH_CANCEL"] if e.canceled else ["TOUCH_END"])
 		ev._id = e.index
 	elif e is InputEventScreenDrag:
 		ev.types = ["TOUCH_MOVE"]
-		ev._location = Vector2(e.position.x, viewport_height - e.position.y)
-		ev._delta = Vector2(e.relative.x, -e.relative.y)
+		var dragged := p_xform.basis_xform(e.relative)
+		ev._delta = Vector2(dragged.x, -dragged.y)
 		ev._id = e.index
 	elif e is InputEventKey:
 		ev.types = ["KEY_UP"] if not e.pressed else (["KEY_PRESSING"] if e.echo else ["KEY_DOWN", "KEY_PRESSING"])
 		ev.keyCode = _cocos_key(e.keycode)
 	else:
 		return null
+	if "TOUCH_START" in ev.types:
+		_touch_start[ev._id] = ev._location
+	ev._start = _touch_start.get(ev._id, ev._location)
 	return ev
 
 
-## node.on(type, callback): input events on UI nodes, otherwise a user signal
-## that node.emit(type, ...) raises.
+# Button.EventType.CLICK, "click", Toggle.EventType.TOGGLE...: the control that
+# raises the event and its signal, or an empty array.
+static func _control_signal(n, type: String) -> Array:
+	var kinds: Array = {
+		"CLICK": [["BaseButton", &"pressed"]],
+		"TOGGLE": [["BaseButton", &"toggled"]],
+		"SLIDE": [["Range", &"value_changed"]],
+		"TEXT_CHANGED": [["LineEdit", &"text_changed"]],
+		"EDITING_DID_BEGAN": [["LineEdit", &"focus_entered"]],
+		"EDITING_DID_ENDED": [["LineEdit", &"focus_exited"]],
+		"EDITING_RETURN": [["LineEdit", &"text_submitted"]],
+		"FINISHED": [["AnimationPlayer", &"animation_finished"]],
+		"ENDED": [["AudioStreamPlayer", &"finished"]],
+		"SCROLLING": [["ScrollContainer", &"scroll_started"]],
+		"SCROLL_ENDED": [["ScrollContainer", &"scroll_ended"]],
+		"SIZE_CHANGED": [["Control", &"resized"]],
+	}.get(type.to_upper().replace("-", "_"), [])
+	if kinds.is_empty() or not n is Node or n.has_user_signal(type):
+		return []
+	for k in kinds:
+		for c in [n] + n.get_children():
+			if c.is_class(k[0]):
+				return [c, k[1]]
+	return []
+
+
+# "touch-start", "touchstart" (2.x) and TOUCH_START name the same event.
+static func _event_name(type: String) -> String:
+	var t := type.to_upper().replace("-", "_")
+	for known in _NODE_INPUT_EVENTS:
+		if t == known or t == known.replace("_", ""):
+			return known
+	return type
+
+
+# Rigid bodies don't report the areas they enter: an area with their shapes does.
+static func _trigger_probe(n: Node) -> Node:
+	for c in n.get_children(true):
+		if c.has_meta(&"_cc_probe"):
+			return c
+	var probe: Node = Area3D.new() if n is Node3D else Area2D.new()
+	probe.set_meta(&"_cc_probe", true)
+	probe.monitorable = false
+	probe.collision_layer = 0
+	probe.collision_mask = n.collision_mask
+	for c in n.get_children():
+		if c is CollisionShape3D or c is CollisionShape2D or c is CollisionPolygon2D:
+			var copy: Node = c.duplicate(0)
+			for grandchild in copy.get_children():
+				copy.remove_child(grandchild)
+				grandchild.free()
+			probe.add_child(copy)
+	n.add_child(probe, false, Node.INTERNAL_MODE_BACK)
+	return probe
+
+
+## node.on(type, callback): input events on UI nodes, events of the controls,
+## otherwise a user signal that node.emit(type, ...) raises.
 static func on(n, type: String, callback: Callable, once: bool = false) -> void:
 	if n == null:
 		return
 	if n is CCPhysics2D:
 		n.on(type, callback)
 		return
+	if n is CCCollider and not _COLLISION_EVENTS.has(type):
+		n = n.node
+	var event := _event_name(type)
+	for l in n.get_meta(&"_cc_listeners", []) if n is Object else []:
+		if l[0] == type and l[1] == callback:
+			return # Listens already.
 	var w: Callable
+	# The connections of this listener, as [object, signal, callable].
+	var links := []
 	if _COLLISION_EVENTS.has(type):
 		if n is CCCollider:
 			n = n.node
 		var sig: String = _COLLISION_EVENTS[type]
-		if n is RigidBody3D or n is RigidBody2D:
-			n.contact_monitor = true
-			n.max_contacts_reported = maxi(n.max_contacts_reported, 8)
 		if sig.is_empty() or not n.has_signal(sig):
 			push_warning("Cocos '%s' events on '%s' are not supported." % [type, n.name])
 			return
 		var self_ref := CCCollider.of(n)
 		if type.ends_with("Contact") or type.ends_with("-contact"):
 			w = func(other):
-				_call(callback, [self_ref, CCCollider.of(other), CCContact2D.make(n, other) if n is CollisionObject2D else null])
+				_call_later(callback, [self_ref, CCCollider.of(other), CCContact2D.make(n, other) if n is CollisionObject2D else null])
 		else:
 			w = func(other):
+				if other == n:
+					return
 				var ev := CCCollisionEvent.new()
 				ev.type = type
 				ev.selfCollider = self_ref
 				ev.otherCollider = CCCollider.of(other)
-				_call(callback, [ev])
-		n.connect(sig, w, CONNECT_ONE_SHOT if once else 0)
-	elif type in _NODE_INPUT_EVENTS:
+				_call_later(callback, [ev])
+		var area_sig := sig.replace("body", "area")
+		if n is RigidBody3D or n is RigidBody2D:
+			if type.begins_with("onTrigger"):
+				links.append([_trigger_probe(n), area_sig, w])
+			else:
+				n.contact_monitor = true
+				n.max_contacts_reported = maxi(n.max_contacts_reported, 8)
+				links.append([n, sig, w])
+				if n is RigidBody2D: # 2D contact callbacks also come from sensors.
+					links.append([_trigger_probe(n), area_sig, w])
+		else:
+			links.append([n, sig, w])
+			if n.has_signal(area_sig):
+				links.append([n, area_sig, w])
+	elif event in _NODE_INPUT_EVENTS:
 		if not n is Control:
 			push_warning("Cocos '%s' events on non-UI node '%s' are not supported." % [type, n.name])
 			return
-		w = func(e: InputEvent):
-			var ev := _wrap(e, n.get_viewport_rect().size.y)
-			if ev != null and type in ev.types:
-				ev.type = type
-				_call(callback, [ev])
-		n.gui_input.connect(w, CONNECT_ONE_SHOT if once else 0)
+		if n.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+			n.mouse_filter = Control.MOUSE_FILTER_PASS # Now it listens; parents still hear it, as in Cocos.
+		if event == "MOUSE_ENTER" or event == "MOUSE_LEAVE":
+			w = func(): _call(callback, [CCEvent.new()])
+			links.append([n, "mouse_entered" if event == "MOUSE_ENTER" else "mouse_exited", w])
+		else:
+			w = func(e: InputEvent):
+				var ev := _wrap(e, n.get_viewport_rect().size.y, n.get_global_transform_with_canvas())
+				if ev != null and "TOUCH_END" in ev.types and not Rect2(Vector2(), n.size).has_point(e.position):
+					ev.types.erase("TOUCH_END") # Let go outside of the node.
+					ev.types.append("TOUCH_CANCEL")
+				if ev != null and event in ev.types:
+					ev.type = type
+					ev.target = n
+					ev.currentTarget = n
+					if once:
+						off(n, type, callback)
+					_call(callback, [ev])
+					if ev.propagationStopped:
+						n.accept_event()
+			links.append([n, "gui_input", w])
 	else:
-		if not n.has_user_signal(type) and not n.has_signal(type):
-			n.add_user_signal(type)
-		w = func(a = null, b = null, c = null):
-			_call(callback, [a, b, c])
-		n.connect(type, w, CONNECT_ONE_SHOT if once else 0)
+		var control := _control_signal(n, type)
+		if not control.is_empty():
+			# The listener gets the component, as in Cocos.
+			var source: Node = control[0]
+			if source is AnimationPlayer:
+				w = func(_clip): _call(callback, [type, source])
+			elif control[1] in [&"toggled", &"value_changed", &"text_changed", &"text_submitted"]:
+				w = func(_value): _call(callback, [source])
+			else:
+				w = func(): _call(callback, [source])
+			links.append([source, control[1], w])
+		else:
+			if not n.has_user_signal(type) and not n.has_signal(type):
+				n.add_user_signal(type)
+			w = func(a = null, b = null, c = null):
+				_call(callback, [a, b, c])
+			links.append([n, type, w])
+	if once and not event in _NODE_INPUT_EVENTS:
+		var fire := w
+		var taken := links
+		links = []
+		for l in taken:
+			var again: Callable
+			if l[0] == n and l[1] == type:
+				again = func(a = null, b = null, c = null):
+					off(n, type, callback)
+					fire.call(a, b, c)
+			elif fire.get_argument_count() == 0:
+				again = func():
+					off(n, type, callback)
+					fire.call()
+			else:
+				again = func(a):
+					off(n, type, callback)
+					fire.call(a)
+			links.append([l[0], l[1], again])
+	for l in links:
+		l[0].connect(l[1], l[2])
 	var listeners: Array = n.get_meta(&"_cc_listeners", [])
-	listeners.append([type, callback, w])
+	listeners.append([type, callback, links])
 	n.set_meta(&"_cc_listeners", listeners)
 
 
-static func off(n, type: String, callback: Callable = Callable()) -> void:
+)GD"
+				  R"GD(static func off(n, type: String, callback: Callable = Callable()) -> void:
 	if n is CCPhysics2D:
 		n.off(type, callback)
 		return
-	if n == null or not n.has_meta(&"_cc_listeners"):
+	if n is CCCollider:
+		n = n.node
+	if not is_instance_valid(n) or not n.has_meta(&"_cc_listeners"):
 		return
 	var listeners: Array = n.get_meta(&"_cc_listeners")
 	for l in listeners.duplicate():
-		if l[0] == type and (not callback.is_valid() or l[1] == callback):
-			var sig: StringName = &"gui_input" if type in _NODE_INPUT_EVENTS else (StringName(_COLLISION_EVENTS[type]) if _COLLISION_EVENTS.has(type) else StringName(type))
-			if n.is_connected(sig, l[2]):
-				n.disconnect(sig, l[2])
+		if l[0] == type and (callback.is_null() or l[1] == callback):
+			for link in l[2]:
+				if is_instance_valid(link[0]) and link[0].is_connected(link[1], link[2]):
+					link[0].disconnect(link[1], link[2])
 			listeners.erase(l)
 
 
-## input.on(type, callback): window-wide input, like Cocos' global input.
+)GD"
+				  R"GD(## input.on(type, callback): window-wide input, like Cocos' global input.
 static func input_on(owner: Node, type: String, callback: Callable, once: bool = false) -> void:
+	owner = _owner_or_scene(owner)
 	var root: Window = owner.get_tree().root
-	var w := func(e: InputEvent):
-		var ev := _wrap(e, root.get_visible_rect().size.y)
-		if ev != null and type in ev.types:
-			ev.type = type
-			_call(callback, [ev])
-	root.window_input.connect(w, CONNECT_ONE_SHOT if once else 0)
+	var event := _event_name(type)
+	var owner_id := owner.get_instance_id()
 	var listeners: Array = root.get_meta(&"_cc_input", [])
-	listeners.append([type, callback, w])
+	for l in listeners:
+		if l[0] == type and l[1] == callback:
+			return # Listens already.
+	var entry := [type, callback, Callable()]
+	var w := func(e: InputEvent):
+		if instance_from_id(owner_id) == null:
+			_input_drop(root, entry) # Its scene is gone. Others keep listening.
+			return
+		# Window coordinates -> the design resolution the scene is laid out in.
+		var ev := _wrap(e, root.get_visible_rect().size.y, root.get_final_transform().affine_inverse())
+		if ev != null and event in ev.types:
+			ev.type = type
+			if once:
+				_input_drop(root, entry)
+			_call(callback, [ev])
+	root.window_input.connect(w)
+	entry[2] = w
+	listeners.append(entry)
 	root.set_meta(&"_cc_input", listeners)
 
 
 static func input_off(owner: Node, type: String, callback: Callable = Callable()) -> void:
-	var root: Window = owner.get_tree().root
+	if owner != null and owner.is_inside_tree():
+		_input_off(owner.get_tree().root, type, callback)
+	else:
+		_input_off(Engine.get_main_loop().root, type, callback)
+
+
+static func _input_off(root: Window, type: String, callback: Callable) -> void:
 	var listeners: Array = root.get_meta(&"_cc_input", [])
 	for l in listeners.duplicate():
-		if l[0] == type and (not callback.is_valid() or l[1] == callback):
-			if root.window_input.is_connected(l[2]):
-				root.window_input.disconnect(l[2])
-			listeners.erase(l)
+		if l[0] == type and (callback.is_null() or l[1] == callback):
+			_input_drop(root, l)
+
+
+static func _input_drop(root: Window, entry: Array) -> void:
+	if entry[2].is_valid() and root.window_input.is_connected(entry[2]):
+		root.window_input.disconnect(entry[2])
+	var listeners: Array = root.get_meta(&"_cc_input", [])
+	for i in range(listeners.size() - 1, -1, -1):
+		if is_same(listeners[i], entry):
+			listeners.remove_at(i)
+	entry[2] = Callable()
+
+
 # ---------------------------------------------------------------------------
 # Scenes, lookups and timing
 # ---------------------------------------------------------------------------
 
 ## The scene a node belongs to (the root of the imported Cocos scene).
 static func get_scene(owner: Node) -> Node:
+	owner = _owner_or_scene(owner)
 	if owner == null or not owner.is_inside_tree():
 		return null
 	var n := owner
 	while n.get_parent() != null and not (n.get_parent() is Window):
 		n = n.get_parent()
-	return n
+	# A node that is kept across scenes is next to the current one.
+	var current := n.get_tree().current_scene
+	return current if current != null else n
 
 
 ## find("Canvas/Button"[, ref]): by Cocos node names, from the scene (or ref).
@@ -5919,37 +8754,46 @@ static var _scene_paths := {}
 static func _scene_path(scene_name: String) -> String:
 	if _scene_paths.is_empty():
 		_index_files("res://", func(path: String):
-			if path.get_extension() == "scene":
+			if path.get_extension() == "tscn" or path.get_extension() == "scn":
 				_scene_paths[path.get_file().get_basename()] = path
+				_scene_paths[path.trim_prefix("res://").get_basename()] = path
 		)
-	return _scene_paths.get(scene_name, "")
+	var key := scene_name.trim_prefix("db://assets/").trim_prefix("/").trim_suffix(".scene").trim_suffix(".fire")
+	return _scene_paths.get(key, _scene_paths.get(key.get_file(), ""))
 
 
+# Every resource below a folder, by its own name: exported games store some
+# under others (x.tscn.remap, x.png.import), which this lists as x.tscn, x.png.
 static func _index_files(dir: String, visit: Callable) -> void:
-	var d := DirAccess.open(dir)
-	if d == null:
-		return
-	for sub in d.get_directories():
-		if not sub.begins_with("."):
-			_index_files(dir.path_join(sub), visit)
-	for f in d.get_files():
-		visit.call(dir.path_join(f))
+	for f in ResourceLoader.list_directory(dir):
+		if f.ends_with("/"):
+			if not f.begins_with("."):
+				_index_files(dir.path_join(f.trim_suffix("/")), visit)
+		else:
+			visit.call(dir.path_join(f))
 
 
 ## director.loadScene(name[, onLaunched]).
-static func load_scene(owner: Node, scene_name: String, callback = null) -> bool:
+static func load_scene(scene_name: String, callback = null, unloaded = null) -> bool:
 	var path := _scene_path(scene_name)
 	if path.is_empty():
 		push_error("Cocos scene '%s' not found." % scene_name)
 		return false
-	owner.get_tree().change_scene_to_file.call_deferred(path)
-	if callback is Callable:
-		_call.call_deferred(callback, [null, null])
+	var tree: SceneTree = Engine.get_main_loop()
+	if callback is Callable or unloaded is Callable:
+		# Once the new scene is there, so that find() sees it.
+		tree.scene_changed.connect(func():
+			for cb in [unloaded, callback]:
+				if cb is Callable:
+					_call(cb, [null, tree.current_scene])
+		, CONNECT_ONE_SHOT)
+	set_paused(false)
+	tree.change_scene_to_file.call_deferred(path)
 	return true
 
 
-## director.preloadScene(name[, onLoaded]).
-static func preload_scene(owner: Node, scene_name: String, a = null, b = null) -> void:
+## director.preloadScene(name[, onProgress][, onLoaded]).
+static func preload_scene(scene_name: String, a = null, b = null) -> void:
 	var path := _scene_path(scene_name)
 	if not path.is_empty():
 		ResourceLoader.load_threaded_request(path)
@@ -5958,8 +8802,17 @@ static func preload_scene(owner: Node, scene_name: String, a = null, b = null) -
 		_call.call_deferred(callback, [null if not path.is_empty() else "not found", null])
 
 
-static func set_paused(owner: Node, paused: bool) -> void:
-	owner.get_tree().paused = paused
+## director.pause() / resume(): no updates, physics, tweens or timers. The tree
+## itself keeps running, so a Resume button still works.
+static func set_paused(value: bool) -> void:
+	if paused != value:
+		paused = value
+		if value:
+			_time_scale = Engine.time_scale
+		Engine.time_scale = 0.0 if value else _time_scale
+
+
+static var _time_scale := 1.0
 
 
 ## director.addPersistRootNode(node): kept across scene changes.
@@ -5967,17 +8820,24 @@ static func persist(n: Node) -> void:
 	if not n.is_inside_tree():
 		n.tree_entered.connect(persist.bind(n), CONNECT_ONE_SHOT)
 		return
-	var root := n.get_tree().root
-	if n.get_parent() != root:
-		n.reparent.call_deferred(root)
+	_persist_now.call_deferred(n.get_instance_id())
+
+
+static func _persist_now(id: int) -> void:
+	var n = instance_from_id(id)
+	if n == null or not n.is_inside_tree() or n.get_parent() == n.get_tree().root:
+		return
+	_moving += 1 # Not a removal: no onDisable, no onDestroy.
+	n.reparent(n.get_tree().root)
+	_moving -= 1
 
 
 static func visible_size(owner: Node) -> Vector2:
-	return owner.get_viewport().get_visible_rect().size
+	return _owner_or_scene(owner).get_viewport().get_visible_rect().size
 
 
-)GD"
-		   R"GD(static func design_size() -> Vector2:
+)GD") +
+			String(R"GD(static func design_size() -> Vector2:
 	return Vector2(ProjectSettings.get_setting("display/window/size/viewport_width"), ProjectSettings.get_setting("display/window/size/viewport_height"))
 
 
@@ -5992,7 +8852,7 @@ static func resources_load(path: String, callback := Callable()):
 			var i := p.find("/resources/")
 			if i >= 0 and not p.get_extension() in ["meta", "import", "ts", "gd", "uid"]:
 				var key := p.substr(i + 11).get_basename().to_lower()
-				if not _resources.has(key) or p.get_extension() in ["scene", "prefab"]:
+				if not _resources.has(key) or p.get_extension() == "tscn":
 					_resources[key] = p
 		)
 	var key := path.trim_suffix("/spriteFrame").trim_suffix("/texture").to_lower()
@@ -6020,7 +8880,7 @@ class CCLocalStorage extends RefCounted:
 
 	func setItem(key, value) -> void:
 		var f := _file()
-		f.set_value("storage", str(key), str(value))
+		f.set_value("storage", str(key), load("res://cocos_runtime/cc.gd").text(value))
 		f.save(PATH)
 
 	func removeItem(key) -> void:
@@ -6039,16 +8899,16 @@ class CCLocalStorage extends RefCounted:
 # ---------------------------------------------------------------------------
 
 static func quat_from_euler(x: float, y: float, z: float) -> Quaternion:
-	return Quaternion.from_euler(Vector3(deg_to_rad(x), deg_to_rad(y), deg_to_rad(z)))
+	return Basis.from_euler(Vector3(deg_to_rad(x), deg_to_rad(y), deg_to_rad(z)), EULER_ORDER_YZX).get_rotation_quaternion() # The order Cocos turns in.
 
 
 static func quat_to_euler(q: Quaternion) -> Vector3:
-	var e := q.get_euler()
+	var e := Basis(q).get_euler(EULER_ORDER_YZX)
 	return Vector3(rad_to_deg(e.x), rad_to_deg(e.y), rad_to_deg(e.z))
 
 
 static func quat_look(view: Vector3, up: Vector3 = Vector3.UP) -> Quaternion:
-	return Basis.looking_at(view, up).get_rotation_quaternion()
+	return Basis.looking_at(view, up, true).get_rotation_quaternion() # +Z along the view.
 
 
 static func _quat(a, b = null, c = null, d = null) -> Quaternion:
@@ -6085,8 +8945,8 @@ static func set_world_rotation(n, a, b = null, c = null, d = null) -> void:
 	var q := _quat(a, b, c, d)
 	if n is Node3D:
 		n.global_basis = Basis(q) * Basis.from_scale(n.global_basis.get_scale())
-	elif n is Node2D:
-		n.global_rotation = -q.get_euler().z
+	elif n is CanvasItem:
+		n.rotation = -q.get_euler().z - _parent_transform(n).get_rotation()
 
 
 static func get_world_scale(n) -> Vector3:
@@ -6104,8 +8964,9 @@ static func set_world_scale(n, a, b = null, c = null) -> void:
 	var v: Vector3 = Vector3(a.x, a.y, a.z if a is Vector3 else 1.0) if b == null else Vector3(a, b, c if c != null else 1.0)
 	if n is Node3D:
 		n.global_basis = Basis(n.global_basis.get_rotation_quaternion()) * Basis.from_scale(v)
-	elif n is Node2D:
-		n.global_scale = Vector2(v.x, v.y)
+	elif n is CanvasItem:
+		var outer := _parent_transform(n).get_scale()
+		n.scale = Vector2(v.x / outer.x if outer.x != 0.0 else 0.0, v.y / outer.y if outer.y != 0.0 else 0.0)
 
 
 static func look_at(n, target, up = Vector3.UP) -> void:
@@ -6113,14 +8974,36 @@ static func look_at(n, target, up = Vector3.UP) -> void:
 		n.look_at(target, up)
 
 
-static func insert_child(n: Node, child: Node, index: int) -> void:
-	if child.get_parent():
-		child.get_parent().remove_child(child)
-	n.add_child(child)
-	n.move_child(child, index)
+static func insert_child(n: Node, node: Node, index: int) -> void:
+	set_parent(node, n)
+	n.move_child(node, clampi(index, 0, n.get_child_count() - 1))
 
 
-static func get_components(n, type_name: String) -> Array:
+## node.forward / right / up in world space.
+static func node_axis(n, axis: String) -> Vector3:
+	var basis: Basis = world_matrix(n).basis.orthonormalized()
+	return {"forward": -basis.z, "right": basis.x, "up": basis.y}[axis]
+
+
+## uiTransform.convertToNodeSpaceAR(p) / convertToWorldSpaceAR(p).
+static func to_node_space(n, p):
+	var v: Vector3 = world_matrix_ar(n).affine_inverse() * Vector3(p.x, p.y, p.z if p is Vector3 else 0.0)
+	return v if p is Vector3 else Vector2(v.x, v.y)
+
+
+static func to_world_space(n, p):
+	var v: Vector3 = world_matrix_ar(n) * Vector3(p.x, p.y, p.z if p is Vector3 else 0.0)
+	return v if p is Vector3 else Vector2(v.x, v.y)
+
+
+static func world_matrix_ar(n) -> Transform3D:
+	var t := world_matrix(n)
+	if n is Control:
+		t.origin = get_world_position(n) # From the anchor point.
+	return t
+
+
+static func get_components(n, type_name) -> Array:
 	var out := []
 	if n == null:
 		return out
@@ -6130,7 +9013,7 @@ static func get_components(n, type_name: String) -> Array:
 	return out
 
 
-static func get_components_in_children(n, type_name: String) -> Array:
+static func get_components_in_children(n, type_name) -> Array:
 	var out := get_components(n, type_name)
 	if n:
 		for c in n.get_children():
@@ -6151,6 +9034,8 @@ static func add_component(n, type):
 			c.set_meta(&"cocos_component_host", true)
 			n.add_child(c)
 		return c
+	if type is String and not _script_class(type).is_empty():
+		return add_component(n, load(_script_class(type)))
 	var t := String(type).trim_prefix("cc.")
 	if t.ends_with("Component") and t != "Component":
 		t = t.trim_suffix("Component")
@@ -6203,7 +9088,8 @@ static func get_font_size(n) -> int:
 	return n.get_theme_font_size(&"font_size") if n is Control else 0
 
 
-static func set_font_size(n, size) -> void:
+)GD"
+				   R"GD(static func set_font_size(n, size) -> void:
 	if n is RichTextLabel:
 		n.add_theme_font_size_override(&"normal_font_size", int(size))
 	elif n is Control:
@@ -6235,53 +9121,84 @@ static func set_opacity(n, value) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Physics (2D converts Cocos' Y-up to Blazium's Y-down)
+# Physics (2D converts Cocos' Y-up to Blazium's Y-down, and Box2D's meters,
+# which Cocos uses for velocities and forces, to its 32 pixels each)
 # ---------------------------------------------------------------------------
+
+const PTM = 32.0
+
 
 static func _v2(v) -> Vector2:
 	return Vector2(v.x, -v.y)
+
+
+static func _speed2(v) -> Vector2:
+	return _v2(v) * PTM
+
+
+# A point in Cocos' world space, relative to the body.
+static func _lever(n: Node2D, p) -> Vector2:
+	if p == null or p is bool:
+		return Vector2.ZERO
+	return Vector2(p.x, n.get_viewport_rect().size.y - p.y) - n.global_position
 
 
 static func apply_force(n, f, p = null, _wake = null) -> void:
 	if n is RigidBody3D:
 		n.apply_force(f, p if p is Vector3 else Vector3.ZERO)
 	elif n is RigidBody2D:
-		n.apply_force(_v2(f), (_v2(p) - n.global_position) if p != null and not p is bool else Vector2.ZERO)
+		n.apply_force(_speed2(f), _lever(n, p))
+
+
+## applyLocalForce / Impulse / Torque: in the body's own axes.
+static func apply_local_force(n, f, p = null) -> void:
+	if n is RigidBody3D:
+		n.apply_force(n.global_basis.orthonormalized() * f, n.global_basis.orthonormalized() * p if p is Vector3 else Vector3.ZERO)
+
+
+static func apply_local_impulse(n, i, p = null) -> void:
+	if n is RigidBody3D:
+		n.apply_impulse(n.global_basis.orthonormalized() * i, n.global_basis.orthonormalized() * p if p is Vector3 else Vector3.ZERO)
+
+
+static func apply_local_torque(n, t) -> void:
+	if n is RigidBody3D:
+		n.apply_torque(n.global_basis.orthonormalized() * t)
 
 
 static func apply_central_force(n, f, _wake = null) -> void:
 	if n is RigidBody3D:
 		n.apply_central_force(f)
 	elif n is RigidBody2D:
-		n.apply_central_force(_v2(f))
+		n.apply_central_force(_speed2(f))
 
 
 static func apply_impulse(n, i, p = null, _wake = null) -> void:
 	if n is RigidBody3D:
 		n.apply_impulse(i, p if p is Vector3 else Vector3.ZERO)
 	elif n is RigidBody2D:
-		n.apply_impulse(_v2(i), (_v2(p) - n.global_position) if p != null and not p is bool else Vector2.ZERO)
+		n.apply_impulse(_speed2(i), _lever(n, p))
 
 
 static func apply_central_impulse(n, i, _wake = null) -> void:
 	if n is RigidBody3D:
 		n.apply_central_impulse(i)
 	elif n is RigidBody2D:
-		n.apply_central_impulse(_v2(i))
+		n.apply_central_impulse(_speed2(i))
 
 
 static func apply_torque(n, t, _wake = null) -> void:
 	if n is RigidBody3D:
 		n.apply_torque(t)
 	elif n is RigidBody2D:
-		n.apply_torque(-float(t))
+		n.apply_torque(-float(t) * PTM * PTM)
 
 
 static func apply_torque_impulse(n, t, _wake = null) -> void:
 	if n is RigidBody3D:
 		n.apply_torque_impulse(t)
 	elif n is RigidBody2D:
-		n.apply_torque_impulse(-float(t))
+		n.apply_torque_impulse(-float(t) * PTM * PTM)
 
 
 static func set_linear_velocity(n, v) -> void:
@@ -6290,9 +9207,9 @@ static func set_linear_velocity(n, v) -> void:
 	elif n is CharacterBody3D:
 		n.velocity = v
 	elif n is RigidBody2D:
-		n.linear_velocity = _v2(v)
+		n.linear_velocity = _speed2(v)
 	elif n is CharacterBody2D:
-		n.velocity = _v2(v)
+		n.velocity = _speed2(v)
 
 
 static func get_linear_velocity(n):
@@ -6301,9 +9218,9 @@ static func get_linear_velocity(n):
 	if n is CharacterBody3D:
 		return n.velocity
 	if n is RigidBody2D:
-		return _v2(n.linear_velocity)
+		return _v2(n.linear_velocity) / PTM
 	if n is CharacterBody2D:
-		return _v2(n.velocity)
+		return _v2(n.velocity) / PTM
 	return Vector3.ZERO
 
 
@@ -6358,6 +9275,8 @@ class CCCollider extends RefCounted:
 
 	static func of(n) -> CCCollider:
 		var c := CCCollider.new()
+		if n is Node and n.has_meta(&"_cc_probe"):
+			n = n.get_parent()
 		c.node = n
 		c.attachedRigidBody = n if (n is RigidBody3D or n is RigidBody2D) else null
 		c.isTrigger = n is Area3D or n is Area2D
@@ -6380,7 +9299,7 @@ static var _active_tweens: Array = []
 
 static func tween(owner: Node, target = null) -> CCTween:
 	var t := CCTween.new()
-	t.owner = owner
+	t.owner = _owner_or_scene(owner)
 	t.target = target
 	return t
 
@@ -6393,7 +9312,7 @@ static func tween_stop_all(target) -> void:
 
 
 )GD"
-		   R"GD(class CCTween extends RefCounted:
+				   R"GD(class CCTween extends RefCounted:
 	var owner: Node
 	var target
 	var _steps: Array = []
@@ -6467,7 +9386,6 @@ static func tween_stop_all(target) -> void:
 
 	func union():
 		var inner = get_script().new()
-		inner.target = target
 		inner._steps = _steps
 		_steps = [{"kind": "sub", "t": inner, "n": 1}]
 		return self
@@ -6477,7 +9395,6 @@ static func tween_stop_all(target) -> void:
 			_steps.append({"kind": "sub", "t": other, "n": times})
 		elif not _steps.is_empty():
 			var inner = get_script().new()
-			inner.target = target
 			inner._steps = [_steps.pop_back()]
 			_steps.append({"kind": "sub", "t": inner, "n": times})
 
@@ -6486,8 +9403,13 @@ static func tween_stop_all(target) -> void:
 		if owner == null or not is_instance_valid(owner):
 			return self
 		_tween = owner.create_tween()
-		_build(_tween, owner)
+		_build(_tween, owner, [target])
 		var helper = load("res://cocos_runtime/cc.gd")
+		for old in helper._active_tweens.duplicate(): # Killed with their owner.
+			if old._tween == null or not old._tween.is_valid():
+				helper._active_tweens.erase(old)
+			elif _gone(old.target):
+				old.stop()
 		helper._active_tweens.append(self)
 		_tween.finished.connect(func(): helper._active_tweens.erase(self))
 		return self
@@ -6495,12 +9417,29 @@ static func tween_stop_all(target) -> void:
 	func stop():
 		if _tween and _tween.is_valid():
 			_tween.kill()
+		load("res://cocos_runtime/cc.gd")._active_tweens.erase(self)
 		return self
 
-	func _build(tw: Tween, tween_owner: Node) -> void:
+	# Freed objects can't even be asked for their type.
+	static func _gone(x) -> bool:
+		return typeof(x) == TYPE_OBJECT and not is_instance_valid(x)
+
+	func _build(tw: Tween, tween_owner: Node, who: Array) -> void:
+		# "who" is a list with the target: a tween can be part of several others,
+		# and a function that keeps a freed node reports an error on each call.
 		for s in _steps:
 			match s.kind:
 				"to", "by":
+					# Each round of a repeat starts from where the last one ended.
+					var states := []
+					var on_start = s.o.get("onStart") if s.o is Dictionary else null
+					tw.tween_callback(func():
+						for st in states:
+							st.from = null
+						if on_start is Callable:
+							load("res://cocos_runtime/cc.gd")._call(on_start, [who[0]])
+					)
+					var first_prop := true
 					var first := true
 					for key in s.p:
 						if not first:
@@ -6509,54 +9448,65 @@ static func tween_stop_all(target) -> void:
 						var state := {"from": null}
 						var to_value = s.p[key]
 						var relative: bool = s.kind == "by"
+						states.append(state)
+						var custom = s.o.get("easing") if s.o is Dictionary else null
+						var on_update = s.o.get("onUpdate") if s.o is Dictionary and first_prop else null
+						first_prop = false
 						var tweener := tw.tween_method(func(t: float):
+							if _gone(who[0]):
+								return
 							if state.from == null:
-								state.from = _prop_get(key)
-							var end_value = state.from + to_value if relative else to_value
-							_prop_set(key, _mix(state.from, end_value, t))
+								state.from = _prop_get(who[0], key)
+							if custom is Callable:
+								t = custom.call(t)
+							var end_value = _sum(state.from, to_value) if relative else to_value
+							_prop_set(who[0], key, _mix(state.from, end_value, t))
+							if on_update is Callable:
+								load("res://cocos_runtime/cc.gd")._call(on_update, [who[0], t])
 						, 0.0, 1.0, maxf(s.d, 0.0001))
-						_ease(tweener, s.o)
+						if not custom is Callable:
+							_ease(tweener, s.o)
 					if s.o is Dictionary and s.o.get("onComplete") is Callable:
-						tw.tween_callback(s.o.onComplete)
+						tw.tween_callback(func(): load("res://cocos_runtime/cc.gd")._call(s.o.onComplete, [who[0]]))
 				"set":
 					tw.tween_callback(func():
+						if _gone(who[0]):
+							return
 						for key in s.p:
-							_prop_set(key, s.p[key])
+							_prop_set(who[0], key, s.p[key])
 					)
 				"delay":
 					tw.tween_interval(maxf(s.d, 0.0))
 				"call":
-					tw.tween_callback(s.f)
+					tw.tween_callback(func():
+						if not _gone(who[0]):
+							load("res://cocos_runtime/cc.gd")._call(s.f, [who[0]]))
 				"visible":
 					tw.tween_callback(func():
-						if target is CanvasItem or target is Node3D:
-							target.visible = s.v
+						if not _gone(who[0]) and (who[0] is CanvasItem or who[0] is Node3D):
+							who[0].visible = s.v
 					)
 				"free":
 					tw.tween_callback(func():
-						if target is Node and is_instance_valid(target):
-							target.queue_free()
+						if not _gone(who[0]) and who[0] is Node:
+							who[0].queue_free()
 					)
 				"sub":
 					var sub_tween := tween_owner.create_tween()
-					if s.t.target == null:
-						s.t.target = target
-					s.t._build(sub_tween, tween_owner)
+					s.t._build(sub_tween, tween_owner, who if s.t.target == null else [s.t.target])
 					sub_tween.set_loops(s.n)
 					tw.tween_subtween(sub_tween)
 				"par":
 					var first_par := true
 					for other in s.ts:
 						var sub_tween := tween_owner.create_tween()
-						if other.target == null:
-							other.target = target
-						other._build(sub_tween, tween_owner)
+						other._build(sub_tween, tween_owner, who if other.target == null else [other.target])
 						if not first_par:
 							tw.parallel()
 						first_par = false
 						tw.tween_subtween(sub_tween)
 
-	func _prop_get(key):
+	func _prop_get(target, key):
 		var helper = load("res://cocos_runtime/cc.gd")
 		match key:
 			"position":
@@ -6573,11 +9523,30 @@ static func tween_stop_all(target) -> void:
 				return helper.get_opacity(target)
 			"contentSize":
 				return target.size
+			"color":
+				return helper.get_color(target)
+			"progress":
+				return helper.progress_of(target)
+			"rotation":
+				return helper.get_rotation(target)
+			"worldRotation":
+				return helper.get_world_rotation(target)
+			"worldScale":
+				return helper.get_world_scale(target)
+			"fontSize":
+				return helper.get_font_size(target)
+			"volume":
+				if target is AudioStreamPlayer:
+					return target.volume_linear
+			"orthoHeight":
+				return helper.get_ortho_height(target)
+			"width", "height":
+				return helper.get_width(target) if key == "width" else helper.get_height(target)
 		if target is Dictionary:
 			return target.get(key)
 		return target.get(key) if target is Object else null
 
-	func _prop_set(key, value) -> void:
+	func _prop_set(target, key, value) -> void:
 		var helper = load("res://cocos_runtime/cc.gd")
 		match key:
 			"position":
@@ -6593,14 +9562,48 @@ static func tween_stop_all(target) -> void:
 			"opacity":
 				helper.set_opacity(target, value)
 			"contentSize":
-				target.size = value
+				helper.set_content_size(target, value)
+			"color":
+				helper.set_color(target, value)
+			"progress":
+				helper.set_progress(target, value)
+			"rotation":
+				helper.set_rotation(target, value)
+			"worldRotation":
+				helper.set_world_rotation(target, value)
+			"worldScale":
+				helper.set_world_scale(target, value)
+			"fontSize":
+				helper.set_font_size(target, value)
+			"orthoHeight":
+				helper.set_ortho_height(target, value)
+			"width":
+				helper.set_width(target, value)
+			"height":
+				helper.set_height(target, value)
 			_:
+				if key == "volume" and target is AudioStreamPlayer:
+					target.volume_linear = value
+					return
 				if target is Dictionary:
 					target[key] = value
 				elif target is Object:
 					target.set(key, value)
 
+	static func _sum(a, b):
+		if a is Quaternion:
+			return b * a
+		if a is Vector3 and b is Vector2:
+			b = Vector3(b.x, b.y, 0)
+		elif a is Vector2 and b is Vector3:
+			b = Vector2(b.x, b.y)
+		return a + b
+
 	static func _mix(a, b, t: float):
+		if a is Vector3 and b is Vector2:
+			b = Vector3(b.x, b.y, a.z)
+		elif a is Vector2 and b is Vector3:
+			b = Vector2(b.x, b.y)
 		if a == null or b == null or typeof(a) != typeof(b) and not ((a is float or a is int) and (b is float or b is int)):
 			return b if t >= 1.0 else a
 		if a is Quaternion:
@@ -6630,13 +9633,309 @@ static func tween_stop_all(target) -> void:
 const _NONE = &"__cc_none__"
 
 
-static func _callr(callback: Callable, args: Array):
+)GD"
+				   R"GD(static func _callr(callback: Callable, args: Array):
 	if not callback.is_valid():
 		return null
 	return callback.callv(args.slice(0, callback.get_argument_count()))
 
 
-static func coalesce(a, b):
+## Calls a function value with the arguments it takes (JavaScript drops extras).
+static func call_fn(f, args: Array = []):
+	return _callr(f, args) if f is Callable else null
+
+
+## JavaScript's idea of true: empty arrays, objects and zero vectors are true.
+static func truthy(v) -> bool:
+	match typeof(v):
+		TYPE_NIL:
+			return false
+		TYPE_BOOL, TYPE_INT, TYPE_STRING, TYPE_STRING_NAME:
+			return true if v else false
+		TYPE_FLOAT:
+			return v != 0.0 and not is_nan(v)
+		TYPE_OBJECT:
+			return is_instance_valid(v)
+	return true
+
+
+## a?.b: neither null nor freed.
+static func exists(v) -> bool:
+	return is_instance_valid(v) if typeof(v) == TYPE_OBJECT else v != null
+
+
+## a || b and a && b as values; b is a function, called only when needed.
+static func js_or(a, b: Callable):
+	return a if truthy(a) else b.call()
+
+
+static func js_and(a, b: Callable):
+	return b.call() if truthy(a) else a
+
+
+## The text JavaScript shows for a value: 3 rather than 3.0.
+static func text(v) -> String:
+	match typeof(v):
+		TYPE_NIL:
+			return "null"
+		TYPE_FLOAT:
+			if is_nan(v):
+				return "NaN"
+			if is_inf(v):
+				return "Infinity" if v > 0 else "-Infinity"
+			return str(int(v)) if v == floorf(v) and absf(v) < 1e15 else str(v)
+		TYPE_ARRAY:
+			return ",".join(PackedStringArray(v.map(func(x): return "" if x == null else text(x))))
+	return str(v)
+
+
+## a + b when either may be text.
+static func add(a, b):
+	if a is String or b is String:
+		return (a if a is String else text(a)) + (b if b is String else text(b))
+	return a + b
+
+
+## a === b, where one is text and the other may not be.
+static func eq(a, b) -> bool:
+	var text_a := a is String or a is StringName
+	var text_b := b is String or b is StringName
+	return a == b if text_a == text_b else false
+
+
+## +x and Number(x).
+static func num(v):
+	if v is String:
+		var s: String = v.strip_edges()
+		if s.is_empty():
+			return 0
+		if s.begins_with("0x"):
+			return s.hex_to_int()
+		return (s.to_int() if s.is_valid_int() else s.to_float()) if s.is_valid_float() else NAN
+	if v is bool:
+		return 1 if v else 0
+	return v if v != null else 0
+
+
+## x.name() and x.name of a value of unknown type. Translated scripts have
+## members that Blazium's nodes have, too (show, hide...) under a name of their own.
+static func call_member(o, name: String, args: Array):
+	if o is Dictionary:
+		return o[name].callv(args)
+	if o is Object and o.has_method("cc_" + name):
+		return o.callv("cc_" + name, args)
+	return o.callv(name, args)
+
+
+static func member(o, name: String):
+	if o is Object and ("cc_" + name) in o:
+		return o.get("cc_" + name)
+	return _plain_get(o, name, null)
+
+
+## State[1] -> "RUN", State["RUN"] -> 1.
+static func enum_at(e: Dictionary, key):
+	return e.get(key) if key is String else e.find_key(int(key) if key != null else null)
+
+
+static func i32(v: int) -> int:
+	v &= 0xFFFFFFFF
+	return v - 0x100000000 if v >= 0x80000000 else v
+
+
+# Keys that JavaScript treats as the same: 1, 1.0 and "1".
+static func _key(d: Dictionary, k):
+	if d.has(k):
+		return k
+	if k is float and k == floorf(k):
+		k = int(k)
+		if d.has(k):
+			return k
+	if k is int and d.has(str(k)):
+		return str(k)
+	if k is String and k.is_valid_int() and d.has(k.to_int()):
+		return k.to_int()
+	return k
+
+
+## a[i]: null where JavaScript gives undefined.
+static func at(a, i):
+	if a is Dictionary:
+		return a.get(_key(a, i))
+	if a is String:
+		return a[int(i)] if (i is int or i is float) and i >= 0 and i < a.length() else null
+	if typeof(a) >= TYPE_ARRAY:
+		return a[int(i)] if (i is int or i is float) and i >= 0 and i < a.size() else null
+	if a is Object and i is String:
+		return a.get(i)
+	return a[i]
+
+
+## a[i] = v: arrays grow as needed.
+static func put(a, i, v) -> void:
+	if a is Array:
+		if not (i is int or i is float) or i < 0:
+			return
+		if int(i) >= a.size():
+			a.resize(int(i) + 1)
+		a[int(i)] = v
+	elif a is Dictionary:
+		a[_key(a, i)] = v
+	elif a is Object and i is String:
+		a.set(i, v)
+	else:
+		a[i] = v
+
+
+## x.set(...), x.add(...)... on a value of unknown type; returns the new value.
+static func change(x, method: String, args: Array):
+	if x is Vector2 or x is Vector3 or x is Vector4:
+		var v = args[0] if args.size() > 0 else null
+		match method:
+			"set":
+				if args.size() == 1:
+					return v
+				var out = x
+				for i in (2 if x is Vector2 else (3 if x is Vector3 else 4)):
+					out[i] = float(args[i]) if i < args.size() else 0.0
+				return out
+			"normalize":
+				return x.normalized()
+			"add":
+				return x + v
+			"subtract":
+				return x - v
+			"multiplyScalar":
+				return x * v
+	if x is Color and method == "set":
+		return args[0] if args.size() == 1 else Color8(args[0], args[1], args[2], args[3] if args.size() > 3 else 255)
+	if x is Dictionary and method == "set":
+		x[_key(x, args[0])] = args[1]
+	elif x is Object:
+		for m in [method, "cc_" + method]:
+			var f := Callable(x, m)
+			if x.get_script() != null and x.has_method(m) and not ClassDB.class_has_method(x.get_class(), m):
+				_callr(f, args)
+				break
+	return x
+
+
+static func push(a: Array, items: Array) -> int:
+	a.append_array(items)
+	return a.size()
+
+
+static func slice(a, from = 0, to = null):
+	var size: int = a.length() if a is String else a.size()
+	var x := clampi(int(from) + (size if from < 0 else 0), 0, size)
+	var y := size if to == null else clampi(int(to) + (size if to < 0 else 0), 0, size)
+	if a is String:
+		return a.substr(x, maxi(y - x, 0))
+	return a.slice(x, maxi(x, y))
+
+
+static func char_at(s: String, i) -> String:
+	return s[int(i)] if i >= 0 and i < s.length() else ""
+
+
+static func array_map(a, callback: Callable) -> Array:
+	var out := []
+	for i in a.size():
+		out.append(_callr(callback, [a[i], i, a]))
+	return out
+
+
+static func array_filter(a, callback: Callable) -> Array:
+	var out := []
+	for i in a.size():
+		if truthy(_callr(callback, [a[i], i, a])):
+			out.append(a[i])
+	return out
+
+
+static func array_some(a, callback: Callable) -> bool:
+	for i in a.size():
+		if truthy(_callr(callback, [a[i], i, a])):
+			return true
+	return false
+
+
+static func array_every(a, callback: Callable) -> bool:
+	for i in a.size():
+		if not truthy(_callr(callback, [a[i], i, a])):
+			return false
+	return true
+
+
+static func array_reduce(a, callback: Callable, initial = _NONE):
+	var no_initial: bool = initial is StringName and initial == _NONE
+	var acc = (a[0] if a.size() > 0 else null) if no_initial else initial
+	for i in range(1 if no_initial else 0, a.size()):
+		acc = _callr(callback, [acc, a[i], i, a])
+	return acc
+
+
+## A JavaScript regular expression.
+class CCRegex extends RefCounted:
+	var _re: RegEx
+	var _global := false
+	var lastIndex := 0
+
+	func test(s) -> bool:
+		return _re.search(str(s)) != null
+
+	func exec(s):
+		var m := _re.search(str(s), lastIndex if _global else 0)
+		lastIndex = m.get_end() if m != null and _global else 0
+		return Array(m.strings) if m != null else null
+
+	func match_(s: String):
+		if not _global:
+			return exec(s)
+		var all := _re.search_all(s).map(func(m): return m.get_string())
+		return all if all.size() > 0 else null
+
+
+static func regex(pattern: String, flags := "") -> CCRegex:
+	var r := CCRegex.new()
+	r._re = RegEx.create_from_string(("(?i)" if flags.contains("i") else "") + ("(?m)" if flags.contains("m") else "") + ("(?s)" if flags.contains("s") else "") + pattern)
+	r._global = flags.contains("g")
+	return r
+
+
+## s.replace(x, y): the first match, or all for a /g expression.
+static func str_replace(s: String, what, by) -> String:
+	if what is CCRegex:
+		if not by is Callable:
+			return what._re.sub(s, str(by), what._global)
+		var out := ""
+		var from := 0
+		for m in what._re.search_all(s):
+			out += s.substr(from, m.get_start() - from) + text(_callr(by, Array(m.strings)))
+			from = m.get_end()
+			if not what._global:
+				break
+		return out + s.substr(from)
+	var i := s.find(str(what))
+	if i < 0:
+		return s
+	return s.substr(0, i) + (text(_callr(by, [str(what)])) if by is Callable else str(by)) + s.substr(i + str(what).length())
+
+
+static func split(s: String, sep) -> Array:
+	if sep is CCRegex:
+		var out := []
+		var from := 0
+		for m in sep._re.search_all(s):
+			out.append(s.substr(from, m.get_start() - from))
+			from = m.get_end()
+		out.append(s.substr(from))
+		return out
+	return Array(s.split(str(sep)))
+
+
+)GD"
+				   R"GD(static func coalesce(a, b):
 	return a if a != null else b
 
 
@@ -6678,6 +9977,8 @@ static func array_from(x) -> Array:
 
 
 static func for_each(a, callback: Callable) -> void:
+	if a == null:
+		return
 	if a is Dictionary:
 		for k in a.keys():
 			_call(callback, [a[k], k, a])
@@ -6688,14 +9989,14 @@ static func for_each(a, callback: Callable) -> void:
 
 static func array_find(a: Array, callback: Callable):
 	for i in a.size():
-		if _callr(callback, [a[i], i, a]):
+		if truthy(_callr(callback, [a[i], i, a])):
 			return a[i]
 	return null
 
 
 static func array_find_index(a: Array, callback: Callable) -> int:
 	for i in a.size():
-		if _callr(callback, [a[i], i, a]):
+		if truthy(_callr(callback, [a[i], i, a])):
 			return i
 	return -1
 
@@ -6731,14 +10032,14 @@ static func concat(o, items: Array):
 
 
 static func join(a: Array, sep = ",") -> String:
-	return str(sep).join(PackedStringArray(a.map(func(x): return str(x))))
+	return str(sep).join(PackedStringArray(a.map(func(x): return "" if x == null else text(x))))
 
 
 static func sort(a: Array, compare := Callable()) -> Array:
 	if compare.is_valid():
 		a.sort_custom(func(x, y): return float(compare.call(x, y)) < 0.0)
 	else:
-		a.sort()
+		a.sort_custom(func(x, y): return text(x) < text(y)) # JavaScript sorts as text.
 	return a
 
 
@@ -6769,7 +10070,7 @@ static func vec_to_array(out, v, offset = 0) -> void:
 static func is_integer(x) -> bool:
 	return x is int or (x is float and x == floorf(x))
 )GD"
-		   R"GD(
+				   R"GD(
 # ---------------------------------------------------------------------------
 # Materials: Cocos effect properties on Blazium materials.
 # ---------------------------------------------------------------------------
@@ -7086,8 +10387,8 @@ static func new_array(a = 0) -> Array:
 	var out := []
 	out.resize(int(a))
 	out.fill(0)
-	return out)GD"
-		   R"GD(
+	return out)GD") +
+			String(R"GD(
 # ---------------------------------------------------------------------------
 # PhysicsSystem.instance: world settings and scene queries (3D).
 # ---------------------------------------------------------------------------
@@ -7394,7 +10695,7 @@ class CCPhysics3D extends RefCounted:
 			return false
 		lineStripCastClosestResult = r[0]
 		return true)GD"
-		   R"GD(
+				   R"GD(
 # ---------------------------------------------------------------------------
 # PhysicsSystem2D.instance (Cocos 2D world points are Y-up).
 # ---------------------------------------------------------------------------
@@ -7504,7 +10805,7 @@ class CCPhysics2D extends RefCounted:
 	func off(type: String, callback: Callable = Callable(), _target = null) -> void:
 		if not _contacts.has(type):
 			return
-		if callback.is_valid():
+		if not callback.is_null():
 			_contacts[type].erase(callback)
 		else:
 			_contacts[type].clear()
@@ -7518,6 +10819,13 @@ class CCPhysics2D extends RefCounted:
 			n.max_contacts_reported = maxi(n.max_contacts_reported, 8)
 		n.connect("body_entered", func(other): _fire("begin-contact", n, other))
 		n.connect("body_exited", func(other): _fire("end-contact", n, other))
+		if n is Area2D:
+			n.connect("area_entered", func(other):
+				if n.get_instance_id() < other.get_instance_id():
+					_fire("begin-contact", n, other))
+			n.connect("area_exited", func(other):
+				if n.get_instance_id() < other.get_instance_id():
+					_fire("end-contact", n, other))
 
 	func _fire(type: String, a: Node, b: Node) -> void:
 		# Two bodies that both report a contact: once per pair, as in Cocos.
@@ -7525,7 +10833,7 @@ class CCPhysics2D extends RefCounted:
 			return
 		var helper = load("res://cocos_runtime/cc.gd")
 		for cb in _contacts.get(type, []).duplicate():
-			helper._call(cb, [CCCollider.of(a), CCCollider.of(b), CCContact2D.make(a, b)])
+			helper._call_later(cb, [CCCollider.of(a), CCCollider.of(b), CCContact2D.make(a, b)])
 
 
 # ---------------------------------------------------------------------------
@@ -7640,6 +10948,24 @@ static func collision_bits(n, op: String, v = 0):
 	else:
 		body.collision_mask = cur
 	return cur
+
+
+## collider.isTrigger / attachedRigidBody, on a body or an event's collider.
+static func is_trigger(n) -> bool:
+	if n is CCCollider:
+		return n.isTrigger
+	return n is Area3D or n is Area2D
+
+
+static func rigid_body_of(n):
+	if n is CCCollider:
+		return n.attachedRigidBody
+	return n if n is RigidBody3D or n is RigidBody2D else null
+
+
+## jsonAsset.json, and a plain "json" member.
+static func json_of(x):
+	return x.data if x is JSON else at(x, "json")
 
 
 ## node.worldMatrix / getWorldMatrix() as a Transform3D (2D nodes in Cocos' Y-up space).
@@ -7757,7 +11083,7 @@ class CCProfiler extends RefCounted:
 				"textureMemory": v.call(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0),
 				"bufferMemory": v.call(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0),
 			})GD"
-		   R"GD(
+				   R"GD(
 
 # ---------------------------------------------------------------------------
 # 2D contacts and scene globals.
@@ -7940,7 +11266,7 @@ class CCShadows extends RefCounted:
 	func _lights() -> Array:
 		return scene.find_children("*", "Light3D", true, false) if scene is Node else []
 )GD"
-		   R"GD(
+				   R"GD(
 
 # ---------------------------------------------------------------------------
 # cc.Graphics: Cocos' path drawing API on a Node2D child, in Cocos' Y-up space.
@@ -8042,7 +11368,9 @@ class CCGraphics extends Node2D:
 
 	func arc(cx: float, cy: float, r: float, start: float, end: float, counterclockwise := true) -> void:
 		var sweep := end - start
-		if counterclockwise:
+		if absf(sweep) >= TAU:
+			sweep = TAU if counterclockwise else -TAU
+		elif counterclockwise:
 			while sweep < 0.0:
 				sweep += TAU
 		else:
@@ -8261,7 +11589,7 @@ static func get_height(v) -> float:
 		return v.get("height", 0.0)
 	return v.height if v is Object and "height" in v else 0.0
 )GD"
-		   R"GD(
+				   R"GD(
 
 # ---------------------------------------------------------------------------
 # Smaller Cocos APIs: Map, scroll offsets, audio pause, sprite and UI helpers.
@@ -8293,7 +11621,19 @@ static func destroy(n) -> void:
 	if n is CCCollider:
 		n = n.node
 	if n is Node and is_instance_valid(n):
+		if not n.is_inside_tree():
+			for c in _components_under(n):
+				_component_destroyed(c)
+		elif n.get_parent() != null:
+			# Gone from its parent right away, freed at the end of the frame.
+			_cancel_start(n)
 		n.queue_free()
+
+
+static func _cancel_start(n: Node) -> void:
+	for c in _components_under(n):
+		var state := _state_of(c)
+		state["started"] = true # A pending start() is off.
 
 
 ## x.name = v: node names, asset names on resources.
@@ -8425,8 +11765,8 @@ static func scroll_to_offset(n, offset, _time = 0.0, _attenuated = true) -> void
 	if sc != null:
 		sc.scroll_horizontal = int(absf(offset.x))
 		sc.scroll_vertical = int(absf(offset.y))
-)GD"
-		   R"GD(
+)GD") +
+			String(R"GD(
 
 # ---------------------------------------------------------------------------
 # macro, director events, bundles, geometry tests, body types.
@@ -8458,30 +11798,57 @@ class CCMacro extends RefCounted:
 	var TOUCH_TIMEOUT := 5000
 
 
+const _DIRECTOR_FRAME_EVENTS = ["begin_frame", "before_update", "after_update", "before_physics", "after_physics",
+		"before_draw", "after_draw", "before_render", "after_render", "before_commit", "end_frame"]
+
+
 ## director.on(Director.EVENT_X, fn): per-frame events run on the tree's
-## process frame; scene events when the current scene changes.
+## process frame; scene events when the current scene changes. Any other name
+## is the game's own event, for director.emit().
 static func director_on(owner: Node, type: String, callback: Callable, once := false) -> void:
 	var tree: SceneTree = owner.get_tree() if owner != null and owner.is_inside_tree() else Engine.get_main_loop()
-	var sig := &"process_frame"
-	if type.contains("scene"):
-		sig = &"tree_changed"
-	var w := func(_a = null): _call(callback, [])
-	if type.contains("scene"):
-		w = func(_a = null):
-			if tree.current_scene != null and tree.current_scene.get_meta(&"_cc_scene_seen", false) == false:
-				tree.current_scene.set_meta(&"_cc_scene_seen", true)
-				_call(callback, [tree.current_scene])
-	tree.connect(sig, w, CONNECT_ONE_SHOT if once else 0)
 	var list: Array = tree.get_meta(&"_cc_director_listeners", [])
+	for l in list:
+		if l[0] == type and l[1] == callback:
+			return # Listens already.
+	var name := type.trim_prefix("event_").trim_prefix("director_")
+	var sig := StringName("cc:" + type)
+	var w := func(a = null, b = null, c = null): _call(callback, [a, b, c])
+	if name in _DIRECTOR_FRAME_EVENTS:
+		sig = &"process_frame"
+		w = func(): _call(callback, [])
+	elif name != type and name.contains("scene"):
+		sig = &"tree_changed"
+		var seen := [tree.current_scene.get_instance_id() if tree.current_scene != null and not _launching else 0]
+		w = func():
+			var scene := tree.current_scene
+			if scene == null or scene.get_instance_id() == seen[0]:
+				return
+			seen[0] = scene.get_instance_id()
+			if once:
+				director_off(null, type, callback)
+			_call(callback, [scene])
+		if _launching:
+			w.call_deferred() # The scene that is starting right now.
+	elif not tree.has_user_signal(sig):
+		tree.add_user_signal(sig)
+	tree.connect(sig, w, CONNECT_ONE_SHOT if once and sig != &"tree_changed" else 0)
 	list.append([type, callback, w, sig])
 	tree.set_meta(&"_cc_director_listeners", list)
+
+
+## director.emit(name, ...).
+static func director_emit(type: String, a = null, b = null, c = null) -> void:
+	var tree: SceneTree = Engine.get_main_loop()
+	if tree.has_user_signal("cc:" + type):
+		tree.emit_signal("cc:" + type, a, b, c)
 
 
 static func director_off(owner: Node, type: String, callback := Callable()) -> void:
 	var tree: SceneTree = owner.get_tree() if owner != null and owner.is_inside_tree() else Engine.get_main_loop()
 	var list: Array = tree.get_meta(&"_cc_director_listeners", [])
 	for l in list.duplicate():
-		if l[0] == type and (not callback.is_valid() or l[1] == callback):
+		if l[0] == type and (callback.is_null() or l[1] == callback):
 			if tree.is_connected(l[3], l[2]):
 				tree.disconnect(l[3], l[2])
 			list.erase(l)
@@ -8557,7 +11924,7 @@ static func get_bundle(bundle_name: String):
 				if dir.get_file() == bundle_name:
 					found[0] = dir
 				dir = dir.get_base_dir())
-	if found[0] == "" or not DirAccess.dir_exists_absolute(found[0]):
+	if found[0] == "" or ResourceLoader.list_directory(found[0]).is_empty():
 		return null
 	var b := CCBundle.new()
 	b.name = bundle_name
@@ -8635,9 +12002,97 @@ static func set_type(n, t) -> void:
 static func set_content_size(n, a, b = null) -> void:
 	var s := Vector2(a.x, a.y) if b == null else Vector2(a, b)
 	if n is Control:
+		# Grows around the anchor point, which stays in place.
+		var anchor := get_anchor(n)
+		var point: Vector2 = n.position + n.pivot_offset
 		n.size = s
+		n.pivot_offset = Vector2(anchor.x * n.size.x, (1.0 - anchor.y) * n.size.y)
+		n.position = point - n.pivot_offset
 	elif n is Object and "size" in n:
 		n.size = s
+
+
+static func set_width(n, v) -> void:
+	set_content_size(n, float(v), get_height(n))
+
+
+static func set_height(n, v) -> void:
+	set_content_size(n, get_width(n), float(v))
+
+
+## camera.orthoHeight: half of what the camera sees; Blazium stores the whole.
+static func get_ortho_height(cam) -> float:
+	if cam is Camera3D:
+		return cam.size / 2.0
+	return cam.get_viewport_rect().size.y / 2.0 / cam.zoom.y if cam is Camera2D else 0.0
+
+
+static func set_ortho_height(cam, v) -> void:
+	if cam is Camera3D:
+		cam.size = float(v) * 2.0
+	elif cam is Camera2D and float(v) > 0.0:
+		cam.zoom = Vector2.ONE * (cam.get_viewport_rect().size.y / 2.0 / float(v))
+
+
+static func is_body_type(n, kind: int) -> bool:
+	if n is RigidBody3D or n is RigidBody2D:
+		if not n.freeze:
+			return kind == 1
+		return kind == (4 if int(n.freeze_mode) == int(RigidBody3D.FREEZE_MODE_KINEMATIC) else 2)
+	return kind == (4 if n is AnimatableBody3D or n is AnimatableBody2D else 2)
+
+
+## audioSource.loop: a setting of the stream.
+static func get_loop(n) -> bool:
+	return n.get_meta(&"cocos_loop", false) if n is Node else false
+
+
+static func set_loop(n, v) -> void:
+	if not n is Node:
+		return
+	n.set_meta(&"cocos_loop", bool(v))
+	apply_loop(n)
+
+
+static func apply_loop(n) -> void:
+	var s = n.stream if "stream" in n else null
+	if s == null:
+		return
+	var on := bool(n.get_meta(&"cocos_loop", false))
+	if s is AudioStreamWAV:
+		s = s.duplicate()
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD if on else AudioStreamWAV.LOOP_DISABLED
+		s.loop_end = int(s.get_length() * s.mix_rate)
+		n.stream = s
+	elif "loop" in s:
+		s = s.duplicate()
+		s.loop = on
+		n.stream = s
+
+
+## audioSource.playOneShot(clip, volume).
+static func play_one_shot(n, clip, volume = 1.0) -> void:
+	if not n is Node or not clip is AudioStream:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = clip
+	p.volume_linear = float(volume) * (n.volume_linear if "volume_linear" in n else 1.0)
+	n.add_child(p, false, Node.INTERNAL_MODE_BACK)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+# The generated script that declares a component class.
+static var _script_classes := {}
+
+
+static func _script_class(cls: String) -> String:
+	if _script_classes.is_empty():
+		_script_classes[""] = ""
+		_index_files("res://", func(path: String):
+			if path.get_extension() == "gd" and not path.begins_with("res://cocos_runtime/"):
+				_script_classes[path.get_file().get_basename()] = path)
+	return _script_classes.get(cls, "")
 
 
 static func set_anchor_x(n, v) -> void:
@@ -8678,7 +12133,7 @@ static func bundle_load(b, path, t = null, cb = null):
 		return b.call("load", path, t, cb)
 	return null
 )GD"
-		   R"GD(
+				   R"GD(
 
 # ---------------------------------------------------------------------------
 # Render textures: a SubViewport sharing the scene's 3D world. Converted .rt
@@ -8778,9 +12233,22 @@ static func set_target_texture(cam, t) -> void:
 	c.ready.connect(func(): c.make_current(), CONNECT_ONE_SHOT)
 	cam.set_meta(&"cc_rt_camera", c)
 	var tree: SceneTree = Engine.get_main_loop()
+	var cam_id: int = cam.get_instance_id()
+	var copy_id := c.get_instance_id()
+	var key := _rt_key(t)
 	var follow := func():
-		if is_instance_valid(cam) and is_instance_valid(c) and cam.is_inside_tree() and c.is_inside_tree():
-			c.global_transform = cam.global_transform
+		var from = instance_from_id(cam_id)
+		var to = instance_from_id(copy_id)
+		if to == null:
+			return
+		if from == null: # Its scene is gone.
+			var view: Node = to.get_parent()
+			to.queue_free()
+			if view is SubViewport and view.get_child_count() == 1:
+				_rt_viewports.erase(key)
+				view.queue_free()
+		elif from.is_inside_tree() and to.is_inside_tree():
+			to.global_transform = from.global_transform
 	tree.process_frame.connect(follow)
 	c.tree_exiting.connect(func():
 		if tree.process_frame.is_connected(follow):
@@ -8957,5 +12425,5 @@ static func rt_read_pixels(t, x = 0, y = 0, w = -1, h = -1, _buffer = null) -> A
 	var rw: int = img.get_width() if int(w) < 0 else int(w)
 	var rh: int = img.get_height() if int(h) < 0 else int(h)
 	return Array(img.get_region(Rect2i(int(x), int(y), rw, rh)).get_data())
-)GD";
+)GD");
 }

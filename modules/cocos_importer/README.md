@@ -11,6 +11,7 @@ prefabs, UI, animations, physics, particles, skinned characters and scripts.
    sub-folder of the zip.
 3. Choose where the new project goes (an empty or new folder; it defaults to
    your projects folder, named after the Cocos project), and click **Convert**.
+   A folder that already has files in it is refused.
 
 The converter writes a clean Blazium project there and adds it to the list. The
 Cocos project itself isn't touched.
@@ -21,8 +22,8 @@ Cocos project itself isn't touched.
 | `.fire` | 2.x | `.tscn` |
 | `.prefab` | 2.x and 3.x | `.tscn` (`.prefab.tscn` when a scene has the same name), instanced where scenes use it |
 | `.ts` component | 3.x | `.gd`, attached in the scenes |
-| `.anim` clip | 2.x and 3.x | an `Animation` in the scene's `AnimationPlayer` |
-| images, audio, fonts, models (glTF/FBX), JSON | | copied as they are and imported by Blazium |
+| `.anim` clip | 2.x and 3.x | an `Animation` in the scene's `AnimationPlayer`, and a `.tres` for scripts that load it |
+| images, audio, fonts, models (glTF/FBX), JSON, Tiled maps (`.tmx`, `.tsx`) | | copied as they are and imported by Blazium |
 
 The new project contains only Blazium files:
 
@@ -32,9 +33,10 @@ The new project contains only Blazium files:
   scene).
 - The converted `.tscn` and `.gd` files and the media, at the same paths they
   had under Cocos' `assets/` folder.
-- `cocos_runtime/cc.gd`, the small runtime helper the generated scripts use.
-- `cocos_conversion_report.txt`, listing what was converted, what wasn't, and
-  every note (missing assets, approximations).
+- `cocos_runtime/cc.gd`, the runtime helper the generated scripts use.
+- `cocos_conversion_report.txt`, listing what was converted, what wasn't, files
+  that could not be copied or have no Blazium equivalent, and every note
+  (missing assets, approximations).
 
 No `.meta`, `.ts`, `.scene`, `.prefab` or other Cocos file is left in it.
 
@@ -62,10 +64,13 @@ func _init():
 	var args := OS.get_cmdline_user_args()
 	var error: String = CocosConversionPlugin.prepare_project(args[0], args[1])
 	print(error if error else "ok")
-	quit()
+	quit(1 if error else 0)
 ```
 
 Then run `blazium --headless --editor --path <new folder> -- --cocos-convert`.
+It exits when it is done, with exit code 1 if a file could not be converted or
+copied. On a project with nothing left to convert it does nothing. The folder
+must have a project in it, so stop if the first step reports an error.
 
 Other engines can be added to the same Import menu: a module subclasses
 `ProjectConverter` (`editor/project_manager/project_converter.h`) and registers
@@ -113,6 +118,8 @@ box.
 | 3D constraints | Hinge → `HingeJoint3D`, PointToPoint → `PinJoint3D`, Fixed/Configurable → `Generic6DOFJoint3D` |
 | `cc.ParticleSystem2D` (inline or `.plist`, including embedded textures) | `CPUParticles2D`: rate, life, speed, angle/spread, gravity, radial/tangential acceleration, size, spin, colour ramp, additive blending |
 | `cc.ParticleSystem` (3D) | `CPUParticles3D`: lifetime, rate, bursts, speed, size, rotation, gravity, shape, colour/size/force/rotation over lifetime, texture sheet animation, billboard material |
+| Tiled maps (`cc.TiledMap`) | an instance of the map as Blazium's Tiled importer reads it. Orthogonal, isometric and hexagonal maps, compressed layers and external tilesets work; objects and tilesets made of single pictures may not show |
+| Collision groups and the project's collision matrix | collision layers and masks |
 | `cc.Camera`, lights, `cc.MeshRenderer`, `.mtl` materials | `Camera2D`/`Camera3D`, `DirectionalLight3D`/`OmniLight3D`/`SpotLight3D`, `MeshInstance3D` with `StandardMaterial3D` |
 | Skinned characters (`SkinnedMeshRenderer` + joint nodes + `SkeletalAnimation`) | a `Skeleton3D` rebuilt from the joint nodes (a joint with a script, a collider or another component also stays as a node that follows its bone), skinned meshes, an `AnimationPlayer` with every clip retargeted onto the skeleton, and `BoneAttachment3D`s for anything parented to a joint |
 | `dragonBones.ArmatureDisplay` (`_ske.json` or binary `.dbbin`, `_tex.json`, atlas image) | `DragonBonesArmature` from the [dragonbones module](../dragonbones/README.md): armature, animation, play times, time scale and debug bones are kept, and the files are copied unchanged |
@@ -132,12 +139,13 @@ Clips are converted inside the scene that uses them, where the real target
 nodes are known. Supported:
 - **Formats:** the 3.3+ track format, the 3.0–3.2 `_keys`/`_curves` format, and the 2.x `curveData` format.
 - **Properties:** node position, scale, rotation, euler angles and active state; `UIOpacity` and 2.x opacity; sprite and label colors; sprite-frame flipbooks; label text and font size; content size.
-- **Timing:** linear, constant and cubic interpolation, plus loop and ping-pong wrap modes.
+- **Timing:** linear, constant and cubic interpolation (tangents and weights included), easings, clip speed, and loop and ping-pong wrap modes. Curves that Blazium's keys can't express are sampled at 30 keys per second.
 - **Events:** each clip event becomes a method track that calls the event's function on the animated node.
 
-Standalone `.anim` files also import as `Animation` resources (override 2D/3D
-with the **dimension** import option). Blazium's own binary `.anim` files are
-passed through unchanged.
+Every clip is also saved as a `.tres` at its old path, for scripts that load
+clips. This happens during the conversion only: a Cocos `.anim` file that is
+copied into a project later isn't imported, because `.anim` is also the
+extension of Blazium's own animation files.
 
 ### Coordinates
 
@@ -145,6 +153,9 @@ Cocos 2D is Y-up, with the Canvas origin at the bottom-left. Blazium 2D is
 Y-down from the top-left. Positions, rotations, anchors, collider offsets,
 particle directions and animation tracks are all flipped to match. Cocos 3D
 uses the same axes as Blazium, so 3D is copied unchanged.
+
+Creator 2.x also draws 2D nodes that are outside of the Canvas. They are moved
+down by the Canvas' height, because the origin is at the top left in Blazium.
 
 ## Scripts (TypeScript → GDScript)
 
@@ -155,8 +166,15 @@ and the scenes attach it with the values stored in the scene:
   TypeScript and from the values scenes actually store: node and component
   references become `Node`s, prefabs `PackedScene`s, sprite frames
   `Texture2D`s, and so on. The scene's values are assigned on import.
-- **Lifecycle:** `onLoad`/`onEnable`/`start` → `_ready`, `update`/`lateUpdate` →
-  `_process`, `onDisable`/`onDestroy` → `_exit_tree`.
+- **Lifecycle:** `onLoad`, `onEnable`, `start`, `onDisable` and `onDestroy` run
+  when they do in Cocos: a node that starts inactive only gets its `onLoad` and
+  `start` once it is activated, `node.active` and `enabled` call
+  `onEnable`/`onDisable`, and moving a node to another parent destroys nothing.
+  `update`/`lateUpdate` → `_process`.
+- **Classes:** `class Enemy extends Actor` becomes `extends "Actor.gd"`, with
+  the base class' fields and lifecycle. The component is the script itself;
+  other classes of the file are inner classes. Plain data classes stored in a
+  scene are restored with their values.
 - **Code:** method bodies are translated statement by statement:
   - **Language:** control flow (including `switch`, `for…of`, `for…in` and
     `do…while`), locals, `get`/`set` accessors (as GDScript properties), arrow
@@ -167,7 +185,12 @@ and the scenes attach it with the values stored in the scene:
   - **Built-ins:** JavaScript `%` on floats, array methods (`forEach`, `map`,
     `filter`, `find`, `splice`, `sort`, `join`…), string methods (`substring`,
     `startsWith`, `toUpperCase`, `padStart`…), and `JSON`, `Object.keys`,
-    `Date.now`.
+    `Date.now`, and regular expressions.
+  - **JavaScript's rules:** `||` and `&&` give their operands, empty arrays and
+    objects are true, `5 / 2` is 2.5, whole numbers print without `.0`, reading
+    past the end of an array gives `null`, and loops may change their variable
+    or their list. A loop that would never end, because part of it couldn't be
+    translated, is left out as a whole.
   - **`try`/`catch`:** the `try` body runs as written and a `finally` body
     follows it. The `catch` body is kept as comments, since GDScript has no
     exceptions, and `throw` becomes `push_error` plus `return`.
@@ -269,12 +292,15 @@ and the scenes attach it with the values stored in the scene:
   connections to the generated methods.
 - **Always compiles:** every generated file is checked with Blazium's GDScript
   parser and analyzer, and any line it rejects is turned into a TODO. Scripts
-  are only attached if they compile.
+  are only attached if they compile. Compiling doesn't mean that a line behaves
+  as in Cocos: check the scripts that matter.
 
 ## Metadata
 
-Nothing in the source file is dropped. Every component without a full Blazium
-equivalent is stored on its node in a `cocos_components` metadata array:
+Every component without a Blazium equivalent is stored on its node in a
+`cocos_components` metadata array. Components that become Blazium nodes are not
+stored again: settings of theirs that have no equivalent are lost, with a
+warning for the known ones.
 
 ```gdscript
 {
@@ -294,34 +320,36 @@ warnings are printed in the editor's Output panel.
 
 ## Test results
 
-Results on the official Cocos Creator 3.8 samples, each converted into a new
-project. Every scene and prefab converts, and nothing crashes.
+Results on official Cocos samples, each converted into a new project. Every
+scene and prefab converts, and nothing crashes.
 
-| Project | Scenes and prefabs | Scripts | Statements translated | Assets copied | Scenes running with no script error |
-|---|---|---|---|---|---|
-| cocos-test-projects | 342 / 342 | 482 | 88 % (4331 / 4894) | 1043 | 238 / 275 |
-| cocos-example-physics (3D) | 78 / 78 | 81 | 93 % (2660 / 2831) | 163 | 39 / 45 |
-| cocos-example-physics (2D box2d) | 35 / 35 | 16 | 89 % (339 / 378) | 22 | 25 / 25 |
-| cocos-example-ui | 9 / 9 | 23 | 92 % (276 / 299) | 312 | 4 / 4 |
-| tutorial-mind-your-step-3d | 3 / 3 | 2 | 100 % (88 / 88) | 34 | 1 / 1 |
+| Project | Scenes and prefabs | Statements translated | Assets copied | Scenes and prefabs running with no script error |
+|---|---|---|---|---|
+| cocos-test-projects (v3.8.4) | 329 / 329 | 86 % (4384 / 5079) | 1011 | 304 / 329 |
+| cocos-example-physics (3D) | 78 / 78 | 92 % (2823 / 3044) | 163 | 73 / 78 |
+| cocos-example-physics (2D box2d) | 35 / 35 | 91 % (366 / 398) | 22 | 35 / 35 |
+| cocos-example-ui | 9 / 9 | 94 % (289 / 307) | 312 | 9 / 9 |
+| tutorial-mind-your-step-3d | 3 / 3 | 100 % (88 / 88) | 34 | 3 / 3 |
+| example-projects (Creator 2.4.3) | 179 / 179 | 65 % (390 / 594), and 144 JavaScript files that aren't converted | 227 | 176 / 179 |
 
-Every generated script compiles: lines Blazium's GDScript compiler rejects are
-turned into TODO comments. The last column plays each scene for 30 frames with
-its scripts running, on a build with Blazium's 2D and 3D physics. Most
-remaining runtime errors come from components a sample never assigns, from
-Spine skeletons, or from the render pipeline (`director.root.pipeline`, custom
-effects). No converted project contains any Cocos file.
+Every generated script compiles: lines that Blazium's GDScript compiler rejects
+are turned into TODO comments. The last column plays each scene and prefab on
+its own for 30 frames. It counts script errors only: it doesn't compare the
+result with Cocos. Most of the remaining errors come from Spine, the render
+pipeline, raw mesh data, components a sample never assigns, and code that
+follows a statement that was left as a TODO. No converted project contains any
+`.scene`, `.fire`, `.prefab`, `.ts` or `.meta` file.
 
 **Test harness, not applicable.** cocos-test-projects includes
-`assets/auto-test-case`: 258 scripts of Cocos' own automated screenshot tests.
-257 of them import `automation-framework` (`db://automation-framework`), which
+`assets/auto-test-case`: 250 scripts of Cocos' own automated screenshot tests.
+249 of them import `automation-framework` (`db://automation-framework`), which
 isn't part of the project; the version they need (0.4.6) has no public
 download, and the older 1.0.0 in the v3.6 branch of cocos-test-projects lacks
 functions they call (`waitForFrames`, `beforeClass`, `srandom`…). They are
 converted, but the importer reports them separately and leaves them out of
-the percentage (with them: 6792 / 7674, also 88 %).
+the percentage (with them: 6081 / 7799, 78 %).
 
-UI layout was checked by rendering each scene at its design resolution and
+UI layout was checked, with the first version of the importer, by rendering each scene at its design resolution and
 comparing every Control's rectangle with the one Cocos would produce:
 
 | Project | Within 1 px | Within 1 px, outside scroll views |
@@ -348,7 +376,9 @@ the game.
 
 Damaged projects: nodes and prefabs that contain themselves are converted once,
 absurd numbers are limited, and code that is nested too deeply stays as a TODO.
-The module is tested by
+Unit tests are in `tests/`; run them on a build with `tests=yes`:
+`blazium --headless --test --test-case="*CocosImporter*"`. Whole projects are
+tested by
 [cocos_importer_module_tests](https://github.com/blazium-games/cocos_importer_module_tests).
 
 ## Known limitations
@@ -363,6 +393,8 @@ The module is tested by
   - Vectors are values, so `const v = this.pos; v.x = 1` changes the copy
     only.
   - Touch events on 2D and 3D game nodes (not UI) aren't supported.
+  - Indexing a class by name (`(Manager as any)[name]`) and functions used as
+    objects are kept as TODOs or fail at runtime.
   - Code that relies on other components having run first, or on engine
     internals, can still raise runtime errors in Blazium.
 - **Spine:** Blazium has no Spine runtime, so Spine skeletons are kept as
@@ -397,21 +429,32 @@ The module is tested by
 - **Approximations:** joints (wheel suspension, distance ropes, spring
   frequency), particle velocity-over-lifetime and trails, and 2D particle
   radius mode are approximated or skipped. A warning is printed for each.
-- **Physics gravity:** Cocos 2D defaults to about 320 px/s² of gravity, and
-  Blazium to 980 px/s². Adjust `physics/2d/default_gravity` if bodies fall at
-  the wrong speed.
+- **Physics:** gravity is taken from the project's settings (10 m/s², which is
+  320 px/s² in 2D), and 3D uses Jolt. It is still a different physics engine, so
+  bodies won't move identically.
+- **JavaScript projects:** only TypeScript is translated. Creator 2.x projects
+  written in JavaScript convert without their code (the values stay as
+  metadata), and the report says how many files that is.
+- **Button scale transitions, PageView snapping, ellipse and inverted masks,
+  additive blending of single sprites:** not converted.
 - **Audio looping:** this is a setting on the audio file in Blazium. Looping
   sources are marked with `cocos_loop` metadata.
 
 ## Engine change
 
-Outside the module, the project manager changed:
+Outside the module, the project manager and the Tiled importer changed:
 
 - `editor/project_manager/project_converter.{h,cpp}` (new) is the registry of
   importable project types.
 - `editor/project_manager/project_manager.{h,cpp}`: the Import button opens a
   menu when converters are registered. It also has the source picker, the
-  destination dialog, the progress dialog and the headless finishing pass.
+  destination dialog, the progress dialog (with Cancel) and the headless
+  finishing pass.
   With no converter registered, Import behaves as before.
+
+- `modules/tiled_importer` and `thirdparty/tileson`: maps saved by older Tiled
+  versions crashed or didn't load, compressed layers came out empty, layers
+  without a tint were drawn black, tiles that are larger than the grid were cut,
+  and maps with external tilesets failed.
 
 DragonBones armatures use the `dragonbones` module, see its README.

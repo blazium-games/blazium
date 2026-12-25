@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/os/os.h"
+#include "core/os/process_id.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/scroll_container.h"
 
@@ -193,9 +193,11 @@ class ProjectManager : public Control {
 	EditorFileDialog *convert_source_dialog = nullptr;
 	ConfirmationDialog *convert_dest_dialog = nullptr;
 	Label *convert_dest_label = nullptr;
+	Label *convert_dest_error = nullptr;
 	LineEdit *convert_dest_path = nullptr;
 	EditorFileDialog *convert_dest_browse = nullptr;
 	AcceptDialog *convert_progress = nullptr;
+	Button *convert_cancel = nullptr;
 	Timer *convert_timer = nullptr;
 	int convert_index = -1;
 	String convert_source;
@@ -209,7 +211,9 @@ class ProjectManager : public Control {
 	void _convert_source_selected(const String &p_path);
 	void _convert_dest_browse_pressed();
 	void _convert_dest_dir_selected(const String &p_dir);
+	void _convert_dest_problem(const String &p_message);
 	void _convert_confirmed();
+	void _convert_cancel();
 	void _convert_poll();
 	void _convert_finish(const String &p_message, bool p_ok);
 	void _convert_cleanup_temp();

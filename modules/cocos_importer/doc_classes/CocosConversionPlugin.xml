@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		The project manager's [b]Import[/b] menu uses this plugin to convert Cocos Creator projects. After the new project has been laid out, the plugin finishes the conversion the first time the project is opened in the editor: it waits for the copied media to import, then builds the scenes and translates the scripts. A summary and [code]cocos_conversion_report.txt[/code] are written to the new project.
-		To convert from a script or the command line instead, call [method prepare_project], then open the new project once with [code]--headless --editor --path &lt;dest_dir&gt; -- --cocos-convert[/code].
+		To convert from a script or the command line instead, call [method prepare_project], then open the new project once with [code]--headless --editor --path &lt;dest_dir&gt; -- --cocos-convert[/code]. Blazium quits when it is done, with exit code [code]1[/code] if something could not be converted or copied.
 		[codeblock]
 		var error := CocosConversionPlugin.prepare_project("/path/to/cocos_project", "/path/to/new_project")
 		if not error.is_empty():
@@ -20,7 +20,7 @@
 			<param index="0" name="source_dir" type="String" />
 			<param index="1" name="dest_dir" type="String" />
 			<description>
-				Lays out a new Blazium project in [param dest_dir] from the Cocos Creator project in [param source_dir], creating [param dest_dir] if needed. Returns an error message, or an empty [String] on success.
+				Lays out a new Blazium project in [param dest_dir] from the Cocos Creator project in [param source_dir], creating [param dest_dir] if needed. [param dest_dir] must not have any files in it. Returns an error message, or an empty [String] on success.
 				The conversion finishes the next time the new project is opened with the [code]--cocos-convert[/code] user argument (see the class description).
 			</description>
 		</method>
