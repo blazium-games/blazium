@@ -148,6 +148,13 @@ String RemoteControlServer::configured_token() {
 			return arg.get_slice("=", 1);
 		}
 	}
+	// Only for the process that was asked to serve: games started from the editor inherit the environment.
+	if (args.find("--enable-remote-control")) {
+		const String env_token = OS::get_singleton()->get_environment("BLAZIUM_REMOTE_CONTROL_TOKEN");
+		if (!env_token.is_empty()) {
+			return env_token;
+		}
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("blazium/remote_control/token")) {
 		return String(GLOBAL_GET("blazium/remote_control/token"));
 	}
