@@ -118,6 +118,8 @@ protected:
 
 public:
 	static RemoteControlServer *get_singleton();
+	static bool is_allowed_host_header(const String &p_host, int p_port);
+	static bool is_allowed_origin_string(const String &p_origin);
 
 	Error start();
 	void stop();
