@@ -320,7 +320,7 @@ bool ScriptErrors::_store_batch(const Array &p_errors) {
 	batch["os"] = os->get_name();
 	batch["arch"] = Engine::get_singleton()->get_architecture_name();
 	batch["channel"] = analytics->get_release_channel();
-	batch["engine_version"] = String(VERSION_FULL_CONFIG);
+	batch["engine_version"] = String(GODOT_VERSION_FULL_CONFIG);
 	batch["editor"] = EngineDebugger::is_active() || os->has_feature("editor");
 	batch["debug_build"] = os->has_feature("debug");
 	if (!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {

@@ -2556,7 +2556,7 @@ Dictionary Analytics::get_resolved_config() const {
 	cfg["build_channel"] = get_build_channel();
 	cfg["platform"] = _normalized_platform();
 	cfg["sdk_name"] = "blazium-engine";
-	cfg["sdk_version"] = String(VERSION_NUMBER);
+	cfg["sdk_version"] = String(GODOT_VERSION_NUMBER);
 	cfg["engine_version"] = String(GODOT_VERSION_FULL_NAME);
 	cfg["session_id"] = session_id;
 	cfg["device_uid"] = get_device_uid();

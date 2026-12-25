@@ -233,7 +233,7 @@ bool AnalyticsHTTP::advance() {
 		headers.push_back("Content-Type: application/json");
 		headers.push_back("Accept: application/json");
 #ifndef WEB_ENABLED
-		headers.push_back(vformat("User-Agent: BlaziumAnalytics/%s", VERSION_FULL_NAME));
+		headers.push_back(vformat("User-Agent: BlaziumAnalytics/%s", GODOT_VERSION_FULL_NAME));
 #endif
 		headers.push_back("X-App-Id: " + app);
 		if (mode == MODE_EVENTS && !build.is_empty()) {
