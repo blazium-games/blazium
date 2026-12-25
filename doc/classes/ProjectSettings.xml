@@ -245,7 +245,7 @@
 			If [code]true[/code], game analytics omit identified player properties. Both modes exclude hardware identifiers.
 		</member>
 		<member name="application/analytics/app_id" type="String" setter="" getter="" default="&quot;&quot;">
-			Stable product id sent on every event and as [code]X-App-Id[/code] from exported games. Shared with [member application/crash_reporter/app_id] (crash reporter setting wins if both are set). Falls back to [member application/config/name] if empty. Read-only when the export template was built with a non-empty [code]template_app_id[/code]. The editor App ID is baked at compile time and is not this setting.
+			Stable product id sent on every event and as [code]X-App-Id[/code] from exported games. Shared with [member application/crash_reporter/app_id] (when both are set to different values, [member application/analytics/app_id] wins with a warning). Never falls back to [member application/config/name]. Read-only when the export template was built with a non-empty [code]template_app_id[/code]. The editor App ID is baked at compile time and is not this setting.
 		</member>
 		<member name="application/analytics/app_version" type="String" setter="" getter="" default="&quot;&quot;">
 			Product version sent on every event. Falls back to [member application/config/version] if empty.
@@ -254,7 +254,7 @@
 			Build channel used for server filtering ([code]dev[/code], [code]beta[/code], [code]release[/code], or custom).
 		</member>
 		<member name="application/analytics/build_id" type="String" setter="" getter="" default="&quot;&quot;">
-			Build identifier (git SHA or CI build number) sent as [code]X-Build-Id[/code] from exported games. Shared with [member application/crash_reporter/build_id] (crash reporter setting wins if both are set). Falls back to [member application/config/version] if empty. Read-only when the export template was built with a non-empty [code]template_build_id[/code]. The editor Build ID is baked at compile time and is not this setting.
+			Build identifier (git SHA or CI build number) sent as [code]X-Build-Id[/code] from exported games. Shared with [member application/crash_reporter/build_id] (when both are set to different values, [member application/analytics/build_id] wins with a warning). Falls back to [member application/config/version] if empty. Read-only when the export template was built with a non-empty [code]template_build_id[/code]. The editor Build ID is baked at compile time and is not this setting.
 		</member>
 		<member name="application/analytics/enabled" type="bool" setter="" getter="" default="false">
 			Master switch after a template is compiled with [code]analytics=yes[/code]. When [code]false[/code], events are not queued or sent.
@@ -305,6 +305,9 @@
 			[b]Note:[/b] Release export templates leave out the script checks of debug builds. An official release export only reports scripts that cannot be parsed. A call on [code]null[/code], an index out of bounds or a failed [method @GDScript.assert] is only reported by the editor and debug exports, so use a debug export for playtests to count those.
 			[b]Note:[/b] A call stack is only known while a debugger is attached, for example when the project runs from the editor. Without it, an error of [method @GlobalScope.push_error] or of an engine method has no place in a script, and is not counted.
 			[b]Note:[/b] At most 100 places are counted in one run, and at most 5 new places in a frame and 20 in 10 seconds.
+		</member>
+		<member name="application/analytics/test_mode" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], marks outgoing batches with [code]editor_test: true[/code] and flushes immediately when events are recorded so developers can verify schemas without polluting player totals.
 		</member>
 		<member name="application/analytics/timeout_sec" type="int" setter="" getter="" default="15">
 			HTTP timeout in seconds for [method Analytics.flush].
@@ -381,7 +384,7 @@
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
 		</member>
 		<member name="application/crash_reporter/app_id" type="String" setter="" getter="" default="&quot;&quot;">
-			Stable product id sent with crash metadata and [code]X-App-Id[/code] from exported games. Shared with [member application/analytics/app_id]. Falls back to [member application/config/name] if empty. Read-only when the export template was built with a non-empty [code]template_app_id[/code]. The editor App ID is baked at compile time and is not this setting.
+			Stable product id sent with crash metadata and [code]X-App-Id[/code] from exported games. Shared with [member application/analytics/app_id]. Never falls back to [member application/config/name]. Read-only when the export template was built with a non-empty [code]template_app_id[/code]. The editor App ID is baked at compile time and is not this setting.
 		</member>
 		<member name="application/crash_reporter/app_name" type="String" setter="" getter="" default="&quot;&quot;">
 			Display name copied into crash metadata. Falls back to [member application/config/name] if empty.

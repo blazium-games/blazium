@@ -1,0 +1,58 @@
+Blazium Engine Analytics - Google Play Data Safety Reference
+============================================================
+
+Use this reference when filling out the Google Play Console Data Safety form
+for a game exported with Blazium Engine Analytics enabled
+(`application/analytics/enabled = true`).
+
+1. Overview
+-----------
+- Does your app collect or share any of the required user data types?
+  Yes (when `application/analytics/enabled` is true and the player accepts consent).
+- Is all of the user data collected by your app encrypted in transit?
+  Yes (HTTPS / TLS to `https://api.blazium.online/api/v1/public/events`).
+- Do you provide a way for users to request that their data is deleted?
+  Yes — expose a button that calls `Analytics.delete_my_data()`, which wipes
+  all local queue/counter/install files and sends an erasure request to
+  `POST /api/v1/public/telemetry/delete` for the current install ID.
+- Advertising ID / hardware serial numbers:
+  NOT collected. Blazium Analytics never reads Android Advertising ID (AAID),
+  ANDROID_ID, IMEI, MAC address, or device serial numbers.
+- School projects and child sessions:
+  When `application/analytics/school_project = true` or
+  `Analytics.set_restricted_session(true)` is active, all telemetry categories
+  stay off and zero data is stored or sent.
+
+2. Data Types Collected (only after player consent when required)
+-----------------------------------------------------------------
+A. App activity -> App interactions
+   - Collected: Yes (optional — gated on `usage` consent)
+   - Shared with third parties: No
+   - Processed ephemerally: No
+   - Purpose: Analytics
+   - Examples: session start/end, level progression, economy, items, UI screens,
+     custom game events.
+
+B. App info and performance -> Diagnostics
+   - Collected: Yes (optional — gated on `errors` / `usage` / `performance` consent)
+   - Shared with third parties: No
+   - Processed ephemerally: No
+   - Purpose: Analytics, App functionality
+   - Examples: launch timing (`boot_ok`, `first_input`), explicit `error_event`
+     diagnostics.
+
+C. Device or other IDs -> Device or other IDs (ONLY if `install_health = true`)
+   - Collected: Yes only when `application/analytics/install_health = true`
+     (optional — gated on `usage` consent; resettable via `Analytics.reset_install_id()`)
+   - Shared with third parties: No
+   - Processed ephemerally: No (keyed per-game HMAC hash stored server-side;
+     raw random 32-hex ID is never stored on the server)
+   - Purpose: Analytics, App functionality
+
+D. Financial info -> Purchase history (ONLY if your game calls `Analytics.purchase()`)
+   - Collected: Yes only when your game calls `Analytics.purchase()`
+   - Shared with third parties: No
+   - Processed ephemerally: No
+   - Purpose: Analytics
+   - Note: Only currency code, integer amount in cents, item ID, and store name
+     are sent. Payment card numbers and billing details are never collected.

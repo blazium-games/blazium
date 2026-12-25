@@ -111,12 +111,22 @@ String AppIdentity::resolve_app_id(const String &p_baked, const String &p_fallba
 	if (!p_baked.strip_edges().is_empty()) {
 		return p_baked.strip_edges();
 	}
-	Vector<String> keys;
-	keys.push_back("application/crash_reporter/app_id");
-	keys.push_back("application/analytics/app_id");
-	const String project = project_first(keys);
-	if (!project.is_empty()) {
-		return project;
+	Vector<String> analytics_keys;
+	analytics_keys.push_back("application/analytics/app_id");
+	const String analytics_id = project_first(analytics_keys);
+
+	Vector<String> crash_keys;
+	crash_keys.push_back("application/crash_reporter/app_id");
+	const String crash_id = project_first(crash_keys);
+
+	if (!analytics_id.is_empty() && !crash_id.is_empty() && analytics_id != crash_id) {
+		WARN_PRINT_ONCE(vformat("AppIdentity: application/analytics/app_id ('%s') and application/crash_reporter/app_id ('%s') differ; using application/analytics/app_id. Set both to the same game ID or leave one empty.", analytics_id, crash_id));
+	}
+	if (!analytics_id.is_empty()) {
+		return analytics_id;
+	}
+	if (!crash_id.is_empty()) {
+		return crash_id;
 	}
 	return p_fallback;
 }
@@ -125,12 +135,22 @@ String AppIdentity::resolve_build_id(const String &p_baked, const String &p_fall
 	if (!p_baked.strip_edges().is_empty()) {
 		return p_baked.strip_edges();
 	}
-	Vector<String> keys;
-	keys.push_back("application/crash_reporter/build_id");
-	keys.push_back("application/analytics/build_id");
-	const String project = project_first(keys);
-	if (!project.is_empty()) {
-		return project;
+	Vector<String> analytics_keys;
+	analytics_keys.push_back("application/analytics/build_id");
+	const String analytics_id = project_first(analytics_keys);
+
+	Vector<String> crash_keys;
+	crash_keys.push_back("application/crash_reporter/build_id");
+	const String crash_id = project_first(crash_keys);
+
+	if (!analytics_id.is_empty() && !crash_id.is_empty() && analytics_id != crash_id) {
+		WARN_PRINT_ONCE(vformat("AppIdentity: application/analytics/build_id ('%s') and application/crash_reporter/build_id ('%s') differ; using application/analytics/build_id. Set both to the same build ID or leave one empty.", analytics_id, crash_id));
+	}
+	if (!analytics_id.is_empty()) {
+		return analytics_id;
+	}
+	if (!crash_id.is_empty()) {
+		return crash_id;
 	}
 	return p_fallback;
 }

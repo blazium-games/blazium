@@ -34,6 +34,25 @@
 #include "core/io/json.h"
 #include "core/os/time.h"
 
+// Queue eviction priority per the unified SDK event specification:
+// Tier 1 (drop first): custom track() events and ui_action.
+// Tier 2 (drop second): built-in gameplay, economy, ad, and error events.
+// Tier 3 (preserve longest): session lifecycle, launch health, and purchases.
+int AnalyticsQueue::eviction_tier(const String &p_event) {
+	if (p_event == "session_start" || p_event == "boot_ok" || p_event == "first_input" ||
+			p_event == "session_end" || p_event == "quit" || p_event == "crash" || p_event == "purchase") {
+		return 3;
+	}
+	if (p_event == "level_start" || p_event == "level_complete" || p_event == "level_fail" ||
+			p_event == "currency_earned" || p_event == "currency_spent" ||
+			p_event == "item_acquired" || p_event == "item_used" ||
+			p_event == "match_start" || p_event == "match_end" ||
+			p_event == "tutorial_step" || p_event == "ad_event" || p_event == "error_event") {
+		return 2;
+	}
+	return 1;
+}
+
 String AnalyticsQueue::events_path(const String &p_dir) {
 	return p_dir.path_join("events.jsonl");
 }
@@ -54,6 +73,7 @@ Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event, int
 	if (err != OK && err != ERR_ALREADY_EXISTS) {
 		return err;
 	}
+	const int cap = p_max_bytes > 0 ? p_max_bytes : MAX_BYTES;
 	const String path = events_path(p_dir);
 	const String line = JSON::stringify(p_event, "", false);
 	const int bytes = line.utf8().length() + 1;
@@ -65,11 +85,11 @@ Error AnalyticsQueue::append(const String &p_dir, const Dictionary &p_event, int
 		return err != OK ? err : ERR_CANT_CREATE;
 	}
 	file->seek_end();
-	if (file->get_position() + bytes > uint64_t(p_max_bytes)) {
+	if (file->get_position() + bytes > uint64_t(cap)) {
 		file->close();
 		TypedArray<Dictionary> events = load(p_dir);
 		events.push_back(p_event);
-		return replace(p_dir, events, p_max_bytes);
+		return replace(p_dir, events, cap);
 	}
 	file->store_line(line);
 	file->flush();
@@ -137,27 +157,57 @@ Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> 
 	if (p_events.is_empty()) {
 		return clear(p_dir);
 	}
+	const int cap = p_max_bytes > 0 ? p_max_bytes : MAX_BYTES;
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+
+	struct RowInfo {
+		String line;
+		int bytes = 0;
+		int tier = 1;
+		bool kept = true;
+	};
+	Vector<RowInfo> rows;
+	int total_bytes = 0;
+	for (int i = 0; i < p_events.size(); i++) {
+		const Dictionary ev = p_events[i];
+		if (_expired(ev, now)) {
+			continue;
+		}
+		RowInfo info;
+		info.line = JSON::stringify(ev, "", false);
+		info.bytes = info.line.utf8().length() + 1;
+		info.tier = eviction_tier(String(ev.get("event", String())));
+		total_bytes += info.bytes;
+		rows.push_back(info);
+	}
+	if (rows.is_empty()) {
+		return clear(p_dir);
+	}
+	// Evict oldest-first from lower priority tiers before touching higher tiers.
+	for (int tier = 1; tier <= 3 && total_bytes > cap; tier++) {
+		for (int i = 0; i < rows.size() && total_bytes > cap; i++) {
+			if (rows[i].kept && rows[i].tier == tier) {
+				rows.write[i].kept = false;
+				total_bytes -= rows[i].bytes;
+			}
+		}
+	}
 	const String path = events_path(p_dir);
 	Ref<FileAccess> file = FileAccess::open(path + ".new", FileAccess::WRITE);
 	if (file.is_null()) {
 		return ERR_CANT_CREATE;
 	}
-	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
-	int bytes = 0;
-	Vector<String> lines;
-	for (int i = p_events.size() - 1; i >= 0; i--) {
-		if (_expired(p_events[i], now)) {
-			continue;
+	int written = 0;
+	for (int i = 0; i < rows.size(); i++) {
+		if (rows[i].kept) {
+			file->store_line(rows[i].line);
+			written++;
 		}
-		const String line = JSON::stringify(p_events[i], "", false);
-		bytes += line.utf8().length() + 1;
-		if (bytes > p_max_bytes) {
-			break;
-		}
-		lines.push_back(line);
 	}
-	for (int i = lines.size() - 1; i >= 0; i--) {
-		file->store_line(lines[i]);
+	if (written == 0) {
+		file->close();
+		DirAccess::remove_absolute(path + ".new");
+		return clear(p_dir);
 	}
 	return _commit_queue(file, path);
 }

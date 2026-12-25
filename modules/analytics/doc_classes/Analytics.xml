@@ -1,25 +1,81 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="Analytics" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
-		Opt-in analytics singleton for editor demographics and game session events.
+		Opt-in analytics singleton with typed gameplay events, automatic sessions, consent gating, and asynchronous background delivery.
 	</brief_description>
 	<description>
-		[Analytics] queues JSON events and optionally POSTs them to an ingest endpoint. Editor builds compiled with [code]editor_analytics=yes[/code] record demographic/usage events after consent. Export templates compiled with [code]analytics=yes[/code] expose a small game SDK ([method track], session start/end).
-		Editor [method get_app_id], [method get_build_id], and ingest URL are baked at compile time ([code]editor_app_id[/code], [code]editor_build_id[/code], [code]editor_analytics_endpoint[/code]) and cannot be changed from CLI, environment, or Editor Settings. If [code]editor_app_id[/code] is omitted, the editor uses [code]custom_blazium_engine[/code]. If [code]editor_build_id[/code] is omitted, the editor uses the engine git hash. An empty editor ingest URL disables collection and sending (no queue growth). Export templates may optionally bake [code]template_app_id[/code], [code]template_build_id[/code], and [code]template_analytics_endpoint[/code]; a non-empty bake locks that field. An empty template analytics URL still means "use Project Settings", not "disable". Consent priority is CLI [code]--analytics=[/code], then [code]BLAZIUM_ANALYTICS_CONSENT[/code], then Editor Settings or [method set_consent]. Both modes omit hardware identifiers. The setting [code]application/analytics/install_health[/code] defaults to off. When enabled with explicit analytics consent, the client saves a random identifier in [code]user://analytics/install_id[/code] and adds it when sending events. Blazium Games keeps a game-specific keyed hash. The separate [code]application/analytics/record_crash_events[/code] setting queues a crash event from the failed session for the next [method flush] when consent is still active. See [method get_resolved_config].
+		[Analytics] queues JSON events under [code]user://analytics/[/code] (capped at 5 MiB and 7 days with priority eviction) and sends batches asynchronously to [code]/api/v1/public/events[/code] without stalling frames. Export templates compiled with [code]analytics=yes[/code] automatically record session start, boot, first input, pause/resume splits on Android, iOS, and Web, and session end, and expose typed gameplay methods ([method level_start], [method level_complete], [method level_fail], [method currency_earned], [method currency_spent], [method item_acquired], [method item_used], [method purchase], [method ad_event], [method error_event], [method screen], and [method track]).
+		In exported games, [member ProjectSettings.application/analytics/app_id] must be explicitly configured (Analytics never falls back to [member ProjectSettings.application/config/name]). In editor builds, identity and ingest URL are baked at compile time.
+		When exporting for iOS with analytics enabled, Blazium automatically populates the required [code]NSPrivacyCollectedDataTypes[/code] entries in [code]PrivacyInfo.xcprivacy[/code] (a reference manifest fragment is also provided in [code]modules/analytics/privacy/PrivacyInfo.xcprivacy[/code]). For Android Google Play Data Safety declarations, see [code]modules/analytics/privacy/android_data_safety.txt[/code].
+		While running a game from the editor, open the [b]Analytics[/b] tab in the Debugger panel to inspect the live queue, recent server responses, and refused events.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="ad_event">
+			<return type="void" />
+			<param index="0" name="action" type="int" enum="Analytics.AdAction" />
+			<param index="1" name="ad_type" type="int" enum="Analytics.AdType" />
+			<param index="2" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records an [code skip-lint]ad_event[/code] using typed [enum AdAction] and [enum AdType] enums. Optional [param fields] keys include [code]network[/code], [code]placement[/code], [code]revenue[/code], [code]currency[/code], [code]reason[/code], and [code]seconds[/code].
+			</description>
+		</method>
+		<method name="clear_global_fields">
+			<return type="void" />
+			<description>
+				Removes all global fields previously set via [method set_global_fields].
+			</description>
+		</method>
+		<method name="currency_earned">
+			<return type="void" />
+			<param index="0" name="currency" type="String" />
+			<param index="1" name="amount" type="float" />
+			<param index="2" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]currency_earned[/code] event. [param amount] must be strictly greater than [code]0[/code] (otherwise [signal event_refused] is emitted and nothing is queued). Optional [param fields] keys include [code]item_type[/code], [code]item_id[/code], and [code]balance[/code].
+			</description>
+		</method>
+		<method name="currency_spent">
+			<return type="void" />
+			<param index="0" name="currency" type="String" />
+			<param index="1" name="amount" type="float" />
+			<param index="2" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]currency_spent[/code] event. [param amount] must be strictly greater than [code]0[/code] (otherwise [signal event_refused] is emitted and nothing is queued). Optional [param fields] keys include [code]item_type[/code], [code]item_id[/code], and [code]balance[/code].
+			</description>
+		</method>
+		<method name="delete_my_data">
+			<return type="int" enum="Error" />
+			<description>
+				Wipes all local analytics queue files, counters, session state, global/user fields, and the local install identifier, and sends an asynchronous deletion request to [code]POST /api/v1/public/telemetry/delete[/code] for the previous install identifier if one existed.
+			</description>
+		</method>
+		<method name="end_session">
+			<return type="void" />
+			<description>
+				Ends the active gameplay session immediately, updates persisted playtime totals, and queues a clean [code]session_end[/code] event.
+			</description>
+		</method>
+		<method name="error_event">
+			<return type="void" />
+			<param index="0" name="severity" type="int" enum="Analytics.ErrorSeverity" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records an explicit game diagnostic [code skip-lint]error_event[/code] (gated by the [code]errors[/code] consent category). Optional [param fields] keys include [code]where[/code].
+			</description>
+		</method>
 		<method name="flush">
 			<return type="void" />
 			<description>
-				Starts an asynchronous upload. The sender automatically checks the previous run at startup, then every 30 seconds or at 50 queued events. Each request carries at most 100 events and 256 KiB. Network errors back off with jitter. The queue retains up to 5 MiB or seven days, dropping oldest entries first. Normal exit writes the final events for the next run. Listen for [signal flush_succeeded] or [signal flush_failed].
+				Starts a non-blocking POST of queued events in bounded batches (up to 100 events and 256 KiB per request) with [code]partial: true[/code]. The sender also automatically flushes pending events at startup, every 30 seconds, or at 50 queued events. Emits [signal flush_succeeded] or [signal flush_failed] when delivery finishes, and [signal event_refused] for any row rejected by the service. Permanent HTTP 403 build/app errors pause automatic retries for that build.
 			</description>
 		</method>
 		<method name="get_app_id" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the product id sent on every event and as [code]X-App-Id[/code] on flush. In the editor this is the SCons-baked value. In exported games a non-empty [code]template_app_id[/code] bake wins and is locked; otherwise Project Settings are used. Shared with [method CrashReporter.get_app_id]. There is no engine CLI override.
+				Returns the product id sent on every event and as [code]X-App-Id[/code] on flush. In the editor this is the SCons-baked value. In exported games a non-empty [code]template_app_id[/code] bake wins; otherwise [member ProjectSettings.application/analytics/app_id] (or [member ProjectSettings.application/crash_reporter/app_id]) is used. Never falls back to [member ProjectSettings.application/config/name].
 			</description>
 		</method>
 		<method name="get_app_version" qualifiers="const">
@@ -37,7 +93,7 @@
 		<method name="get_build_id" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the build id sent on every event and as [code]X-Build-Id[/code] on flush. In the editor this is the SCons-baked value. In exported games a non-empty [code]template_build_id[/code] bake wins and is locked; otherwise Project Settings are used. Shared with [method CrashReporter.get_build_id]. There is no engine CLI override.
+				Returns the build id sent on every event and as [code]X-Build-Id[/code] on flush. In the editor this is the SCons-baked value. In exported games a non-empty [code]template_build_id[/code] bake wins and is locked; otherwise Project Settings are used. Shared with [method CrashReporter.get_build_id].
 			</description>
 		</method>
 		<method name="get_category_consent" qualifiers="const">
@@ -45,6 +101,12 @@
 			<param index="0" name="category" type="String" />
 			<description>
 				Returns [code]unset[/code], [code]accepted[/code], or [code]declined[/code] for one of the four independent telemetry categories: [code]crashes[/code], [code]errors[/code], [code]performance[/code], or [code]usage[/code]. Returns [code]declined[/code] during restricted school or child sessions.
+			</description>
+		</method>
+		<method name="get_config_version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the active remote configuration version attached to outgoing events, or an empty string if unset.
 			</description>
 		</method>
 		<method name="get_consent" qualifiers="const">
@@ -59,10 +121,28 @@
 				Returns an empty string for compatibility. Analytics never asks the operating system for a hardware identifier.
 			</description>
 		</method>
+		<method name="get_experiment_version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the active experiment/test assignment version attached to outgoing events, or an empty string if unset.
+			</description>
+		</method>
+		<method name="get_global_fields" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a copy of the current global fields attached to every subsequent event.
+			</description>
+		</method>
 		<method name="get_install_id" qualifiers="const">
 			<return type="String" />
 			<description>
 				Returns the current random 32-character hex installation identifier stored in [code]user://analytics/install_id[/code] when [member ProjectSettings.application/analytics/install_health] and usage consent are active, or an empty string if none exists. Reading this property never creates an identifier.
+			</description>
+		</method>
+		<method name="get_player_groups" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a copy of the active player segment groups set via [method set_player_group]. Always empty in restricted school or child sessions.
 			</description>
 		</method>
 		<method name="get_queue_size" qualifiers="const">
@@ -71,10 +151,35 @@
 				Returns the number of events waiting in the on-disk JSONL queue.
 			</description>
 		</method>
+		<method name="get_queued_events_preview" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="limit" type="int" default="50" />
+			<description>
+				Returns up to [param limit] queued event summaries for inspection in the editor Analytics debugger tab.
+			</description>
+		</method>
+		<method name="get_recent_answers" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns recent server HTTP response summaries recorded during this run.
+			</description>
+		</method>
+		<method name="get_recent_refused_events" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns recent locally or server-refused event records ([code]timestamp[/code], [code]event[/code], [code]reason[/code]) recorded during this run.
+			</description>
+		</method>
 		<method name="get_resolved_config" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
-				Returns identity, consent, endpoint, and queue path. Editor identity and ingest URL are compile-time only; an empty editor URL disables collection. Game fields are locked when the matching [code]template_*[/code] bake is non-empty; otherwise they come from Project Settings.
+				Returns identity, consent, endpoint, session, delivery status, and queue path.
+			</description>
+		</method>
+		<method name="get_session_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the active 32-character lowercase hex gameplay session identifier shared with [CrashReporter].
 			</description>
 		</method>
 		<method name="get_telemetry_consent" qualifiers="const">
@@ -127,6 +232,76 @@
 				Returns [code]true[/code] when telemetry is forcibly disabled for a school project or child session.
 			</description>
 		</method>
+		<method name="is_test_mode" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when developer test mode is active ([code]editor_test: true[/code] and immediate flushing).
+			</description>
+		</method>
+		<method name="item_acquired">
+			<return type="void" />
+			<param index="0" name="item_id" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records an [code skip-lint]item_acquired[/code] event. Optional [param fields] keys include [code]item_type[/code], [code]amount[/code], and [code]source[/code].
+			</description>
+		</method>
+		<method name="item_used">
+			<return type="void" />
+			<param index="0" name="item_id" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records an [code skip-lint]item_used[/code] event. Optional [param fields] keys include [code]item_type[/code], [code]amount[/code], and [code]source[/code].
+			</description>
+		</method>
+		<method name="level_complete">
+			<return type="void" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]level_complete[/code] event for [param level] and automatically attaches the device-side [code]attempt[/code] counter unless overridden in [param fields]. Optional [param fields] keys include [code]world[/code], [code]stage[/code], [code]score[/code], [code]attempt[/code], [code]seconds[/code], and [code]reason[/code].
+			</description>
+		</method>
+		<method name="level_fail">
+			<return type="void" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]level_fail[/code] event for [param level] and automatically attaches the device-side [code]attempt[/code] counter unless overridden in [param fields]. Optional [param fields] keys include [code]world[/code], [code]stage[/code], [code]score[/code], [code]attempt[/code], [code]seconds[/code], and [code]reason[/code].
+			</description>
+		</method>
+		<method name="level_start">
+			<return type="void" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]level_start[/code] event for [param level] and increments the persisted device-side [code]attempt[/code] counter for that level unless explicitly supplied in [param fields]. Optional [param fields] keys include [code]world[/code], [code]stage[/code], [code]score[/code], [code]attempt[/code], [code]seconds[/code], and [code]reason[/code].
+			</description>
+		</method>
+		<method name="match_end">
+			<return type="void" />
+			<param index="0" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]match_end[/code] multiplayer event. Optional [param fields] keys include [code]mode[/code], [code]map[/code], [code]result[/code], [code]score[/code], [code]seconds[/code], and [code]players[/code].
+			</description>
+		</method>
+		<method name="match_start">
+			<return type="void" />
+			<param index="0" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]match_start[/code] multiplayer event. Optional [param fields] keys include [code]mode[/code], [code]map[/code], [code]result[/code], [code]score[/code], [code]seconds[/code], and [code]players[/code].
+			</description>
+		</method>
+		<method name="purchase">
+			<return type="void" />
+			<param index="0" name="currency" type="String" />
+			<param index="1" name="amount_cents" type="int" />
+			<param index="2" name="item_id" type="String" />
+			<param index="3" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]purchase[/code] event using an uppercase 3-letter ISO 4217 [param currency] code (such as [code]"USD"[/code]) and non-negative integer [param amount_cents]. Optional [param fields] keys include [code]item_type[/code], [code]place[/code], [code]store[/code], and [code]transaction_id[/code].
+			</description>
+		</method>
 		<method name="reload_consent">
 			<return type="void" />
 			<description>
@@ -136,7 +311,15 @@
 		<method name="reset_install_id">
 			<return type="int" enum="Error" />
 			<description>
-				Deletes the local install identifier, pending analytics events and native crash event marker. Returns [constant OK] on success. No previous server reports are changed. With the player's continued consent, a later event starts a fresh installation.
+				Deletes the local install identifier, pending analytics events, persisted counters, and native crash event marker, then rotates the session identifier while still allowing the current run to record [code]session_end[/code] on shutdown when consent remains active.
+			</description>
+		</method>
+		<method name="screen">
+			<return type="void" />
+			<param index="0" name="screen_name" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a screen view by emitting [code skip-lint]ui_action[/code] with [code]name = "screen_view"[/code] and [code]screen = screen_name[/code].
 			</description>
 		</method>
 		<method name="set_anonymous">
@@ -154,11 +337,32 @@
 				Saves the player's choice for a single telemetry [param category] ([code]crashes[/code], [code]errors[/code], [code]performance[/code], or [code]usage[/code]) in [code]user://telemetry_consent.json[/code]. Declining a category immediately deletes its local queue or stored reports.
 			</description>
 		</method>
+		<method name="set_config_version">
+			<return type="void" />
+			<param index="0" name="version" type="String" />
+			<description>
+				Sets the active remote configuration version attached to outgoing events. Pass an empty string to omit it.
+			</description>
+		</method>
 		<method name="set_consent">
 			<return type="void" />
-			<param index="0" name="accepted" type="bool" />
+			<param index="0" name="consent" type="Variant" />
 			<description>
-				Accepts or declines the [code]usage[/code] telemetry category and persists the choice in [code]user://telemetry_consent.json[/code] (or Editor Settings in editor builds). Declining deletes the local analytics queue and install identifier immediately.
+				Accepts either a [bool] (updating the [code]usage[/code] category) or a [Dictionary] of category choices ([code]crashes[/code], [code]errors[/code], [code]performance[/code], [code]usage[/code]), persists the choice in [code]user://telemetry_consent.json[/code] (or Editor Settings in editor builds), and emits [signal consent_changed]. Declining deletes the corresponding local queue and install identifier immediately.
+			</description>
+		</method>
+		<method name="set_experiment_version">
+			<return type="void" />
+			<param index="0" name="version" type="String" />
+			<description>
+				Sets the active experiment or test assignment version attached to outgoing events. Pass an empty string to omit it.
+			</description>
+		</method>
+		<method name="set_global_fields">
+			<return type="void" />
+			<param index="0" name="fields" type="Dictionary" />
+			<description>
+				Merges key-value pairs into the global fields attached to every subsequent event. Passing [code]null[/code] or an empty string removes a key. Global fields never overwrite an event's own fields or reserved envelope keys.
 			</description>
 		</method>
 		<method name="set_performance_filter">
@@ -185,11 +389,19 @@
 				Names the graphics preset the player uses, such as [code]low[/code] or [code]high[/code]. It is sent with performance metrics. Use a few fixed names.
 			</description>
 		</method>
+		<method name="set_player_group">
+			<return type="void" />
+			<param index="0" name="group" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Attaches a named player segment value for filtering reports. Passing an empty [param value] removes the group. Disabled in restricted school projects and child sessions. Never overwrites an event's own fields.
+			</description>
+		</method>
 		<method name="set_restricted_session">
 			<return type="void" />
 			<param index="0" name="restricted" type="bool" />
 			<description>
-				Marks the running session as a restricted school or child session. When [code]true[/code], all four telemetry categories are disabled immediately and local queues and crash reports are deleted.
+				Marks the running session as a restricted school or child session. When [code]true[/code], all four telemetry categories are disabled immediately and local queues, player groups, and crash reports are deleted.
 			</description>
 		</method>
 		<method name="set_telemetry_consent">
@@ -199,11 +411,24 @@
 				Persists one or more of the four independent telemetry choices ([code]crashes[/code], [code]errors[/code], [code]performance[/code], [code]usage[/code]) to [code]user://telemetry_consent.json[/code] and emits [signal consent_changed]. Declining any category immediately deletes its local queue or stored reports.
 			</description>
 		</method>
+		<method name="set_test_mode">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Enables or disables developer test mode for this run. When enabled, outgoing batches carry [code]editor_test: true[/code] and flush immediately.
+			</description>
+		</method>
 		<method name="set_user_properties">
 			<return type="void" />
 			<param index="0" name="properties" type="Dictionary" />
 			<description>
-				Merges game user properties into later events. No-op in anonymous mode.
+				Merges game user properties into later events (passing [code]null[/code] removes a key). User properties never overwrite an event's own fields. No-op in anonymous mode.
+			</description>
+		</method>
+		<method name="start_session">
+			<return type="void" />
+			<description>
+				Starts a new gameplay session (closing any active session and recovering any unclosed prior session first), queues [code]session_start[/code], and emits [signal session_started].
 			</description>
 		</method>
 		<method name="track">
@@ -211,7 +436,23 @@
 			<param index="0" name="event" type="String" />
 			<param index="1" name="properties" type="Dictionary" default="{}" />
 			<description>
-				Queues [param event] with [param properties] plus automatic runtime context. Editor and game contexts use separate property sets.
+				Queues a custom or built-in [param event] with [param properties] plus automatic runtime context and global fields. Event names must match [code]^[a-z][a-z0-9_.-]{0,63}$[/code].
+			</description>
+		</method>
+		<method name="tutorial_step">
+			<return type="void" />
+			<param index="0" name="step" type="int" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]tutorial_step[/code] event with a non-negative integer [param step]. Optional [param fields] keys include [code]name[/code] and [code]completed[/code].
+			</description>
+		</method>
+		<method name="ui_action">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Records a [code skip-lint]ui_action[/code] event. Optional [param fields] keys include [code skip-lint]screen[/code].
 			</description>
 		</method>
 	</methods>
@@ -220,6 +461,13 @@
 			<param index="0" name="choices" type="Dictionary" />
 			<description>
 				Emitted whenever telemetry consent choices or restricted session state change.
+			</description>
+		</signal>
+		<signal name="event_refused">
+			<param index="0" name="name" type="String" />
+			<param index="1" name="reason" type="String" />
+			<description>
+				Emitted on the main thread when an event is refused locally (invalid name or arguments) or rejected by the ingest server (such as an unregistered custom event name).
 			</description>
 		</signal>
 		<signal name="flush_failed">
@@ -231,7 +479,13 @@
 		<signal name="flush_succeeded">
 			<param index="0" name="count" type="int" />
 			<description>
-				Emitted after a successful flush. [param count] is the number of events accepted. An explicitly rejected event is removed without blocking the remaining queue.
+				Emitted after a successful flush. [param count] is the number of events accepted by the server. Explicitly rejected events are removed without blocking the remaining queue and reported via [signal event_refused].
+			</description>
+		</signal>
+		<signal name="session_started">
+			<param index="0" name="session_id" type="String" />
+			<description>
+				Emitted whenever a new gameplay session begins.
 			</description>
 		</signal>
 	</signals>
@@ -244,6 +498,60 @@
 		</constant>
 		<constant name="CONSENT_DECLINED" value="2" enum="Consent">
 			Analytics sending is declined.
+		</constant>
+		<constant name="AD_ACTION_REQUEST" value="0" enum="AdAction">
+			Ad requested from network.
+		</constant>
+		<constant name="AD_ACTION_LOADED" value="1" enum="AdAction">
+			Ad loaded and ready to display.
+		</constant>
+		<constant name="AD_ACTION_SHOWN" value="2" enum="AdAction">
+			Ad shown to the player.
+		</constant>
+		<constant name="AD_ACTION_CLICKED" value="3" enum="AdAction">
+			Player clicked the ad.
+		</constant>
+		<constant name="AD_ACTION_REWARD_RECEIVED" value="4" enum="AdAction">
+			Player earned a rewarded ad payout.
+		</constant>
+		<constant name="AD_ACTION_FAILED_SHOW" value="5" enum="AdAction">
+			Ad failed to show.
+		</constant>
+		<constant name="AD_TYPE_VIDEO" value="0" enum="AdType">
+			Non-rewarded video ad.
+		</constant>
+		<constant name="AD_TYPE_REWARDED_VIDEO" value="1" enum="AdType">
+			Rewarded video ad.
+		</constant>
+		<constant name="AD_TYPE_PLAYABLE" value="2" enum="AdType">
+			Interactive playable ad.
+		</constant>
+		<constant name="AD_TYPE_INTERSTITIAL" value="3" enum="AdType">
+			Full-screen interstitial ad.
+		</constant>
+		<constant name="AD_TYPE_OFFER_WALL" value="4" enum="AdType">
+			Offer wall placement.
+		</constant>
+		<constant name="AD_TYPE_BANNER" value="5" enum="AdType">
+			Banner ad.
+		</constant>
+		<constant name="AD_TYPE_APP_OPEN" value="6" enum="AdType">
+			App-open ad placement.
+		</constant>
+		<constant name="SEVERITY_DEBUG" value="0" enum="ErrorSeverity">
+			Debug-level diagnostic event.
+		</constant>
+		<constant name="SEVERITY_INFO" value="1" enum="ErrorSeverity">
+			Informational diagnostic event.
+		</constant>
+		<constant name="SEVERITY_WARNING" value="2" enum="ErrorSeverity">
+			Warning-level diagnostic event.
+		</constant>
+		<constant name="SEVERITY_ERROR" value="3" enum="ErrorSeverity">
+			Error-level diagnostic event.
+		</constant>
+		<constant name="SEVERITY_CRITICAL" value="4" enum="ErrorSeverity">
+			Critical error diagnostic event.
 		</constant>
 	</constants>
 </class>
