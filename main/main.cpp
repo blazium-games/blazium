@@ -156,6 +156,9 @@
 #ifdef MODULE_ANALYTICS_ENABLED
 #include "modules/analytics/analytics.h"
 #endif
+#ifdef MODULE_JUSTAMCP_ENABLED
+#include "modules/justamcp/justamcp_perf_collector.h"
+#endif
 #ifdef MODULE_LIVEWALLPAPER_ENABLED
 #include "modules/livewallpaper/livewallpaper_cmdline.h"
 #endif
@@ -5566,6 +5569,10 @@ bool Main::iteration() {
 	for (int i = 0; i < ScriptServer::get_language_count(); i++) {
 		ScriptServer::get_language(i)->frame();
 	}
+
+#ifdef MODULE_JUSTAMCP_ENABLED
+	JustAMCPPerfCollector::on_frame(frame_time, process_ticks, physics_process_ticks, 0, physics_step);
+#endif
 
 	GodotProfileZoneGrouped(_profile_zone, "AudioServer::update");
 	AudioServer::get_singleton()->update();

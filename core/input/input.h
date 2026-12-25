@@ -130,6 +130,7 @@ private:
 	int64_t mouse_window = 0;
 	bool legacy_just_pressed_behavior = false;
 	bool disable_input = false;
+	uint64_t last_input_event_usec = 0;
 	bool ignore_joypad_on_unfocused_application = false;
 	bool application_focused = true;
 	bool embedder_focused = false;
@@ -514,6 +515,8 @@ public:
 
 	void set_disable_input(bool p_disable);
 	bool is_input_disabled() const;
+
+	uint64_t get_last_input_event_usec() const { return last_input_event_usec; }
 
 	Input();
 	~Input();
