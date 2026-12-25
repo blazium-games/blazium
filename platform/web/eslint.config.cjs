@@ -133,7 +133,6 @@ module.exports = [
 				...globals.browser,
 				'Features': true,
 				'Blazium': true,
-				'Godot': true,
 				'InternalConfig': true,
 				'Preloader': true,
 			},
