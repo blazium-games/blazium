@@ -54,7 +54,8 @@ Error ResourceFormatSaverLuau::save(const Ref<Resource> &p_resource, const Strin
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save Luau script '%s'.", p_path));
 
 	if (p_path.ends_with(".luauc")) {
-		String source = luau_script->get_source_code();
+		const String original_source = luau_script->get_source_code();
+		String source = original_source;
 #ifdef TOOLS_ENABLED
 		if (EDITOR_GET("luau/editor/bytecode_minify_on_save")) {
 			source = LuauFormatter::minify_source(source);
@@ -69,7 +70,9 @@ Error ResourceFormatSaverLuau::save(const Ref<Resource> &p_resource, const Strin
 		opts.compress = EDITOR_GET("luau/editor/bytecode_compress_on_save");
 		opts.encrypt = EDITOR_GET("luau/editor/bytecode_encrypt_on_save");
 #endif
-		const Vector<uint8_t> wrapped = luau_module::LuauBytecodeFormat::wrap_for_write(compile_result.bytecode, opts);
+		const PackedByteArray bytecode_with_settings = luau_module::LuauBytecodeFormat::add_settings(compile_result.bytecode, original_source);
+		ERR_FAIL_COND_V_MSG(bytecode_with_settings.is_empty(), ERR_INVALID_DATA, vformat("Cannot save Luau script '%s' as bytecode.", p_path));
+		const Vector<uint8_t> wrapped = luau_module::LuauBytecodeFormat::wrap_for_write(bytecode_with_settings, opts);
 		file->store_buffer(wrapped);
 	} else {
 		file->store_string(luau_script->get_source_code());

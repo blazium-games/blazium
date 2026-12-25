@@ -29,9 +29,12 @@
 
 #pragma once
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
 #include "tests/test_macros.h"
+#include "tests/test_utils.h"
 
 #include "modules/luau_module/analysis/luau_typecheck.h"
 #include "modules/luau_module/luau.h"
@@ -41,6 +44,7 @@
 #include "modules/luau_module/luau_compile_result.h"
 #include "modules/luau_module/luau_script.h"
 #include "modules/luau_module/luau_script_language.h"
+#include "modules/luau_module/resource_loader_luau.h"
 
 namespace TestLuauModule {
 
@@ -82,6 +86,107 @@ TEST_CASE("[Modules][LuauModule] wrap_for_write compressed round-trip") {
 	Vector<uint8_t> decrypted = luau_module::LuauBytecodeFormat::decrypt_export_data(wrapped);
 	PackedByteArray unwrapped = luau_module::LuauBytecodeFormat::unwrap(decrypted);
 	CHECK(unwrapped.size() == raw.size());
+}
+
+TEST_CASE("[Modules][LuauModule] scripts of an exported project load from their compiled file") {
+	String source = "--- @class TestExportedLuau\n---   @property speed number default=5 export\nlocal values = {}\n";
+	for (int i = 0; i < 300; i++) {
+		source += "values[#values + 1] = 1\n";
+	}
+	source += "return { extends = 'Object', count = function(self) return #values end }\n";
+	const PackedByteArray raw = luau_module::Luau::compile(source);
+	REQUIRE(raw.size() > 0);
+
+	const String script_path = TestUtils::get_temp_path("exported.luau");
+	const String compiled_path = TestUtils::get_temp_path("exported.luauc");
+	DirAccess::make_dir_recursive_absolute(compiled_path.get_base_dir());
+
+	for (int i = 0; i < 4; i++) {
+		luau_module::LuauBytecodeWriteOptions opts;
+		opts.compress = (i & 1) != 0;
+		opts.encrypt = (i & 2) != 0;
+		CAPTURE(opts.compress);
+		CAPTURE(opts.encrypt);
+		const Vector<uint8_t> data = luau_module::LuauBytecodeFormat::wrap_for_write(luau_module::LuauBytecodeFormat::add_settings(raw, source), opts);
+
+		Ref<FileAccess> file = FileAccess::open(compiled_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(data);
+		file.unref();
+
+		// ResourceLoader follows the redirect of the export and passes both paths.
+		Ref<ResourceFormatLoaderLuau> loader;
+		loader.instantiate();
+		Error err = FAILED;
+		Ref<LuauScript> script = loader->load(compiled_path, script_path, &err);
+		CHECK(err == OK);
+		REQUIRE(script.is_valid());
+		CHECK(script->get_path() == script_path);
+		CHECK_FALSE(script->has_source_code());
+		CHECK(script->get_global_name() == StringName("TestExportedLuau"));
+		Variant speed;
+		CHECK(script->get_property_default_value("speed", speed));
+		CHECK(int(speed) == 5);
+		ScriptServer::remove_global_class("TestExportedLuau");
+
+		Object *object = memnew(Object);
+		REQUIRE(script->instance_create(object) != nullptr);
+		CHECK(int(object->call("count")) == 300);
+		memdelete(object);
+	}
+
+	// A damaged file is refused.
+	Ref<FileAccess> file = FileAccess::open(compiled_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(luau_module::LuauBytecodeFormat::wrap_raw({ 255, 1, 2, 3 }));
+	file.unref();
+	Ref<ResourceFormatLoaderLuau> loader;
+	loader.instantiate();
+	Error err = OK;
+	ERR_PRINT_OFF;
+	Ref<LuauScript> script = loader->load(compiled_path, script_path, &err);
+	ERR_PRINT_ON;
+	CHECK(err != OK);
+	script.unref();
+
+	DirAccess::remove_absolute(compiled_path);
+}
+
+TEST_CASE("[Modules][LuauModule] damaged settings in front of bytecode are refused") {
+	const PackedByteArray raw = luau_module::Luau::compile("return 1");
+	const PackedByteArray good = luau_module::LuauBytecodeFormat::add_settings(raw, "--- @tool\nreturn 1");
+	PackedByteArray data = good;
+	CHECK(luau_module::LuauBytecodeFormat::take_settings(data).contains("@tool"));
+	CHECK(data == raw);
+
+	// Cut off, in the length and in the text.
+	for (int size : { 4, 7, 8, 12 }) {
+		data = good.slice(0, size);
+		CHECK(luau_module::LuauBytecodeFormat::take_settings(data).is_empty());
+		CHECK(data.is_empty());
+	}
+
+	// A length far beyond the file.
+	data = good;
+	for (int i = 4; i < 8; i++) {
+		data.write[i] = 0xff;
+	}
+	CHECK(luau_module::LuauBytecodeFormat::take_settings(data).is_empty());
+	CHECK(data.is_empty());
+
+	// The text is there, but it is longer than allowed.
+	data = good;
+	data.resize(8 + 1024 * 1024);
+	data.write[4] = 0;
+	data.write[5] = 0;
+	data.write[6] = 0x10;
+	data.write[7] = 0;
+	CHECK(luau_module::LuauBytecodeFormat::take_settings(data).is_empty());
+	CHECK(data.is_empty());
+
+	ERR_PRINT_OFF;
+	CHECK(luau_module::LuauBytecodeFormat::add_settings(raw, String("--- @tool\n").repeat(5000)).is_empty());
+	ERR_PRINT_ON;
 }
 
 TEST_CASE("[Modules][LuauModule] parse global class metadata from source") {

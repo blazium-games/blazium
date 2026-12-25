@@ -486,6 +486,7 @@
 /modules/luau_module/**/*.py                  @blazium-games @godotengine/buildsystem
 /modules/luau_module/**/SCsub                 @blazium-games @godotengine/buildsystem
 /modules/luau_module/tests/                   @blazium-games @godotengine/tests
+/modules/luau_module/editor/                  @blazium-games @godotengine/editor
 /modules/multiuser_editor/                    @blazium-games
 /modules/navimesh_export/                     @blazium-games
 /modules/obsclient/                           @blazium-games
