@@ -59,6 +59,7 @@ class LuauScript : public Script {
 	LuauClassInfo class_info;
 	int class_table_ref = LUA_NOREF;
 	Ref<luau_module::LuaState> class_vm;
+	Ref<LuauScript> parent; // Runs in the same class VM, so it has to stay loaded.
 
 	HashSet<Object *> instances;
 	HashSet<PlaceHolderScriptInstance *> placeholders;

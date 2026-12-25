@@ -307,6 +307,7 @@ Error LuauScript::reload(bool p_keep_state) {
 	// extending another Luau global class (super calls require the same lua_State).
 	const String class_source = source.is_empty() ? settings : source;
 	Ref<LuaState> parse_vm;
+	Ref<LuauScript> new_parent;
 	{
 		LuauClassInfo extends_info;
 		LuauClassInfo::parse_global_class_metadata_from_source(class_source, &extends_info);
@@ -314,8 +315,9 @@ Error LuauScript::reload(bool p_keep_state) {
 			const String base_path = ScriptServer::get_global_class_path(extends_info.extends);
 			if (!base_path.is_empty()) {
 				Ref<LuauScript> base_luau = ResourceLoader::load(base_path);
-				if (base_luau.is_valid() && base_luau->is_script_valid() && base_luau->get_class_vm().is_valid()) {
+				if (base_luau.is_valid() && base_luau.ptr() != this && base_luau->is_script_valid() && base_luau->get_class_vm().is_valid()) {
 					parse_vm = base_luau->get_class_vm();
+					new_parent = base_luau;
 				}
 			}
 		}
@@ -358,6 +360,7 @@ Error LuauScript::reload(bool p_keep_state) {
 	}
 
 	class_vm = new_class_vm;
+	parent = new_parent;
 	class_table_ref = new_table_ref;
 	tool = class_info.tool;
 	valid = true;

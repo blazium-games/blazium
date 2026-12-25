@@ -50,7 +50,16 @@ void EditorExportLuau::_get_export_options(const Ref<EditorExportPlatform> &p_ex
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, "luau/tree_shake"), false));
 	r_options->push_back(EditorExportPlatform::ExportOption(
 			PropertyInfo(Variant::BOOL, "luau/encrypt", PROPERTY_HINT_NONE, "", is_web ? PROPERTY_USAGE_NONE : PROPERTY_USAGE_DEFAULT),
-			false));
+			false, true));
+}
+
+String EditorExportLuau::_get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const {
+	const Ref<EditorExportPreset> preset = get_export_preset();
+	const bool is_web = p_export_platform.is_valid() && p_export_platform->get_os_name() == "Web";
+	if (p_option_name == "luau/encrypt" && !is_web && preset.is_valid() && preset->has("luau/encrypt") && bool(preset->get("luau/encrypt"))) {
+		return TTR("Luau encryption only makes the scripts harder to read. The key is stored in the same file, so do not put secrets into them.");
+	}
+	return String();
 }
 
 void EditorExportLuau::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {

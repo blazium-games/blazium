@@ -51,11 +51,14 @@ class EditorExportLuau : public EditorExportPlugin {
 protected:
 	static void _bind_methods() {}
 	void _get_export_options(const Ref<EditorExportPlatform> &p_export_platform, List<EditorExportPlatform::ExportOption> *r_options) const override;
+	String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override;
 	void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override;
 	void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override;
 
 public:
 	virtual String get_name() const override { return "Luau"; }
+	// Without this, the export window does not ask for warnings.
+	virtual bool supports_platform(const Ref<EditorExportPlatform> &p_export_platform) const override { return p_export_platform.is_valid(); }
 };
 
 #endif
