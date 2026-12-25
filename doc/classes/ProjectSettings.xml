@@ -3524,7 +3524,7 @@
 			TCP port for the remote control HTTP API (default 6508 so it does not share Game MCP on 6507). Override with [code]--remote-control-port=&lt;port&gt;[/code].
 		</member>
 		<member name="blazium/remote_control/token" type="String" setter="" getter="" default="&quot;&quot;">
-			Optional auth token for remote control requests. Override with [code]--remote-control-token=&lt;token&gt;[/code].
+			Auth token for remote control requests. The server does not start without one. Override with the environment variable [code]BLAZIUM_REMOTE_CONTROL_TOKEN[/code] together with [code]--enable-remote-control[/code], or with [code]--remote-control-token=&lt;token&gt;[/code].
 		</member>
 		<member name="blazium/semanticsearch/async_job_ttl_ms" type="int" setter="" getter="" default="1800000">
 			Time-to-live in milliseconds for completed or expired asynchronous semantic search jobs retained in memory.
