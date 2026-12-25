@@ -83,15 +83,11 @@ void test_crash_reporter_state_and_scan() {
 	const String line = "Booted: account@example.org session=private api_key=hidden Bearer private-token";
 	CHECK(CrashReporterUtil::write_text_file(log, line) == OK);
 	const Vector<uint8_t> safe = CrashReporterUtil::redact_log(CrashReporterUtil::read_log_tail(log, 1));
-#ifdef MODULE_REGEX_ENABLED
 	const String text = String::utf8(reinterpret_cast<const char *>(safe.ptr()), safe.size());
 	CHECK(text.contains("Booted:"));
 	CHECK(!text.contains("@"));
 	CHECK(!text.contains("private"));
 	CHECK(!text.contains("hidden"));
-#else
-	CHECK(safe.is_empty());
-#endif
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_UPLOADING) == OK);
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_UPLOADING);
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_SUBMITTED) == OK);

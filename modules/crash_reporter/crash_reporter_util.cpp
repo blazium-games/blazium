@@ -33,11 +33,8 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/time.h"
+#include "core/string/regex.h"
 
-#include "modules/modules_enabled.gen.h"
-#ifdef MODULE_REGEX_ENABLED
-#include "modules/regex/regex.h"
-#endif
 #include <cstring>
 
 namespace CrashReporterUtil {
@@ -305,7 +302,6 @@ Vector<uint8_t> read_file_capped(const String &p_path, int64_t p_max_bytes, Erro
 }
 
 Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data) {
-#ifdef MODULE_REGEX_ENABLED
 	if (p_data.is_empty()) {
 		return {};
 	}
@@ -325,15 +321,12 @@ Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data) {
 	for (const char *pattern : patterns) {
 		Ref<RegEx> regex = RegEx::create_from_string(pattern);
 		if (regex.is_null() || !regex->is_valid()) {
+			// Never upload unfiltered content.
 			return {};
 		}
 		text = regex->sub(text, "<redacted>", true);
 	}
 	return text.to_utf8_buffer();
-#else
-	// Never upload unfiltered content on a stripped template.
-	return {};
-#endif
 }
 
 Vector<uint8_t> read_log_tail(const String &p_path, int p_tail_kb) {
