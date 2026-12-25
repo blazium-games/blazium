@@ -163,9 +163,14 @@ private:
 protected:
 	static void _bind_methods();
 
+#ifndef DISABLE_DEPRECATED
+	Error _start_server_bind_compat_983(int p_port, const String &p_password, Protocol p_protocol);
+	static void _bind_compatibility_methods();
+#endif
+
 public:
 	// High-level API
-	Error start_server(int p_port, const String &p_password, Protocol p_protocol);
+	Error start_server(int p_port, const String &p_password, Protocol p_protocol, const String &p_bind_address = "127.0.0.1");
 	void stop_server();
 	void register_command(const String &p_command, const Callable &p_callback);
 	void unregister_command(const String &p_command);
