@@ -45,12 +45,35 @@ private:
 	Dictionary _detect_bottlenecks(const Dictionary &p_params);
 	Dictionary _monitor_thresholds(const Dictionary &p_params);
 
+	Dictionary _crash_list_local(const Dictionary &p_params);
+	Dictionary _crash_read_local(const Dictionary &p_params);
+	Dictionary _telemetry_status(const Dictionary &p_params);
+	Dictionary _runtime_perf_capture(const Dictionary &p_params);
+	Dictionary _runtime_perf_compare(const Dictionary &p_params);
+	Dictionary _profiler_capture(const Dictionary &p_params);
+
 protected:
 	static void _bind_methods();
 
 public:
+	static bool is_game_running();
+	static bool send_game_command(const String &p_command, const Dictionary &p_params, int p_timeout_ms, Dictionary &r_reply, String &r_error, bool *r_disconnected = nullptr);
+	static String resolve_crash_directory(const String &p_source);
+	static String redact_local_text(const String &p_text);
+
 	void set_editor_plugin(EditorPlugin *p_plugin) { editor_plugin = p_plugin; }
 	Dictionary execute_tool(const String &p_tool_name, const Dictionary &p_args);
+
+#ifdef TESTS_ENABLED
+	typedef bool (*GameRunningFn)(void *p_userdata);
+	typedef bool (*GameCommandTransportFn)(const String &p_command, const Dictionary &p_params, int p_timeout_ms, Dictionary &r_reply, String &r_error, bool *r_disconnected, void *p_userdata);
+	typedef Dictionary (*PerfProgressFn)(const String &p_capture_id, void *p_userdata);
+
+	static void test_set_game_transport(GameRunningFn p_running_fn, GameCommandTransportFn p_cmd_fn, PerfProgressFn p_progress_fn, void *p_userdata);
+	static void test_set_crash_dirs(const String &p_project_dir, const String &p_editor_dir);
+	static void test_clear_overrides();
+	static void test_clear_capture_history();
+#endif
 
 	JustAMCPProfilingTools();
 	~JustAMCPProfilingTools();

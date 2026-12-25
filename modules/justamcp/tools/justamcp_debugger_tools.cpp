@@ -33,14 +33,23 @@
 
 #include "../justamcp_editor_plugin.h"
 #include "../justamcp_server.h"
+#include "../justamcp_tool_context.h"
 #include "justamcp_agent_helpers.h"
 #include "justamcp_agent_policy.h"
 #include "justamcp_error_taxonomy.h"
 
+#include "core/io/json.h"
+#include "core/os/os.h"
+#include "core/os/thread.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/editor_interface.h"
+#include "editor/editor_node.h"
 #include "servers/display_server.h"
+
+Ref<JustAMCPDebuggerBridge> JustAMCPDebuggerBridge::shared_bridge;
+bool JustAMCPDebuggerBridge::shared_registered = false;
+static ObjectID shared_debugger_node_id;
 
 void JustAMCPDebuggerBridge::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_session_started", "id"), &JustAMCPDebuggerBridge::_on_session_started);
@@ -107,6 +116,52 @@ bool JustAMCPDebuggerBridge::has_capture(const String &p_capture) const {
 }
 
 bool JustAMCPDebuggerBridge::capture(const String &p_message, const Array &p_data, int p_session) {
+	if (p_message == "justamcp:reply") {
+		if (p_data.size() >= 2) {
+			const int64_t req_id = int64_t(p_data[0]);
+			Dictionary reply;
+			if (p_data[1].get_type() == Variant::DICTIONARY) {
+				reply = p_data[1];
+			} else {
+				const Variant parsed = JSON::parse_string(String(p_data[1]));
+				if (parsed.get_type() == Variant::DICTIONARY) {
+					reply = parsed;
+				}
+			}
+			MutexLock lock(bridge_mutex);
+			pending_replies[req_id] = reply;
+		}
+		return true;
+	}
+	if (p_message == "justamcp:perf_progress") {
+		if (p_data.size() >= 2) {
+			const String cap_id = String(p_data[0]);
+			Dictionary partial;
+			if (p_data[1].get_type() == Variant::DICTIONARY) {
+				partial = p_data[1];
+			} else {
+				const Variant parsed = JSON::parse_string(String(p_data[1]));
+				if (parsed.get_type() == Variant::DICTIONARY) {
+					partial = parsed;
+				}
+			}
+			const bool is_final = p_data.size() >= 3 ? bool(p_data[2]) : false;
+			if (!cap_id.is_empty()) {
+				Dictionary entry;
+				entry["capture_id"] = cap_id;
+				entry["partial"] = partial;
+				entry["is_final"] = is_final;
+				entry["session_id"] = p_session;
+				MutexLock lock(bridge_mutex);
+				if (perf_progress_by_id.size() >= 16 && !perf_progress_by_id.has(cap_id)) {
+					perf_progress_by_id.clear();
+				}
+				perf_progress_by_id[cap_id] = entry;
+			}
+		}
+		return true;
+	}
+
 	SessionRecord &rec = session_records[p_session];
 	rec.id = p_session;
 	if (p_message == "justamcp:eval_result") {
@@ -128,6 +183,236 @@ bool JustAMCPDebuggerBridge::capture(const String &p_message, const Array &p_dat
 		return true;
 	}
 	return false;
+}
+
+Ref<JustAMCPDebuggerBridge> JustAMCPDebuggerBridge::get_shared() {
+	if (shared_bridge.is_null()) {
+		shared_bridge.instantiate();
+	}
+	return shared_bridge;
+}
+
+bool JustAMCPDebuggerBridge::ensure_shared_registered() {
+	if (shared_registered && shared_bridge.is_valid()) {
+		if (shared_debugger_node_id.is_valid() && ObjectDB::get_instance(shared_debugger_node_id) != nullptr) {
+			return true;
+		}
+		shared_registered = false;
+		shared_debugger_node_id = ObjectID();
+	}
+	if (!EditorNode::get_singleton()) {
+		return false;
+	}
+	EditorDebuggerNode *debugger_node = EditorDebuggerNode::get_singleton();
+	if (!debugger_node) {
+		return false;
+	}
+	Ref<JustAMCPDebuggerBridge> bridge = get_shared();
+	if (bridge.is_null()) {
+		return false;
+	}
+	debugger_node->add_debugger_plugin(bridge);
+	shared_debugger_node_id = debugger_node->get_instance_id();
+	shared_registered = true;
+	return true;
+}
+
+void JustAMCPDebuggerBridge::shutdown_shared() {
+	if (shared_registered && shared_bridge.is_valid() && shared_debugger_node_id.is_valid()) {
+		// EditorDebuggerNode is freed with EditorNode before MODULE_INITIALIZATION_LEVEL_EDITOR
+		// uninit runs, and its destructor does not clear EditorDebuggerNode::singleton.
+		EditorDebuggerNode *debugger_node = Object::cast_to<EditorDebuggerNode>(ObjectDB::get_instance(shared_debugger_node_id));
+		if (debugger_node && debugger_node == EditorDebuggerNode::get_singleton()) {
+			debugger_node->remove_debugger_plugin(shared_bridge);
+		}
+	}
+	shared_registered = false;
+	shared_debugger_node_id = ObjectID();
+	if (shared_bridge.is_valid()) {
+		shared_bridge->clear_records();
+	}
+	shared_bridge.unref();
+}
+
+ScriptEditorDebugger *JustAMCPDebuggerBridge::find_active_debugger(int *r_session_id) {
+	if (r_session_id) {
+		*r_session_id = -1;
+	}
+	if (!EditorNode::get_singleton()) {
+		return nullptr;
+	}
+	EditorDebuggerNode *debugger_node = EditorDebuggerNode::get_singleton();
+	if (!debugger_node) {
+		return nullptr;
+	}
+	ScriptEditorDebugger *cur = debugger_node->get_current_debugger();
+	if (cur && cur->is_session_active()) {
+		if (r_session_id) {
+			*r_session_id = 0;
+		}
+		return cur;
+	}
+	for (int i = 0; i < 16; i++) {
+		ScriptEditorDebugger *dbg = debugger_node->get_debugger(i);
+		if (!dbg) {
+			break;
+		}
+		if (dbg->is_session_active()) {
+			if (r_session_id) {
+				*r_session_id = i;
+			}
+			return dbg;
+		}
+	}
+	return nullptr;
+}
+
+bool JustAMCPDebuggerBridge::has_active_game_session() {
+	if (find_active_debugger() != nullptr) {
+		return true;
+	}
+	EditorInterface *ei = EditorInterface::get_singleton();
+	return ei && ei->is_playing_scene();
+}
+
+bool JustAMCPDebuggerBridge::pump_debugger_once(int p_sleep_usec) {
+	if (Thread::is_main_thread()) {
+		if (EditorNode::get_singleton()) {
+			if (EditorDebuggerNode *debugger_node = EditorDebuggerNode::get_singleton()) {
+				debugger_node->notification(Node::NOTIFICATION_PROCESS);
+				for (int i = 0; i < 16; i++) {
+					ScriptEditorDebugger *dbg = debugger_node->get_debugger(i);
+					if (!dbg) {
+						break;
+					}
+					if (dbg->is_session_active()) {
+						dbg->notification(Node::NOTIFICATION_PROCESS);
+					}
+				}
+			}
+		}
+		if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() != "headless") {
+			DisplayServer::get_singleton()->process_events();
+		}
+	}
+	if (p_sleep_usec > 0 && OS::get_singleton()) {
+		OS::get_singleton()->delay_usec(uint64_t(p_sleep_usec));
+	}
+	return find_active_debugger() != nullptr;
+}
+
+bool JustAMCPDebuggerBridge::send_game_command(const String &p_command, const Dictionary &p_params, int p_timeout_ms, Dictionary &r_reply, String &r_error, bool *r_disconnected) {
+	r_reply.clear();
+	r_error = String();
+	if (r_disconnected) {
+		*r_disconnected = false;
+	}
+	const int timeout_ms = CLAMP(p_timeout_ms, 50, 120000);
+	if (!ensure_shared_registered()) {
+		r_error = "EditorDebuggerNode is not available.";
+		return false;
+	}
+	Ref<JustAMCPDebuggerBridge> bridge = get_shared();
+	if (bridge.is_null()) {
+		r_error = "Debugger bridge unavailable.";
+		return false;
+	}
+
+	const uint64_t start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
+	ScriptEditorDebugger *dbg = find_active_debugger();
+	if (!dbg && EditorInterface::get_singleton() && EditorInterface::get_singleton()->is_playing_scene()) {
+		const uint64_t attach_wait_ms = uint64_t(MIN(timeout_ms, 1500));
+		while (!dbg && OS::get_singleton() && (OS::get_singleton()->get_ticks_msec() - start_msec) < attach_wait_ms) {
+			if (justamcp_is_cancel_requested()) {
+				r_error = "cancelled";
+				return false;
+			}
+			pump_debugger_once(10000);
+			dbg = find_active_debugger();
+		}
+	}
+	if (!dbg || !dbg->is_session_active()) {
+		r_error = "No active game debug session.";
+		return false;
+	}
+
+	int64_t req_id = 0;
+	{
+		MutexLock lock(bridge->bridge_mutex);
+		req_id = bridge->next_request_id++;
+		bridge->pending_replies.erase(req_id);
+	}
+
+	Array payload;
+	payload.push_back(req_id);
+	payload.push_back(p_command);
+	payload.push_back(JSON::stringify(p_params));
+	dbg->send_message("justamcp:cmd", payload);
+
+	while (true) {
+		if (Thread::is_main_thread()) {
+			dbg->notification(Node::NOTIFICATION_PROCESS);
+			if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() != "headless") {
+				DisplayServer::get_singleton()->process_events();
+			}
+		}
+		{
+			MutexLock lock(bridge->bridge_mutex);
+			if (bridge->pending_replies.has(req_id)) {
+				r_reply = bridge->pending_replies[req_id];
+				bridge->pending_replies.erase(req_id);
+				return true;
+			}
+		}
+		if (justamcp_is_cancel_requested()) {
+			MutexLock lock(bridge->bridge_mutex);
+			bridge->pending_replies.erase(req_id);
+			r_error = "cancelled";
+			return false;
+		}
+		if (!dbg->is_session_active()) {
+			MutexLock lock(bridge->bridge_mutex);
+			bridge->pending_replies.erase(req_id);
+			if (r_disconnected) {
+				*r_disconnected = true;
+			}
+			r_error = "Running game closed before completing command '" + p_command + "'.";
+			return false;
+		}
+		const uint64_t elapsed_ms = OS::get_singleton() ? (OS::get_singleton()->get_ticks_msec() - start_msec) : uint64_t(timeout_ms);
+		if (elapsed_ms >= uint64_t(timeout_ms)) {
+			MutexLock lock(bridge->bridge_mutex);
+			bridge->pending_replies.erase(req_id);
+			r_error = vformat("Timed out waiting %d ms for running game command '%s'.", timeout_ms, p_command);
+			return false;
+		}
+		if (OS::get_singleton()) {
+			OS::get_singleton()->delay_usec(5000);
+		}
+	}
+}
+
+Dictionary JustAMCPDebuggerBridge::get_last_perf_progress(const String &p_capture_id) {
+	if (shared_bridge.is_null() || p_capture_id.is_empty()) {
+		return Dictionary();
+	}
+	MutexLock lock(shared_bridge->bridge_mutex);
+	if (!shared_bridge->perf_progress_by_id.has(p_capture_id)) {
+		return Dictionary();
+	}
+	return shared_bridge->perf_progress_by_id[p_capture_id].duplicate(true);
+}
+
+void JustAMCPDebuggerBridge::clear_perf_progress(const String &p_capture_id) {
+	if (shared_bridge.is_null()) {
+		return;
+	}
+	MutexLock lock(shared_bridge->bridge_mutex);
+	if (p_capture_id.is_empty()) {
+		shared_bridge->perf_progress_by_id.clear();
+	} else {
+		shared_bridge->perf_progress_by_id.erase(p_capture_id);
+	}
 }
 
 Dictionary JustAMCPDebuggerBridge::get_session_record(int p_id) const {
@@ -153,7 +438,10 @@ Array JustAMCPDebuggerBridge::list_session_records() const {
 }
 
 void JustAMCPDebuggerBridge::clear_records() {
+	MutexLock lock(bridge_mutex);
 	session_records.clear();
+	pending_replies.clear();
+	perf_progress_by_id.clear();
 }
 
 void JustAMCPDebuggerTools::_bind_methods() {
@@ -167,9 +455,6 @@ JustAMCPDebuggerTools::~JustAMCPDebuggerTools() {
 }
 
 void JustAMCPDebuggerTools::cleanup() {
-	if (bridge_registered && debugger_bridge.is_valid() && EditorDebuggerNode::get_singleton()) {
-		EditorDebuggerNode::get_singleton()->remove_debugger_plugin(debugger_bridge);
-	}
 	bridge_registered = false;
 	debugger_bridge.unref();
 }
@@ -180,17 +465,12 @@ void JustAMCPDebuggerTools::set_editor_plugin(JustAMCPEditorPlugin *p_plugin) {
 }
 
 void JustAMCPDebuggerTools::_ensure_bridge_registered() {
-	if (bridge_registered) {
+	if (bridge_registered && debugger_bridge.is_valid()) {
 		return;
 	}
-	if (EditorDebuggerNode::get_singleton()) {
-		if (debugger_bridge.is_null()) {
-			debugger_bridge.instantiate();
-		}
-		if (debugger_bridge.is_valid()) {
-			EditorDebuggerNode::get_singleton()->add_debugger_plugin(debugger_bridge);
-			bridge_registered = true;
-		}
+	if (JustAMCPDebuggerBridge::ensure_shared_registered()) {
+		debugger_bridge = JustAMCPDebuggerBridge::get_shared();
+		bridge_registered = true;
 	}
 }
 

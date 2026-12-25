@@ -45,6 +45,7 @@ public:
 		DIAGNOSTICS_TRIAGE,
 		VISUAL_PROOF,
 		VERSION_MIGRATION,
+		REPRODUCE_SLOW_BUILD,
 	};
 
 private:
@@ -61,6 +62,7 @@ private:
 	Dictionary _get_diagnostics_triage_messages(const Dictionary &p_args);
 	Dictionary _get_visual_proof_messages(const Dictionary &p_args);
 	Dictionary _get_version_migration_messages(const Dictionary &p_args);
+	Dictionary _get_reproduce_slow_build_messages(const Dictionary &p_args);
 
 protected:
 	static void _bind_methods();

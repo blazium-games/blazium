@@ -32,6 +32,7 @@
 #ifdef TOOLS_ENABLED
 
 #include "core/object/object.h"
+#include "core/os/mutex.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -57,7 +58,14 @@ public:
 	};
 
 private:
+	static Ref<JustAMCPDebuggerBridge> shared_bridge;
+	static bool shared_registered;
+
+	mutable Mutex bridge_mutex;
 	HashMap<int, SessionRecord> session_records;
+	HashMap<int64_t, Dictionary> pending_replies;
+	HashMap<String, Dictionary> perf_progress_by_id;
+	int64_t next_request_id = 1;
 
 	void _on_session_started(int p_id);
 	void _on_session_stopped(int p_id);
@@ -68,6 +76,16 @@ protected:
 	static void _bind_methods();
 
 public:
+	static Ref<JustAMCPDebuggerBridge> get_shared();
+	static bool ensure_shared_registered();
+	static void shutdown_shared();
+	static ScriptEditorDebugger *find_active_debugger(int *r_session_id = nullptr);
+	static bool has_active_game_session();
+	static bool send_game_command(const String &p_command, const Dictionary &p_params, int p_timeout_ms, Dictionary &r_reply, String &r_error, bool *r_disconnected = nullptr);
+	static Dictionary get_last_perf_progress(const String &p_capture_id);
+	static void clear_perf_progress(const String &p_capture_id);
+	static bool pump_debugger_once(int p_sleep_usec = 5000);
+
 	virtual void setup_session(int p_idx) override;
 	virtual bool has_capture(const String &p_capture) const override;
 	virtual bool capture(const String &p_message, const Array &p_data, int p_session) override;

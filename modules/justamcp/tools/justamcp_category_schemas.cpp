@@ -483,14 +483,26 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 
 	current_category = "profiling_tools";
 	is_core = false;
-	add_schema("get_performance_monitors", "Retrieves all performance monitors related to memory, FPS, navigation, rendering.",
-			Vector<String>{ "category", "string" }, Vector<String>{});
-	add_schema("get_editor_performance", "Retrieves a compact structural overview of the performance footprint of the godot editor process.",
+	add_schema("get_performance_monitors", "Retrieves performance monitors (FPS, frame time, memory, rendering, physics, navigation). Accepts target ('game' or 'editor'; defaults to 'game' while a game runs) and always reports measured_process.",
+			Vector<String>{ "category", "string", "target", "string" }, Vector<String>{});
+	add_schema("get_editor_performance", "Retrieves a compact performance overview. Defaults target to 'editor' (accepts 'game' or 'editor') and reports measured_process.",
+			Vector<String>{ "target", "string" }, Vector<String>{});
+	add_schema("profiling_detect_bottlenecks", "Analyzes performance counters for common bottlenecks. Accepts target ('game' or 'editor'; defaults to 'game' while a game runs) and reports measured_process.",
+			Vector<String>{ "target", "string" }, Vector<String>{});
+	add_schema("profiling_monitor", "Compares performance counters against caller-provided thresholds. Accepts target ('game' or 'editor'; defaults to 'game' while a game runs) and reports measured_process.",
+			Vector<String>{ "fps_min", "number", "frame_time_max_ms", "number", "memory_max_mb", "number", "draw_calls_max", "number", "target", "string" }, Vector<String>{});
+	add_schema("crash_list_local", "Lists waiting local crash reports on disk (id, kind, build, scene, date, state). source must be 'project' (default, user://crashes) or 'editor' (editor crash dir) with strict separation.",
+			Vector<String>{ "source", "string" }, Vector<String>{});
+	add_schema("crash_read_local", "Reads a local crash report's redacted metadata and redacted log tail using crash_reporter's redactor. Never returns minidump bytes and never auto-uploads.",
+			Vector<String>{ "id", "string", "source", "string", "log_tail_kb", "number" }, Vector<String>{ "id" });
+	add_schema("telemetry_status", "Reports crash_reporter and analytics built-in flags, consent state, upload mode, queue size, pending local crashes, last service response, and missing settings.",
 			Vector<String>{}, Vector<String>{});
-	add_schema("profiling_detect_bottlenecks", "Analyzes current Performance counters for common bottlenecks.",
-			Vector<String>{}, Vector<String>{});
-	add_schema("profiling_monitor", "Compares current Performance counters against caller-provided thresholds.",
-			Vector<String>{ "fps_min", "number", "frame_time_max_ms", "number", "memory_max_mb", "number", "draw_calls_max", "number" }, Vector<String>{});
+	add_schema("runtime_perf_capture", "Records every frame inside the running game process for duration_sec/duration_ms (with optional timed inputs). Returns p50/p95/p99/max frame time, hitches with timestamp/scene/script functions/nearby errors, and a #210/#211-compatible 402-bucket histogram. Refuses to fall back to the editor when no game runs.",
+			Vector<String>{ "duration_sec", "number", "duration_ms", "number", "seconds", "number", "inputs", "array", "hitch_threshold_ms", "number", "budget_ms", "number", "profile_scripts", "boolean", "top_functions", "number", "label", "string", "target", "string" }, Vector<String>{}, "optional");
+	add_schema("runtime_perf_compare", "Compares two runtime_perf_capture results side by side (by capture_id strings or capture objects) with p50/p95/p99/max/hitch deltas and a verdict.",
+			Vector<String>{ "before", "any", "after", "any", "before_id", "string", "after_id", "string", "baseline", "any", "candidate", "any" }, Vector<String>{});
+	add_schema("profiler_capture", "Profiles GDScript/script functions in the running game process and returns top functions plus slowest frames with per-frame script timings. Requires a running game.",
+			Vector<String>{ "duration_sec", "number", "duration_ms", "number", "seconds", "number", "top_n", "number", "hitch_threshold_ms", "number", "inputs", "array", "label", "string", "target", "string" }, Vector<String>{}, "optional");
 
 	current_category = "export_tools";
 	is_core = false;
@@ -892,8 +904,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string" }, Vector<String>{});
 	add_schema("run_simulation", "Returns one deterministic simulation row per run without starting Play Mode.",
 			Vector<String>{ "steps", "number", "seed", "number", "runs", "number" }, Vector<String>{});
-	add_schema("runtime_feel_metrics", "Returns frame and input latency metrics.",
-			Vector<String>{}, Vector<String>{});
+	add_schema("runtime_feel_metrics", "Returns frame, physics, and measured input-to-frame latency metrics (input_latency_available becomes true once input events are observed). Accepts target ('game' or 'editor'; defaults to 'game' while a game runs) and reports measured_process.",
+			Vector<String>{ "target", "string" }, Vector<String>{});
 	add_schema("runtime_integration_report", "Returns a short runtime integration report.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("ui_resolution_sweep", "Checks phone, tablet, and desktop tap targets and safe areas.",
