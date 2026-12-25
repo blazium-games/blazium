@@ -333,9 +333,6 @@ def configure(env: "SConsEnvironment"):
     # Reduce code size by generating less support code (e.g. skip NodeJS support).
     env.Append(LINKFLAGS=["-sENVIRONMENT=web,worker"])
 
-    # Wrap the JavaScript support code around a closure named Blazium.
-    env.Append(LINKFLAGS=["-sMODULARIZE=1", "-sEXPORT_NAME='Blazium'"])
-
     # Mini-game hosts reject wasm exceptions. Browser exports keep the wasm mode.
     longjmp_mode = "emscripten" if env["blazium_host"] else "wasm"
     env.Append(CCFLAGS=[f"-sSUPPORT_LONGJMP='{longjmp_mode}'"])

@@ -6,6 +6,7 @@ import subprocess
 
 from SCons.Util import WhereIs
 
+from methods import print_error
 from platform_methods import get_build_version
 
 
@@ -42,7 +43,19 @@ def create_engine_file(env, target, source, externs, threads_enabled):
     return env.Substfile(target=target, source=[env.File(s) for s in source], SUBST_DICT=subst_dict)
 
 
+def check_module_name(target, source, env):
+    # The support code comes from emcc and the engine code from our files. When they disagree on the name of the
+    # module, everything still builds, but no exported project starts.
+    with open(target[0].get_abspath(), encoding="utf-8") as file:
+        code = file.read()
+    if not re.search(r"\bvar Blazium\s*=", code) or not re.search(r"\bBlazium\(\w", code):
+        print_error(f"{target[0]} has to define `Blazium` (EXPORT_NAME in platform/web/SCsub) and call it (engine.js).")
+        return 1
+    return 0
+
+
 def create_template_zip(env, js, wasm, side):
+    env.AddPostAction(js, env.Action(check_module_name, "Checking the module name in $TARGET"))
     binary_name = "blazium.editor" if env.editor_build else "blazium"
     zip_dir = env.Dir(env.GetTemplateZipPath())
     in_files = [
