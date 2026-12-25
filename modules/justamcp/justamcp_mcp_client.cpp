@@ -84,7 +84,7 @@ Dictionary JustAMCPMCPClient::client_info() {
 	Dictionary info;
 	info["name"] = "JustAMCP";
 	info["title"] = "JustAMCP";
-	info["version"] = String(VERSION_FULL_NAME);
+	info["version"] = String(GODOT_VERSION_FULL_NAME);
 	info["websiteUrl"] = "https://blazium.app";
 	return info;
 }
