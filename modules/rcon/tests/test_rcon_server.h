@@ -30,6 +30,7 @@
 #pragma once
 
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/string/ustring.h"
 #include "tests/test_macros.h"
 
@@ -124,6 +125,28 @@ TEST_CASE("[RCONServer] Server initialization and state") {
 
 	CHECK(server->start_server(0, "", RCONServer::PROTOCOL_SOURCE) == ERR_INVALID_PARAMETER);
 	CHECK(server->get_state() == RCONServer::STATE_STOPPED);
+
+	ERR_PRINT_OFF;
+	CHECK(server->start_server(0, "password", RCONServer::PROTOCOL_SOURCE, "not an address") == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(server->get_state() == RCONServer::STATE_STOPPED);
+}
+
+TEST_CASE("[RCONServer] Listens locally unless an address is passed") {
+	const MethodBind *method = ClassDB::get_method("RCONServer", "start_server");
+	REQUIRE(method);
+	CHECK(method->get_argument_count() == 4);
+	CHECK(method->get_default_argument(3) == Variant("127.0.0.1"));
+
+	Ref<RCONServer> server;
+	server.instantiate();
+	CHECK(server->start_server(47615, "password", RCONServer::PROTOCOL_SOURCE) == OK);
+	server->stop_server();
+
+	ERR_PRINT_OFF;
+	CHECK(server->start_server(47616, "password", RCONServer::PROTOCOL_SOURCE, "*") == OK);
+	ERR_PRINT_ON;
+	server->stop_server();
 }
 
 TEST_CASE("[RCONServer] Command registration") {

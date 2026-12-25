@@ -28,6 +28,7 @@
 /**************************************************************************/
 
 #include "rcon_server.h"
+#include "rcon_server.compat.inc"
 
 #include "rcon_packet.h"
 
@@ -36,7 +37,7 @@
 
 void RCONServer::_bind_methods() {
 	// High-level API
-	ClassDB::bind_method(D_METHOD("start_server", "port", "password", "protocol"), &RCONServer::start_server);
+	ClassDB::bind_method(D_METHOD("start_server", "port", "password", "protocol", "bind_address"), &RCONServer::start_server, DEFVAL("127.0.0.1"));
 	ClassDB::bind_method(D_METHOD("stop_server"), &RCONServer::stop_server);
 	ClassDB::bind_method(D_METHOD("register_command", "command", "callback"), &RCONServer::register_command);
 	ClassDB::bind_method(D_METHOD("unregister_command", "command"), &RCONServer::unregister_command);
@@ -105,7 +106,7 @@ static bool rcon_password_matches(const String &p_got, const String &p_want) {
 	return diff == 0;
 }
 
-Error RCONServer::start_server(int p_port, const String &p_password, Protocol p_protocol) {
+Error RCONServer::start_server(int p_port, const String &p_password, Protocol p_protocol, const String &p_bind_address) {
 	MutexLock lock(mutex);
 
 	if (state != STATE_STOPPED) {
@@ -116,13 +117,19 @@ Error RCONServer::start_server(int p_port, const String &p_password, Protocol p_
 		return ERR_INVALID_PARAMETER;
 	}
 
+	const IPAddress bind_ip = p_bind_address;
+	ERR_FAIL_COND_V_MSG(!bind_ip.is_valid() && !bind_ip.is_wildcard(), ERR_INVALID_PARAMETER, vformat("RCONServer: \"%s\" is not an IP address or \"*\".", p_bind_address));
+	if (!p_bind_address.begins_with("127.") && bind_ip != IPAddress("::1")) {
+		WARN_PRINT_ONCE("RCONServer accepts connections from other computers, and RCON sends the password in plain text. Use a strong password, and a firewall, VPN or SSH tunnel.");
+	}
+
 	port = p_port;
 	password = p_password;
 	protocol = p_protocol;
 
 	if (protocol == PROTOCOL_SOURCE) {
 		tcp_server.instantiate();
-		Error err = tcp_server->listen(port, IPAddress("127.0.0.1"));
+		Error err = tcp_server->listen(port, bind_ip);
 		if (err != OK) {
 			state = STATE_ERROR;
 			Dictionary error_data;
@@ -132,7 +139,7 @@ Error RCONServer::start_server(int p_port, const String &p_password, Protocol p_
 		}
 	} else {
 		udp_peer.instantiate();
-		Error err = udp_peer->bind(port, IPAddress("127.0.0.1"));
+		Error err = udp_peer->bind(port, bind_ip);
 		if (err != OK) {
 			state = STATE_ERROR;
 			Dictionary error_data;
