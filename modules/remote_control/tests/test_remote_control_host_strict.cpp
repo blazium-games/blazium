@@ -32,6 +32,7 @@
 #ifdef TESTS_ENABLED
 
 #include "../remote_control_server.h"
+
 #include "tests/test_macros.h"
 
 void test_remote_control_host_strict() {

@@ -502,6 +502,8 @@
 /modules/remote_control/**/*.py               @blazium-games @godotengine/buildsystem
 /modules/remote_control/tests/                @blazium-games @godotengine/tests
 /modules/screensaver/                         @blazium-games
+/modules/remote_control/doc_classes/          @blazium-games @godotengine/documentation
+/modules/remote_control/tests/                @blazium-games @godotengine/tests
 /modules/semanticsearch/                      @blazium-games
 /modules/sherpa_onnx/                         @blazium-games
 /modules/sherpa_onnx/**/*.py                  @blazium-games @godotengine/buildsystem
