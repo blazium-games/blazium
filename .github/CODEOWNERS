@@ -500,6 +500,7 @@
 /modules/rcon/tests/                          @blazium-games @godotengine/tests
 /modules/remote_control/                      @blazium-games
 /modules/remote_control/**/*.py               @blazium-games @godotengine/buildsystem
+/modules/remote_control/tests/                @blazium-games @godotengine/tests
 /modules/screensaver/                         @blazium-games
 /modules/semanticsearch/                      @blazium-games
 /modules/sherpa_onnx/                         @blazium-games
