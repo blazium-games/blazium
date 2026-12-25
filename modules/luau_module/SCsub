@@ -72,6 +72,8 @@ def enable_luau_exceptions(target_env):
     else:
         if "-fno-exceptions" in target_env["CXXFLAGS"]:
             target_env["CXXFLAGS"].remove("-fno-exceptions")
+        if platform == "web" and env["dlink_enabled"]:
+            return  # config.py has already turned on wasm exceptions.
         target_env.Append(CXXFLAGS=["-fexceptions"])
         if platform == "web":
             # Emscripten C++ exceptions conflict with wasm sjlj used by SUPPORT_LONGJMP.

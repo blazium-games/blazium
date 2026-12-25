@@ -22,6 +22,12 @@ def _enable_web_luau_exceptions(env):
     # Luau requires C++ exceptions; Emscripten cannot link mixed -fno/-f exception TUs.
     if "-fno-exceptions" in env["CXXFLAGS"]:
         env["CXXFLAGS"].remove("-fno-exceptions")
+    if env["dlink_enabled"]:
+        # The main part of these templates is built with wasm exceptions (platform/web/SCsub). A side part with
+        # Emscripten's own exceptions and longjmp cannot be loaded into it.
+        env.Append(CXXFLAGS=["-fwasm-exceptions"])
+        env.Append(LINKFLAGS=["-fwasm-exceptions"])
+        return
     env.Append(CXXFLAGS=["-fexceptions"])
     env.Append(LINKFLAGS=["-fexceptions"])
     for flag_list_name in ("CCFLAGS", "LINKFLAGS"):

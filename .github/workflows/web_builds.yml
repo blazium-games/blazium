@@ -37,6 +37,13 @@ jobs:
             tests: false
             artifact: true
 
+          - name: Template w/ extensions, w/o threads (target=template_release, dlink_enabled=yes, threads=no)
+            cache-name: web-nothreads-dlink-template
+            target: template_release
+            sconsflags: dlink_enabled=yes threads=no
+            tests: false
+            artifact: true
+
           - name: Mini-game host template (target=template_release, blazium_host=yes)
             cache-name: web-blazium-host-template
             target: template_release
