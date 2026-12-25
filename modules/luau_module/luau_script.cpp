@@ -126,16 +126,18 @@ Error LuauScript::load_source_code(const String &p_path) {
 	return reload(false);
 }
 
-Error LuauScript::load_bytecode_file(const String &p_path) {
+Error LuauScript::load_bytecode_file(const String &p_path, const String &p_script_path) {
+	const String script_path = p_script_path.is_empty() ? p_path : p_script_path;
 	Error err;
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ, &err);
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot open Luau bytecode '%s'.", p_path));
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot load Luau script '%s': cannot open its compiled file '%s'.", script_path, p_path));
 
 	const Vector<uint8_t> raw = file->get_buffer(file->get_length());
-	ERR_FAIL_COND_V_MSG(raw.is_empty(), ERR_FILE_CORRUPT, vformat("Luau bytecode file is empty: '%s'.", p_path));
+	ERR_FAIL_COND_V_MSG(raw.is_empty(), ERR_FILE_CORRUPT, vformat("Cannot load Luau script '%s': its compiled file '%s' is empty.", script_path, p_path));
 	const Vector<uint8_t> decrypted = LuauBytecodeFormat::decrypt_export_data(raw);
-	bytecode = LuauBytecodeFormat::unwrap(decrypted);
-	ERR_FAIL_COND_V_MSG(bytecode.is_empty(), ERR_FILE_CORRUPT, vformat("Luau bytecode file is corrupt: '%s'.", p_path));
+	PackedByteArray compiled = LuauBytecodeFormat::unwrap(decrypted);
+	const String compiled_settings = LuauBytecodeFormat::take_settings(compiled);
+	ERR_FAIL_COND_V_MSG(compiled.is_empty(), ERR_FILE_CORRUPT, vformat("Cannot load Luau script '%s': its compiled file '%s' is damaged.", script_path, p_path));
 
 	const String source_path = p_path.get_basename() + ".luau";
 	if (FileAccess::exists(source_path)) {
@@ -144,9 +146,13 @@ Error LuauScript::load_bytecode_file(const String &p_path) {
 		source = String();
 		valid = false;
 	}
+	bytecode = compiled;
+	settings = compiled_settings;
 
-	set_path(p_path);
-	return reload(false);
+	set_path(script_path);
+	err = reload(false);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot load Luau script '%s': its compiled file '%s' does not run. It may be damaged or made for another engine version.", script_path, p_path));
+	return OK;
 }
 
 bool LuauScript::can_instantiate() const {
@@ -267,6 +273,7 @@ void LuauScript::set_source_code(const String &p_code) {
 	}
 	source = p_code;
 	bytecode.clear();
+	settings = String();
 	valid = false;
 }
 
@@ -298,10 +305,11 @@ Error LuauScript::reload(bool p_keep_state) {
 
 	// Default: isolated parser VM per script. Only share the parent's class VM when
 	// extending another Luau global class (super calls require the same lua_State).
+	const String class_source = source.is_empty() ? settings : source;
 	Ref<LuaState> parse_vm;
 	{
 		LuauClassInfo extends_info;
-		LuauClassInfo::parse_global_class_metadata_from_source(source, &extends_info);
+		LuauClassInfo::parse_global_class_metadata_from_source(class_source, &extends_info);
 		if (!extends_info.extends.is_empty() && ScriptServer::is_global_class(extends_info.extends)) {
 			const String base_path = ScriptServer::get_global_class_path(extends_info.extends);
 			if (!base_path.is_empty()) {
@@ -320,7 +328,7 @@ Error LuauScript::reload(bool p_keep_state) {
 	int new_table_ref = LUA_NOREF;
 	const bool parsed_into_parent_vm = parse_vm.is_valid();
 
-	Error err = LuauClassInfo::parse_from_source(parse_vm, source, get_path(), bytecode, new_info, new_class_vm, &new_table_ref);
+	Error err = LuauClassInfo::parse_from_source(parse_vm, class_source, get_path(), bytecode, new_info, new_class_vm, &new_table_ref);
 	if (err != OK) {
 #ifdef TOOLS_ENABLED
 		if (tool || source.contains("@tool")) {

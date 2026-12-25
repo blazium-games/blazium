@@ -105,6 +105,7 @@ void EditorExportLuau::_export_file(const String &p_path, const String &p_type, 
 		return;
 	}
 
+	const String original_source = source;
 	if (tree_shake_source) {
 		source = LuauFormatter::tree_shake_source(source);
 	}
@@ -136,7 +137,9 @@ void EditorExportLuau::_export_file(const String &p_path, const String &p_type, 
 	luau_module::LuauBytecodeWriteOptions opts;
 	opts.compress = use_compression;
 	opts.encrypt = encrypt_bytecode;
-	export_data = LuauBytecodeFormat::wrap_for_write(bytecode, opts);
+	const PackedByteArray bytecode_with_settings = LuauBytecodeFormat::add_settings(bytecode, original_source);
+	ERR_FAIL_COND_MSG(bytecode_with_settings.is_empty(), vformat("Cannot export Luau script '%s' as bytecode.", p_path));
+	export_data = LuauBytecodeFormat::wrap_for_write(bytecode_with_settings, opts);
 
 	if (export_data.is_empty()) {
 		return;
