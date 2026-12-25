@@ -37,8 +37,9 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
-#include "editor/plugins/editor_plugin.h"
 #include "remote_control_editor_plugin.h"
+
+#include "editor/plugins/editor_plugin.h"
 #endif
 
 #ifdef TESTS_ENABLED
