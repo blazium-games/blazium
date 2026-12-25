@@ -520,6 +520,7 @@
 /modules/steam/                               @blazium-games
 /modules/tiled_importer/                      @blazium-games
 /modules/tiled_importer/editor/               @blazium-games @godotengine/editor
+/modules/tiled_importer/tests/                @blazium-games @godotengine/tests
 /modules/town_sdk/                            @blazium-games
 /modules/trenchbroom/                         @blazium-games
 /modules/trenchbroom/**/*.py                  @blazium-games @godotengine/buildsystem

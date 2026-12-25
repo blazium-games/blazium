@@ -52,11 +52,14 @@ static bool _are_layers_complete(std::vector<tson::Layer> &p_layers) {
 		const String name = to_godot_string(layer.getName());
 		const Vector2i size(layer.getSize().x, layer.getSize().y);
 		const bool has_encoded_cells = layer.getEncoding() == "base64" && !layer.getBase64Data().empty();
+		const String compression = to_godot_string(layer.getCompression());
+		ERR_FAIL_COND_V_MSG(has_encoded_cells && layer.getData().empty() && !compression.is_empty(), false, vformat("Tiled layer \"%s\" is compressed with %s, which cannot be read. In Tiled, set the map property \"Tile Layer Format\" to CSV or \"Base64 (uncompressed)\" and save the map again. The map is not loaded.", name, compression));
 		ERR_FAIL_COND_V_MSG(has_encoded_cells && layer.getData().empty() && size != Vector2i(), false, vformat("Tiled layer \"%s\" (%d x %d) cannot be read: it has more than 67108864 cells, or its data does not match its size. The map is not loaded.", name, size.x, size.y));
 
 		for (tson::Chunk &chunk : layer.getChunks()) {
 			const Vector2i chunk_size(chunk.getSize().x, chunk.getSize().y);
-			const bool has_cells = !chunk.getData().empty() || !chunk.getBase64Data().empty();
+			ERR_FAIL_COND_V_MSG(chunk.getData().empty() && !chunk.getBase64Data().empty(), false, vformat("Tiled layer \"%s\" of an infinite map is stored as Base64, which cannot be read. In Tiled, set the map property \"Tile Layer Format\" to CSV and save the map again. The map is not loaded.", name));
+			const bool has_cells = !chunk.getData().empty();
 			ERR_FAIL_COND_V_MSG(!has_cells && chunk_size != Vector2i(), false, vformat("A chunk (%d x %d) of the Tiled layer \"%s\" cannot be read: it has more than 67108864 cells, or its data does not match its size. The map is not loaded.", chunk_size.x, chunk_size.y, name));
 		}
 
