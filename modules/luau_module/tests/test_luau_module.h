@@ -31,6 +31,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
 #include "tests/test_macros.h"
@@ -150,6 +151,39 @@ TEST_CASE("[Modules][LuauModule] scripts of an exported project load from their 
 	script.unref();
 
 	DirAccess::remove_absolute(compiled_path);
+}
+
+TEST_CASE("[Modules][LuauModule] super works when nothing else keeps the parent script loaded") {
+	const String parent_path = TestUtils::get_temp_path("super_parent.luau");
+	const String child_path = TestUtils::get_temp_path("super_child.luau");
+	DirAccess::make_dir_recursive_absolute(parent_path.get_base_dir());
+	{
+		Ref<FileAccess> file = FileAccess::open(parent_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("local Parent = { extends = 'Object', class_name = 'TestLuauSuperParent', label = export(''), mark = function(self) self.label = 'parent' end }\nreturn gdclass(Parent)\n");
+		file = FileAccess::open(child_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("local Child = { extends = 'TestLuauSuperParent', class_name = 'TestLuauSuperChild', mark = function(self) self.super.mark() self.label = self.label .. '_child' end }\nreturn gdclass(Child)\n");
+	}
+
+	// Loading the parent registers its class. The script itself is freed again.
+	REQUIRE(ResourceLoader::load(parent_path).is_valid());
+	REQUIRE(ScriptServer::is_global_class("TestLuauSuperParent"));
+
+	{
+		Ref<LuauScript> child = ResourceLoader::load(child_path);
+		REQUIRE(child.is_valid());
+		Object *object = memnew(Object);
+		REQUIRE(child->instance_create(object) != nullptr);
+		object->call("mark");
+		CHECK(String(object->get("label")) == "parent_child");
+		memdelete(object);
+	}
+
+	ScriptServer::remove_global_class("TestLuauSuperChild");
+	ScriptServer::remove_global_class("TestLuauSuperParent");
+	DirAccess::remove_absolute(parent_path);
+	DirAccess::remove_absolute(child_path);
 }
 
 TEST_CASE("[Modules][LuauModule] damaged settings in front of bytecode are refused") {
