@@ -750,7 +750,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_title("Remote Control Options");
 	print_help_option("--enable-remote-control", "Start the remote_control HTTP API (localhost JSON /v1/* for blazium-cli remote).\n");
 	print_help_option("--remote-control-port=<port>", "Bind port for remote_control (default: 6508, or ProjectSettings blazium/remote_control/server_port).\n");
-	print_help_option("--remote-control-token=<token>", "Require Authorization: Bearer / X-Remote-Control-Token for remote_control requests.\n");
+	print_help_option("--remote-control-token=<token>", "Require Authorization: Bearer / X-Remote-Control-Token for remote_control requests. Prefer the environment variable BLAZIUM_REMOTE_CONTROL_TOKEN together with --enable-remote-control.\n");
 #endif
 
 // AUTOWORK
