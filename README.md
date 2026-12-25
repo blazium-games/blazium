@@ -17,7 +17,7 @@
 
 ## 2D and 3D cross-platform game engine
 
-**[Blazium Engine](https://blazium.app) is a free, open-source game engine for 2D and 3D games and applications.** It is a fork of the [Godot Engine](https://godotengine.org), first committed in [October 2024](https://github.com/blazium-games/blazium/commit/e86a91030a60be7d37e99c7a6069d75181d5138c). It is released under the [MIT license](https://mit-license.org). There is no royalty, no seat fee, and no revenue threshold. A game made with Blazium, including the engine code shipped with it, can be used under that license.
+**[Blazium Engine](https://blazium.app) is a free, open-source game engine for 2D and 3D games and applications.** It is built on the [Godot Engine](https://godotengine.org), with the first commit in [October 2024](https://github.com/blazium-games/blazium/commit/e86a91030a60be7d37e99c7a6069d75181d5138c). It is released under the [MIT license](https://mit-license.org). There is no royalty, no seat fee, and no revenue threshold. A game made with Blazium, including the engine code shipped with it, can be used under that license.
 
 There are two engine lines. They are not interchangeable. A project opened on one line is not the same project as on the other.
 
