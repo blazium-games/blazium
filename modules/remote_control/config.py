@@ -1,6 +1,6 @@
 def can_build(env, platform):
-    env.module_add_dependencies("remote_control", ["httpserver"], True)
-    env.module_add_dependencies("remote_control", ["luau_module"], False)
+    env.module_add_dependencies("remote_control", ["httpserver"], False)
+    env.module_add_dependencies("remote_control", ["luau_module"], True)
     # JustAMCP is a compile-time optional peer (mcp_status builtin) via
     # MODULE_JUSTAMCP_ENABLED — do not soft-dep here (circular with justamcp).
     if env.editor_build:
