@@ -150,8 +150,7 @@ Error RCONServer::start_server(int p_port, const String &p_password, Protocol p_
 	}
 
 	state = STATE_LISTENING;
-	stop_thread = false;
-	thread_running = true;
+	stop_thread.clear();
 	network_thread.start(_network_thread_func, this);
 
 	_queue_event(Event::EVENT_SERVER_STARTED, 0, Dictionary());
@@ -160,13 +159,13 @@ Error RCONServer::start_server(int p_port, const String &p_password, Protocol p_
 }
 
 void RCONServer::stop_server() {
-	stop_thread = true;
+	stop_thread.set();
 
 	if (network_thread.is_started()) {
 		network_thread.wait_to_finish();
 	}
 
-	// Clean up clientsock(mutex);
+	MutexLock lock(mutex);
 
 	// Disconnect all clients
 	for (KeyValue<int, Client> &E : clients) {
@@ -341,7 +340,8 @@ void RCONServer::poll() {
 
 			case Event::EVENT_ECHO_REQUEST: {
 				int request_id = event.data.get("request_id", -1);
-				_send_response_to_client(event.client_id, request_id, "");
+				// The network thread sends it, after the responses that are already queued.
+				send_response(event.client_id, request_id, "");
 			} break;
 
 			case Event::EVENT_RAW_PACKET_RECEIVED: {
@@ -388,13 +388,10 @@ void RCONServer::_network_thread_func(void *p_user) {
 	} else {
 		server->_process_network_battleye();
 	}
-
-	MutexLock lock(server->mutex);
-	server->thread_running = false;
 }
 
 void RCONServer::_process_network_source() {
-	while (!stop_thread) {
+	while (!stop_thread.is_set()) {
 		// Accept new clients
 		_accept_new_clients_tcp();
 
@@ -463,7 +460,7 @@ void RCONServer::_process_network_source() {
 }
 
 void RCONServer::_process_network_battleye() {
-	while (!stop_thread) {
+	while (!stop_thread.is_set()) {
 		// Process incoming packets
 		_process_packet_udp();
 
@@ -972,7 +969,7 @@ RCONServer::RCONServer() {
 }
 
 RCONServer::~RCONServer() {
-	if (thread_running) {
+	if (network_thread.is_started()) {
 		stop_server();
 	}
 }

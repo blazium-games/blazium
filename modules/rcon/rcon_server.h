@@ -37,6 +37,7 @@
 #include "core/os/thread.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/list.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/type_info.h"
 
 class RCONServer : public RefCounted {
@@ -67,7 +68,7 @@ private:
 	// UDP Server (BattlEye RCON)
 	Ref<PacketPeerUDP> udp_peer;
 
-	// Client management
+	// Client management. While the network thread runs, only that thread uses the peers and changes the clients.
 	struct Client {
 		int id;
 		bool authenticated = false;
@@ -94,8 +95,7 @@ private:
 	// Threading
 	Thread network_thread;
 	Mutex mutex;
-	bool thread_running = false;
-	bool stop_thread = false;
+	SafeFlag stop_thread;
 
 	// Keep-alive monitoring (BattlEye)
 	const uint64_t CLIENT_TIMEOUT_MS = 45000; // 45 seconds
