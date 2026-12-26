@@ -88,6 +88,34 @@ void test_crash_reporter_state_and_scan() {
 	CHECK(!text.contains("@"));
 	CHECK(!text.contains("private"));
 	CHECK(!text.contains("hidden"));
+	const char *const redactions[][2] = {
+		{ "open C:\\Users\\Jane Doe\\game\\save.dat", "open C:\\Users\\<user>\\game\\save.dat" },
+		{ "open D:/users/jane/game.pck", "open D:/users/<user>/game.pck" },
+		{ "open /home/jane/.local/share/game", "open /home/<user>/.local/share/game" },
+		{ "open /Users/jane/Library/game", "open /Users/<user>/Library/game" },
+		{ "peer 203.0.113.7:7777 left", "peer <ip>:7777 left" },
+		{ "peer 10.0.0.12. Retry", "peer <ip>. Retry" },
+		{ "peer 2001:db8::1f joined", "peer <ip> joined" },
+		{ "bound to [fe80:0:0:0:1:2:3:4]:7777", "bound to [<ip>]:7777" },
+		{ "bound to ::1 only", "bound to <ip> only" },
+		{ "GET https://jane:pass@example.org/x", "GET https://<redacted>@example.org/x" },
+		{ "password: letmein", "password: <redacted>" },
+		// These look alike and have to stay.
+		{ "Blazium Engine v4.8.0.1.stable", "Blazium Engine v4.8.0.1.stable" },
+		{ "Engine version 4.8.0.1", "Engine version 4.8.0.1" },
+		{ "\"version\": \"4.8.0.1\"", "\"version\": \"4.8.0.1\"" },
+		{ "driver 31.0.15.5222", "driver 31.0.15.5222" },
+		{ "Vulkan 1.3.280 at 12:30:45", "Vulkan 1.3.280 at 12:30:45" },
+		{ "Node::add_child, std::abs, a::B2", "Node::add_child, std::abs, a::B2" },
+	};
+	for (const char *const *redaction : redactions) {
+		const CharString raw = redaction[0];
+		Vector<uint8_t> bytes;
+		bytes.resize(raw.length());
+		memcpy(bytes.ptrw(), raw.get_data(), raw.length());
+		const Vector<uint8_t> cleaned = CrashReporterUtil::redact_log(bytes);
+		CHECK(String::utf8(reinterpret_cast<const char *>(cleaned.ptr()), cleaned.size()) == String(redaction[1]));
+	}
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_UPLOADING) == OK);
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_UPLOADING);
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_SUBMITTED) == OK);

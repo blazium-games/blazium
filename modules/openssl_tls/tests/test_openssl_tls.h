@@ -46,15 +46,32 @@ constexpr const char *HYBRID_GROUP = "x25519mlkem768";
 class MemoryPipe : public StreamPeer {
 	Vector<uint8_t> incoming;
 	MemoryPipe *peer = nullptr;
+	bool refused_last = false;
 
 public:
+	// SLOW takes a little and refuses every second write, like a socket with a full buffer.
+	// DEAD takes nothing, like a connection whose other side is gone.
+	enum Mode {
+		FAST,
+		SLOW,
+		DEAD,
+	};
+	Mode mode = FAST;
+
 	void pair_with(MemoryPipe *p_peer) { peer = p_peer; }
 
 	Error put_partial_data(const uint8_t *p_data, int p_bytes, int &r_sent) override {
 		r_sent = 0;
 		ERR_FAIL_NULL_V(peer, ERR_UNAVAILABLE);
-		if (p_bytes <= 0) {
+		if (p_bytes <= 0 || mode == DEAD) {
 			return OK;
+		}
+		if (mode == SLOW) {
+			refused_last = !refused_last;
+			if (refused_last) {
+				return OK;
+			}
+			p_bytes = MIN(p_bytes, 4096);
 		}
 		const int old = peer->incoming.size();
 		peer->incoming.resize(old + p_bytes);
@@ -164,6 +181,89 @@ TEST_CASE("[OpenSSL] TLS 1.3 negotiates X25519MLKEM768") {
 	REQUIRE(server->get_partial_data(received, 4, got) == OK);
 	CHECK(got == 4);
 	CHECK(memcmp(received, message, 4) == 0);
+}
+
+TEST_CASE("[OpenSSL] A blocking write waits while the network buffer is full") {
+	const Ref<CryptoKey> key = make_key();
+	const Ref<X509Certificate> cert = make_cert(key);
+
+	Ref<MemoryPipe> client_pipe;
+	client_pipe.instantiate();
+	Ref<MemoryPipe> server_pipe;
+	server_pipe.instantiate();
+	client_pipe->pair_with(server_pipe.ptr());
+	server_pipe->pair_with(client_pipe.ptr());
+
+	Ref<StreamPeerTLS> client_tls = StreamPeerTLS::create();
+	Ref<StreamPeerTLS> server_tls = StreamPeerTLS::create();
+	REQUIRE(client_tls.is_valid());
+	REQUIRE(server_tls.is_valid());
+	StreamPeerOpenSSL *client = static_cast<StreamPeerOpenSSL *>(client_tls.ptr());
+	StreamPeerOpenSSL *server = static_cast<StreamPeerOpenSSL *>(server_tls.ptr());
+	REQUIRE(client->connect_to_stream(client_pipe, "localhost", TLSOptions::client(cert, "localhost")) == OK);
+	REQUIRE(server->accept_stream(server_pipe, TLSOptions::server(key, cert)) == OK);
+	REQUIRE(drive_tls(client, server));
+
+	// About the size of a crash dump, and larger than the buffer of a socket.
+	Vector<uint8_t> message;
+	message.resize(240000);
+	for (int i = 0; i < message.size(); i++) {
+		message.write[i] = uint8_t((i * 31 + i / 256) & 0xff);
+	}
+	// The whole message takes longer than the limit, which only counts time without progress.
+	const uint64_t old_timeout = StreamPeerOpenSSL::write_timeout_msec;
+	StreamPeerOpenSSL::write_timeout_msec = 40;
+	client_pipe->mode = MemoryPipe::SLOW;
+	const Error err = client->put_data(message.ptr(), message.size());
+	StreamPeerOpenSSL::write_timeout_msec = old_timeout;
+	REQUIRE(err == OK);
+
+	Vector<uint8_t> received;
+	received.resize(message.size());
+	int total = 0;
+	for (int i = 0; i < 1000 && total < received.size(); i++) {
+		server->poll();
+		int got = 0;
+		REQUIRE(server->get_partial_data(received.ptrw() + total, received.size() - total, got) == OK);
+		total += got;
+	}
+	CHECK(total == message.size());
+	CHECK(received == message);
+}
+
+TEST_CASE("[OpenSSL] A blocking write ends when the other side takes nothing") {
+	const Ref<CryptoKey> key = make_key();
+	const Ref<X509Certificate> cert = make_cert(key);
+
+	Ref<MemoryPipe> client_pipe;
+	client_pipe.instantiate();
+	Ref<MemoryPipe> server_pipe;
+	server_pipe.instantiate();
+	client_pipe->pair_with(server_pipe.ptr());
+	server_pipe->pair_with(client_pipe.ptr());
+
+	Ref<StreamPeerTLS> client_tls = StreamPeerTLS::create();
+	Ref<StreamPeerTLS> server_tls = StreamPeerTLS::create();
+	REQUIRE(client_tls.is_valid());
+	REQUIRE(server_tls.is_valid());
+	StreamPeerOpenSSL *client = static_cast<StreamPeerOpenSSL *>(client_tls.ptr());
+	StreamPeerOpenSSL *server = static_cast<StreamPeerOpenSSL *>(server_tls.ptr());
+	REQUIRE(client->connect_to_stream(client_pipe, "localhost", TLSOptions::client(cert, "localhost")) == OK);
+	REQUIRE(server->accept_stream(server_pipe, TLSOptions::server(key, cert)) == OK);
+	REQUIRE(drive_tls(client, server));
+
+	Vector<uint8_t> message;
+	message.resize(240000);
+	memset(message.ptrw(), 65, message.size());
+	const uint64_t old_timeout = StreamPeerOpenSSL::write_timeout_msec;
+	StreamPeerOpenSSL::write_timeout_msec = 50;
+	client_pipe->mode = MemoryPipe::DEAD;
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	const Error err = client->put_data(message.ptr(), message.size());
+	StreamPeerOpenSSL::write_timeout_msec = old_timeout;
+	CHECK(err == ERR_TIMEOUT);
+	CHECK(OS::get_singleton()->get_ticks_msec() - start < 5000);
+	CHECK(client->get_status() == StreamPeerTLS::STATUS_DISCONNECTED);
 }
 
 TEST_CASE("[OpenSSL] DTLS negotiates X25519MLKEM768") {

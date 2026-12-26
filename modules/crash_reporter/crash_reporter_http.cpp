@@ -107,7 +107,8 @@ static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const Stri
 	}
 
 	Ref<HTTPClient> client = HTTPClient::create();
-	client->set_blocking_mode(true);
+	// The loops below wait for the network, so the time limit and a cancel also work while sending.
+	client->set_blocking_mode(false);
 
 	Ref<TLSOptions> tls;
 	if (ssl) {
@@ -226,7 +227,8 @@ static CrashReporterHTTPResult _http_exchange(HTTPClient::Method p_method, const
 		port = ssl ? 443 : 80;
 	}
 	Ref<HTTPClient> client = HTTPClient::create();
-	client->set_blocking_mode(true);
+	// The loops below wait for the network, so the time limit and a cancel also work while sending.
+	client->set_blocking_mode(false);
 	Ref<TLSOptions> tls;
 	if (ssl) {
 		tls = p_verify_tls ? TLSOptions::client() : TLSOptions::client_unsafe(Ref<X509Certificate>());
