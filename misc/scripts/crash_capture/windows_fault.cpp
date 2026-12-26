@@ -29,7 +29,7 @@
 
 #include "breakpad_linuxbsd_windows.h"
 
-#include <windows.h>
+#include "drivers/windows/stack_guarantee_windows.h"
 
 #include <csignal>
 #include <cstdio>
@@ -49,6 +49,9 @@ __declspec(noinline) static int exhaust_stack(int p_depth) {
 }
 
 static void fault(bool p_abort) {
+	if (!reserve_windows_exception_stack()) {
+		exit(4);
+	}
 	printf("%lu\n", GetCurrentThreadId());
 	fflush(stdout);
 	if (p_abort) {
