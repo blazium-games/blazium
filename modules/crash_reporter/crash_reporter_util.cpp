@@ -275,6 +275,25 @@ TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max
 	return out;
 }
 
+// The reporter program writes these two states for reports that the player has
+// seen. The states of the engine's own uploads do not count. A script error
+// alone does not open the window.
+bool has_unseen_crash(const TypedArray<Dictionary> &p_pending) {
+	for (int i = 0; i < p_pending.size(); i++) {
+		const Dictionary row = p_pending[i];
+		const String dump = row["dump_path"];
+		if (dump.get_extension().to_lower() != "dmp") {
+			continue;
+		}
+		Error err = OK;
+		const String state = read_text_file(state_path_for_dump(dump), &err).strip_edges();
+		if (state != "shown" && state != "files not sent") {
+			return true;
+		}
+	}
+	return false;
+}
+
 void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
 	int kept[2] = { 0, 0 };
 	for (const LocalReport &report : list_local_reports(p_crash_dir)) {

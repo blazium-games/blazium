@@ -381,6 +381,9 @@
 			Measures process, physics, render and, where the driver can tell, GPU time once a second. Turns on [method RenderingServer.viewport_set_measure_render_time] for the main viewport. Not used by headless servers.
 			Like every setting in this group, it has an effect only when [member application/analytics/enabled] is on and the player has accepted the [code]performance[/code] category, even if [member application/analytics/require_user_consent] is off. See [method Analytics.set_category_consent]. Without both, nothing is measured, and windows that are still waiting are deleted.
 		</member>
+		<member name="application/analytics/performance/custom" type="bool" setter="" getter="" default="false">
+			Sends the numbers your game measures with [method Analytics.count], [method Analytics.gauge] and [method Analytics.distribution]. While it is off, these methods do nothing and return [code]false[/code]. See also [member application/analytics/performance/cpu_gpu].
+		</member>
 		<member name="application/analytics/performance/frame" type="bool" setter="" getter="" default="false">
 			Measures the length of every frame, including the time spent waiting for V-Sync or [member application/run/max_fps]. Sends how many frames took how long, how many took more than 50, 100 and 500 ms, and how many took 20% more than the frame limit or the screen allows. Frames that change the scene and time in the background are left out. Not used by headless servers. See also [member application/analytics/performance/cpu_gpu].
 		</member>
@@ -605,7 +608,7 @@
 			On Windows, spawn the sidecar immediately after a dump. Ignored on Linux (unsafe in a signal handler).
 		</member>
 		<member name="application/crash_reporter/spawn_on_next_launch" type="bool" setter="" getter="" default="true">
-			Scan pending dumps at startup and spawn the sidecar once.
+			If [code]true[/code], a start of the game opens the reporter program when a crash or freeze is waiting that the player has not seen there yet. Script errors alone do not open it. They are in its list when it opens for another reason, or after [method CrashReporter.launch_reporter]. This applies to the upload modes Sidecar and Both.
 		</member>
 		<member name="application/crash_reporter/spawn_open_console" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the sidecar process is started with a console window (debug).

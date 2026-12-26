@@ -50,6 +50,7 @@
 #include "core/object/script_language.h"
 #include "core/os/memory.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "core/string/print_string.h"
 #include "core/version.h"
 #include "scene/main/multiplayer_api.h"
@@ -677,7 +678,8 @@ void CrashReporter::_cache_breakpad_identity() {
 	const int mode = get_upload_mode();
 	const bool spawn = is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/spawn_on_crash", true) && (mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH);
 	const CharString reporter = _resolve_reporter_path().utf8();
-	breakpad_cache_spawn(reporter.get_data(), spawn);
+	const CharString game = _uses_project_settings() ? OS::get_singleton()->get_executable_path().utf8() : CharString();
+	breakpad_cache_spawn(reporter.get_data(), game.get_data(), spawn);
 #endif
 }
 
@@ -855,6 +857,9 @@ void CrashReporter::_save_script_report() {
 	data["build_channel"] = get_build_channel();
 	data["os"] = OS::get_singleton()->get_name();
 	data["arch"] = Engine::get_singleton()->get_architecture_name();
+	data["engine_version"] = String(GODOT_VERSION_FULL_NAME);
+	data["engine_hash"] = String(GODOT_VERSION_HASH);
+	data["crashed_at"] = Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
 	const String base = get_crash_directory().path_join(id);
 	if (CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK) {
 		CrashReporterUtil::write_text_file(base + ".script", String());
@@ -1011,6 +1016,12 @@ CrashReporterHTTPResult CrashReporter::_send_report() {
 	}
 	meta["has_log"] = !log_bytes.is_empty();
 	meta["has_dump"] = !dump_bytes.is_empty();
+	// Both times come from this computer's clock, so their distance is right even
+	// when the clock is wrong. Reports of older versions have only the file's time.
+	if (!meta.has("crashed_at")) {
+		meta["crashed_at"] = Time::get_singleton()->get_datetime_string_from_unix_time(FileAccess::get_modified_time(job.dump)) + "Z";
+	}
+	meta["sent_at"] = Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
 	const String report_json = CrashReporterUtil::metadata_to_json(meta);
 	const String ua = vformat("BlaziumCrashReporter/%s", GODOT_VERSION_FULL_NAME);
 	if (CrashReporterHTTP::is_blazium_games_endpoint(job.endpoint)) {
@@ -1395,7 +1406,7 @@ void CrashReporter::_startup_actions() {
 
 #ifdef TOOLS_ENABLED
 	if (!_resolve_reporter_path().is_empty() && is_enabled() && is_crashes_allowed()) {
-		if (has_pending_reports() && _setting_bool("application/crash_reporter/spawn_on_next_launch", true)) {
+		if (CrashReporterUtil::has_unseen_crash(get_pending_reports()) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true)) {
 			_launch_reporter_internal(String());
 		}
 	}
@@ -1404,7 +1415,12 @@ void CrashReporter::_startup_actions() {
 	const int mode = get_upload_mode();
 	bool reporter_started = false;
 	if ((mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH) && _setting_bool("application/crash_reporter/spawn_on_next_launch", true) && has_pending_reports()) {
-		reporter_started = _launch_reporter_internal(String()) == OK;
+		// The player decides in the reporter program. A report that they left there
+		// is not sent from here, and does not open the window at every start.
+		reporter_started = !CrashReporterUtil::has_unseen_crash(get_pending_reports()) && !_resolve_reporter_path().is_empty() && FileAccess::exists(_resolve_reporter_path());
+		if (!reporter_started) {
+			reporter_started = _launch_reporter_internal(String()) == OK;
+		}
 	}
 	// The reporter program asks the player and sends the same reports. Only send
 	// them from here when it is not running.
@@ -1434,11 +1450,13 @@ String CrashReporter::write_minidump() {
 	_cache_breakpad_identity();
 	breakpad_set_dump_path(get_crash_directory().utf8().get_data());
 	initialize_breakpad(false);
+	const String previous = get_last_dump_path();
 	breakpad_write_minidump();
 	const String path = get_last_dump_path();
-	if (!path.is_empty()) {
-		_print_console_dump(path);
+	if (path.is_empty() || path == previous) {
+		return String(); // Nothing was written. Every dump has a new name.
 	}
+	_print_console_dump(path);
 	return path;
 #endif
 }

@@ -1168,6 +1168,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		args.push_back(String::utf8(argv[i]));
 	}
 
+#ifdef MACOS_ENABLED
 	// On macos if the app is sandboxed, read the arguments from file.
 	if (OS::get_singleton()->is_sandboxed()) {
 		args.clear();
@@ -1181,6 +1182,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 		DirAccess::remove_file_or_error(args_path);
 	}
+#endif
 
 	// Add arguments received from macOS LaunchService (URL schemas, file associations).
 	for (const String &arg : platform_args) {

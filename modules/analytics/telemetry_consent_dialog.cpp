@@ -48,6 +48,7 @@
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/separator.h"
 #include "scene/main/viewport.h"
+#include "scene/scene_string_names.h"
 
 #include "modules/modules_enabled.gen.h"
 
@@ -117,11 +118,22 @@ void TelemetryConsentDialog::_build_ui() {
 	panel_margin->add_theme_constant_override("margin_bottom", 20);
 	panel->add_child(panel_margin);
 
+	// Scrolls everything when the window is too low for the list and the buttons.
+	window_scroll = memnew(ScrollContainer);
+	window_scroll->set_name("WindowScroll");
+	window_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	window_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	window_scroll->set_follow_focus(true);
+	panel_margin->add_child(window_scroll);
+
 	VBoxContainer *root = memnew(VBoxContainer);
+	content = root;
 	root->set_name("Content");
 	root->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	root->add_theme_constant_override("separation", 12);
-	panel_margin->add_child(root);
+	// The text wraps, so the real height is known only after the width was applied.
+	root->connect(SceneStringName(minimum_size_changed), callable_mp(this, &TelemetryConsentDialog::_update_layout), CONNECT_DEFERRED);
+	window_scroll->add_child(root);
 
 	title_label = memnew(Label);
 	title_label->set_name("Title");
@@ -248,7 +260,7 @@ void TelemetryConsentDialog::_update_texts() {
 }
 
 void TelemetryConsentDialog::_update_layout() {
-	if (!panel || !scroll) {
+	if (!panel || !window_scroll || !content || !scroll) {
 		return;
 	}
 	Vector2 area = get_size();
@@ -270,9 +282,19 @@ void TelemetryConsentDialog::_update_layout() {
 		panel_margin->add_theme_constant_override("margin_bottom", pad);
 	}
 	const float target_w = CLAMP(area.x - (narrow ? 16.0f : 48.0f), 260.0f, float(MAX(max_panel_width, 260)));
-	const float scroll_h = CLAMP(area.y - 260.0f, 140.0f, 380.0f);
 	panel->set_custom_minimum_size(Size2(target_w, 0));
-	scroll->set_custom_minimum_size(Size2(0, scroll_h));
+
+	// Measure everything around the list. Its height depends on the font, the language and the width.
+	const float frame_h = panel->get_combined_minimum_size().y - window_scroll->get_combined_minimum_size().y;
+	const float room = MAX(area.y - frame_h - 16.0f, 0.0f);
+	const float list_h = room - (content->get_combined_minimum_size().y - scroll->get_combined_minimum_size().y);
+	const bool list_scrolls = list_h >= 140.0f;
+	scroll->set_vertical_scroll_mode(list_scrolls ? ScrollContainer::SCROLL_MODE_AUTO : ScrollContainer::SCROLL_MODE_DISABLED);
+	scroll->set_custom_minimum_size(Size2(0, list_scrolls ? MIN(list_h, 380.0f) : 0.0f));
+	// Let a finger that drags the list move the whole window.
+	scroll->set_mouse_filter(list_scrolls ? Control::MOUSE_FILTER_STOP : Control::MOUSE_FILTER_PASS);
+	window_scroll->set_vertical_scroll_mode(list_scrolls ? ScrollContainer::SCROLL_MODE_DISABLED : ScrollContainer::SCROLL_MODE_AUTO);
+	window_scroll->set_custom_minimum_size(Size2(0, list_scrolls ? 0.0f : room));
 }
 
 void TelemetryConsentDialog::_update_focus_chain() {
@@ -454,8 +476,8 @@ void TelemetryConsentDialog::open_dialog(bool p_settings_mode) {
 	allow_cancel = p_settings_mode;
 	_sync_from_saved();
 	_update_texts();
-	_update_layout();
 	set_visible(true);
+	_update_layout();
 	_update_focus_chain();
 	if (is_inside_tree()) {
 		if (!TelemetryConsent::is_restricted_session() && crashes_toggle) {

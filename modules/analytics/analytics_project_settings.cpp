@@ -89,6 +89,7 @@ void analytics_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/analytics/performance/memory", false);
 	GLOBAL_DEF_BASIC("application/analytics/performance/network", false);
 	GLOBAL_DEF_BASIC("application/analytics/performance/loading", false);
+	GLOBAL_DEF_BASIC("application/analytics/performance/custom", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/analytics/performance/frame_window_sec", PROPERTY_HINT_RANGE, "10,3600,1,suffix:s"), 60);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/analytics/performance/level_window_sec", PROPERTY_HINT_RANGE, "10,3600,1,suffix:s"), 300);
 }

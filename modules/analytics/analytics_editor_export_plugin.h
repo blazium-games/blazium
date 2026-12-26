@@ -58,6 +58,7 @@ String reporter_dest_filename(const String &p_os);
 bool verify_crash_reporter_binary(const String &p_path, const String &p_os, const String &p_arch, const String &p_expected_sha256 = String(), String *r_error = nullptr, String *r_sha256 = nullptr);
 String manifest(const String &p_title, const String &p_version, const String &p_build, const String &p_os, const String &p_arch, const String &p_channel, const String &p_export_sha256 = String());
 ManifestInfo inspect_manifest_text(const String &p_text);
+String endpoint_warning();
 bool same_version_different_build(const ManifestInfo &p_prev, const String &p_external_id, const String &p_export_sha256);
 } // namespace AnalyticsBuild
 
