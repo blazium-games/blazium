@@ -494,6 +494,7 @@
 /modules/navimesh_export/                     @blazium-games
 /modules/obsclient/                           @blazium-games
 /modules/obfuscation/                         @blazium-games
+/modules/obfuscation/editor/                  @blazium-games @godotengine/editor
 /modules/obfuscation/tests/                   @blazium-games @godotengine/tests
 /modules/portals/                             @blazium-games
 /modules/portals/**/*.py                      @blazium-games @godotengine/buildsystem

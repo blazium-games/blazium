@@ -444,6 +444,7 @@ void Analytics::_apply_consent_side_effects() {
 			}
 		}
 		session_id = _make_session_id();
+		session_id_used = false;
 		session_start_sent = false;
 		session_active_after_reset = false;
 	} else {
@@ -1112,7 +1113,16 @@ void Analytics::start_session() {
 	}
 	_initialize_queue();
 	_recover_unclosed_session();
-	session_id = _make_session_id();
+	// The first session keeps the id that events and the crash report already have.
+	if (session_id_used) {
+		session_id = _make_session_id();
+	}
+	session_id_used = true;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id);
+	}
+#endif
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 	last_heartbeat_msec = session_start_msec;
@@ -1659,6 +1669,7 @@ Error Analytics::reset_install_id() {
 		}
 	}
 	session_id = _make_session_id();
+	session_id_used = false;
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 	paused_accum_msec = 0;
@@ -1700,6 +1711,7 @@ Error Analytics::delete_my_data() {
 	retries = 0;
 	draining = false;
 	session_id = _make_session_id();
+	session_id_used = false;
 	session_start_sent = false;
 	session_active_after_reset = false;
 	_debugger_push_queue();
@@ -2253,7 +2265,8 @@ void Analytics::process_frame() {
 	}
 	if (session_start_sent && !boot_sent) {
 		Dictionary props;
-		props["ms"] = now - session_start_msec;
+		// The session can start in this very call, after now was read.
+		props["ms"] = OS::get_singleton()->get_ticks_msec() - session_start_msec;
 		_enqueue("boot_ok", props, false);
 		boot_sent = true;
 	}
@@ -2450,9 +2463,14 @@ void Analytics::flush() {
 #ifdef DEBUG_ENABLED
 	body += "\"debug_build\":true,";
 #endif
+	if (AppIdentity::is_own_computer(get_app_id())) {
+		body += "\"origin\":\"developer\",";
+	}
 	if (is_test_mode()) {
 		body += "\"editor_test\":true,";
 	}
+	// The service corrects the event times when this clock is wrong. Each attempt builds a new body.
+	body += "\"sent_at\":" + itos(int64_t(Time::get_singleton()->get_unix_time_from_system())) + ",";
 	body += "\"partial\":true,\"events\":[";
 	int bytes = body.utf8().length() + 2;
 	int count = 0;
@@ -2637,6 +2655,7 @@ void Analytics::_reset_for_testing() {
 	recent_answers.clear();
 	recent_refused.clear();
 	session_id = _make_session_id();
+	session_id_used = false;
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 }

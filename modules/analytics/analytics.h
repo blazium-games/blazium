@@ -94,6 +94,7 @@ private:
 	bool frame_loop_started = false;
 	bool editor_launched_sent = false;
 	bool session_start_sent = false;
+	bool session_id_used = false;
 	bool session_active_after_reset = false;
 	bool boot_sent = false;
 	bool input_pending = false;

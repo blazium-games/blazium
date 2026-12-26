@@ -382,7 +382,6 @@ public:
 	static MultiuserEditorPlugin *get_singleton();
 
 	virtual String get_plugin_name() const override { return "MultiuserEditor"; }
-	virtual bool has_main_screen() const override { return false; }
 
 	void host_from_settings();
 	void join_from_settings();

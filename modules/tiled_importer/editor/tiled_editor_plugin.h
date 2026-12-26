@@ -54,7 +54,6 @@ protected:
 
 public:
 	virtual String get_plugin_name() const override { return "TiledImporter"; }
-	bool has_main_screen() const override { return false; }
 	virtual void make_visible(bool p_visible) override;
 
 	TiledEditorPlugin();

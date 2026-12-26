@@ -40,7 +40,10 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "editor/editor_interface.h"
+#include "editor/docks/editor_dock.h"
+#include "editor/docks/editor_dock_manager.h"
+#include "editor/editor_main_screen.h"
+#include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
@@ -174,8 +177,9 @@ void YAMLEditorPlugin::_open_in_text_editor(const String &p_path) {
 		return;
 	}
 	_reclaim_resource_cache();
-	if (EditorInterface::get_singleton()) {
-		EditorInterface::get_singleton()->set_main_screen_editor("Script");
+	EditorDock *script_dock = EditorNode::get_editor_main_screen()->get_dock_by_name("Script");
+	if (script_dock) {
+		EditorDockManager::get_singleton()->force_focus_dock(script_dock);
 	}
 }
 

@@ -156,6 +156,38 @@ bool tree_contains_eval(const String &p_dir) {
 	return false;
 }
 
+// Reddit allows 3 to 20 characters: lowercase letters, digits and hyphens, with a letter first.
+String devvit_app_name(const String &p_name) {
+	const String lower = p_name.to_lower();
+	String slug;
+	for (int i = 0; i < lower.length() && slug.length() < 20; i++) {
+		const char32_t c = lower[i];
+		const bool letter = c >= 'a' && c <= 'z';
+		const bool digit = c >= '0' && c <= '9';
+		if (letter || (digit && !slug.is_empty())) {
+			slug += String::chr(c);
+		} else if (!slug.is_empty() && !slug.ends_with("-")) {
+			slug += "-";
+		}
+	}
+	slug = slug.trim_suffix("-");
+	return slug.length() < 3 ? String("blazium-game") : slug;
+}
+
+// A file that already uses Reddit's format belongs to the developer: it can hold the
+// registered app name, a server, permissions and payments.
+bool has_devvit_config(const String &p_path) {
+	if (!FileAccess::exists(p_path)) {
+		return false;
+	}
+	const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(p_path));
+	if (parsed.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary config = parsed;
+	return config.has("post") || config.has("server") || config.has("blocks");
+}
+
 } // namespace
 
 void EditorExportPlatformHost::configure(const String &p_name, const String &p_id, bool p_folder, bool p_index_html, bool p_reddit, bool p_boot) {
@@ -196,8 +228,11 @@ String EditorExportPlatformHost::_export_third_party_scripts(const Ref<EditorExp
 		html += "<script src=\"https://telegram.org/js/telegram-web-app.js\"></script>\n";
 	} else if (host_id == "poki") {
 		html += "<script src=\"https://game-cdn.poki.com/scripts/v2/poki-sdk.js\"></script>\n";
+	} else if (host_id == "playgama") {
+		html += "<script src=\"https://bridge.playgama.com/v2/stable/playgama-bridge.js\"></script>\n";
 	} else if (host_id == "meta") {
-		html += "<script src=\"https://connect.facebook.net/en_US/fbinstant.6.3.js\"></script>\n";
+		const String sdk_version = String(p_preset->get("meta/sdk_version")) == "6.3" ? "6.3" : "8.0";
+		html += "<script src=\"https://connect.facebook.net/en_US/fbinstant." + sdk_version + ".js\"></script>\n";
 	}
 	html += "<script src=\"blazium-portals.js\"></script>\n";
 	html += "<script src=\"blazium-portal-config.js\"></script>\n";
@@ -208,7 +243,6 @@ String EditorExportPlatformHost::_export_third_party_scripts(const Ref<EditorExp
 	if (host_id == "gamedistribution") {
 		html += "<script src=\"https://html5.api.gamedistribution.com/main.min.js\"></script>\n";
 	}
-	(void)p_preset;
 	return html;
 }
 
@@ -242,6 +276,8 @@ void EditorExportPlatformHost::get_export_options(List<ExportOption> *r_options)
 		r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "douyin/app_id"), ""));
 	} else if (host_id == "tiktok") {
 		r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "tiktok/client_key"), ""));
+	} else if (host_id == "meta") {
+		r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "meta/sdk_version", PROPERTY_HINT_ENUM, "8.0,6.3"), "8.0"));
 	}
 	if (folder || host_id == "meta" || host_id == "crazygames") {
 		r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "export/orientation", PROPERTY_HINT_ENUM, "landscape,portrait"), "landscape"));
@@ -400,17 +436,36 @@ Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_
 			return err;
 		}
 	}
+	if (host_id == "playgama") {
+		// The portals are set up in this file, so an existing one belongs to the developer.
+		const String config_path = glue_dir.path_join("playgama-bridge-config.json");
+		if (!FileAccess::exists(config_path)) {
+			err = write_text(config_path, "{}\n");
+			if (err != OK) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not write playgama-bridge-config.json."));
+				return err;
+			}
+		}
+	}
 	if (!preview && reddit_layout) {
-		Dictionary devvit;
-		devvit["name"] = project_name();
-		devvit["version"] = "1.0.0";
-		Dictionary webview;
-		webview["entry"] = "public/index.html";
-		devvit["webView"] = webview;
-		err = write_text(output_root.path_join("devvit.json"), JSON::stringify(devvit, "  "));
-		if (err != OK) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not write devvit.json."));
-			return err;
+		const String config_path = output_root.path_join("devvit.json");
+		if (!has_devvit_config(config_path)) {
+			Dictionary entry;
+			entry["entry"] = "index.html";
+			Dictionary entrypoints;
+			entrypoints["default"] = entry;
+			Dictionary post;
+			post["dir"] = "public";
+			post["entrypoints"] = entrypoints;
+			Dictionary devvit;
+			devvit["$schema"] = "https://developers.reddit.com/schema/config-file.v1.json";
+			devvit["name"] = devvit_app_name(project_name());
+			devvit["post"] = post;
+			err = write_text(config_path, JSON::stringify(devvit, "  "));
+			if (err != OK) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not write devvit.json."));
+				return err;
+			}
 		}
 	}
 	return OK;

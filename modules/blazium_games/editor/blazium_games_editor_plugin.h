@@ -56,7 +56,7 @@ class BlaziumGamesEditorPlugin : public EditorPlugin {
 	GDCLASS(BlaziumGamesEditorPlugin, EditorPlugin);
 
 	Ref<BlaziumGamesExportPlugin> export_plugin;
-	class BlaziumGamesDock *dock = nullptr;
+	class EditorDock *dock = nullptr;
 
 public:
 	String get_plugin_name() const override { return "BlaziumGames"; }

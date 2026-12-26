@@ -106,7 +106,6 @@ protected:
 
 public:
 	virtual String get_plugin_name() const override { return "JustAMCP"; }
-	bool has_main_screen() const override { return false; }
 	enum MCPConfigClient {
 		MCP_CONFIG_ANTIGRAVITY = 0,
 		MCP_CONFIG_CURSOR = 1,

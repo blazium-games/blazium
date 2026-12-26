@@ -36,7 +36,7 @@
 class Button;
 class GridContainer;
 class Label;
-class ScrollContainer;
+class EditorDock;
 class LineEdit;
 class TextEdit;
 class TextureRect;
@@ -57,7 +57,7 @@ class ObfuscationEditorPlugin : public EditorPlugin {
 	// Title bar badge and the export report in the bottom panel.
 	Button *badge = nullptr;
 	bool updating_badge = false;
-	ScrollContainer *report_scroll = nullptr;
+	EditorDock *report_dock = nullptr;
 	VBoxContainer *report_panel = nullptr;
 	Label *report_title = nullptr;
 	Label *report_summary = nullptr;

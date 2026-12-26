@@ -555,8 +555,10 @@ bool AnalyticsEditorExportPlugin::_find_crash_reporter(const Ref<EditorExportPre
 		}
 	}
 	if (EditorPaths::get_singleton()) {
-		const String tpl_dir = EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG);
+		const String tpl_dir = EditorPaths::get_singleton()->get_export_templates_dir().path_join(EXTERNAL_VERSION_FULL_CONFIG);
 		add_dir_candidates(tpl_dir);
+		// The folder of all versions up to 0.9.141, as in EditorExportPlatform::find_export_template().
+		add_dir_candidates(EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG));
 	}
 	if (OS::get_singleton()) {
 		const String exe_dir = OS::get_singleton()->get_executable_path().get_base_dir();
@@ -724,7 +726,7 @@ String AnalyticsEditorExportPlugin::_get_export_option_warning(const Ref<EditorE
 				} else {
 					filename = pc->get_template_file_name(type, target.arch);
 				}
-				path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG).path_join(filename);
+				path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(EXTERNAL_VERSION_FULL_CONFIG).path_join(filename);
 			}
 			if (!FileAccess::exists(path)) {
 				continue; // The platform reports missing template files separately.

@@ -47,7 +47,6 @@ protected:
 
 public:
 	virtual String get_plugin_name() const override { return "JustAACP"; }
-	bool has_main_screen() const override { return false; }
 
 	JustAACPEditorPlugin() {}
 	~JustAACPEditorPlugin() {}

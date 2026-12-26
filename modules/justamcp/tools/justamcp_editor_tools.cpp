@@ -56,9 +56,12 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/string/string_name.h"
+#include "editor/docks/editor_dock.h"
+#include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_log.h"
+#include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
@@ -225,13 +228,22 @@ Dictionary JustAMCPEditorTools::_deliver_playtest_input(const Dictionary &p_inpu
 	return delivered;
 }
 
+static bool _focus_main_screen(const String &p_name) {
+	EditorDock *dock = EditorNode::get_editor_main_screen()->get_dock_by_name(p_name);
+	if (!dock) {
+		return false;
+	}
+	EditorDockManager::get_singleton()->force_focus_dock(dock);
+	return true;
+}
+
 Dictionary JustAMCPEditorTools::_capture_scaled_screenshot(const Dictionary &p_args, const String &p_output_path) {
 	Dictionary result;
 	const String view = String(p_args.get("view", "")).strip_edges();
 	if (!view.is_empty() && editor_plugin && editor_plugin->get_editor_interface()) {
 		String screen = view;
 		if (screen == "2D" || screen == "3D" || screen == "Script" || screen == "AssetLib") {
-			editor_plugin->get_editor_interface()->set_main_screen_editor(screen);
+			_focus_main_screen(screen);
 		}
 	}
 
@@ -696,7 +708,11 @@ Dictionary JustAMCPEditorTools::editor_set_main_screen(const Dictionary &p_args)
 	}
 
 	if (editor_plugin && editor_plugin->get_editor_interface()) {
-		editor_plugin->get_editor_interface()->set_main_screen_editor(screen_name);
+		if (!_focus_main_screen(screen_name)) {
+			result["ok"] = false;
+			result["error"] = "Main screen not found: " + screen_name;
+			return result;
+		}
 		result["ok"] = true;
 		result["message"] = "Main Screen switched to structural workspace: " + screen_name;
 		return result;

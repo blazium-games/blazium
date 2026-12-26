@@ -372,7 +372,7 @@
 			Master switch after a template is compiled with [code]analytics=yes[/code]. When [code]false[/code], events are not queued or sent.
 		</member>
 		<member name="application/analytics/endpoint" type="String" setter="" getter="" default="&quot;&quot;">
-			POST URL for game analytics ingest, e.g. [code]https://analytics.example.com/v1/events[/code]. Empty keeps events queued only. Read-only when the export template was built with a non-empty [code]template_analytics_endpoint[/code]. The editor ingest URL is baked with [code]editor_analytics_endpoint[/code]; an empty editor URL disables collection and sending.
+			POST URL for game analytics ingest, e.g. [code]https://analytics.example.com/v1/events[/code]. An address with a path is used exactly as it is entered. If it is only a host, such as [code]https://analytics.example.com[/code], [code]/v1/events[/code] is added. Performance and script error reports are sent only when the path ends with [code]/v1/events[/code] or [code]/v1/public/events[/code]. Empty keeps events queued only. Read-only when the export template was built with a non-empty [code]template_analytics_endpoint[/code]. The editor ingest URL is baked with [code]editor_analytics_endpoint[/code]; an empty editor URL disables collection and sending.
 		</member>
 		<member name="application/analytics/install_health" type="bool" setter="" getter="" default="false">
 			Allows launch events to count installations after the player explicitly accepts analytics. A random identifier is stored in [code]user://analytics/install_id[/code]. Call [method Analytics.reset_install_id] to reset it.

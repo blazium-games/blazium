@@ -58,6 +58,7 @@ void initialize_portals_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(Newgrounds);
 	GDREGISTER_CLASS(CrazyGames);
 	GDREGISTER_CLASS(Poki);
+	GDREGISTER_CLASS(Playgama);
 	GDREGISTER_CLASS(Meta);
 	GDREGISTER_CLASS(GameDistribution);
 	GDREGISTER_CLASS(WeChat);
@@ -71,6 +72,7 @@ void initialize_portals_module(ModuleInitializationLevel p_level) {
 	add_portal_singleton("Newgrounds", memnew(Newgrounds));
 	add_portal_singleton("CrazyGames", memnew(CrazyGames));
 	add_portal_singleton("Poki", memnew(Poki));
+	add_portal_singleton("Playgama", memnew(Playgama));
 	add_portal_singleton("Meta", memnew(Meta));
 	add_portal_singleton("GameDistribution", memnew(GameDistribution));
 	add_portal_singleton("WeChat", memnew(WeChat));

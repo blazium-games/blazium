@@ -954,8 +954,10 @@ void test_analytics_pause_resume_and_unclean_recovery() {
 		f->store_string(JSON::stringify(unclosed, "", false));
 	}
 
+	const String early_sid = a->get_session_id();
 	a->start_session();
 	const String sid1 = a->get_session_id();
+	CHECK_MESSAGE(sid1 == early_sid, "Events sent before the first session starts belong to it.");
 	TypedArray<Dictionary> loaded = AnalyticsQueue::load(dir);
 	REQUIRE(loaded.size() == 2);
 	const Dictionary r0 = loaded[0];
@@ -1034,6 +1036,32 @@ void test_analytics_tiered_queue_eviction() {
 	CHECK(noise_count < 6);
 }
 
+void test_analytics_endpoint_address() {
+	CHECK(AnalyticsHTTP::normalize_endpoint("https://stats.example.com") == "https://stats.example.com/v1/events");
+	CHECK(AnalyticsHTTP::normalize_endpoint(" https://stats.example.com:8443/ ") == "https://stats.example.com:8443/v1/events");
+	CHECK(AnalyticsHTTP::normalize_endpoint("https://stats.example.com?key=a/b") == "https://stats.example.com/v1/events?key=a/b");
+	CHECK(AnalyticsHTTP::normalize_endpoint("").is_empty());
+	for (const char *address : {
+				 "https://stats.example.com/collect",
+				 "https://stats.example.com/collect/",
+				 "https://stats.example.com/collect?key=1",
+				 "https://api.blazium.online/api/v1/public/events",
+				 "http://127.0.0.1:8080/v1/events" }) {
+		CHECK(AnalyticsHTTP::normalize_endpoint(address) == address);
+	}
+	CHECK(AnalyticsHTTP::delete_endpoint("https://api.blazium.online/api/v1/public/events") == "https://api.blazium.online/api/v1/public/telemetry/delete");
+	CHECK(AnalyticsHTTP::delete_endpoint("https://stats.example.com/v1/events?key=1") == "https://stats.example.com/api/v1/public/telemetry/delete?key=1");
+}
+
+void test_analytics_clock_changes() {
+	const int64_t start = 1800000000;
+	const int64_t month = 30 * 86400;
+	CHECK(AnalyticsQueue::expiry_time(start, 60000, start + 60) == start + 60);
+	CHECK(AnalyticsQueue::expiry_time(start, 60000, start + 60 + month) == start + 60);
+	CHECK(AnalyticsQueue::expiry_time(start, 60000, start + 60 - month) == start + 60 - month);
+	CHECK(AnalyticsQueue::expiry_time(start, uint64_t(month) * 1000, start + month) == start + month);
+}
+
 void test_analytics_http_403_429_and_refused_events() {
 #ifdef ANALYTICS_ENABLED
 	Analytics *a = Analytics::get_singleton();
@@ -1070,6 +1098,8 @@ void test_analytics_http_403_429_and_refused_events() {
 	}
 	CHECK(a->get_queue_size() == 0);
 	CHECK(req_text.contains("\"partial\":true"));
+	const int64_t sent_at = req_text.get_slice("\"sent_at\":", 1).get_slice(",", 0).to_int();
+	CHECK(Math::abs(sent_at - int64_t(Time::get_singleton()->get_unix_time_from_system())) < 60);
 	CHECK(req_text.contains("X-App-Id: analytics-unit-test"));
 	const Array refused = a->get_recent_refused_events();
 	REQUIRE(refused.size() == 1);

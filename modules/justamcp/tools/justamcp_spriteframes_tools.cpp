@@ -145,7 +145,7 @@ Dictionary JustAMCPSpriteFramesTools::_serialize_frames(const Ref<SpriteFrames> 
 		Dictionary a;
 		a["name"] = names[i];
 		a["fps"] = p_frames->get_animation_speed(anim);
-		a["loop"] = p_frames->get_animation_loop(anim);
+		a["loop"] = p_frames->get_animation_loop_mode(anim) == SpriteFrames::LOOP_LINEAR;
 		a["frame_count"] = p_frames->get_frame_count(anim);
 		anims.push_back(a);
 	}
@@ -209,14 +209,14 @@ Dictionary JustAMCPSpriteFramesTools::execute_tool(const String &p_tool_name, co
 			rf.frames->set_animation_speed(sn, double(p_args["fps"]));
 		}
 		if (p_args.has("loop")) {
-			rf.frames->set_animation_loop(sn, bool(p_args["loop"]));
+			rf.frames->set_animation_loop_mode(sn, bool(p_args["loop"]) ? SpriteFrames::LOOP_LINEAR : SpriteFrames::LOOP_NONE);
 		}
 		_save_if_resource(rf);
 		Dictionary ret;
 		ret["ok"] = true;
 		ret["animation"] = anim;
 		ret["fps"] = rf.frames->get_animation_speed(sn);
-		ret["loop"] = rf.frames->get_animation_loop(sn);
+		ret["loop"] = rf.frames->get_animation_loop_mode(sn) == SpriteFrames::LOOP_LINEAR;
 		return ret;
 	}
 
@@ -306,7 +306,7 @@ Dictionary JustAMCPSpriteFramesTools::execute_tool(const String &p_tool_name, co
 		if (!rf.frames->has_animation(StringName(anim))) {
 			return justamcp_make_error(JUSTAMCP_ERR_VALIDATION, "Animation not found: " + anim);
 		}
-		rf.frames->set_animation_loop(StringName(anim), loop);
+		rf.frames->set_animation_loop_mode(StringName(anim), loop ? SpriteFrames::LOOP_LINEAR : SpriteFrames::LOOP_NONE);
 		_save_if_resource(rf);
 		Dictionary ret;
 		ret["ok"] = true;
@@ -555,7 +555,7 @@ Dictionary JustAMCPSpriteFramesTools::execute_tool(const String &p_tool_name, co
 			rf.frames->set_animation_speed(sn, double(p_args["fps"]));
 		}
 		if (p_args.has("loop")) {
-			rf.frames->set_animation_loop(sn, bool(p_args["loop"]));
+			rf.frames->set_animation_loop_mode(sn, bool(p_args["loop"]) ? SpriteFrames::LOOP_LINEAR : SpriteFrames::LOOP_NONE);
 		}
 		_save_if_resource(rf);
 		Dictionary ret;
@@ -636,7 +636,7 @@ Dictionary JustAMCPSpriteFramesTools::execute_tool(const String &p_tool_name, co
 			rf.frames->clear(sn_dst);
 		}
 		rf.frames->set_animation_speed(sn_dst, rf.frames->get_animation_speed(sn_src));
-		rf.frames->set_animation_loop(sn_dst, rf.frames->get_animation_loop(sn_src));
+		rf.frames->set_animation_loop_mode(sn_dst, rf.frames->get_animation_loop_mode(sn_src));
 		const int count = rf.frames->get_frame_count(sn_src);
 		for (int i = 0; i < count; i++) {
 			const int idx = reverse ? (count - 1 - i) : i;

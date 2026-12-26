@@ -134,7 +134,7 @@ Dictionary JustAMCPAnimationTools::configure_sprite_frames(const Dictionary &p_a
 			frames->add_animation(name);
 		}
 		frames->set_animation_speed(name, double(anim.get("speed", 8)));
-		frames->set_animation_loop(name, bool(anim.get("loop", true)));
+		frames->set_animation_loop_mode(name, bool(anim.get("loop", true)) ? SpriteFrames::LOOP_LINEAR : SpriteFrames::LOOP_NONE);
 		anim_count++;
 
 		if (mode == "frames") {
