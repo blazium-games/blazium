@@ -54,7 +54,11 @@
 #include <signal.h>
 #include <stdlib.h>
 
+#ifdef USE_BREAKPAD
+static void handle_crash(int sig, siginfo_t *p_info, void *p_context) {
+#else
 static void handle_crash(int sig) {
+#endif
 	signal(SIGSEGV, SIG_DFL);
 	signal(SIGFPE, SIG_DFL);
 	signal(SIGILL, SIG_DFL);
@@ -68,7 +72,7 @@ static void handle_crash(int sig) {
 	}
 
 #ifdef USE_BREAKPAD
-	breakpad_handle_signal(sig);
+	breakpad_handle_signal(sig, p_info, p_context);
 #endif
 
 	void *bt_buffer[256];
@@ -187,8 +191,19 @@ void CrashHandler::disable() {
 
 void CrashHandler::initialize() {
 #ifdef CRASH_HANDLER_ENABLED
+#ifdef USE_BREAKPAD
+	// Keep the original fault location and register state for the minidump.
+	struct sigaction action = {};
+	action.sa_sigaction = handle_crash;
+	action.sa_flags = SA_SIGINFO | SA_RESTART;
+	sigemptyset(&action.sa_mask);
+	sigaction(SIGSEGV, &action, nullptr);
+	sigaction(SIGFPE, &action, nullptr);
+	sigaction(SIGILL, &action, nullptr);
+#else
 	signal(SIGSEGV, handle_crash);
 	signal(SIGFPE, handle_crash);
 	signal(SIGILL, handle_crash);
+#endif
 #endif
 }
