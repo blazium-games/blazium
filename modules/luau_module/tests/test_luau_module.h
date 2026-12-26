@@ -41,6 +41,7 @@
 #include "tests/test_utils.h"
 
 #include "modules/luau_module/analysis/luau_typecheck.h"
+#include "modules/luau_module/lua_state.h"
 #include "modules/luau_module/luau.h"
 #include "modules/luau_module/luau_bytecode_format.h"
 #include "modules/luau_module/luau_class_info.h"
@@ -51,6 +52,44 @@
 #include "modules/luau_module/resource_loader_luau.h"
 
 namespace TestLuauModule {
+
+TEST_CASE("[Modules][LuauModule] engine call errors report the method and Luau source line") {
+	using luau_module::LuaState;
+	Ref<LuaState> state;
+	state.instantiate();
+	state->open_libs();
+	Ref<RefCounted> target;
+	target.instantiate();
+	state->push_object(target.ptr());
+	state->set_global("obj");
+
+	auto check_error = [&](const String &p_source, const String &p_reason, bool p_colon) {
+		const LuaState::Status status = state->do_string("-- line one\n" + p_source, "@bad_call.luau");
+		CHECK(status == LuaState::STATUS_ERRRUN);
+		if (status == LuaState::STATUS_ERRRUN) {
+			const String message = state->to_string_inplace(-1);
+			CHECK_MESSAGE(message.contains("bad_call.luau:2:"), message);
+			CHECK_MESSAGE(message.contains("set_meta"), message);
+			CHECK_MESSAGE(message.contains(p_reason), message);
+			CHECK_MESSAGE(message.contains("dot instead of a colon") == p_colon, message);
+		}
+		state->set_top(0);
+	};
+
+	check_error("obj.set_meta('step', 1, 2)", "expected 2", false);
+	check_error("obj.set_meta('step')", "expected 2", false);
+	check_error("obj.set_meta(true, 1)", "argument 1", false);
+	check_error("obj:set_meta('step', 1)", "expected 2", true);
+	CHECK_FALSE(target->has_meta("step"));
+	CHECK(state->do_string("obj.set_meta('step', 7)\nreturn obj.get_meta('step')", "@good_call.luau") == LuaState::STATUS_OK);
+	CHECK(int(target->get_meta("step", 0)) == 7);
+	CHECK(state->to_number(-1) == 7);
+	state->set_top(0);
+	CHECK(state->do_string("obj.call('set_meta', 'step', 8)", "@vararg.luau") == LuaState::STATUS_OK);
+	CHECK(int(target->get_meta("step", 0)) == 8);
+	state->close();
+	CHECK(target->get_reference_count() == 1);
+}
 
 TEST_CASE("[Modules][LuauModule] compile simple expression") {
 	PackedByteArray bytecode = luau_module::Luau::compile("return 1 + 1");

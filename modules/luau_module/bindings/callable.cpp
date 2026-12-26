@@ -35,10 +35,13 @@
 #include "luau_script_language.h"
 
 #include "core/error/error_macros.h"
+#include "core/object/class_db.h"
+#include "core/object/script_instance.h"
 #include "core/os/memory.h"
 #include "core/os/time.h"
 #include "core/string/string_name.h"
 #include "core/templates/hashfuncs.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/variant.h"
 
 #include <lualib.h>
@@ -71,33 +74,70 @@ static int callable_eq(lua_State *L) {
 	return 1;
 }
 
-static int callable_call(lua_State *L) {
-	Callable callable = *static_cast<Callable *>(lua_touserdata(L, 1));
-	if (!callable.is_valid()) {
-		luaL_argerror(L, 1, "Callable is not valid");
-	}
-
-	int arg_count = lua_gettop(L) - 1;
-	int expected_args = callable.get_argument_count();
-	int luastate_arg = 0;
-	if (callable.is_custom()) {
-		if (dynamic_cast<LuaStateBoundCallable *>(callable.get_custom())) {
-			luastate_arg = 1;
+// Release templates can omit native argument checks. Validate before dispatch
+// so a bad call cannot change the object before Luau reports the error.
+static void validate_method_call(const MethodBind &p_method, const Variant **p_args, int p_count, Callable::CallError &r_error) {
+	const int maximum = p_method.get_argument_count();
+	const int minimum = maximum - p_method.get_default_argument_count();
+	if (p_count < minimum) {
+		r_error.error = Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS;
+		r_error.expected = minimum;
+	} else if (p_count > maximum && !p_method.is_vararg()) {
+		r_error.error = Callable::CallError::CALL_ERROR_TOO_MANY_ARGUMENTS;
+		r_error.expected = maximum;
+	} else {
+		for (int i = 0; i < MIN(p_count, maximum); i++) {
+			const Variant::Type expected = p_method.get_argument_type(i);
+			if (!Variant::can_convert_strict(p_args[i]->get_type(), expected)) {
+				r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+				r_error.argument = i;
+				r_error.expected = expected;
+				return;
+			}
 		}
 	}
-	if (expected_args >= 0 && arg_count + luastate_arg < expected_args) {
-		luaL_error(L, "Too few arguments for Callable (expected at least %d, got %d)", expected_args, arg_count);
+}
+
+static int try_callable_call(lua_State *L) {
+	Callable callable = *static_cast<Callable *>(lua_touserdata(L, 1));
+	if (!callable.is_valid()) {
+		lua_pushliteral(L, "Callable is not valid");
+		return -1;
 	}
 
-	Array args;
-	args.resize(arg_count + luastate_arg);
-	if (luastate_arg) {
-		args[0] = LuaState::find_or_create_lua_state(L);
+	const int arg_count = lua_gettop(L) - 1;
+	const bool inject_state = callable.is_custom() && dynamic_cast<LuaStateBoundCallable *>(callable.get_custom());
+	const int count = arg_count + int(inject_state);
+	LocalVector<Variant> args;
+	LocalVector<const Variant *> pointers;
+	args.resize(count);
+	pointers.resize(count);
+	for (int i = 0; i < count; i++) {
+		if (inject_state && i == 0) {
+			args[i] = LuaState::find_or_create_lua_state(L);
+		} else {
+			args[i] = to_variant(L, i + 2 - int(inject_state));
+		}
+		pointers[i] = &args[i];
 	}
 
-	for (int argi = 0; argi < arg_count; argi++) {
-		int stack_idx = argi + 2;
-		args[argi + luastate_arg] = to_variant(L, stack_idx);
+	const MethodBind *method = nullptr;
+	if (!callable.is_custom()) {
+		Object *target = callable.get_object();
+		if (target && (!target->get_script_instance() || !target->get_script_instance()->has_method(callable.get_method()))) {
+			method = ClassDB::get_method(target->get_class_name(), callable.get_method());
+		}
+	}
+
+	Callable::CallError error;
+	if (method) {
+		validate_method_call(*method, pointers.ptr(), count, error);
+	} else {
+		const int expected = callable.get_argument_count();
+		if (count < expected) {
+			lua_pushfstring(L, "Too few arguments for Callable (expected at least %d, got %d)", expected - int(inject_state), arg_count);
+			return -1;
+		}
 	}
 
 	lua_pop(L, arg_count + 1);
@@ -106,7 +146,19 @@ static int callable_call(lua_State *L) {
 	const uint64_t profile_start = Time::get_singleton()->get_ticks_usec();
 #endif
 
-	Variant result = callable.callv(args);
+	Variant result;
+	if (error.error == Callable::CallError::CALL_OK) {
+		callable.callp(pointers.ptr(), count, result, error);
+	}
+	if (error.error != Callable::CallError::CALL_OK) {
+		String message = Variant::get_callable_error_text(callable, pointers.ptr(), count, error);
+		if (method && count > 0 && args[0].get_type() == Variant::OBJECT && args[0].get_validated_object() == callable.get_object() &&
+				(error.error == Callable::CallError::CALL_ERROR_TOO_MANY_ARGUMENTS || (error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT && error.argument == 0))) {
+			message += ". Use a dot instead of a colon to call an engine method.";
+		}
+		lua_pushstring(L, message.utf8().get_data());
+		return -1;
+	}
 
 #ifdef DEBUG_ENABLED
 	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
@@ -127,6 +179,16 @@ static int callable_call(lua_State *L) {
 
 	push_variant(L, result);
 	return 1 + additional_returns;
+}
+
+static int callable_call(lua_State *L) {
+	// Raise only after the argument and callable destructors have run. Luau
+	// errors can skip C++ cleanup in builds compiled without exceptions.
+	const int results = try_callable_call(L);
+	if (results < 0) {
+		luaL_error(L, "%s", lua_tostring(L, -1));
+	}
+	return results;
 }
 
 static void push_callable_metatable(lua_State *L) {

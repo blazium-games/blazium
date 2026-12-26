@@ -488,6 +488,7 @@
 /modules/luau_module/                         @blazium-games
 /modules/luau_module/**/*.py                  @blazium-games @godotengine/buildsystem
 /modules/luau_module/**/SCsub                 @blazium-games @godotengine/buildsystem
+/modules/luau_module/doc_classes/             @blazium-games @godotengine/documentation
 /modules/luau_module/tests/                   @blazium-games @godotengine/tests
 /modules/luau_module/editor/                  @blazium-games @godotengine/editor
 /modules/multiuser_editor/                    @blazium-games
