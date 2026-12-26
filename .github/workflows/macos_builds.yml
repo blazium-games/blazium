@@ -104,4 +104,4 @@ jobs:
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
-          ${{ matrix.bin }} --test --force-colors
+          python misc/scripts/run_unit_tests.py ${{ matrix.bin }} --test --force-colors
