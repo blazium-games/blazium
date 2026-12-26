@@ -155,6 +155,10 @@ public:
 
 	virtual String get_unique_id() const override;
 
+	// Android's own record of how an earlier run of this game ended (Android 11 and newer).
+	bool get_past_exit(int p_pid, int64_t p_since_ms, int &r_reason, int &r_importance, int64_t &r_time_ms) const;
+	Vector<uint8_t> get_past_exit_trace(int p_pid, int64_t p_time_ms) const;
+
 	virtual String get_system_dir(SystemDir p_dir, bool p_shared_storage = true) const override;
 
 	virtual Error move_to_trash(const String &p_path) override;

@@ -4,7 +4,7 @@
 		GameDistribution export.
 	</brief_description>
 	<description>
-		Shows an advertisement. Pause and resume follow the host game events.
+		Shows ads on GameDistribution. Stop the game and its sound on [signal paused], and go on with [signal resumed]. Neither signal comes when no ad is shown, for example because an ad blocker stopped the SDK. [signal result] always comes.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -22,7 +22,13 @@
 		<method name="show_ad">
 			<return type="void" />
 			<description>
-				Shows a GameDistribution advertisement.
+				Shows an ad. Call it from a click or a tap. [signal result] reports the method [code]ad[/code] with the payload [code]closed[/code] when it is over, or [code]failed[/code] when no ad could be shown.
+			</description>
+		</method>
+		<method name="show_rewarded">
+			<return type="void" />
+			<description>
+				Shows an ad for a reward. Call it from a click or a tap. [signal result] reports the method [code]rewarded[/code]. Give the reward only for the payload [code]rewarded[/code]. The payload [code]closed[/code] or [code]failed[/code] ends the ad. Turn on rewarded ads for the game on GameDistribution first.
 			</description>
 		</method>
 	</methods>

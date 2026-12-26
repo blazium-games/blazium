@@ -57,9 +57,9 @@ class LuauScriptDebugger {
 	List<BreakFrame> break_stack;
 
 	LuauScriptInstance *resolve_instance_at_level(lua_State *p_L, int p_level) const;
-	static String normalize_source_path(const String &p_source);
 
 public:
+	static String normalize_source_path(const String &p_source);
 	void debug_break(lua_State *p_L, lua_Debug *p_ar);
 	void check_line_hook(lua_State *p_L, lua_Debug *p_ar);
 	void clear_break();

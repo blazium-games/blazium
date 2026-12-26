@@ -38,6 +38,7 @@
 #include "luau.h"
 #include "luau_class_info.h"
 #include "luau_compile_result.h"
+#include "luau_errors.h"
 #include "luau_script_instance.h"
 #include "require/luau_package_path.h"
 #include "scheduler/luau_task_scheduler.h"
@@ -630,6 +631,10 @@ void LuauScriptLanguage::debug_get_stack_level_locals(int p_level, List<String> 
 
 void LuauScriptLanguage::debug_get_stack_level_members(int p_level, List<String> *p_members, List<Variant> *p_values, int p_max_subitems, int p_max_depth) {
 	debugger.get_stack_level_members(p_level, p_members, p_values, p_max_subitems, p_max_depth);
+}
+
+Vector<ScriptLanguage::StackInfo> LuauScriptLanguage::debug_get_current_stack_info() {
+	return luau_module::get_current_stack();
 }
 
 ScriptInstance *LuauScriptLanguage::debug_get_stack_level_instance(int p_level) {

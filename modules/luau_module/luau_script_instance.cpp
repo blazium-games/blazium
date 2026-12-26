@@ -33,6 +33,7 @@
 #include "bindings/variant.h"
 #include "helpers.h"
 #include "luau_class_info.h"
+#include "luau_errors.h"
 #include "luau_script_language.h"
 #include "string_cache.h"
 
@@ -98,13 +99,13 @@ static int instance_emit_signal(lua_State *L) {
 	return 0;
 }
 
-LuaState::Status traced_pcall(const Ref<LuaState> &p_state, int p_nargs, int p_nresults) {
+LuaState::Status traced_pcall(const Ref<LuaState> &p_state, int p_nargs, int p_nresults, LuauStack &r_error_stack) {
 	bool tracing = false;
 	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
 		tracing = lang->get_debugger().begin_traced_execution(p_state);
 	}
 
-	const LuaState::Status status = p_state->pcall(p_nargs, p_nresults);
+	const LuaState::Status status = static_cast<LuaState::Status>(call_protected(p_state->get_lua_state(), p_nargs, p_nresults, r_error_stack));
 
 	if (tracing) {
 		if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
@@ -261,7 +262,8 @@ bool LuauScriptInstance::call_method(const StringName &p_method, const Variant *
 	}
 #endif
 
-	LuaState::Status status = traced_pcall(vm_state, p_argcount + 1, p_expected_results);
+	LuauStack error_stack;
+	LuaState::Status status = traced_pcall(vm_state, p_argcount + 1, p_expected_results, error_stack);
 
 #ifdef DEBUG_ENABLED
 	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
@@ -274,10 +276,10 @@ bool LuauScriptInstance::call_method(const StringName &p_method, const Variant *
 
 	if (status != LuaState::STATUS_OK) {
 		if (vm_state->get_top() > 0) {
-			ERR_PRINT(String("LuauScriptInstance::call_method error in ") + p_method + ": " + vm_state->to_string_inplace(-1));
+			report_script_error(vm_state->to_string_inplace(-1), error_stack);
 		}
 		vm_state->set_top(0);
-		r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+		// The method exists and ran. Another result makes the caller report a missing method, in the wrong place.
 		return false;
 	}
 
@@ -329,13 +331,13 @@ bool LuauScriptInstance::call_super_method(const StringName &p_method, const Var
 		base_vm->push_variant(*p_args[i]);
 	}
 
-	LuaState::Status status = traced_pcall(base_vm, p_argcount + 1, p_expected_results);
+	LuauStack error_stack;
+	LuaState::Status status = traced_pcall(base_vm, p_argcount + 1, p_expected_results, error_stack);
 	if (status != LuaState::STATUS_OK) {
 		if (base_vm->get_top() > 0) {
-			ERR_PRINT(String("LuauScriptInstance::call_super_method error in ") + p_method + ": " + base_vm->to_string_inplace(-1));
+			report_script_error(base_vm->to_string_inplace(-1), error_stack);
 		}
 		base_vm->set_top(0);
-		r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
 		return false;
 	}
 

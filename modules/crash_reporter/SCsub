@@ -11,6 +11,7 @@ if env["tests"]:
 
 env_crash.add_source_files(env.modules_sources, "register_types.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter.cpp")
+env_crash.add_source_files(env.modules_sources, "android_exit_record.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_project_settings.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_util.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_http.cpp")
@@ -33,6 +34,9 @@ if env.get("crash_reporter") and not env.editor_build:
     use_breakpad = True
 if env.get("editor_crash_reporter") and env.editor_build:
     use_breakpad = True
+
+if env["platform"] == "android":
+    use_breakpad = False
 
 if use_breakpad:
     env_crash.Prepend(CPPPATH=["#thirdparty/breakpad/src"])

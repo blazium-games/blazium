@@ -32,6 +32,7 @@
 #include "bindings/variant.h"
 #include "helpers.h"
 #include "lua_state.h"
+#include "luau_errors.h"
 #include "luau_script_language.h"
 
 #include "core/error/error_macros.h"
@@ -386,10 +387,11 @@ void LuaCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_r
 		push_variant(L, *(p_arguments[i]));
 	}
 
-	int status = lua_pcall(L, self_arg + p_argcount, 1, 0);
+	LuauStack error_stack;
+	int status = call_protected(L, self_arg + p_argcount, 1, error_stack);
 	if (status != LUA_OK) {
 		const char *error_msg = lua_tostring(L, -1);
-		ERR_PRINT(vformat("LuaCallable.call(): error during call to %s: %s", get_as_text(), error_msg));
+		report_script_error(error_msg ? String::utf8(error_msg) : String("The function failed with a value that is not a text."), error_stack);
 		lua_pop(L, 1);
 
 		return;

@@ -76,6 +76,26 @@ Error write_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
 	return OK;
 }
 
+// Replaces a file with its gzip version, named .bin so that no server unpacks it on its own.
+Error pack_file(const String &p_path) {
+	const Vector<uint8_t> source = FileAccess::get_file_as_bytes(p_path);
+	if (source.is_empty()) {
+		return ERR_FILE_CANT_READ;
+	}
+	Vector<uint8_t> packed;
+	packed.resize(Compression::get_max_compressed_buffer_size(source.size(), Compression::MODE_GZIP));
+	const int64_t size = Compression::compress(packed.ptrw(), source.ptr(), source.size(), Compression::MODE_GZIP);
+	if (size <= 0) {
+		return FAILED;
+	}
+	packed.resize(size);
+	const Error err = write_bytes(p_path + ".bin", packed);
+	if (err != OK) {
+		return err;
+	}
+	return DirAccess::remove_absolute(p_path);
+}
+
 Error ensure_dir(const String &p_path) {
 	Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	if (dir.is_null()) {
@@ -422,6 +442,14 @@ Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_
 			return err;
 		}
 	}
+	if (!preview && host_id == "youtube") {
+		// YouTube takes no file over 30 MiB. blazium-youtube.js unpacks this one.
+		err = pack_file(html_path.get_basename() + ".wasm");
+		if (err != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not pack the WebAssembly file for YouTube."));
+			return err;
+		}
+	}
 	if (host_id == "meta") {
 		Dictionary instant;
 		instant["platform_version"] = "RICH_GAMEPLAY";
@@ -522,7 +550,8 @@ Error EditorExportPlatformHost::patch_starter(const String &p_html_path) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("The engine starter is missing its start hook."));
 		return ERR_FILE_CORRUPT;
 	}
-	text = text.replace_first("engine.startGame({", "BlaziumPortals.boot().then(function () {\n\t\treturn engine.startGame({");
+	// Without the portal, for example with an ad blocker, the game still starts and is_on_host() is false.
+	text = text.replace_first("engine.startGame({", "BlaziumPortals.boot().catch(function (err) {\n\t\tconsole.error(err);\n\t}).then(function () {\n\t\treturn engine.startGame({");
 	text = text.replace_first("'onProgress': function (current, total) {", "'onProgress': function (current, total) {\n\t\t\t\tif (window.BlaziumPortals) { BlaziumPortals.reportProgress(current, total); }");
 	text = text.replace_first("}, displayFailureNotice);", "}, displayFailureNotice);\n\t\t});");
 	return write_text(starter_path, text);

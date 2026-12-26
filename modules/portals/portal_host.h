@@ -98,7 +98,6 @@ protected:
 			return String();
 		}
 		last_error = String();
-		bind_lifecycle();
 		Variant result = PortalRuntime::invoke(js_interface, host_id, p_method, JSON::stringify(p_args));
 		if (result.get_type() == Variant::NIL) {
 			return String();
@@ -118,7 +117,12 @@ public:
 	void bind_host_extra() {}
 
 	bool is_on_host() const {
-		return PortalRuntime::is_available(js_interface, host_id);
+		if (!PortalRuntime::is_available(js_interface, host_id)) {
+			return false;
+		}
+		// A game asks this first, so its signals arrive from here on, even when it makes no other call.
+		const_cast<PortalApi<T> *>(this)->bind_lifecycle();
+		return true;
 	}
 
 	String get_last_error() const { return last_error; }

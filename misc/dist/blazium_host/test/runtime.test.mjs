@@ -148,6 +148,102 @@ assert.deepEqual(reads, ["engine/blazium.wasm.br"]);
 const bytes = new Uint8Array(await response.arrayBuffer());
 assert.deepEqual(Array.from(bytes), [1, 2, 3]);
 
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+// A rewarded ad. WeChat and Douyin return the same object for the same ad unit.
+function makeAd(shows) {
+	const close = [];
+	return {
+		close,
+		loads: 0,
+		show() {
+			return shows.shift() ? Promise.resolve() : Promise.reject(new Error("no ad"));
+		},
+		load() {
+			this.loads++;
+			return Promise.resolve();
+		},
+		onClose(callback) {
+			close.push(callback);
+		},
+		onError() {},
+	};
+}
+async function playAd(provider, ads) {
+	const page = loadRuntime();
+	const results = [];
+	const api = { createRewardedVideoAd: () => ads.length > 1 ? ads.shift() : ads[0] };
+	page.wx = provider === "wechat" ? api : null;
+	page.TTMinis = provider === "tiktok" ? { game: api } : null;
+	page.blaziumHostBridge.useProvider(provider);
+	page.blaziumHostBridge.bind("result", (json) => results.push(JSON.parse(json)));
+	return { results, show: () => page.blaziumHostBridge.call(provider, "showRewardedAd", '{"adUnitId":"a"}') };
+}
+
+const shared = makeAd([true, true]);
+const twice = await playAd("wechat", [shared]);
+twice.show();
+await settle();
+twice.show();
+await settle();
+shared.close.forEach((callback) => callback({ isEnded: true }));
+assert.equal(twice.results.length, 1, "one watched ad gives one reward");
+
+const retried = makeAd([false, true]);
+const retry = await playAd("wechat", [retried]);
+retry.show();
+await settle();
+assert.equal(retried.loads, 1);
+assert.deepEqual(retry.results, []);
+
+const empty = await playAd("wechat", [makeAd([false, false])]);
+empty.show();
+await settle();
+assert.deepEqual(empty.results, [{ method: "rewarded", payload: { isEnded: false, error: "no ad" } }]);
+
+const first = makeAd([true]);
+const second = makeAd([true]);
+const tiktokAds = await playAd("tiktok", [first, second]);
+tiktokAds.show();
+tiktokAds.show();
+await settle();
+assert.equal(first.close.length + second.close.length, 2, "TikTok gets a new ad each time");
+
+for (const [platform, method] of [["android", "requestGamePayment"], ["ios", "openAwemeCustomerService"]]) {
+	const page = loadRuntime();
+	const results = [];
+	const paid = [];
+	page.tt = { getSystemInfoSync: () => ({ platform }) };
+	page.tt[method] = (options) => {
+		paid.push(options.orderAmount);
+		options.success();
+		options.fail({ errMsg: "cancelled", errCode: -2 });
+	};
+	page.blaziumHostBridge.useProvider("douyin");
+	page.blaziumHostBridge.bind("result", (json) => results.push(JSON.parse(json).payload));
+	page.blaziumHostBridge.call("douyin", "requestGamePayment", '{"orderAmount":10}');
+	assert.deepEqual(paid, [10]);
+	assert.deepEqual(results, [{ ok: true }, { ok: false, error: "cancelled", code: -2 }]);
+}
+
+for (const supported of [true, false]) {
+	const page = loadRuntime();
+	const results = [];
+	let reported = 0;
+	page.TTMinis = {
+		game: {
+			canIUse: () => supported,
+			getRevisitMissionReward: (options) => options.success({ canReceiveReward: true, rewardScene: "ADD_TO_DESKTOP" }),
+			reportMissionRewardGranted: () => reported++,
+		},
+	};
+	page.blaziumHostBridge.useProvider("tiktok");
+	page.blaziumHostBridge.bind("result", (json) => results.push(JSON.parse(json).payload));
+	page.blaziumHostBridge.call("tiktok", "checkRevisitReward", "");
+	page.blaziumHostBridge.call("tiktok", "reportRevisitReward", "");
+	assert.deepEqual(results, [{ canReceiveReward: supported, rewardScene: supported ? "ADD_TO_DESKTOP" : "" }]);
+	assert.equal(reported, supported ? 1 : 0);
+}
+
 // A host runs game.js of the package folder. The exported folder must reach the engine that way,
 // so this part uses the file that the exporter writes and no engine from the test itself.
 const exporter = fs.readFileSync(path.resolve(rootDir, "../../../platform/web/export/export_platform_host.cpp"), "utf8");

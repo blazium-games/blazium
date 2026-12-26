@@ -274,7 +274,54 @@ static const char *portal_script_bodies[] = {
 )BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a((function (root) {
 	const P = root.BlaziumPortals;
-	const state = { sdk: null, user: null };
+	// Discord blocks scripts from other sites, so its SDK can't be loaded from a CDN. These are the
+	// same messages that the SDK sends to the Discord app around the game.
+	const HANDSHAKE = 0;
+	const FRAME = 1;
+	const state = { user: null, onReady: null, calls: {}, count: 0 };
+	function discord() {
+		return root.parent.opener || root.parent;
+	}
+	function post(opcode, body) {
+		discord().postMessage([opcode, body], root.document.referrer || '*');
+	}
+	function command(cmd, args) {
+		state.count += 1;
+		const nonce = `blazium-${state.count}`;
+		return new Promise(function (resolve, reject) {
+			state.calls[nonce] = { resolve: resolve, reject: reject };
+			post(FRAME, { cmd: cmd, args: args, nonce: nonce });
+		});
+	}
+	function onMessage(event) {
+		if (event.source !== discord() || !Array.isArray(event.data) || event.data[0] !== FRAME) {
+			return;
+		}
+		const message = event.data[1] || {};
+		const data = message.data || {};
+		if (message.cmd === 'DISPATCH' && message.evt === 'READY' && state.onReady) {
+			state.onReady();
+		}
+		// DiscordEmbeddedAppClient signs the player in. Its answer also comes through here.
+		if (message.cmd === 'AUTHENTICATE' && message.evt !== 'ERROR' && data.user) {
+			state.user = data.user;
+		}
+		const call = state.calls[message.nonce];
+		if (call) {
+			delete state.calls[message.nonce];
+			if (message.evt === 'ERROR') {
+				call.reject(new Error(data.message || 'Discord refused the call'));
+			} else {
+				call.resolve(data);
+			}
+		}
+	}
+	function setActivity(activity) {
+		command('SET_ACTIVITY', { activity: activity }).then(null, function (err) {
+			P.emitResult('setActivity', { error: err.message });
+		});
+		return '';
+	}
 	P.handlers.discord = {
 		ready: function () {
 			return '';
@@ -286,57 +333,35 @@ static const char *portal_script_bodies[] = {
 			return state.user && state.user.username ? String(state.user.username) : '';
 		},
 		setActivity: function (args) {
-			if (!state.sdk || !state.sdk.commands || !state.sdk.commands.setActivity) {
-				return '';
-			}
-			state.sdk.commands.setActivity({
-				activity: {
-					type: 0,
-					details: args.details || '',
-					state: args.state || '',
-				},
-			});
-			return '';
+			return setActivity({ type: 0, details: args.details || '', state: args.state || '' });
 		},
 		clearActivity: function () {
-			if (!state.sdk || !state.sdk.commands || !state.sdk.commands.setActivity) {
-				return '';
-			}
-			state.sdk.commands.setActivity({ activity: { type: 0, details: '', state: '' } });
-			return '';
+			return setActivity({ type: 0, details: '', state: '' });
 		},
 	};
 	P.boot = function () {
-		const config = P.config();
-		if (!config.clientId) {
+		const clientId = P.config().clientId;
+		const frameId = new URLSearchParams(root.location.search).get('frame_id');
+		if (!clientId) {
 			return Promise.reject(new Error('Discord client id is required'));
 		}
-		const loaded = root.DiscordSDK
-			? Promise.resolve(root.DiscordSDK)
-			: import('https://cdn.jsdelivr.net/npm/@discord/embedded-app-sdk@1.4.1/+esm').then(function (mod) {
-				return mod.DiscordSDK;
-			});
-		return loaded.then(function (DiscordSDK) {
-			const sdk = new DiscordSDK(config.clientId);
-			state.sdk = sdk;
-			return sdk.ready().then(function () {
-				if (!sdk.commands || !sdk.commands.authenticate) {
-					P._ready = true;
-					return Promise.resolve();
+		if (!frameId) {
+			return Promise.reject(new Error('The game was not opened in Discord'));
+		}
+		return new Promise(function (resolve) {
+			state.onReady = function () {
+				P._ready = true;
+				resolve();
+			};
+			root.addEventListener('message', onMessage);
+			root.document.addEventListener('visibilitychange', function () {
+				if (root.document.hidden) {
+					P.emitPaused();
+				} else {
+					P.emitResumed();
 				}
-				return sdk.commands.authenticate({
-					client_id: config.clientId,
-					response_type: 'code',
-					state: '',
-					prompt: 'none',
-					scope: ['identify'],
-				}).then(function (auth) {
-					state.user = auth && auth.user ? auth.user : null;
-					P._ready = true;
-				}, function () {
-					P._ready = true;
-				});
 			});
+			post(HANDSHAKE, { v: 1, encoding: 'json', client_id: clientId, frame_id: frameId });
 		});
 	};
 })(globalThis);
@@ -344,23 +369,84 @@ static const char *portal_script_bodies[] = {
 	R"BLZ_EMBED_9f3a((function (root) {
 	const P = root.BlaziumPortals;
 	const config = P.config();
+	const state = { kind: '', stopped: false, rewarded: false, timer: 0 };
+	function resume() {
+		if (state.stopped) {
+			state.stopped = false;
+			P.emitResumed();
+		}
+	}
+	function finish(answer) {
+		const kind = state.kind;
+		clearTimeout(state.timer);
+		state.kind = '';
+		resume();
+		if (kind) {
+			P.emitResult(kind, answer);
+		}
+	}
+	// The SDK does not always say that no ad came.
+	function finishLater(milliseconds, answer) {
+		clearTimeout(state.timer);
+		state.timer = setTimeout(finish, milliseconds, answer);
+	}
 	root.GD_OPTIONS = {
 		gameId: config.gameId || '',
 		onEvent: function (event) {
 			const name = event && event.name ? event.name : '';
 			if (name === 'SDK_GAME_PAUSE') {
-				P.emitPaused();
+				clearTimeout(state.timer);
+				if (!state.stopped) {
+					state.stopped = true;
+					P.emitPaused();
+				}
 			} else if (name === 'SDK_GAME_START') {
-				P.emitResumed();
+				if (state.stopped) {
+					resume();
+					// The event for the reward can come after this one.
+					finishLater(500, 'closed');
+				}
+			} else if (name === 'SDK_REWARDED_WATCH_COMPLETE') {
+				if (state.kind === 'rewarded' && !state.rewarded) {
+					state.rewarded = true;
+					P.emitResult('rewarded', 'rewarded');
+				}
 			}
 		},
 	};
+	function show(kind, type) {
+		if (state.kind) {
+			return ''; // An ad is already on its way. It gives the answer.
+		}
+		state.kind = kind;
+		state.rewarded = false;
+		if (!root.gdsdk || typeof root.gdsdk.showAd !== 'function') {
+			finishLater(0, 'failed'); // Not at once, so that the game can wait for it.
+			return '';
+		}
+		finishLater(30000, 'failed');
+		try {
+			const shown = type ? root.gdsdk.showAd(type) : root.gdsdk.showAd();
+			if (shown && typeof shown.then === 'function') {
+				shown.then(function () {
+					if (state.kind && !state.stopped) {
+						finishLater(1000, 'closed');
+					}
+				}, function () {
+					finish('failed');
+				});
+			}
+		} catch (err) {
+			finishLater(0, 'failed');
+		}
+		return '';
+	}
 	P.handlers.gamedistribution = {
 		showAd: function () {
-			if (root.gdsdk && typeof root.gdsdk.showAd === 'function') {
-				root.gdsdk.showAd();
-			}
-			return '';
+			return show('ad', '');
+		},
+		showRewarded: function () {
+			return show('rewarded', 'rewarded');
 		},
 	};
 	P._ready = true;
@@ -368,8 +454,21 @@ static const char *portal_script_bodies[] = {
 )BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a((function (root) {
 	const P = root.BlaziumPortals;
+	const state = { starting: false, started: false };
 	function player() {
 		return root.FBInstant && root.FBInstant.player ? root.FBInstant.player : null;
+	}
+	// Facebook hides its loading screen here, so this waits until the game is downloaded.
+	function start() {
+		if (state.starting || !root.FBInstant) {
+			return;
+		}
+		state.starting = true;
+		root.FBInstant.startGameAsync().then(function () {
+			state.started = true;
+		}, function (err) {
+			P.emitResult('startGame', { error: err && err.message ? err.message : String(err) });
+		});
 	}
 	P.handlers.meta = {
 		getPlayerId: function () {
@@ -394,7 +493,7 @@ static const char *portal_script_bodies[] = {
 			return JSON.stringify(root.FBInstant.getEntryPointData() || {});
 		},
 		getContextId: function () {
-			if (!root.FBInstant || !root.FBInstant.context || !root.FBInstant.context.getID) {
+			if (!state.started || !root.FBInstant.context || !root.FBInstant.context.getID) {
 				return '';
 			}
 			return String(root.FBInstant.context.getID() || '');
@@ -406,14 +505,21 @@ static const char *portal_script_bodies[] = {
 		}
 		const percent = total > 0 ? Math.round((current / total) * 100) : 0;
 		root.FBInstant.setLoadingProgress(percent);
+		if (total > 0 && current >= total) {
+			start();
+		}
 	};
 	P.boot = function () {
 		if (!root.FBInstant || typeof root.FBInstant.initializeAsync !== 'function') {
 			return Promise.reject(new Error('Meta instant runtime missing'));
 		}
 		return root.FBInstant.initializeAsync().then(function () {
-			return root.FBInstant.startGameAsync();
-		}).then(function () {
+			if (typeof root.FBInstant.onPause === 'function') {
+				root.FBInstant.onPause(P.emitPaused);
+			}
+			if (typeof root.FBInstant.onResume === 'function') {
+				root.FBInstant.onResume(P.emitResumed);
+			}
 			P._ready = true;
 		});
 	};
@@ -983,7 +1089,7 @@ static const char *portal_script_bodies[] = {
 			return {
 				height: current.viewportHeight || 0,
 				stableHeight: current.viewportStableHeight || 0,
-				width: current.viewportWidth || 0,
+				width: root.innerWidth || 0,
 			};
 		},
 		getSafeArea: function () {
@@ -991,11 +1097,19 @@ static const char *portal_script_bodies[] = {
 			if (!current) {
 				return {};
 			}
-			return current.safeAreaInset || current.contentSafeAreaInset || {};
+			// The first keeps clear of the device, the second also of Telegram's own buttons.
+			const device = current.safeAreaInset || {};
+			const content = current.contentSafeAreaInset || {};
+			const inset = {};
+			['top', 'bottom', 'left', 'right'].forEach(function (side) {
+				inset[side] = (device[side] || 0) + (content[side] || 0);
+			});
+			return inset;
 		},
 		requestFullscreen: function () {
 			const current = app();
-			if (current && typeof current.requestFullscreen === 'function') {
+			// Older Telegram apps have the function, but it throws there.
+			if (current && typeof current.requestFullscreen === 'function' && current.isVersionAtLeast('8.0')) {
 				current.requestFullscreen();
 			} else if (current && typeof current.expand === 'function') {
 				current.expand();
@@ -1005,7 +1119,11 @@ static const char *portal_script_bodies[] = {
 		sendData: function (args) {
 			const current = app();
 			if (current && typeof current.sendData === 'function') {
-				current.sendData(String(args.data || ''));
+				try {
+					current.sendData(String(args.data || ''));
+				} catch (err) {
+					P.emitResult('sendData', { error: err && err.message ? err.message : String(err) });
+				}
 			}
 			return '';
 		},
@@ -1022,6 +1140,14 @@ static const char *portal_script_bodies[] = {
 		if (typeof current.expand === 'function') {
 			current.expand();
 		}
+		if (typeof current.disableVerticalSwipes === 'function') {
+			// A swipe down in the game would close it.
+			current.disableVerticalSwipes();
+		}
+		if (typeof current.onEvent === 'function') {
+			current.onEvent('deactivated', P.emitPaused);
+			current.onEvent('activated', P.emitResumed);
+		}
 		P._ready = true;
 		return Promise.resolve();
 	};
@@ -1029,20 +1155,48 @@ static const char *portal_script_bodies[] = {
 )BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a((function (root) {
 	const P = root.BlaziumPortals;
+	const state = { language: '', firstFrame: false, ready: false };
 	function api() {
 		return root.ytgame || null;
 	}
+	function reportError(method, promise) {
+		if (promise && promise.then) {
+			promise.then(null, function (err) {
+				P.emitResult(method, { error: err && err.message ? err.message : String(err) });
+			});
+		}
+	}
+	// YouTube takes no file over 30 MiB, so the export packs the WebAssembly file and it is unpacked here.
+	const load = root.fetch;
+	root.fetch = function (url, options) {
+		if (typeof url !== 'string' || !url.endsWith('.wasm')) {
+			return load.call(root, url, options);
+		}
+		return load.call(root, `${url}.bin`, options).then(function (response) {
+			if (!response.ok) {
+				return load.call(root, url, options);
+			}
+			// Unpacked in one piece: the browser compiles many small pieces much slower.
+			return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+		}).then(function (result) {
+			return result instanceof ArrayBuffer ? new Response(result, { headers: { 'content-type': 'application/wasm' } }) : result;
+		});
+	};
 	P.handlers.youtube = {
 		firstFrame: function () {
 			const game = api();
-			if (game && game.game && game.game.firstFrameReady) {
+			if (!state.firstFrame && game && game.game && game.game.firstFrameReady) {
+				state.firstFrame = true;
 				game.game.firstFrameReady();
 			}
 			return '';
 		},
 		gameReady: function () {
 			const game = api();
-			if (game && game.game && game.game.gameReady) {
+			// YouTube wants the first frame before this. The page calls it when the game has started.
+			P.handlers.youtube.firstFrame();
+			if (!state.ready && game && game.game && game.game.gameReady) {
+				state.ready = true;
 				game.game.gameReady();
 			}
 			return '';
@@ -1050,35 +1204,31 @@ static const char *portal_script_bodies[] = {
 		sendScore: function (args) {
 			const game = api();
 			if (game && game.engagement && game.engagement.sendScore) {
-				game.engagement.sendScore({ value: Number(args.score || 0) });
+				reportError('sendScore', game.engagement.sendScore({ value: Number(args.score || 0) }));
 			}
 			return '';
 		},
 		saveData: function (args) {
 			const game = api();
 			if (game && game.game && game.game.saveData) {
-				game.game.saveData(String(args.data || ''));
+				reportError('saveData', game.game.saveData(String(args.data || '')));
 			}
 			return '';
 		},
 		loadData: function () {
 			const game = api();
 			if (game && game.game && game.game.loadData) {
-				game.game.loadData().then(function (data) {
+				const loading = game.game.loadData();
+				// An empty text means a new player, so a failed load must not look like one.
+				reportError('loadData', loading);
+				loading.then(function (data) {
 					P.emitResult('loadData', data || '');
-				}, function () {
-					P.emitResult('loadData', '');
-				});
+				}, function () {});
 			}
 			return '';
 		},
 		getLanguage: function () {
-			const game = api();
-			if (game && game.system && game.system.getLanguage) {
-				const language = game.system.getLanguage();
-				return language && language.then ? '' : String(language || '');
-			}
-			return '';
+			return state.language;
 		},
 		isAudioEnabled: function () {
 			const game = api();
@@ -1094,6 +1244,16 @@ static const char *portal_script_bodies[] = {
 	};
 	const game = api();
 	if (game && game.system) {
+		if (typeof game.system.getLanguage === 'function') {
+			Promise.resolve(game.system.getLanguage()).then(function (language) {
+				state.language = String(language || '');
+			}, function () {});
+		}
+		if (typeof game.system.onAudioEnabledChange === 'function') {
+			game.system.onAudioEnabledChange(function (enabled) {
+				P.emitSlot('audio', enabled === true);
+			});
+		}
 		if (typeof game.system.onPause === 'function') {
 			game.system.onPause(function () {
 				P.emitPaused();
@@ -1477,6 +1637,7 @@ if ((typeof ytgame) !== 'undefined') {
 		api: null,
 		engine: null,
 		_slots: {},
+		_ads: {},
 		_attached: false,
 		handshake: function () {
 			return { abi: bridge.abi, brand: bridge.brand, provider: bridge.provider };
@@ -1563,6 +1724,19 @@ if ((typeof ytgame) !== 'undefined') {
 			const payload = typeof data === "string" ? base64ToBytes(data) : data;
 			fs.writeFileSync(path, payload);
 		},
+		canUse: function (method) {
+			return typeof bridge.api[method] === "function" && (typeof bridge.api.canIUse !== "function" || bridge.api.canIUse(method));
+		},
+		pay: function (method, args) {
+			bridge.api[method](Object.assign({}, args, {
+				success: function () {
+					bridge.emitResult("payment", { ok: true });
+				},
+				fail: function (err) {
+					bridge.emitResult("payment", { ok: false, error: failMessage(err), code: err && err.errCode !== undefined ? err.errCode : 0 });
+				},
+			}));
+		},
 		call: function (host, method, arg) {
 			if (bridge.provider !== host || !bridge.api || typeof bridge.methods[method] !== "function") {
 				return "";
@@ -1635,13 +1809,34 @@ if ((typeof ytgame) !== 'undefined') {
 				return "";
 			},
 			showRewardedAd: function (args) {
-				const ad = bridge.api.createRewardedVideoAd({ adUnitId: args.adUnitId || "" });
-				if (ad.onClose) {
-					ad.onClose(function (res) {
-						bridge.emitResult("rewarded", { isEnded: !res || res.isEnded !== false });
-					});
+				const adUnitId = args.adUnitId || "";
+				// WeChat and Douyin return the same ad again, so a second listener would reward twice.
+				// TikTok needs a new ad each time.
+				let ad = bridge._ads[adUnitId];
+				if (!ad || bridge.provider === "tiktok") {
+					ad = bridge.api.createRewardedVideoAd({ adUnitId: adUnitId });
+					bridge._ads[adUnitId] = ad;
+					if (ad.onClose) {
+						ad.onClose(function (res) {
+							bridge.emitResult("rewarded", { isEnded: !res || res.isEnded !== false });
+						});
+					}
+					if (ad.onError) {
+						// The failed show() below tells the game. Without a listener, some hosts report an error.
+						ad.onError(function () {});
+					}
 				}
-				ad.show();
+				const show = function () {
+					return Promise.resolve(ad.show());
+				};
+				show().catch(function (err) {
+					if (typeof ad.load !== "function") {
+						throw err;
+					}
+					return Promise.resolve(ad.load()).then(show);
+				}).catch(function (err) {
+					bridge.emitResult("rewarded", { isEnded: false, error: failMessage(err) });
+				});
 				return "";
 			},
 			share: function (args) {
@@ -1718,14 +1913,41 @@ if ((typeof ytgame) !== 'undefined') {
 				if (bridge.provider !== "wechat" || typeof bridge.api.requestMidasPayment !== "function") {
 					return JSON.stringify({ ok: false, error: "Not on this host" });
 				}
-				bridge.api.requestMidasPayment(args || {});
+				bridge.pay("requestMidasPayment", args);
 				return "";
 			},
 			requestGamePayment: function (args) {
-				if (bridge.provider !== "douyin" || typeof bridge.api.pay !== "function") {
+				// Douyin has one call for Android and another one for iOS.
+				const info = typeof bridge.api.getSystemInfoSync === "function" ? bridge.api.getSystemInfoSync() : {};
+				const method = info && info.platform === "ios" ? "openAwemeCustomerService" : "requestGamePayment";
+				if (bridge.provider !== "douyin" || typeof bridge.api[method] !== "function") {
 					return JSON.stringify({ ok: false, error: "Not on this host" });
 				}
-				bridge.api.pay(args || {});
+				bridge.pay(method, args);
+				return "";
+			},
+			checkRevisitReward: function () {
+				if (!bridge.canUse("getRevisitMissionReward")) {
+					bridge.emitResult("revisitReward", { canReceiveReward: false, rewardScene: "" });
+					return "";
+				}
+				bridge.api.getRevisitMissionReward({
+					success: function (res) {
+						bridge.emitResult("revisitReward", {
+							canReceiveReward: !!res && res.canReceiveReward === true,
+							rewardScene: res && res.rewardScene ? res.rewardScene : "",
+						});
+					},
+					fail: function (err) {
+						bridge.emitResult("revisitReward", { canReceiveReward: false, rewardScene: "", error: failMessage(err) });
+					},
+				});
+				return "";
+			},
+			reportRevisitReward: function () {
+				if (bridge.canUse("reportMissionRewardGranted")) {
+					bridge.api.reportMissionRewardGranted();
+				}
 				return "";
 			},
 		},

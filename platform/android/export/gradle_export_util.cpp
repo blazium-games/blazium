@@ -379,12 +379,17 @@ String _get_application_tag(const Ref<EditorExportPlatform> &p_export_platform, 
 				bool_to_string(is_game),
 				bool_to_string(p_preset->get("package/retain_data_on_uninstall")),
 				bool_to_string(p_has_read_write_storage_permission));
+		String replaced_banner;
+		if (bool(p_preset->get("package/show_in_android_tv")) && !String(p_preset->get("launcher_icons/tv_banner_320x180")).strip_edges().is_empty()) {
+			manifest_application_text += "        android:banner=\"@drawable/tv_banner\"\n";
+			replaced_banner = ",android:banner";
+		}
 		if (app_category_index != APP_CATEGORY_UNDEFINED) {
 			manifest_application_text += vformat("        android:appCategory=\"%s\"\n", _get_app_category_label(app_category_index));
-			manifest_application_text += "        tools:replace=\"android:allowBackup,android:appCategory,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage\"\n";
+			manifest_application_text += vformat("        tools:replace=\"android:allowBackup,android:appCategory,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage%s\"\n", replaced_banner);
 		} else {
 			manifest_application_text += "        tools:remove=\"android:appCategory\"\n";
-			manifest_application_text += "        tools:replace=\"android:allowBackup,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage\"\n";
+			manifest_application_text += vformat("        tools:replace=\"android:allowBackup,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage%s\"\n", replaced_banner);
 		}
 		manifest_application_text += "        tools:ignore=\"UnusedAttribute\"";
 	}
