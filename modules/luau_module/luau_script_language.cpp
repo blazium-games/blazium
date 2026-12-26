@@ -51,6 +51,7 @@
 
 #include "modules/luau_module/editor/luau_formatter.h"
 #endif
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
 #include "core/io/file_access.h"
@@ -598,10 +599,9 @@ void LuauScriptLanguage::frame() {
 	}
 #endif
 
-	double delta = Performance::get_singleton()->get_monitor(Performance::TIME_PROCESS);
-	if (delta <= 0.0) {
-		delta = 1.0 / 60.0;
-	}
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const double delta = last_frame_usec ? (now - last_frame_usec) / 1e6 * Engine::get_singleton()->get_time_scale() : 0.0;
+	last_frame_usec = now;
 	task_scheduler.frame(delta);
 }
 

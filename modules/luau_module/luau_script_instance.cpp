@@ -35,6 +35,7 @@
 #include "luau_class_info.h"
 #include "luau_errors.h"
 #include "luau_script_language.h"
+#include "scheduler/luau_task_scheduler.h"
 #include "string_cache.h"
 
 #include "core/object/class_db.h"
@@ -60,10 +61,18 @@ static bool _is_autowork_test_helper(const String &p_name) {
 			p_name == "print_log" || p_name == "p";
 }
 
+// A function that waited, or that a signal calls, can run after its object is gone.
+static Object *get_upvalue_owner(lua_State *L) {
+	lua_pushvalue(L, lua_upvalueindex(1));
+	Object *owner = to_object(L, -1);
+	lua_pop(L, 1);
+	return owner;
+}
+
 static int instance_autowork_method(lua_State *L) {
-	Object *owner = static_cast<Object *>(lua_touserdata(L, lua_upvalueindex(1)));
+	Object *owner = get_upvalue_owner(L);
 	if (!owner) {
-		luaL_error(L, "AutoworkTest owner is null");
+		luaL_error(L, "The AutoworkTest object does not exist anymore");
 	}
 	const char *method = lua_tostring(L, lua_upvalueindex(2));
 	if (!method) {
@@ -90,9 +99,9 @@ static int instance_class_method(lua_State *L) {
 }
 
 static int instance_emit_signal(lua_State *L) {
-	Object *owner = static_cast<Object *>(lua_touserdata(L, lua_upvalueindex(1)));
+	Object *owner = get_upvalue_owner(L);
 	if (!owner) {
-		luaL_error(L, "emit_signal owner is null");
+		luaL_error(L, "emit_signal: the object does not exist anymore");
 	}
 	const StringName signal_name(luaL_checkstring(L, 1));
 	owner->emit_signal(signal_name);
@@ -154,7 +163,7 @@ void LuauScriptInstance::create_instance_table() {
 	push_object(L, owner, LUA_NOTAG);
 	lua_setfield(L, -2, "self");
 
-	lua_pushlightuserdata(L, owner);
+	push_object(L, owner, LUA_NOTAG);
 	lua_pushcclosurek(L, instance_emit_signal, "emit_signal", 1, nullptr);
 	lua_setfield(L, -2, "emit_signal");
 
@@ -167,7 +176,7 @@ void LuauScriptInstance::create_instance_table() {
 				continue;
 			}
 			const CharString utf8 = name.utf8();
-			lua_pushlightuserdata(L, owner);
+			push_object(L, owner, LUA_NOTAG);
 			lua_pushstring(L, utf8.get_data());
 			lua_pushcclosurek(L, instance_autowork_method, utf8.get_data(), 2, nullptr);
 			lua_setfield(L, -2, utf8.get_data());
@@ -190,6 +199,7 @@ void LuauScriptInstance::create_instance_table() {
 
 void LuauScriptInstance::on_script_soft_reload() {
 	ERR_FAIL_COND(script.is_null());
+	LuauTaskScheduler::cancel_owner(this);
 
 	HashMap<StringName, Variant> saved_properties;
 	const LuauClassInfo &info = script->get_class_info();
@@ -216,6 +226,8 @@ void LuauScriptInstance::on_script_soft_reload() {
 }
 
 LuauScriptInstance::~LuauScriptInstance() {
+	LuauTaskScheduler::cancel_owner(this);
+
 	if (script.is_valid() && owner) {
 		MutexLock lock(LuauScriptLanguage::get_singleton()->get_mutex());
 		script->instances.erase(owner);
@@ -228,7 +240,7 @@ LuauScriptInstance::~LuauScriptInstance() {
 	}
 }
 
-bool LuauScriptInstance::call_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error, int p_expected_results) {
+bool LuauScriptInstance::call_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error, int p_expected_results, bool p_can_wait) {
 	r_error.error = Callable::CallError::CALL_OK;
 
 	ERR_FAIL_COND_V(vm_state.is_null(), false);
@@ -263,7 +275,23 @@ bool LuauScriptInstance::call_method(const StringName &p_method, const Variant *
 #endif
 
 	LuauStack error_stack;
-	LuaState::Status status = traced_pcall(vm_state, p_argcount + 1, p_expected_results, error_stack);
+	String error;
+	LuaState::Status status;
+	if (p_can_wait) {
+		status = static_cast<LuaState::Status>(call_in_coroutine(vm_state, p_argcount + 1, this, r_ret, error, error_stack));
+		// From here on, this instance can be gone.
+	} else {
+		// The caller needs the value now, so these methods cannot wait.
+		lua_State *L = vm_state->get_lua_state();
+		const int base = lua_gettop(L) - p_argcount - 2;
+		status = traced_pcall(vm_state, p_argcount + 1, p_expected_results, error_stack);
+		if (status != LuaState::STATUS_OK) {
+			error = lua_gettop(L) > base ? vm_state->to_string_inplace(-1) : String();
+		} else if (p_expected_results > 0) {
+			r_ret = to_variant(L, -1);
+		}
+		lua_settop(L, base);
+	}
 
 #ifdef DEBUG_ENABLED
 	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
@@ -274,27 +302,18 @@ bool LuauScriptInstance::call_method(const StringName &p_method, const Variant *
 	}
 #endif
 
-	if (status != LuaState::STATUS_OK) {
-		if (vm_state->get_top() > 0) {
-			report_script_error(vm_state->to_string_inplace(-1), error_stack);
-		}
-		vm_state->set_top(0);
+	if (status != LuaState::STATUS_OK && status != LuaState::STATUS_YIELD) {
+		report_script_error(error, error_stack);
 		// The method exists and ran. Another result makes the caller report a missing method, in the wrong place.
 		return false;
 	}
-
-	if (p_expected_results > 0) {
-		r_ret = to_variant(vm_state->get_lua_state(), -1);
-		vm_state->pop(p_expected_results);
-	}
-
 	return true;
 }
 
 bool LuauScriptInstance::call_method_void(const StringName &p_method, const Variant **p_args, int p_argcount) {
 	Callable::CallError err;
 	Variant unused;
-	return call_method(p_method, p_args, p_argcount, unused, err, 0);
+	return call_method(p_method, p_args, p_argcount, unused, err, 0, true);
 }
 
 bool LuauScriptInstance::call_super_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error, int p_expected_results) {
@@ -352,6 +371,7 @@ bool LuauScriptInstance::call_super_method(const StringName &p_method, const Var
 namespace {
 
 struct SuperBindData {
+	ObjectID owner; // A function can call it after its object is gone.
 	LuauScriptInstance *instance = nullptr;
 	StringName method;
 };
@@ -359,23 +379,33 @@ struct SuperBindData {
 static int super_method_trampoline(lua_State *L) {
 	SuperBindData *data = static_cast<SuperBindData *>(lua_touserdata(L, lua_upvalueindex(1)));
 	ERR_FAIL_NULL_V(data, 0);
-	ERR_FAIL_NULL_V(data->instance, 0);
-
-	const int arg_count = lua_gettop(L);
-	Variant arg_storage[16];
-	const Variant *args[16];
-	const int count = MIN(arg_count, 16);
-	for (int i = 0; i < count; i++) {
-		arg_storage[i] = to_variant(L, i + 1);
-		args[i] = &arg_storage[i];
+	Object *owner = ObjectDB::get_instance(data->owner);
+	if (!owner || owner->get_script_instance() != data->instance) {
+		luaL_error(L, "super: the object does not exist anymore, or has another script");
 	}
 
-	Callable::CallError err;
-	Variant ret;
-	// Lifecycle hooks like _ready are void; expecting a return value breaks pcall.
-	if (!data->instance->call_super_method(data->method, args, count, ret, err, 0)) {
-		luaL_error(L, "super.%s failed", String(data->method).utf8().get_data());
-		return 0;
+	// Nothing with a destructor is alive when an error leaves this function.
+	bool called = false;
+	{
+		const int arg_count = lua_gettop(L);
+		Variant arg_storage[16];
+		const Variant *args[16];
+		const int count = MIN(arg_count, 16);
+		for (int i = 0; i < count; i++) {
+			arg_storage[i] = to_variant(L, i + 1);
+			args[i] = &arg_storage[i];
+		}
+
+		Callable::CallError err;
+		Variant ret;
+		// Lifecycle hooks like _ready are void; expecting a return value breaks pcall.
+		called = data->instance->call_super_method(data->method, args, count, ret, err, 0);
+		if (!called) {
+			lua_pushstring(L, String(data->method).utf8().get_data());
+		}
+	}
+	if (!called) {
+		luaL_error(L, "super.%s failed", lua_tostring(L, -1));
 	}
 	return 0;
 }
@@ -385,7 +415,7 @@ static int super_method_trampoline(lua_State *L) {
 void LuauScriptInstance::install_super_table() {
 	Ref<Script> base = script->get_base_script();
 	Ref<LuauScript> base_luau = base;
-	if (base_luau.is_null() || vm_state.is_null()) {
+	if (base_luau.is_null() || vm_state.is_null() || !owner) {
 		return;
 	}
 
@@ -399,6 +429,7 @@ void LuauScriptInstance::install_super_table() {
 	for (const MethodInfo &method : methods) {
 		void *mem = lua_newuserdata(L, sizeof(SuperBindData));
 		SuperBindData *data = new (mem) SuperBindData();
+		data->owner = owner->get_instance_id();
 		data->instance = this;
 		data->method = method.name;
 		lua_pushcclosurek(L, super_method_trampoline, "super", 1, 0);
@@ -532,7 +563,7 @@ bool LuauScriptInstance::has_method(const StringName &p_method) const {
 
 Variant LuauScriptInstance::callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
 	Variant ret;
-	if (call_method(p_method, p_args, p_argcount, ret, r_error, 1)) {
+	if (call_method(p_method, p_args, p_argcount, ret, r_error, 1, true)) {
 		return ret;
 	}
 	return Variant();

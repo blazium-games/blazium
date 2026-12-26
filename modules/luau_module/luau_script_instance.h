@@ -42,7 +42,7 @@ class LuauScriptInstance : public ScriptInstance {
 	Ref<luau_module::LuaState> vm_state;
 	int instance_table_ref = LUA_NOREF;
 
-	bool call_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error, int p_expected_results = 1);
+	bool call_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error, int p_expected_results = 1, bool p_can_wait = false);
 	bool call_method_void(const StringName &p_method, const Variant **p_args, int p_argcount);
 	void create_instance_table();
 
