@@ -1170,17 +1170,21 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 #ifdef MACOS_ENABLED
 	// On macos if the app is sandboxed, read the arguments from file.
+	// Only a start by another sandboxed app writes it. Any other start keeps its own arguments.
 	if (OS::get_singleton()->is_sandboxed()) {
-		args.clear();
 		String args_path = OS::get_singleton()->get_temp_path().path_join("blazium_args.txt");
 		Ref<FileAccess> file = FileAccess::open(args_path, FileAccess::READ);
-		while (file.is_valid() && !file->eof_reached()) {
-			String line = file->get_line().strip_edges();
-			if (!line.is_empty()) {
-				args.push_back(line);
+		if (file.is_valid()) {
+			args.clear();
+			while (!file->eof_reached()) {
+				String line = file->get_line().strip_edges();
+				if (!line.is_empty()) {
+					args.push_back(line);
+				}
 			}
+			file.unref();
+			DirAccess::remove_file_or_error(args_path);
 		}
-		DirAccess::remove_file_or_error(args_path);
 	}
 #endif
 
