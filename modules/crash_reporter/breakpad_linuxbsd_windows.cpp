@@ -38,7 +38,11 @@
 
 #ifdef WINDOWS_ENABLED
 #include "client/windows/handler/exception_handler.h"
+#include <signal.h>
 #include <windows.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #else
 #include "client/linux/handler/exception_handler.h"
 #include "client/linux/handler/minidump_descriptor.h"
@@ -423,6 +427,45 @@ static bool _win_crash_filter(void *, EXCEPTION_POINTERS *, MDRawAssertionInfo *
 	return !g_crashed.load() && !IsDebuggerPresent();
 }
 
+#ifdef _MSC_VER
+// The Windows CRT can terminate abort() with a fast fail that bypasses
+// unhandled exception filters. Capture its calling thread before that step.
+static bool g_owns_abort_handler = false;
+
+static void _win_abort_handler(int) {
+	if (IsDebuggerPresent() || g_crashed.load()) {
+		return;
+	}
+	CONTEXT context = {};
+	RtlCaptureContext(&context);
+	EXCEPTION_RECORD record = {};
+	record.ExceptionCode = STATUS_FATAL_APP_EXIT;
+	record.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+	record.ExceptionAddress = _ReturnAddress();
+	EXCEPTION_POINTERS pointers = { &record, &context };
+	breakpad_handle_exception_pointers(&pointers);
+	// Return to the CRT so abort() retains its normal termination behavior.
+}
+
+static void _win_set_abort_handler(bool p_enabled) {
+	if (p_enabled == g_owns_abort_handler) {
+		return;
+	}
+	auto previous = signal(SIGABRT, p_enabled ? _win_abort_handler : SIG_DFL);
+	if (previous == SIG_ERR) {
+		return;
+	}
+	// Respect a handler installed by the embedding application or a library,
+	// including one installed after us.
+	if (previous != (p_enabled ? SIG_DFL : _win_abort_handler)) {
+		signal(SIGABRT, previous);
+		g_owns_abort_handler = false;
+		return;
+	}
+	g_owns_abort_handler = p_enabled;
+}
+#endif
+
 static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump_id, void *p_context, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded) {
 	if (!succeeded || !dump_path || !minidump_id) {
 		return succeeded;
@@ -498,6 +541,11 @@ void initialize_breakpad(bool p_register_handlers) {
 	MultiByteToWideChar(CP_UTF8, 0, g_dump_dir, -1, wpath, 1024);
 	const int handler_types = p_register_handlers ? google_breakpad::ExceptionHandler::HANDLER_EXCEPTION : google_breakpad::ExceptionHandler::HANDLER_NONE;
 	g_handler = new google_breakpad::ExceptionHandler(std::wstring(wpath), p_register_handlers ? _win_crash_filter : nullptr, _win_dump_callback, nullptr, handler_types);
+#ifdef _MSC_VER
+	if (p_register_handlers) {
+		_win_set_abort_handler(true);
+	}
+#endif
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	g_handler = new google_breakpad::ExceptionHandler(descriptor, nullptr, _linux_dump_callback, nullptr, p_register_handlers, -1);
@@ -508,6 +556,9 @@ void disable_breakpad() {
 	if (!g_handler) {
 		return;
 	}
+#if defined(WINDOWS_ENABLED) && defined(_MSC_VER)
+	_win_set_abort_handler(false);
+#endif
 	delete g_handler;
 	g_handler = nullptr;
 }
