@@ -7,6 +7,13 @@ previous feature release. It is equivalent to the listings on our
 Changelogs for earlier feature releases are available in their respective Git
 branches, and linked at the [end of this file](#Past-releases).
 
+## Blazium next feature release
+
+- **Luau compatibility change.** Invalid arguments to an engine method now raise
+  an error at the call site. Earlier versions could silently skip the call.
+  Replace `node:set_meta("step", 1)` with `node.set_meta("step", 1)` to avoid
+  passing the node as an extra argument.
+
 ## 4.8 - 2026-12-10
 
 - [Release announcement](https://godotengine.org/releases/4.8/)
