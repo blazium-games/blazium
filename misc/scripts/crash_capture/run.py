@@ -1,5 +1,7 @@
 """Run the fixture pack in a fresh desktop release or debug export template."""
 
+from __future__ import annotations
+
 import argparse
 import os
 import shutil
