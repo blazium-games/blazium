@@ -51,11 +51,14 @@ protected:
 public:
 	void setup(LuauWaitSignalTask *p_task, Signal p_signal);
 	void disconnect_signal();
-	void on_signal();
+	Variant on_signal(const Variant **p_args, int p_argcount, Callable::CallError &r_error);
+	bool is_source_gone() const { return !signal.get_object(); }
 };
 
 class LuauWaitSignalTask : public LuauScheduledTask {
+	bool has_timeout = false;
 	uint64_t until_timeout_usec = 0;
+	Array signal_args;
 	bool got_signal = false;
 	bool timed_out = false;
 	Ref<LuauSignalWaiter> waiter;
@@ -65,11 +68,10 @@ public:
 	~LuauWaitSignalTask() override;
 
 	bool is_complete() override;
-	bool should_resume() override;
 	int push_results(lua_State *p_L) override;
 	void update(double p_delta) override;
 
-	void mark_signal_received();
+	void mark_signal_received(const Array &p_args);
 };
 
 } //namespace luau_module

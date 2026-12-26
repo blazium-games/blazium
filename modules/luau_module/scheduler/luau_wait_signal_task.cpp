@@ -29,15 +29,16 @@
 
 #include "scheduler/luau_wait_signal_task.h"
 
-#include "scheduler/luau_wait_signal_task.h"
+#include "bindings/variant.h"
 
 #include "core/object/class_db.h"
+
 #include <lualib.h>
 
 using namespace luau_module;
 
 void LuauSignalWaiter::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("on_signal"), &LuauSignalWaiter::on_signal);
+	ClassDB::bind_vararg_method(METHOD_FLAGS_DEFAULT, "on_signal", &LuauSignalWaiter::on_signal, MethodInfo("on_signal"));
 }
 
 void LuauSignalWaiter::setup(LuauWaitSignalTask *p_task, Signal p_signal) {
@@ -48,21 +49,29 @@ void LuauSignalWaiter::setup(LuauWaitSignalTask *p_task, Signal p_signal) {
 }
 
 void LuauSignalWaiter::disconnect_signal() {
-	if (!signal.is_null() && callable.is_valid()) {
+	task = nullptr;
+	if (signal.get_object() && signal.is_connected(callable)) {
 		signal.disconnect(callable);
-		signal = Signal();
 	}
+	signal = Signal();
 }
 
-void LuauSignalWaiter::on_signal() {
+Variant LuauSignalWaiter::on_signal(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
+	r_error.error = Callable::CallError::CALL_OK;
 	if (task) {
-		task->mark_signal_received();
+		Array args;
+		for (int i = 0; i < p_argcount; i++) {
+			args.push_back(*p_args[i]);
+		}
+		task->mark_signal_received(args);
 	}
+	return Variant();
 }
 
 LuauWaitSignalTask::LuauWaitSignalTask(lua_State *p_L, Signal p_signal, double p_timeout_secs) :
 		LuauScheduledTask(p_L) {
-	until_timeout_usec = (uint64_t)(p_timeout_secs * 1e6);
+	has_timeout = p_timeout_secs >= 0.0;
+	until_timeout_usec = has_timeout ? (uint64_t)(MIN(p_timeout_secs, 1e9) * 1e6) : 0;
 	waiter.instantiate();
 	waiter->setup(this, p_signal);
 }
@@ -77,17 +86,26 @@ bool LuauWaitSignalTask::is_complete() {
 	return got_signal || timed_out;
 }
 
-bool LuauWaitSignalTask::should_resume() {
-	return got_signal;
-}
-
 int LuauWaitSignalTask::push_results(lua_State *p_L) {
 	lua_pushboolean(p_L, got_signal);
-	return 1;
+	if (!lua_checkstack(p_L, signal_args.size() + 2)) {
+		return 1;
+	}
+	for (const Variant &arg : signal_args) {
+		push_variant(p_L, arg);
+	}
+	return 1 + signal_args.size();
 }
 
 void LuauWaitSignalTask::update(double p_delta) {
 	if (got_signal) {
+		return;
+	}
+	if (waiter->is_source_gone()) {
+		timed_out = true;
+		return;
+	}
+	if (!has_timeout) {
 		return;
 	}
 	const uint64_t delta_usec = (uint64_t)(p_delta * 1e6);
@@ -102,7 +120,8 @@ void LuauWaitSignalTask::update(double p_delta) {
 	}
 }
 
-void LuauWaitSignalTask::mark_signal_received() {
+void LuauWaitSignalTask::mark_signal_received(const Array &p_args) {
+	signal_args = p_args;
 	got_signal = true;
 	if (waiter.is_valid()) {
 		waiter->disconnect_signal();
