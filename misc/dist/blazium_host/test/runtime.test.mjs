@@ -25,6 +25,7 @@ function loadRuntime() {
 	context.globalThis = context;
 	const files = [
 		"blazium_adapter.js",
+		"blazium_audio.js",
 		"blazium_fetch.js",
 		"blazium_storage.js",
 		"blazium_runtime.js",
@@ -40,6 +41,7 @@ function loadRuntime() {
 
 const runtimeFiles = [
 	"blazium_adapter.js",
+	"blazium_audio.js",
 	"blazium_fetch.js",
 	"blazium_storage.js",
 	"blazium_runtime.js",
@@ -484,6 +486,75 @@ assert.equal(loadRuntime().BlaziumHostStorage.open({}), false);
 	assert.deepEqual(order, ["game", "save"]);
 	await settle();
 	assert.deepEqual(order, ["game", "save", "save"]);
+}
+
+// The sound of a platform. Its connect() returns nothing, and its buffers have no copyToChannel().
+function makeSound() {
+	const calls = [];
+	const node = () => ({ targets: [], connect(target) {
+		this.targets.push(target);
+	} });
+	return {
+		calls,
+		context: {
+			destination: {},
+			audioWorklet: {},
+			createGain: node,
+			createScriptProcessor: node,
+			createBuffer: (channels, length) => {
+				const data = Array.from({ length: channels }, () => new Float32Array(length));
+				return { getChannelData: (channel) => data[channel] };
+			},
+			suspend: async () => calls.push("suspend"),
+			resume: async () => calls.push("resume"),
+		},
+	};
+}
+for (const [provider, creator] of [["wechat", "createWebAudioContext"], ["douyin", "getAudioContext"], ["tiktok", "createWebAudioContext"]]) {
+	const page = loadRuntime();
+	const { context, calls } = makeSound();
+	const events = {};
+	const api = { [creator]: () => context };
+	for (const name of ["onShow", "onHide", "onAudioInterruptionBegin", "onAudioInterruptionEnd"]) {
+		api[name] = (callback) => {
+			events[name] = callback;
+		};
+	}
+	assert.equal(await page.BlaziumHostAudio.install(api, provider), true);
+	const made = vm.runInContext("new window.AudioContext({ sampleRate: 48000 })", page);
+	assert.equal(made, context);
+	assert.equal(made.audioWorklet, undefined);
+	assert.deepEqual([made.sampleRate, made.destination.channelCount], [44100, 2]);
+	const [a, b] = [made.createGain(), made.createGain()];
+	assert.equal(a.connect(b).connect(made.destination), made.destination);
+	assert.deepEqual([a.targets, b.targets], [[b], [made.destination]]);
+	const ended = () => {};
+	a.addEventListener("ended", ended);
+	assert.equal(a.onended, ended);
+	a.removeEventListener("ended", ended);
+	assert.equal(a.onended, null);
+	const buffer = made.createBuffer(2, 3, 44100);
+	buffer.copyToChannel(new Float32Array([1, 2]), 1, 1);
+	assert.deepEqual(Array.from(buffer.getChannelData(1)), [0, 1, 2]);
+
+	// A call that arrives in the background does not start the sound again when it ends.
+	events.onHide();
+	events.onAudioInterruptionBegin();
+	events.onAudioInterruptionEnd();
+	assert.deepEqual(calls, ["suspend", "suspend"]);
+	events.onShow();
+	assert.deepEqual(calls, ["suspend", "suspend", "resume"]);
+}
+{
+	const page = loadRuntime();
+	const warn = page.console.warn;
+	page.console.warn = () => {};
+	assert.equal(await page.BlaziumHostAudio.install({}, "wechat"), false);
+	assert.equal(await page.BlaziumHostAudio.install({ createWebAudioContext: () => {
+		throw new Error("too many");
+	} }, "wechat"), false);
+	page.console.warn = warn;
+	assert.equal(page.AudioContext, undefined, "the engine stays silent");
 }
 
 console.log("blazium host runtime tests passed");
