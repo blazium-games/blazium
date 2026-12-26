@@ -13,6 +13,8 @@ func _ready() -> void:
 		touches = save.get_value("game", "touches")
 	print("MINI-GAME ready ", get_viewport_rect().size)
 	print("MINI-GAME saved touches: ", touches)
+	_ask_server()
+	_talk_to_server()
 
 
 func _input(event: InputEvent) -> void:
@@ -26,6 +28,35 @@ func _input(event: InputEvent) -> void:
 		_save()
 		_play(AudioServer.PLAYBACK_TYPE_STREAM)
 		_play(AudioServer.PLAYBACK_TYPE_SAMPLE)
+
+
+func _ask_server() -> void:
+	var request := HTTPRequest.new()
+	add_child(request)
+	request.request("https://mini.example/echo", ["X-Game: mini"], HTTPClient.METHOD_POST, "höher")
+	var answer: Array = await request.request_completed
+	print("MINI-GAME request ", answer[0], " ", answer[1], " ", answer[3].get_string_from_utf8())
+
+
+func _talk_to_server() -> void:
+	var socket := WebSocketPeer.new()
+	socket.connect_to_url("wss://mini.example/talk")
+	var sent := false
+	while socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		socket.poll()
+		if socket.get_ready_state() == WebSocketPeer.STATE_OPEN and not sent:
+			sent = true
+			socket.send_text("höher")
+			socket.send(PackedByteArray([0, 255, 7]))
+		while socket.get_available_packet_count() > 0:
+			var packet := socket.get_packet()
+			if socket.was_string_packet():
+				print("MINI-GAME socket text ", packet.get_string_from_utf8())
+			else:
+				print("MINI-GAME socket bytes ", packet)
+				socket.close(1000, "done")
+		await get_tree().process_frame
+	print("MINI-GAME socket closed ", socket.get_close_code())
 
 
 ## Plays a tone, mixed by the engine or by the platform.

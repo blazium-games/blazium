@@ -45,7 +45,7 @@ function platform() {
 	const page = self;
 	const post = page.postMessage.bind(page);
 	const say = (kind, ...args) => post({ kind, text: args.map((arg) => String((arg && arg.stack) || arg)).join(" ") });
-	const { fetch: get, XMLHttpRequest: Request, WebAssembly: Wasm, Function: Compile, URL: Address, TextDecoder: Decoder } = page;
+	const { fetch: get, XMLHttpRequest: Request, WebAssembly: Wasm, Function: Compile, URL: Address, TextDecoder: Decoder, TextEncoder: Encoder } = page;
 	const touches = {};
 	const app = { show: [], hide: [] };
 	page.addEventListener("unhandledrejection", (event) => say("error", event.reason));
@@ -136,6 +136,40 @@ function platform() {
 		return context;
 	}
 
+	// A server that is registered with the platform as "mini.example". It sends back what it gets.
+	const SERVER = "mini.example";
+	function request({ url, method, header, data, responseType, success, fail }) {
+		if (url !== `https://${SERVER}/echo` || responseType !== "arraybuffer") {
+			setTimeout(fail, 5, { errMsg: `request:fail url not in domain list: ${url}` });
+			return;
+		}
+		const answer = new Encoder().encode(`${method} ${header["X-Game"]} ${typeof data === "string" ? data : "binary"}`);
+		setTimeout(success, 5, { statusCode: 201, header: { "Content-Type": "text/plain" }, data: answer.buffer });
+	}
+	function connectSocket({ url }) {
+		const events = {};
+		const task = {
+			send: ({ data, complete }) => setTimeout(() => {
+				complete({});
+				events.Message({ data });
+			}, 5),
+			close: ({ code, reason }) => setTimeout(() => events.Close({ code, reason }), 5),
+		};
+		for (const name of ["Open", "Message", "Error", "Close"]) {
+			task[`on${name}`] = (callback) => {
+				events[name] = callback;
+			};
+		}
+		setTimeout(() => {
+			if (url === `wss://${SERVER}/talk`) {
+				events.Open({ header: {} });
+			} else {
+				events.Error({ errMsg: `url not in domain list: ${url}` });
+			}
+		}, 5);
+		return task;
+	}
+
 	function start({ provider, screen, view }) {
 		const load = (file) => {
 			const request = new Request();
@@ -222,6 +256,8 @@ function platform() {
 			onShow: (callback) => app.show.push(callback),
 			onHide: (callback) => app.hide.push(callback),
 			onError: () => {},
+			request,
+			connectSocket,
 		};
 		api[provider === "Douyin" ? "getAudioContext" : "createWebAudioContext"] = createSound;
 		for (const name of ["Start", "Move", "End", "Cancel"]) {
@@ -366,6 +402,9 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 		const point = { identifier: 0, clientX: 150, clientY: 90, pageX: 150, pageY: 90 };
 		const other = [500, 300];
 		await waitFor("The picture", async () => (await colorAt(page, 150, 90)) === "0,255,0" && (await colorAt(page, ...other)) === "0,255,0", log);
+		for (const line of ["request 0 201 POST mini höher", "socket text höher", "socket bytes [0, 255, 7]", "socket closed 1000"]) {
+			await waitFor(line, () => log.some((entry) => entry.includes(`MINI-GAME ${line}`)), log);
+		}
 		await page.evaluate((point) => {
 			window.platform.postMessage({ touch: "Start", point });
 			window.platform.postMessage({ touch: "End", point });
@@ -390,7 +429,7 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 
 		const errors = log.filter((line) => /^error|ERROR/.test(line));
 		assert.deepEqual(errors, [], "errors while the game ran");
-		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch, plays sound and keeps its saves`);
+		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch, plays sound, reaches a server and keeps its saves`);
 		log.filter((line) => /^warn|WARNING/.test(line)).forEach((line) => console.log(`   ${line}`));
 	} catch (err) {
 		failed = true;

@@ -18,7 +18,6 @@ function loadRuntime() {
 		Uint8Array,
 		ArrayBuffer,
 		Float32Array,
-		TextEncoder,
 		btoa: (value) => Buffer.from(value, "binary").toString("base64"),
 		atob: (value) => Buffer.from(value, "base64").toString("binary"),
 	});
@@ -27,6 +26,7 @@ function loadRuntime() {
 		"blazium_adapter.js",
 		"blazium_audio.js",
 		"blazium_fetch.js",
+		"blazium_network.js",
 		"blazium_storage.js",
 		"blazium_runtime.js",
 		"blazium_host.js",
@@ -43,6 +43,7 @@ const runtimeFiles = [
 	"blazium_adapter.js",
 	"blazium_audio.js",
 	"blazium_fetch.js",
+	"blazium_network.js",
 	"blazium_storage.js",
 	"blazium_runtime.js",
 	"blazium_host.js",
@@ -555,6 +556,116 @@ for (const [provider, creator] of [["wechat", "createWebAudioContext"], ["douyin
 	} }, "wechat"), false);
 	page.console.warn = warn;
 	assert.equal(page.AudioContext, undefined, "the engine stays silent");
+}
+
+// The text functions give what a browser gives, also for broken data.
+{
+	const page = loadRuntime();
+	const native = new TextDecoder();
+	const samples = ["", "plain", "\u00e4\u20ac\u{1f600}", "\ufeffmark", "x".repeat(10000)].map((text) => Array.from(Buffer.from(text)));
+	let seed = 1;
+	for (let i = 0; i < 3000; i++) {
+		const first = [0x41, 0xc3, 0xe0, 0xe2, 0xed, 0xf0, 0xf4, 0x80, 0x9f, 0xa0, 0xbf, 0xff];
+		samples.push(Array.from({ length: 6 }, () => first[(seed = (seed * 16807) % 2147483647) % first.length]));
+	}
+	const decoder = new page.TextDecoder("utf-8");
+	for (const sample of samples) {
+		assert.equal(decoder.decode(new Uint8Array(sample)), native.decode(new Uint8Array(sample)), `bytes ${sample.slice(0, 8)}`);
+	}
+	for (const text of ["\u00e4\u20ac\u{1f600}", "\ud800x"]) {
+		assert.deepEqual(Array.from(new page.TextEncoder().encode(text)), Array.from(new TextEncoder().encode(text)));
+	}
+	assert.equal(new page.TextDecoder("utf-16le").decode(new Uint8Array([0x3d, 0xd8, 0x00, 0xde])), "\u{1f600}");
+}
+
+// Requests to a server. The engine writes the port, and WeChat refuses the usual one.
+{
+	const page = loadRuntime();
+	const calls = [];
+	page.fetch = async (url) => `file ${url}`;
+	page.BlaziumHostNetwork.install({ request: (options) => calls.push(options) });
+	assert.equal(await page.fetch("engine/blazium.zip"), "file engine/blazium.zip");
+
+	const body = new Int8Array(Buffer.from('{"a":"\u00e4"}'));
+	const pending = page.fetch("https://example.com:443/a:443?b=:443", { method: "POST", headers: [["Content-Type", "application/json"]], body });
+	const [call] = calls;
+	assert.deepEqual([call.url, call.method, call.responseType, call.data], ["https://example.com/a:443?b=:443", "POST", "arraybuffer", '{"a":"\u00e4"}']);
+	assert.equal(call.header["Content-Type"], "application/json");
+	call.success({ statusCode: 404, header: { "Content-Encoding": "gzip", "X-Test": "1", "Set-Cookie": ["a", "b"] }, data: new Uint8Array([1, 2, 3]).buffer });
+	const answer = await pending;
+	const headers = [];
+	answer.headers.forEach((value, name) => headers.push(`${name}:${value}`));
+	assert.deepEqual(headers, ["x-test:1", "set-cookie:a", "set-cookie:b"]);
+	assert.equal(answer.status, 404);
+	const reader = answer.body.getReader();
+	assert.deepEqual(Array.from((await reader.read()).value), [1, 2, 3]);
+	assert.equal((await reader.read()).done, true);
+
+	page.fetch("https://example.com:8443/", { method: "PUT", body: new Int8Array([-1, 0, 5]) });
+	assert.equal(calls[1].url, "https://example.com:8443/");
+	assert.deepEqual(Array.from(new Uint8Array(calls[1].data)), [255, 0, 5]);
+	const refused = page.fetch("https://other.example/", { method: "GET", body: null });
+	assert.equal("data" in calls[2], false);
+	calls[2].fail({ errMsg: "request:fail url not in domain list" });
+	await assert.rejects(refused, /not in domain list/);
+}
+
+// A WebSocket.
+{
+	const page = loadRuntime();
+	const calls = [];
+	const makeTask = (options) => {
+		const task = { options, sent: [], closed: [], events: {} };
+		for (const name of ["onOpen", "onMessage", "onError", "onClose"]) {
+			task[name] = (callback) => {
+				task.events[name] = callback;
+			};
+		}
+		task.send = (message) => task.sent.push(message);
+		task.close = (message) => task.closed.push(message);
+		calls.push(task);
+		return task;
+	};
+	page.BlaziumHostNetwork.install({ connectSocket: makeTask });
+	const connect = (...args) => {
+		const socket = new page.WebSocket(...args);
+		const events = [];
+		for (const name of ["onopen", "onmessage", "onerror", "onclose"]) {
+			socket[name] = (event) => events.push([name, event.code ?? event.data]);
+		}
+		return { socket, events, task: calls.at(-1) };
+	};
+	const { socket, events, task } = connect("wss://example.com:443/game", ["one", "two"]);
+	assert.equal(task.options.url, "wss://example.com/game");
+	assert.deepEqual(Array.from(task.options.protocols), ["one", "two"]);
+	assert.notEqual(socket.readyState, socket.OPEN);
+	task.events.onOpen({ header: { "Sec-WebSocket-Protocol": "two" } });
+	assert.equal(socket.readyState, socket.OPEN);
+	assert.equal(socket.protocol, "two");
+	socket.send(new Uint8Array([9, 8, 7]).subarray(1));
+	socket.send("text");
+	assert.deepEqual(Array.from(new Uint8Array(task.sent[0].data)), [8, 7]);
+	assert.equal(task.sent[1].data, "text");
+	assert.equal(socket.bufferedAmount, 6);
+	task.sent.forEach((message) => message.complete());
+	assert.equal(socket.bufferedAmount, 0);
+	task.events.onMessage({ data: "hello" });
+	socket.close(3001, "destroyed");
+	assert.equal(socket.readyState, socket.CLOSING);
+	assert.deepEqual([task.closed[0].code, task.closed[0].reason], [3001, "destroyed"]);
+	task.events.onClose({ code: 3001, reason: "destroyed" });
+	assert.equal(socket.readyState, socket.CLOSED);
+	assert.deepEqual(events, [["onopen", undefined], ["onmessage", "hello"], ["onclose", 3001]]);
+
+	// A connection that fails reports the error and then the end, once.
+	const error = page.console.error;
+	page.console.error = () => {};
+	const lost = connect("wss://example.com");
+	lost.task.options.fail({ errMsg: "url not in domain list" });
+	await settle();
+	lost.task.events.onError({ errMsg: "again" });
+	assert.deepEqual(lost.events, [["onerror", undefined], ["onclose", 1006]]);
+	page.console.error = error;
 }
 
 console.log("blazium host runtime tests passed");

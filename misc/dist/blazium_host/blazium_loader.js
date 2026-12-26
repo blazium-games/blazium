@@ -63,6 +63,9 @@
 			if (root.BlaziumHostFetch) {
 				root.BlaziumHostFetch.install(selected.api);
 			}
+			if (root.BlaziumHostNetwork) {
+				root.BlaziumHostNetwork.install(selected.api);
+			}
 			if (root.BlaziumHostAudio) {
 				await root.BlaziumHostAudio.install(selected.api, selected.name);
 			}
