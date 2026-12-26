@@ -1,6 +1,6 @@
 # Desktop crash capture fixture
 
-This deliberately crashes two disposable copies of a **game export template**.
+This deliberately crashes disposable copies of a **game export template**.
 Run it on a test machine. OS crash handling can still run, so use an isolated
 account or VM with no private data. The fixture uses local capture, disables
 uploads and disables the reporter window. It refuses to crash an editor or
@@ -34,7 +34,7 @@ so it works when path overrides are disabled.
 
 ## Read the result
 
-Each case needs one minidump containing the access violation and an exception
+Each case needs one minidump containing the expected fault and an exception
 thread in its thread list. On Linux the runner also checks the thread ID
 against the process ID to distinguish the main thread from a worker.
 On Windows those IDs are independent, so the runner only checks that the
@@ -42,6 +42,8 @@ exception thread is present. A missing reporter, missing dump, duplicate
 dump, timeout or invalid exception fails the run. Temporary profiles are
 removed after each case.
 
-This exercises `CrashReporter.induce_crash()`. It does not test aborts,
-stack exhaustion, symbolication or delivery. Run `python -m unittest` here
+The main and worker cases use `CrashReporter.induce_crash()`. On Linux a third
+case sends SIGABRT to the isolated game after it confirms local capture.
+The kernel can deliver that signal to any unblocked thread. Stack exhaustion,
+Windows aborts, symbolication and delivery remain outside this fixture. Run `python -m unittest` here
 to check the dump reader without launching a game.
