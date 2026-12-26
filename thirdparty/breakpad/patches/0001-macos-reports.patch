@@ -1,12 +1,21 @@
 The macOS files come from https://github.com/google/breakpad, commit 676e50e8a63a224e94df938c5c6823798ff41a49.
 Changes: a time limit for writing a report, no memory requests while other threads
 are stopped, the process ends with its normal signal, and it builds with our headers.
+breakpad_nlist_64.cc and .h are left out: Apple Public Source License 2.0, only for
+macOS before 10.6.
 
 diff --git a/src/client/mac/handler/dynamic_images.cc b/src/client/mac/handler/dynamic_images.cc
-index 3bee00b..7ca1e60 100644
 --- a/src/client/mac/handler/dynamic_images.cc
 +++ b/src/client/mac/handler/dynamic_images.cc
-@@ -193,7 +193,7 @@ kern_return_t ReadTaskMemory(task_port_t target_task,
+@@ -50,7 +50,6 @@ extern "C" { // needed to compile on Leopard
+ #include <string>
+ #include <vector>
+ 
+-#include "breakpad_nlist_64.h"
+ #include "common/memory_allocator.h"
+ 
+ #if !TARGET_OS_IPHONE
+@@ -193,7 +192,7 @@ kern_return_t ReadTaskMemory(task_port_t target_task,
    mach_vm_address_t page_address = address & (-systemPageSize);
  
    mach_vm_address_t last_page_address =
@@ -15,6 +24,82 @@ index 3bee00b..7ca1e60 100644
  
    mach_vm_size_t page_size = last_page_address - page_address;
    uint8_t* local_start;
+@@ -346,67 +345,17 @@ DynamicImages::DynamicImages(mach_port_t task)
+   ReadImageInfoForTask();
+ }
+ 
+-template<typename MachBits>
+-static uint64_t LookupSymbol(const char* symbol_name,
+-                             const char* filename,
+-                             cpu_type_t cpu_type) {
+-  typedef typename MachBits::nlist_type nlist_type;
+-
+-  nlist_type symbol_info[8] = {};
+-  const char* symbolNames[2] = { symbol_name, "\0" };
+-  nlist_type& list = symbol_info[0];
+-  int invalidEntriesCount = breakpad_nlist(filename,
+-                                           &list,
+-                                           symbolNames,
+-                                           cpu_type);
+-
+-  if(invalidEntriesCount != 0) {
++// Blazium: only the way for macOS 10.6 and later. The older one needed code under
++// another license (breakpad_nlist_64), which is left out.
++uint64_t DynamicImages::GetDyldAllImageInfosPointer() {
++  task_dyld_info_data_t task_dyld_info;
++  mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
++  if (task_info(task_, TASK_DYLD_INFO, (task_info_t)&task_dyld_info,
++                &count) != KERN_SUCCESS) {
+     return 0;
+   }
+ 
+-  assert(list.n_value);
+-  return list.n_value;
+-}
+-
+-#if TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_6
+-static bool HasTaskDyldInfo() {
+-  return true;
+-}
+-#else
+-static SInt32 GetOSVersionInternal() {
+-  SInt32 os_version = 0;
+-  Gestalt(gestaltSystemVersion, &os_version);
+-  return os_version;
+-}
+-
+-static SInt32 GetOSVersion() {
+-  static SInt32 os_version = GetOSVersionInternal();
+-  return os_version;
+-}
+-
+-static bool HasTaskDyldInfo() {
+-  return GetOSVersion() >= 0x1060;
+-}
+-#endif  // TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= 10_6
+-
+-uint64_t DynamicImages::GetDyldAllImageInfosPointer() {
+-  if (HasTaskDyldInfo()) {
+-    task_dyld_info_data_t task_dyld_info;
+-    mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
+-    if (task_info(task_, TASK_DYLD_INFO, (task_info_t)&task_dyld_info,
+-                  &count) != KERN_SUCCESS) {
+-      return 0;
+-    }
+-
+-    return (uint64_t)task_dyld_info.all_image_info_addr;
+-  } else {
+-    const char* imageSymbolName = "_dyld_all_image_infos";
+-    const char* dyldPath = "/usr/lib/dyld";
+-
+-    if (Is64Bit())
+-      return LookupSymbol<MachO64>(imageSymbolName, dyldPath, cpu_type_);
+-    return LookupSymbol<MachO32>(imageSymbolName, dyldPath, cpu_type_);
+-  }
++  return (uint64_t)task_dyld_info.all_image_info_addr;
+ }
+ 
+ //==============================================================================
 diff --git a/src/client/mac/handler/dynamic_images.h b/src/client/mac/handler/dynamic_images.h
 index 68a5069..da14dbe 100644
 --- a/src/client/mac/handler/dynamic_images.h

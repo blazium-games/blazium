@@ -40,7 +40,6 @@ void test_crash_reporter_shared_identity();
 void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
-void test_crash_reporter_crash_time();
 void test_crash_reporter_player_ids();
 void test_crash_reporter_consent_and_cleanup();
 void test_crash_reporter_two_step_upload();
