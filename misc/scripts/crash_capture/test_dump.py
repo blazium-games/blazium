@@ -1,5 +1,6 @@
 """Test the dump checks without crashing anything."""
 
+import signal
 import struct
 import unittest
 
@@ -20,6 +21,13 @@ class DumpTests(unittest.TestCase):
     def test_linux_and_windows(self) -> None:
         for code in (11, 0xC0000005):
             self.assertEqual(exception_thread(sample(code)), 24)
+
+    def test_abort_is_distinct_from_access_violation(self) -> None:
+        self.assertEqual(exception_thread(sample(signal.SIGABRT), abort=True), 24)
+        with self.assertRaises(ValueError):
+            exception_thread(sample(signal.SIGABRT))
+        with self.assertRaises(ValueError):
+            exception_thread(sample(), abort=True)
 
     def test_bad_capture(self) -> None:
         for data in (b"", sample()[:-1], sample(thread=25), sample(code=0)):
