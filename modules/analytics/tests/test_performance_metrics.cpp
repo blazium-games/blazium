@@ -39,6 +39,7 @@
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/tcp_server.h"
 #include "core/object/callable_mp.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 
 #include "modules/analytics/analytics.h"
@@ -586,5 +587,68 @@ void test_performance_write() {
 	// Read without waiting: shutdown() returns when everything is on disk.
 	CHECK(AnalyticsQueue::load(test.metrics.get_directory()).size() == 2);
 	AnalyticsQueue::clear(test.metrics.get_directory());
+#endif
+}
+
+#if defined(ANALYTICS_ENABLED) && defined(THREADS_ENABLED)
+struct BusyWorkers {
+	SafeFlag release;
+	SafeNumeric<int> gave_up;
+
+	// Ends by itself after a while, so that a fault fails the test and does not hang it.
+	static void work(void *p_self) {
+		BusyWorkers *self = static_cast<BusyWorkers *>(p_self);
+		const uint64_t end = OS::get_singleton()->get_ticks_msec() + 20000;
+		while (!self->release.is_set()) {
+			if (OS::get_singleton()->get_ticks_msec() > end) {
+				self->gave_up.increment();
+				return;
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
+	}
+};
+#endif
+
+void test_performance_busy_workers() {
+#if defined(ANALYTICS_ENABLED) && defined(THREADS_ENABLED)
+	PerformanceFixture test("performance_busy_workers", true);
+	// The game keeps every place for low priority tasks busy, and more of them wait.
+	BusyWorkers busy;
+	Vector<WorkerThreadPool::TaskID> tasks;
+	for (int i = 0; i < WorkerThreadPool::get_singleton()->get_thread_count(); i++) {
+		tasks.push_back(WorkerThreadPool::get_singleton()->add_native_task(&BusyWorkers::work, &busy, false, "Busy game"));
+	}
+
+	for (int i = 0; i < 3; i++) {
+		test.frames(100, 1);
+		test.metrics.close_window(test.now, true);
+	}
+	// They reach the disk by themselves.
+	const uint64_t end = OS::get_singleton()->get_ticks_msec() + 10000;
+	while (test.metrics.is_writing() && OS::get_singleton()->get_ticks_msec() < end) {
+		OS::get_singleton()->delay_usec(1000);
+	}
+	REQUIRE(!test.metrics.is_writing());
+	CHECK(AnalyticsQueue::load(test.metrics.get_directory()).size() == 3);
+
+	// Nor does a withdrawn consent or the end of the game wait for the game's tasks.
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.metrics.refresh(test.now);
+	test.frames(100, 1);
+	test.metrics.shutdown(test.now);
+	CHECK(AnalyticsQueue::load(test.metrics.get_directory()).size() == 1);
+	AnalyticsQueue::clear(test.metrics.get_directory());
+
+	CHECK(busy.gave_up.get() == 0);
+	busy.release.set();
+	for (const WorkerThreadPool::TaskID task : tasks) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(task);
+	}
 #endif
 }
