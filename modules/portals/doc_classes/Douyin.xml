@@ -88,7 +88,7 @@
 			<return type="void" />
 			<param index="0" name="options" type="Dictionary" />
 			<description>
-				Starts a Douyin payment request. This does nothing on WeChat and TikTok.
+				Starts a Douyin payment request, with the call for Android or the one for iOS. This does nothing on WeChat and TikTok. [signal result] then has the method [code]payment[/code] and [code]ok[/code], with an [code]error[/code] text when it failed. Check the payment on your server before you give the goods.
 			</description>
 		</method>
 		<method name="set_clipboard">
@@ -121,6 +121,7 @@
 			<return type="void" />
 			<param index="0" name="ad_unit_id" type="String" />
 			<description>
+				Shows a rewarded ad. [signal result] then has the method [code]rewarded[/code] and [code]isEnded[/code]. Give the reward only when it is [code]true[/code]. When no ad could be shown, there is also an [code]error[/code] text.
 			</description>
 		</method>
 		<method name="show_toast">

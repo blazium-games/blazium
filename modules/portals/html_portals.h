@@ -197,6 +197,7 @@ public:
 	PORTAL_HOST_PUBLIC(GameDistribution)
 	GameDistribution();
 	void show_ad();
+	void show_rewarded();
 };
 
 class Betacade : public Object, public PortalApi<Betacade> {

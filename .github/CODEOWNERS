@@ -442,6 +442,8 @@
 /modules/dddbrowser/tests/                    @blazium-games @godotengine/tests
 /modules/device_autorun/                      @blazium-games
 /modules/discord_module/                      @blazium-games
+/modules/discord_module/**/*.py               @blazium-games @godotengine/buildsystem
+/modules/discord_module/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/discord_module/doc_classes/          @blazium-games @godotengine/documentation
 /modules/dotcsv/                              @blazium-games
 /modules/dotenv/                              @blazium-games
