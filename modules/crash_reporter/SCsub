@@ -64,7 +64,6 @@ if use_breakpad:
             "src/common/md5.cc",
             "src/common/string_conversion.cc",
             "src/client/minidump_file_writer.cc",
-            "src/client/mac/handler/breakpad_nlist_64.cc",
             "src/client/mac/handler/dynamic_images.cc",
             "src/client/mac/handler/exception_handler.cc",
             "src/client/mac/handler/minidump_generator.cc",

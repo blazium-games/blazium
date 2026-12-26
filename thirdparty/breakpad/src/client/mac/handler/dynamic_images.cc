@@ -50,7 +50,6 @@ extern "C" { // needed to compile on Leopard
 #include <string>
 #include <vector>
 
-#include "breakpad_nlist_64.h"
 #include "common/memory_allocator.h"
 
 #if !TARGET_OS_IPHONE
@@ -346,67 +345,17 @@ DynamicImages::DynamicImages(mach_port_t task)
   ReadImageInfoForTask();
 }
 
-template<typename MachBits>
-static uint64_t LookupSymbol(const char* symbol_name,
-                             const char* filename,
-                             cpu_type_t cpu_type) {
-  typedef typename MachBits::nlist_type nlist_type;
-
-  nlist_type symbol_info[8] = {};
-  const char* symbolNames[2] = { symbol_name, "\0" };
-  nlist_type& list = symbol_info[0];
-  int invalidEntriesCount = breakpad_nlist(filename,
-                                           &list,
-                                           symbolNames,
-                                           cpu_type);
-
-  if(invalidEntriesCount != 0) {
+// Blazium: only the way for macOS 10.6 and later. The older one needed code under
+// another license (breakpad_nlist_64), which is left out.
+uint64_t DynamicImages::GetDyldAllImageInfosPointer() {
+  task_dyld_info_data_t task_dyld_info;
+  mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
+  if (task_info(task_, TASK_DYLD_INFO, (task_info_t)&task_dyld_info,
+                &count) != KERN_SUCCESS) {
     return 0;
   }
 
-  assert(list.n_value);
-  return list.n_value;
-}
-
-#if TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_6
-static bool HasTaskDyldInfo() {
-  return true;
-}
-#else
-static SInt32 GetOSVersionInternal() {
-  SInt32 os_version = 0;
-  Gestalt(gestaltSystemVersion, &os_version);
-  return os_version;
-}
-
-static SInt32 GetOSVersion() {
-  static SInt32 os_version = GetOSVersionInternal();
-  return os_version;
-}
-
-static bool HasTaskDyldInfo() {
-  return GetOSVersion() >= 0x1060;
-}
-#endif  // TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= 10_6
-
-uint64_t DynamicImages::GetDyldAllImageInfosPointer() {
-  if (HasTaskDyldInfo()) {
-    task_dyld_info_data_t task_dyld_info;
-    mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
-    if (task_info(task_, TASK_DYLD_INFO, (task_info_t)&task_dyld_info,
-                  &count) != KERN_SUCCESS) {
-      return 0;
-    }
-
-    return (uint64_t)task_dyld_info.all_image_info_addr;
-  } else {
-    const char* imageSymbolName = "_dyld_all_image_infos";
-    const char* dyldPath = "/usr/lib/dyld";
-
-    if (Is64Bit())
-      return LookupSymbol<MachO64>(imageSymbolName, dyldPath, cpu_type_);
-    return LookupSymbol<MachO32>(imageSymbolName, dyldPath, cpu_type_);
-  }
+  return (uint64_t)task_dyld_info.all_image_info_addr;
 }
 
 //==============================================================================
