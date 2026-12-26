@@ -56,6 +56,11 @@ String state_path_for_dump(const String &p_dump_path) {
 	return p_dump_path.get_basename() + ".state";
 }
 
+// The IDs that the player agreed to send with this report.
+String player_path_for_dump(const String &p_dump_path) {
+	return p_dump_path.get_basename() + ".player";
+}
+
 String state_to_string(ReportState p_state) {
 	switch (p_state) {
 		case STATE_UPLOADING:
@@ -320,6 +325,7 @@ Error discard_report_files(const String &p_dump_path) {
 	dir->remove(sidecar_path_for_dump(p_dump_path).get_file());
 	dir->remove(state_path_for_dump(p_dump_path).get_file());
 	dir->remove(p_dump_path.get_file().get_basename() + ".log");
+	dir->remove(player_path_for_dump(p_dump_path).get_file());
 	return err;
 }
 

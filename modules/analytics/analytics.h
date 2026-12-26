@@ -85,6 +85,8 @@ private:
 	uint64_t session_start_msec = 0;
 	int64_t session_start_unix = 0;
 	uint64_t last_heartbeat_msec = 0;
+	uint64_t next_alive_msec = 0;
+	uint64_t errors_before_session = 0;
 	bool app_paused = false;
 	int64_t paused_at_unix = 0;
 	uint64_t paused_at_msec = 0;
@@ -236,6 +238,10 @@ public:
 	String get_device_uid() const;
 	String get_install_id() const;
 	String get_session_id() const;
+	// True after a yes in the window to the text that names play sessions and the random ID. An older yes is not enough.
+	bool is_play_session_agreed() const;
+	// The running session, or an empty text when the player did not agree to a record of it.
+	String get_agreed_session_id() const;
 	Error reset_install_id();
 	Error delete_my_data();
 	String get_endpoint() const;
@@ -293,6 +299,7 @@ public:
 
 #ifdef TESTS_ENABLED
 	void _reset_for_testing();
+	void _alive_due_for_testing() { next_alive_msec = 0; }
 	uint64_t _get_next_flush_msec() const { return next_flush; }
 	int _get_max_batch_events_override() const { return max_batch_events_override; }
 #endif

@@ -41,6 +41,8 @@ void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
 void test_crash_reporter_crash_time();
+void test_crash_reporter_player_ids();
+void test_crash_reporter_window_language();
 void test_crash_reporter_consent_and_cleanup();
 void test_crash_reporter_two_step_upload();
 void test_crash_reporter_two_step_incomplete_answer();
@@ -76,8 +78,8 @@ TEST_CASE("[Modules][CrashReporter] dump APIs") {
 	test_crash_reporter_dump_apis();
 }
 
-TEST_CASE("[Modules][CrashReporter] reports have the time of the crash, and no old path when none was written") {
-	test_crash_reporter_crash_time();
+TEST_CASE("[Modules][CrashReporter] crash time, and IDs only with the player's agreement") {
+	test_crash_reporter_player_ids();
 }
 
 TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {

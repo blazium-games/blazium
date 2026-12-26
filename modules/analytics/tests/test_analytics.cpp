@@ -986,7 +986,13 @@ void test_analytics_reset_install_id_preserves_session_end() {
 	a->report_user_data_dir_ready();
 	CHECK(a->get_queue_size() == 1);
 	const String first_sid = a->get_session_id();
+	CHECK(a->get_agreed_session_id().is_empty()); // The answer came from code, without the text that names it.
+	Dictionary yes;
+	yes[TelemetryConsent::CATEGORY_USAGE] = true;
+	CHECK(TelemetryConsent::set_choices(yes, 2) == OK);
+	CHECK(a->get_agreed_session_id() == first_sid);
 	CHECK(a->reset_install_id() == OK);
+	CHECK(a->get_agreed_session_id().is_empty());
 	CHECK(a->get_queue_size() == 0);
 	const String second_sid = a->get_session_id();
 	CHECK(second_sid != first_sid);
@@ -1244,6 +1250,90 @@ void test_analytics_http_403_429_and_refused_events() {
 
 	server->stop();
 	ProjectSettings::get_singleton()->set("application/analytics/endpoint", String());
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_play_session_needs_the_new_text() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("play_session");
+	_reset_queue_dir(dir);
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+
+	const String endpoint = vformat("http://127.0.0.1:%d/api/v1/public/events", server->get_local_port());
+	const auto send = [&](int p_count) {
+		ProjectSettings::get_singleton()->set("application/analytics/endpoint", endpoint);
+		a->flush();
+		String text;
+		CHECK(_serve_one_http_request(server, a, "202 Accepted", String(), vformat("{\"ok\":true,\"count\":%d,\"inserted\":%d,\"rejected\":[]}", p_count, p_count), text));
+		for (int i = 0; i < 200 && a->get_queue_size() > 0; i++) {
+			a->process_frame();
+			OS::get_singleton()->delay_usec(2000);
+		}
+		CHECK(a->get_queue_size() == 0);
+		ProjectSettings::get_singleton()->set("application/analytics/endpoint", String());
+		return text;
+	};
+
+	// A yes to the older words: launch events as before, and no record of the session.
+	a->set_consent(true);
+	a->start_session();
+	a->process_frame();
+	a->level_start("w0-1");
+	a->_alive_due_for_testing();
+	const String before = send(a->get_queue_size());
+	CHECK(before.contains("session_start"));
+	CHECK(!before.contains("sessions_agreed"));
+	CHECK(!before.contains("session_alive"));
+
+	// A yes in the window to the text that names it.
+	Dictionary yes;
+	yes[TelemetryConsent::CATEGORY_USAGE] = true;
+	const String older = a->get_session_id();
+	CHECK(a->set_consent_from_window(yes, 2) == OK);
+	CHECK(a->get_session_id() != older); // What happened before the yes stays out of the record.
+	CHECK(a->get_agreed_session_id() == a->get_session_id());
+	const TypedArray<Dictionary> waiting = AnalyticsQueue::load(dir);
+	REQUIRE(waiting.size() == 2);
+	const Dictionary old_end = waiting[0];
+	const Dictionary new_start = waiting[1];
+	CHECK(String(old_end["event"]) == "session_end");
+	CHECK(String(old_end["session_id"]) == older);
+	CHECK(!old_end.has("_sessions_agreed"));
+	CHECK(String(new_start["event"]) == "session_start");
+	CHECK(bool(new_start.get("_sessions_agreed", false)));
+	// The same answer again changes nothing.
+	CHECK(a->set_consent_from_window(yes, 2) == OK);
+	CHECK(a->get_agreed_session_id() == String(new_start["session_id"]));
+	a->process_frame();
+	AnalyticsQueue::clear(dir);
+	a->_alive_due_for_testing();
+	a->level_start("w1-1");
+	const String after = send(2);
+	const Dictionary batch = JSON::parse_string(after.substr(after.find("\r\n\r\n") + 4));
+	CHECK(bool(batch.get("sessions_agreed", false)));
+	const Array events = batch.get("events", Array());
+	REQUIRE(events.size() == 2);
+	CHECK(!Dictionary(events[0]).has("_sessions_agreed"));
+	const Dictionary alive = events[1];
+	CHECK(String(alive["event"]) == "session_alive");
+	CHECK(String(alive["session_id"]) == a->get_session_id());
+	CHECK(!Dictionary(alive["properties"]).has("errors")); // The player did not allow script errors.
+
+	// The next sign of life comes a minute later, not with every batch.
+	a->level_start("w1-2");
+	CHECK(!send(1).contains("session_alive"));
+
+	server->stop();
+	a->_reset_for_testing();
 	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
 #else
 	CHECK(Analytics::get_singleton() != nullptr);

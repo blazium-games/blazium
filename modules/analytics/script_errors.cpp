@@ -116,6 +116,7 @@ void ScriptErrorLog::record(bool p_script, const Frame &p_place, const Vector<Fr
 	if (!enabled.is_set()) {
 		return; // The player withdrew the consent in the meantime.
 	}
+	total++;
 	Place *known = places.getptr(key);
 	if (!known) {
 		if (places.size() >= MAX_PLACES || new_in_frame >= NEW_PER_FRAME || new_in_span >= NEW_PER_SPAN) {
@@ -194,6 +195,11 @@ void ScriptErrorLog::give_back(const Array &p_errors) {
 uint64_t ScriptErrorLog::get_dropped() {
 	MutexLock lock(mutex);
 	return dropped;
+}
+
+uint64_t ScriptErrorLog::get_total() {
+	MutexLock lock(mutex);
+	return total;
 }
 
 ScriptErrors::~ScriptErrors() {

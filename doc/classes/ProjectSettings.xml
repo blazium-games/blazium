@@ -264,6 +264,7 @@
 		</member>
 		<member name="application/analytics/install_health" type="bool" setter="" getter="" default="false">
 			Allows launch events to count installations after the player explicitly accepts analytics. A random identifier is stored in [code]user://analytics/install_id[/code]. Call [method Analytics.reset_install_id] to reset it.
+			If the player said yes in [TelemetryConsentDialog] to the text that names play sessions and this identifier, the game also sends a sign of life with the name of the scene once a minute, and crash reports carry the identifiers of the installation and the play session. An answer given to an older text, or passed on from your own window, does not cover this.
 		</member>
 		<member name="application/analytics/performance/cpu_gpu" type="bool" setter="" getter="" default="false">
 			Measures process, physics, render and, where the driver can tell, GPU time once a second. Turns on [method RenderingServer.viewport_set_measure_render_time] for the main viewport. Not used by headless servers.
