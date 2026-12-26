@@ -119,14 +119,6 @@ public:
 };
 
 DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
-	HANDLE process = GetCurrentProcess();
-	HANDLE hThread = GetCurrentThread();
-	DWORD offset_from_symbol = 0;
-	IMAGEHLP_LINE64 line = {};
-	std::vector<module_data> modules;
-	DWORD cbNeeded;
-	std::vector<HMODULE> module_handles(1);
-
 	if (OS::get_singleton() == nullptr || OS::get_singleton()->is_disable_crash_handler() || IsDebuggerPresent()) {
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
@@ -137,7 +129,19 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 
 #ifdef USE_BREAKPAD
 	breakpad_handle_exception_pointers(ep);
+	// The faulting stack has no space for script callbacks or stack walking.
+	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) {
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
 #endif
+
+	HANDLE process = GetCurrentProcess();
+	HANDLE hThread = GetCurrentThread();
+	DWORD offset_from_symbol = 0;
+	IMAGEHLP_LINE64 line = {};
+	std::vector<module_data> modules;
+	DWORD cbNeeded;
+	std::vector<HMODULE> module_handles(1);
 
 	String msg;
 	if (ProjectSettings::get_singleton()) {

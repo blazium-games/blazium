@@ -37,6 +37,14 @@
 
 #include <windows.h>
 
+#if defined(USE_BREAKPAD) && defined(_MSC_VER) && !defined(TOOLS_ENABLED)
+#include "drivers/windows/stack_guarantee_windows.h"
+
+static void init_crash_stack() {
+	reserve_windows_exception_stack();
+}
+#endif
+
 typedef HRESULT(WINAPI *SetThreadDescriptionPtr)(HANDLE p_thread, PCWSTR p_thread_description);
 SetThreadDescriptionPtr w10_SetThreadDescription = nullptr;
 
@@ -52,7 +60,13 @@ static Error set_name(const String &p_name) {
 void init_thread_win() {
 	w10_SetThreadDescription = (SetThreadDescriptionPtr)(void *)GetProcAddress(LoadLibraryW(L"kernel32.dll"), "SetThreadDescription");
 
-	Thread::_set_platform_functions({ set_name });
+	Thread::PlatformFunctions functions = {};
+	functions.set_name = set_name;
+#if defined(USE_BREAKPAD) && defined(_MSC_VER) && !defined(TOOLS_ENABLED)
+	init_crash_stack();
+	functions.init = init_crash_stack;
+#endif
+	Thread::_set_platform_functions(functions);
 }
 
 #endif // WINDOWS_ENABLED

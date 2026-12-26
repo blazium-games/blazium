@@ -256,6 +256,10 @@ jobs:
         with:
           arch: x64
 
+      - name: Check Windows abort and stack overflow capture
+        if: matrix.cache-name == 'windows-template'
+        run: python misc/scripts/crash_capture/windows_fault.py
+
       # OpenSSL's VC-WIN32 and VC-WIN64A targets assemble with NASM. MinGW uses gas.
       - name: Install NASM
         if: matrix.compiler != 'gcc'
