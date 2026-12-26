@@ -421,7 +421,90 @@ void CrashReporter::_sync_breakpad_handler() {
 #endif
 }
 
+// Both need a yes to the text that names them. A setting that asks nobody is not
+// an agreement. They go only to Blazium Games, never to an address of the developer.
+void CrashReporter::_get_player_ids(String &r_install, String &r_play_session) const {
+#ifdef MODULE_ANALYTICS_ENABLED
+	const Analytics *analytics = Analytics::get_singleton();
+	if (!analytics || !is_enabled() || analytics->get_app_id() != get_app_id() ||
+			get_endpoint() != "https://api.blazium.online/api/v1/public/crashes" || !analytics->is_play_session_agreed()) {
+		return;
+	}
+	r_install = analytics->get_install_id();
+	r_play_session = analytics->get_agreed_session_id();
+#endif
+}
+
+void CrashReporter::update_player_ids() {
+#ifdef USE_BREAKPAD
+	String install;
+	String play_session;
+	_get_player_ids(install, play_session);
+	breakpad_cache_player(install.utf8().get_data(), play_session.utf8().get_data());
+#endif
+}
+
+void CrashReporter::clean_player_ids(bool p_forget) {
+	update_player_ids();
+	bool agreed = false;
+	bool ids_agreed = false;
+	String install;
+#ifdef MODULE_ANALYTICS_ENABLED
+	const Analytics *analytics = Analytics::get_singleton();
+	if (analytics && !p_forget && !TelemetryConsent::is_restricted_session()) {
+		agreed = analytics->get_consent() == "accepted";
+		ids_agreed = analytics->is_play_session_agreed();
+		install = ids_agreed ? analytics->get_install_id() : String();
+	}
+#endif
+	bool changed = false;
+	{
+		MutexLock lock(sidecar_mutex);
+		const String crash_dir = get_crash_directory();
+		Ref<DirAccess> dir = DirAccess::open(crash_dir);
+		if (dir.is_null()) {
+			return;
+		}
+		for (const String &name : dir->get_files()) {
+			const String path = crash_dir.path_join(name);
+			const String extension = name.get_extension().to_lower();
+			if (extension == "json" && !agreed) {
+				Dictionary report = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(path));
+				const Dictionary details = report.get("metadata", Dictionary());
+				Dictionary context = details.get("context", Dictionary());
+				if (context.erase("session_id")) {
+					changed = true;
+					CrashReporterUtil::write_text_file(path, CrashReporterUtil::metadata_to_json(report));
+				}
+			} else if (extension == "player") {
+				Dictionary ids = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(path));
+				bool erased = false;
+				if (ids.has("install_id") && (install.is_empty() || String(ids["install_id"]) != install)) {
+					erased = ids.erase("install_id");
+				}
+				if (!ids_agreed) {
+					erased = ids.erase("play_session_id") || erased;
+				}
+				// An older crash window removes a report without knowing this file.
+				// A report that was sent does not need it any more.
+				if ((!ids.has("install_id") && !ids.has("play_session_id")) || !FileAccess::exists(path.get_basename() + ".json") ||
+						CrashReporterUtil::read_state(path) == CrashReporterUtil::STATE_SUBMITTED) {
+					changed = true;
+					dir->remove(name);
+				} else if (erased) {
+					changed = true;
+					CrashReporterUtil::write_text_file(path, CrashReporterUtil::metadata_to_json(ids));
+				}
+			}
+		}
+	}
+	if (changed && uploading) {
+		cancel_upload(); // The next start sends it without the IDs.
+	}
+}
+
 void CrashReporter::apply_telemetry_consent() {
+	clean_player_ids();
 	const bool restricted = TelemetryConsent::is_restricted_session();
 	const bool crashes_declined = restricted || (has_enabled_override && !enabled_override) ||
 			TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) == TelemetryConsent::STATE_DECLINED;
@@ -896,6 +979,22 @@ void CrashReporter::_save_script_report() {
 	data["id"] = id;
 	data["crashed_at"] = Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
 	const String base = get_crash_directory().path_join(id);
+	Dictionary ids;
+	String install;
+	String play_session;
+	_get_player_ids(install, play_session);
+	if (!install.is_empty()) {
+		ids["install_id"] = install;
+	}
+	if (!play_session.is_empty()) {
+		ids["play_session_id"] = play_session;
+	}
+	const String ids_path = CrashReporterUtil::player_path_for_dump(base + ".script");
+	if (!ids.is_empty()) {
+		CrashReporterUtil::write_text_file(ids_path, CrashReporterUtil::metadata_to_json(ids));
+	} else if (FileAccess::exists(ids_path)) {
+		DirAccess::remove_absolute(ids_path);
+	}
 	if (CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK) {
 		CrashReporterUtil::write_text_file(base + ".script", String());
 	}
@@ -1025,6 +1124,15 @@ CrashReporterHTTPResult CrashReporter::_send_report() {
 	{
 		MutexLock lock(sidecar_mutex);
 		meta = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(meta_path));
+		const String ids_path = CrashReporterUtil::player_path_for_dump(job.dump);
+		if (FileAccess::exists(ids_path)) {
+			const Dictionary ids = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(ids_path));
+			for (const char *key : { "install_id", "play_session_id" }) {
+				if (ids.has(key)) {
+					meta[key] = ids[key];
+				}
+			}
+		}
 	}
 	meta.erase("dump_path");
 	if (meta.has("metadata")) {
@@ -1476,6 +1584,7 @@ void CrashReporter::_use_log() {
 
 void CrashReporter::_startup_actions() {
 	TelemetryConsent::reload();
+	clean_player_ids(); // Before the crash window or an upload reads the reports.
 	if (TelemetryConsent::is_restricted_session()) {
 		clear_pending_reports(true, true);
 		_sync_breakpad_handler();

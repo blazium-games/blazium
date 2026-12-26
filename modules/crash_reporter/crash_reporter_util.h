@@ -61,6 +61,7 @@ String report_id_from_dump_path(const String &p_dump_path);
 bool is_exit_marker(const String &p_file);
 String sidecar_path_for_dump(const String &p_dump_path);
 String state_path_for_dump(const String &p_dump_path);
+String player_path_for_dump(const String &p_dump_path);
 String state_to_string(ReportState p_state);
 ReportState state_from_string(const String &p_state);
 

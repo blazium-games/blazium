@@ -245,7 +245,7 @@ bool Analytics::_is_reserved_envelope_key(const String &p_key) {
 			p_key == "platform" || p_key == "os" || p_key == "arch" || p_key == "channel" ||
 			p_key == "os_version" || p_key == "sdk_name" || p_key == "sdk_version" || p_key == "engine_version" ||
 			p_key == "language" || p_key == "config_version" || p_key == "experiment_version" ||
-			p_key == "timestamp" || p_key == "properties" || p_key == "_install_health";
+			p_key == "timestamp" || p_key == "properties" || p_key == "_install_health" || p_key == "_sessions_agreed";
 }
 
 String Analytics::_cmdline_value(const String &p_prefix) const {
@@ -853,6 +853,10 @@ Dictionary Analytics::_build_event(const String &p_event, const Dictionary &p_pr
 		// stored in the queue or included in a crash report.
 		ev["_install_health"] = true;
 	}
+	if (is_play_session_agreed()) {
+		// Kept with each event: one from before the yes never makes a record.
+		ev["_sessions_agreed"] = true;
+	}
 	if (p_event == "session_end") {
 		ev["seconds"] = CLAMP(int(p_properties.get("seconds", p_properties.get("session_sec", 0))), 0, 86400);
 		if (p_properties.has("total_playtime_seconds")) {
@@ -1127,6 +1131,8 @@ void Analytics::start_session() {
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 	last_heartbeat_msec = session_start_msec;
+	next_alive_msec = session_start_msec + 60000;
+	errors_before_session = script_errors->get_log() ? script_errors->get_log()->get_total() : 0;
 	paused_accum_msec = 0;
 	app_paused = false;
 	session_halted = false;
@@ -1165,6 +1171,11 @@ void Analytics::end_session() {
 	_clear_session_checkpoint();
 	session_start_sent = false;
 	session_active_after_reset = false;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->update_player_ids();
+	}
+#endif
 }
 
 void Analytics::report_user_data_dir_ready() {
@@ -1394,6 +1405,12 @@ Error Analytics::set_telemetry_consent(const Dictionary &p_choices) {
 // Not for scripts: only TelemetryConsentDialog knows which words the player read.
 Error Analytics::set_consent_from_window(const Dictionary &p_choices, int p_window_text) {
 	has_consent_override = false;
+	// The record of a play session starts with the yes to it, not before. So close
+	// the run that began under the older words and start a new session.
+	const bool renew = p_window_text >= 2 && session_start_sent && !is_play_session_agreed() && bool(p_choices.get(TelemetryConsent::CATEGORY_USAGE, false));
+	if (renew) {
+		end_session();
+	}
 	const Error err = TelemetryConsent::set_choices(p_choices, p_window_text);
 	if (err != OK) {
 		// The choice already counts for this run, even if it could not be saved.
@@ -1406,6 +1423,9 @@ Error Analytics::set_consent_from_window(const Dictionary &p_choices, int p_wind
 	}
 #endif
 	_apply_consent_side_effects();
+	if (renew) {
+		start_session();
+	}
 	emit_signal(SNAME("consent_changed"), get_telemetry_consent());
 	return OK;
 }
@@ -1565,6 +1585,14 @@ String Analytics::get_session_id() const {
 	return session_id;
 }
 
+bool Analytics::is_play_session_agreed() const {
+	return !_is_editor_context() && _can_queue() && get_consent() == "accepted" && TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_USAGE) >= 2;
+}
+
+String Analytics::get_agreed_session_id() const {
+	return session_start_sent && is_play_session_agreed() ? session_id : String();
+}
+
 String Analytics::get_install_id() const {
 	if (!_install_health_enabled()) {
 		return String();
@@ -1683,6 +1711,11 @@ Error Analytics::reset_install_id() {
 	// Preserve session_end delivery on shutdown if this run already had an active
 	// session and consent remains active, without eagerly recreating install_id.
 	session_active_after_reset = had_active_session && _can_queue();
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->clean_player_ids(true);
+	}
+#endif
 	_debugger_push_queue();
 	return OK;
 }
@@ -1720,6 +1753,11 @@ Error Analytics::delete_my_data() {
 	session_id_used = false;
 	session_start_sent = false;
 	session_active_after_reset = false;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->clean_player_ids(true);
+	}
+#endif
 	_debugger_push_queue();
 
 	if (!raw_install_id.is_empty() && !app.is_empty() && !endpoint.is_empty() &&
@@ -1741,6 +1779,9 @@ void Analytics::_prepare_crash_event() {
 #if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
 	breakpad_cache_health(nullptr, nullptr);
 	CrashReporter *cr = CrashReporter::get_singleton();
+	if (cr) {
+		cr->update_player_ids();
+	}
 	if (!_install_health_enabled() || !is_category_allowed(TelemetryConsent::CATEGORY_CRASHES) || !_setting_bool("application/analytics/record_crash_events", false) ||
 			!cr || !cr->is_enabled() || cr->get_app_id() != get_app_id() || cr->get_build_id() != get_build_id() ||
 			session_id.is_empty() || _install_id().is_empty()) {
@@ -2500,6 +2541,8 @@ void Analytics::flush() {
 	const bool crashes = _setting_bool("application/analytics/record_crash_events", false) && is_category_allowed(TelemetryConsent::CATEGORY_CRASHES);
 	const int batch_cap = CLAMP(max_batch_events_override, 1, 100);
 	const TypedArray<Dictionary> events = AnalyticsQueue::load(queue_dir, batch_cap + 1);
+	const bool sessions_agreed = is_play_session_agreed();
+	bool batch_agreed = false;
 	String build;
 	String batch_os = _normalized_platform();
 	String batch_arch = Engine::get_singleton() ? Engine::get_singleton()->get_architecture_name() : String();
@@ -2537,12 +2580,14 @@ void Analytics::flush() {
 		const String id = row.get("event_id", String());
 		const String row_build = row.get("build_id", get_build_id());
 		const String ev_name = String(row.get("event", String()));
-		if (count && row_build != build) {
+		const bool row_agreed = sessions_agreed && bool(row.get("_sessions_agreed", false));
+		if (count && (row_build != build || row_agreed != batch_agreed)) {
 			break;
 		}
 		Dictionary event = row.duplicate(true);
 		const bool health = event.get("_install_health", false);
 		event.erase("_install_health");
+		event.erase("_sessions_agreed");
 		// A privacy setting may have changed after the row was written.
 		if (!_can_queue_event(ev_name) || (anonymous && !bool(row.get("anonymous", false))) || row.has("device_uid") || row.has("install_id") ||
 				String(row.get("app_id", String())) != app ||
@@ -2565,6 +2610,7 @@ void Analytics::flush() {
 		sending_ids[id] = true;
 		sending_event_names.push_back(ev_name);
 		build = row_build;
+		batch_agreed = row_agreed;
 		if (count > 0) {
 			body += ",";
 		}
@@ -2574,6 +2620,30 @@ void Analytics::flush() {
 	}
 	queued_since_flush = 0;
 	draining = events.size() > sending_ids.size();
+	// A sign of life is made only when it is sent. It never waits in the queue.
+	const uint64_t alive_now = OS::get_singleton()->get_ticks_msec();
+	if (!draining && session_start_sent && !app_paused && alive_now >= next_alive_msec && sessions_agreed && !install.is_empty() &&
+			(!count || (batch_agreed && build == get_build_id()))) {
+		Dictionary alive;
+		alive["event"] = "session_alive";
+		alive["session_id"] = session_id;
+		alive["client_time"] = int64_t(Time::get_singleton()->get_unix_time_from_system());
+		Dictionary fields;
+		const Node *scene = SceneTree::get_singleton() ? SceneTree::get_singleton()->get_current_scene() : nullptr;
+		if (scene) {
+			fields["scene"] = scene->get_scene_file_path().is_empty() ? String(scene->get_name()) : scene->get_scene_file_path();
+		}
+		if (script_errors->get_log() && is_category_allowed(TelemetryConsent::CATEGORY_ERRORS)) {
+			fields["errors"] = int64_t(script_errors->get_log()->get_total() - errors_before_session);
+		}
+		alive["properties"] = fields;
+		body += (count ? "," : "") + JSON::stringify(alive, "", false);
+		sending_event_names.push_back("session_alive");
+		build = get_build_id();
+		batch_agreed = true;
+		count++;
+		next_alive_msec = alive_now + 60000;
+	}
 	if (!count) {
 		const Error status = AnalyticsQueue::acknowledge(queue_dir, sending_ids);
 		sending_ids.clear();
@@ -2599,7 +2669,7 @@ void Analytics::flush() {
 		emit_signal(SNAME("flush_failed"), "Analytics retries are paused for this app/build after HTTP 403.");
 		return;
 	}
-	body += "]}";
+	body += batch_agreed ? "],\"sessions_agreed\":true}" : "]}";
 	sending_count = count;
 	sending_app = app;
 	sending_build = build;

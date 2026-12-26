@@ -321,6 +321,58 @@ static void _write_crash_marker() {
 	g_health_reading.store(-1);
 }
 
+// The same three slots for what the player agreed to send with a crash.
+struct PlayerIds {
+	char install[33] = {};
+	char play_session[33] = {};
+};
+static PlayerIds g_player[3];
+static std::atomic<int> g_player_ready{ -1 };
+static std::atomic<int> g_player_reading{ -1 };
+
+void breakpad_cache_player(const char *p_install_id, const char *p_play_session_id) {
+	const bool install = p_install_id && strlen(p_install_id) == 32;
+	const bool play_session = p_play_session_id && strlen(p_play_session_id) == 32;
+	if (!install && !play_session) {
+		g_player_ready.store(-1);
+		return;
+	}
+	int index = 0;
+	while (index == g_player_ready.load() || index == g_player_reading.load()) {
+		index++;
+	}
+	_copy_cstr(g_player[index].install, sizeof(g_player[index].install), install ? p_install_id : "");
+	_copy_cstr(g_player[index].play_session, sizeof(g_player[index].play_session), play_session ? p_play_session_id : "");
+	g_player_ready.store(index);
+}
+
+// The IDs lie in a file of their own beside the report. Crash windows of older
+// games send every field of the report, also when "Send anonymously" is ticked.
+static void _write_player(const char *p_dump_path) {
+	char path[2048];
+	_copy_cstr(path, sizeof(path), p_dump_path);
+	const size_t len = strlen(path);
+	const int active = g_player_ready.load();
+	int idle = -1;
+	if (len < 5 || len + 4 > sizeof(path) || active < 0 || !g_player_reading.compare_exchange_strong(idle, active)) {
+		return;
+	}
+	memcpy(path + len - 4, ".player", 8);
+	SidecarWriter file;
+	if (active == g_player_ready.load() && file.open_new(path)) {
+		file.append("{\n");
+		if (g_player[active].install[0]) {
+			file.field("install_id", g_player[active].install);
+		}
+		if (g_player[active].play_session[0]) {
+			file.field("play_session_id", g_player[active].play_session);
+		}
+		file.append("\t\"format\": 1\n}\n");
+		file.finish();
+	}
+	g_player_reading.store(-1);
+}
+
 void breakpad_utc_text(int64_t p_unix, char r_text[21]) {
 	const int64_t seconds = p_unix > 0 ? p_unix : 0;
 	const int rest = int(seconds % 86400);
@@ -422,6 +474,7 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	}
 	f.append("}\n");
 	_preserve_log(p_dump_path);
+	_write_player(p_dump_path);
 	// The scanner already knows the local dump path. Including it in a
 	// network payload exposes usernames and previously broke Windows JSON.
 	f.append("}\n");

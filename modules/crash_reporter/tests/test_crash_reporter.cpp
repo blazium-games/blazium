@@ -1043,7 +1043,7 @@ void test_crash_reporter_retries_only_what_can_pass() {
 	CHECK(reason == "HTTP 400");
 }
 
-void test_crash_reporter_crash_time() {
+void test_crash_reporter_player_ids() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
 #ifdef TOOLS_ENABLED
@@ -1061,6 +1061,8 @@ void test_crash_reporter_crash_time() {
 	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
 	TelemetryConsent::clear_runtime_cache();
 	cr->set_enabled(true);
+	const String install = "0123456789abcdef0123456789abcdef";
+	const String play_session = "fedcba9876543210fedcba9876543210";
 
 #ifdef USE_BREAKPAD
 	const struct {
@@ -1082,20 +1084,56 @@ void test_crash_reporter_crash_time() {
 		CHECK(String(text) == sample.text);
 	}
 
-	// The report names the time, and no ID of the player or the installation.
-	const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
-	const String path = cr->write_minidump();
-	REQUIRE(!path.is_empty());
-	const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
-	const String crashed = fields.get("crashed_at", String());
-	CHECK(crashed.length() == 20);
-	CHECK(crashed.ends_with("Z"));
-	CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
-	CHECK(fields.has("metadata"));
-	CHECK(!fields.has("install_id"));
-	CHECK(!fields.has("play_session_id"));
-	CrashReporterUtil::discard_report_files(path);
+	// The report names the time, and the IDs only while the player agrees.
+	for (const bool agreed : { true, false }) {
+		breakpad_cache_player(agreed ? install.utf8().get_data() : "", agreed ? play_session.utf8().get_data() : "");
+		const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
+		const String path = cr->write_minidump();
+		REQUIRE(!path.is_empty());
+		const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
+		const String crashed = fields.get("crashed_at", String());
+		CHECK(crashed.length() == 20);
+		CHECK(crashed.ends_with("Z"));
+		CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
+		CHECK(fields.has("metadata"));
+		// Older crash windows send all of the report, so the IDs are not in it.
+		CHECK(!fields.has("install_id"));
+		CHECK(!fields.has("play_session_id"));
+		const String ids_path = CrashReporterUtil::player_path_for_dump(path);
+		CHECK(FileAccess::exists(ids_path) == agreed);
+		if (agreed) {
+			const Dictionary ids = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(ids_path));
+			CHECK(String(ids.get("install_id", String())) == install);
+			CHECK(String(ids.get("play_session_id", String())) == play_session);
+		}
+		CrashReporterUtil::discard_report_files(path);
+		CHECK(!FileAccess::exists(ids_path));
+	}
+	// An ID of another length is never written.
+	breakpad_cache_player("short", nullptr);
+	const String plain = cr->write_minidump();
+	CHECK(!FileAccess::exists(CrashReporterUtil::player_path_for_dump(plain)));
+	CrashReporterUtil::discard_report_files(plain);
+#endif
 
+	// A "no" that comes later also counts for a report that still waits.
+	const String waiting = dir.path_join("2026-12-26T000000_waiting.dmp");
+	const String json = waiting.get_basename() + ".json";
+	CHECK(CrashReporterUtil::write_text_file(waiting, "MDMP") == OK);
+	CHECK(CrashReporterUtil::write_text_file(json, vformat(R"({"id":"w","crashed_at":"2026-12-26T00:00:00Z","metadata":{"kind":"crash","context":{"scene":"Menu","session_id":"%s"}}})", play_session)) == OK);
+	const String ids_path = CrashReporterUtil::player_path_for_dump(waiting);
+	CHECK(CrashReporterUtil::write_text_file(ids_path, vformat(R"({"install_id":"%s","play_session_id":"%s"})", install, play_session)) == OK);
+	cr->clean_player_ids(true);
+	const String left = FileAccess::get_file_as_string(json);
+	CHECK(!FileAccess::exists(ids_path));
+	CHECK(!left.contains(play_session));
+	const Dictionary report = CrashReporterUtil::parse_metadata_json(left);
+	CHECK(String(report.get("crashed_at", String())) == "2026-12-26T00:00:00Z");
+	const Dictionary details = report.get("metadata", Dictionary());
+	const Dictionary context = details.get("context", Dictionary());
+	CHECK(String(context.get("scene", String())) == "Menu");
+	CHECK(CrashReporterUtil::discard_report_files(waiting) == OK);
+#ifdef USE_BREAKPAD
 	// A dump that could not be written does not return the path of an older one.
 #ifdef TOOLS_ENABLED
 	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", consent_path.path_join("not_a_folder"));
