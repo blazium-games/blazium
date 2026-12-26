@@ -5,14 +5,16 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
-def exception_thread(dump: bytes) -> int:
+def exception_thread(dump: bytes, abort: bool = False) -> int:
     """Read the exception stream and verify its thread exists in the thread list."""
     if dump[:4] != b"MDMP":
         raise ValueError("not a minidump")
@@ -34,7 +36,8 @@ def exception_thread(dump: bytes) -> int:
                 raise ValueError("invalid exception stream")
             fault = int(struct.unpack_from("<I", dump, offset)[0])
             code = struct.unpack_from("<I", dump, offset + 8)[0]
-            if code not in (11, 0xC0000005):  # SIGSEGV or EXCEPTION_ACCESS_VIOLATION
+            expected = (signal.SIGABRT,) if abort else (11, 0xC0000005)
+            if code not in expected:
                 raise ValueError(f"unexpected exception code {code:#x}")
     if not fault or fault not in threads:
         raise ValueError("missing faulting thread")
@@ -60,6 +63,13 @@ def run_case(template: Path, pack: Path, mode: str) -> None:
             stderr=subprocess.STDOUT,
         ) as child:
             try:
+                if mode == "abort":
+                    deadline = time.monotonic() + 12
+                    while child.poll() is None and time.monotonic() < deadline:
+                        if any(path.read_bytes() == b"abort" for path in root.rglob("started")):
+                            child.send_signal(signal.SIGABRT)
+                            break
+                        time.sleep(0.05)
                 output, _ = child.communicate(timeout=30)
             except subprocess.TimeoutExpired:
                 child.kill()
@@ -70,9 +80,9 @@ def run_case(template: Path, pack: Path, mode: str) -> None:
             dumps = list(root.rglob("*.dmp"))
             if len(dumps) != 1:
                 raise ValueError(f"expected one dump, got {len(dumps)} (exit {child.returncode})")
-            thread = exception_thread(dumps[0].read_bytes())
+            thread = exception_thread(dumps[0].read_bytes(), abort=mode == "abort")
             # On Linux the initial thread ID is the process ID. Windows IDs are independent.
-            if sys.platform.startswith("linux") and (thread == child.pid) != (mode == "main"):
+            if sys.platform.startswith("linux") and mode != "abort" and (thread == child.pid) != (mode == "main"):
                 raise ValueError(f"wrong faulting thread {thread} for process {child.pid}")
             print(f"{mode}: one dump, exception thread {thread}, process {child.pid}")
 
@@ -83,7 +93,10 @@ def main() -> int:
     parser.add_argument("pack", type=Path)
     args = parser.parse_args()
     failed = False
-    for mode in ("main", "worker"):
+    modes = ["main", "worker"]
+    if sys.platform.startswith("linux"):
+        modes.append("abort")
+    for mode in modes:
         try:
             run_case(args.template, args.pack, mode)
         except (OSError, ValueError, struct.error) as error:
