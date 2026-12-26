@@ -1388,8 +1388,13 @@ Dictionary Analytics::get_telemetry_consent() const {
 }
 
 Error Analytics::set_telemetry_consent(const Dictionary &p_choices) {
+	return set_consent_from_window(p_choices, 0);
+}
+
+// Not for scripts: only TelemetryConsentDialog knows which words the player read.
+Error Analytics::set_consent_from_window(const Dictionary &p_choices, int p_window_text) {
 	has_consent_override = false;
-	const Error err = TelemetryConsent::set_choices(p_choices);
+	const Error err = TelemetryConsent::set_choices(p_choices, p_window_text);
 	if (err != OK) {
 		// The choice already counts for this run, even if it could not be saved.
 		_apply_consent_side_effects();

@@ -664,6 +664,30 @@ void test_telemetry_consent_dialog() {
 	CHECK(a->get_category_consent("errors") == "declined");
 	CHECK(a->get_category_consent("performance") == "declined");
 	CHECK(a->get_category_consent("usage") == "declined");
+	CHECK(!dialog->is_answer_outdated());
+
+	// The answers above came from code, because the window was never on the screen.
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	dialog->accept_all_and_close();
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	CHECK(dialog->is_answer_outdated());
+	SceneTree::get_singleton()->get_root()->add_child(dialog);
+	dialog->open_dialog(false);
+	dialog->accept_all_and_close();
+	CHECK(TelemetryConsent::get_window_text("performance") == TelemetryConsent::WINDOW_TEXT);
+	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
+	CHECK(!dialog->is_answer_outdated());
+	// A game that passes the same answer on changes nothing. Another answer is not the player's own.
+	a->set_consent(true);
+	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
+	a->set_category_consent("performance", false);
+	a->set_category_consent("performance", true);
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	TelemetryConsent::reload();
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
+	CHECK(dialog->is_answer_outdated());
+	CHECK(int(Dictionary(JSON::parse_string(FileAccess::get_file_as_string(TelemetryConsent::consent_file_path())))["window_answers"]) == 1);
 
 	memdelete(dialog);
 }
