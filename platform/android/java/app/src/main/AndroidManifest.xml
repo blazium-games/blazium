@@ -30,7 +30,7 @@
             tools:targetApi="29" />
 
         <activity
-            android:name=".BlaziumApp"
+            android:name="com.godot.game.BlaziumApp"
             android:theme="@style/BlaziumAppSplashTheme"
             android:launchMode="singleInstancePerTask"
             android:excludeFromRecents="false"
@@ -38,12 +38,12 @@
             android:supportsPictureInPicture="true"
             android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode"
+            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode|mcc|mnc|touchscreen|fontScale|fontWeightAdjustment|colorMode|grammaticalGender|assetsPaths"
             android:resizeableActivity="false"
             tools:ignore="UnusedAttribute" />
         <activity-alias
-            android:name=".BlaziumAppLauncher"
-            android:targetActivity=".BlaziumApp"
+            android:name="com.godot.game.BlaziumAppLauncher"
+            android:targetActivity="com.godot.game.BlaziumApp"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
