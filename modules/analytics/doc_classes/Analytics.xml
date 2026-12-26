@@ -236,6 +236,7 @@
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] when developer test mode is active ([code]editor_test: true[/code] and immediate flushing).
+				A game that is started from the editor is in test mode, unless the project setting [code]application/analytics/test_mode_in_editor[/code] is off. The Output panel then says for each event whether the service accepted it, and names a misspelled field.
 			</description>
 		</method>
 		<method name="item_acquired">

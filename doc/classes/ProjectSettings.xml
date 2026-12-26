@@ -421,6 +421,9 @@
 		<member name="application/analytics/test_mode" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], marks outgoing batches with [code]editor_test: true[/code] and flushes immediately when events are recorded so developers can verify schemas without polluting player totals.
 		</member>
+		<member name="application/analytics/test_mode_in_editor" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a game started from the editor is in test mode. The Output panel says for each event whether the service accepted it. Exported games are not affected. See [method Analytics.is_test_mode].
+		</member>
 		<member name="application/analytics/timeout_sec" type="int" setter="" getter="" default="15">
 			HTTP timeout in seconds for [method Analytics.flush].
 		</member>

@@ -48,6 +48,7 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/os/time.h"
+#include "core/templates/hash_set.h"
 #include "core/version.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
@@ -1830,7 +1831,19 @@ bool Analytics::is_test_mode() const {
 	if (has_test_mode_override) {
 		return test_mode_override;
 	}
-	return _setting_bool("application/analytics/test_mode", false);
+	// The events of the editor itself are no tests of the project.
+	if (_is_editor_context()) {
+		return false;
+	}
+	if (_setting_bool("application/analytics/test_mode", false)) {
+		return true;
+	}
+#ifdef TOOLS_ENABLED
+	// A game that was started with Play in the editor. It is connected to the editor's debugger.
+	return EngineDebugger::is_active() && _setting_bool("application/analytics/test_mode_in_editor", true);
+#else
+	return false;
+#endif
 }
 
 void Analytics::set_config_version(const String &p_version) {
@@ -2292,6 +2305,7 @@ void Analytics::process_frame() {
 		const int err_code = request->get_error_code();
 		const int retry_after = request->get_retry_after_sec();
 		const Array rejected = request->get_rejected();
+		const Dictionary hints = request->get_hints();
 		const String message = request->get_error();
 		const Dictionary completed = sending_ids.duplicate();
 		const Vector<String> sent_names = sending_event_names;
@@ -2301,14 +2315,28 @@ void Analytics::process_frame() {
 		_cancel_send();
 
 		if (http_code == 202 && accepted >= 0) {
+			HashSet<int> refused_rows;
 			for (int i = 0; i < rejected.size(); i++) {
 				const Dictionary rej = rejected[i];
+				refused_rows.insert(int(rej.get("index", -1)));
 				const int idx = int(rej.get("index", -1));
 				const int rcode = int(rej.get("code", 0));
 				const String rmsg = String(rej.get("message", String()));
 				const String ev_name = (idx >= 0 && idx < sent_names.size()) ? sent_names[idx] : String("unknown");
 				const String reason = rcode > 0 ? vformat("%d: %s", rcode, rmsg) : rmsg;
 				_emit_refused(ev_name, reason, true);
+			}
+			if (is_test_mode()) {
+				for (int i = 0; i < sent_names.size(); i++) {
+					if (refused_rows.has(i)) {
+						continue; // Said above.
+					}
+					if (hints.has(i)) {
+						WARN_PRINT(vformat("[Blazium test] %s: accepted, but %s", sent_names[i], String(hints[i])));
+					} else {
+						print_line(vformat("[Blazium test] %s: accepted.", sent_names[i]));
+					}
+				}
 			}
 			_record_answer(202, accepted, rejected.size(), 0, rejected.is_empty() ? vformat("Accepted %d event(s).", accepted) : vformat("Accepted %d, rejected %d.", accepted, rejected.size()));
 			if (AnalyticsQueue::acknowledge(queue_dir, completed) != OK) {
@@ -2388,6 +2416,9 @@ void Analytics::process_frame() {
 			return;
 		}
 
+		if (is_test_mode() && retries == 0) {
+			WARN_PRINT(vformat("[Blazium test] %s: not sent. %s", sent_names.is_empty() ? String("events") : sent_names[0], message));
+		}
 		// 5xx, network errors, or incomplete 202 acknowledgments retain the queue
 		// with unchanged event_id values and retry with exponential backoff.
 		_record_answer(http_code, 0, 0, err_code, message);
