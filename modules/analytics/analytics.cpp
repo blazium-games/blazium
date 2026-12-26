@@ -1415,6 +1415,9 @@ Error Analytics::set_consent_from_window(const Dictionary &p_choices, int p_wind
 	if (err != OK) {
 		// The choice already counts for this run, even if it could not be saved.
 		_apply_consent_side_effects();
+		if (renew) {
+			start_session(); // Now, because a later start reads the old answer from the file again.
+		}
 		return err;
 	}
 #ifdef TOOLS_ENABLED
