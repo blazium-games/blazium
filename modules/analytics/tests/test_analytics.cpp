@@ -1064,9 +1064,9 @@ void test_analytics_clock_changes() {
 
 void test_analytics_http_403_429_and_refused_events() {
 #ifdef ANALYTICS_ENABLED
-	const Dictionary hints = AnalyticsHTTP::parse_hints("{\"ok\":true,\"count\":2,\"rejected\":[],\"results\":[{\"index\":0,\"ok\":true},{\"index\":1,\"ok\":true,\"warnings\":[{\"field\":\"scroe\",\"message\":\"level_complete has no field scroe. Did you mean score?\"}]}]}");
+	const Dictionary hints = AnalyticsHTTP::parse_hints("{\"ok\":true,\"count\":2,\"rejected\":[],\"results\":[{\"index\":0,\"ok\":true},{\"index\":1,\"ok\":true,\"warnings\":[{\"field\":\"points\",\"message\":\"level_complete has no field points. Did you mean score?\"}]}]}");
 	CHECK(hints.size() == 1);
-	CHECK(String(hints.get(1, String())) == "level_complete has no field scroe. Did you mean score?");
+	CHECK(String(hints.get(1, String())) == "level_complete has no field points. Did you mean score?");
 	CHECK(AnalyticsHTTP::parse_hints("{\"results\":null}").is_empty());
 	CHECK(AnalyticsHTTP::parse_hints(String()).is_empty());
 
