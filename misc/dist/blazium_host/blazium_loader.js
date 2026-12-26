@@ -69,6 +69,9 @@
 			if (root.BlaziumHostAudio) {
 				await root.BlaziumHostAudio.install(selected.api, selected.name);
 			}
+			if (root.BlaziumHostKeyboard) {
+				root.BlaziumHostKeyboard.open(selected.api);
+			}
 			if (root.BlaziumHostStorage) {
 				root.BlaziumHostStorage.open(selected.api);
 			}

@@ -259,6 +259,18 @@ function platform() {
 			request,
 			connectSocket,
 		};
+		// The keyboard of a player who types a name and presses the button.
+		const typed = {};
+		for (const name of ["Input", "Confirm", "Complete"]) {
+			api[`onKeyboard${name}`] = (callback) => {
+				typed[name] = callback;
+			};
+		}
+		api.hideKeyboard = () => {};
+		api.showKeyboard = ({ defaultValue }) => {
+			say("log", "KEYBOARD open");
+			["Input", "Confirm", "Complete"].forEach((name, i) => setTimeout(() => typed[name]({ value: `${defaultValue}Zoë` }), 50 * (i + 1)));
+		};
 		api[provider === "Douyin" ? "getAudioContext" : "createWebAudioContext"] = createSound;
 		for (const name of ["Start", "Move", "End", "Cancel"]) {
 			api[`onTouch${name}`] = (callback) => {
@@ -412,6 +424,12 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 		await waitFor("The answer to the touch", async () => (await colorAt(page, 150, 90)) === "255,0,0", log);
 		assert.ok(log.some((line) => line.includes("MINI-GAME touch (300.0, 180.0)")), `wrong place of the touch:\n${log.join("\n")}`);
 		assert.equal(await colorAt(page, ...other), "0,255,0");
+		const place = { identifier: 1, clientX: 500, clientY: 40, pageX: 500, pageY: 40 };
+		await page.evaluate((point) => {
+			window.platform.postMessage({ touch: "Start", point });
+			window.platform.postMessage({ touch: "End", point });
+		}, place);
+		await waitFor("The text from the keyboard", () => log.some((line) => line.includes("MINI-GAME text Zoë 3")), log);
 		await waitFor("The sound of the engine", () => log.includes("log: SOUND stream"), log);
 		await waitFor("The sound of the platform", () => log.includes("log: SOUND sample true"), log);
 		await page.evaluate(() => window.platform.postMessage({ app: "hide" }));
@@ -429,7 +447,7 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 
 		const errors = log.filter((line) => /^error|ERROR/.test(line));
 		assert.deepEqual(errors, [], "errors while the game ran");
-		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch, plays sound, reaches a server and keeps its saves`);
+		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch, plays sound, reaches a server, takes text and keeps its saves`);
 		log.filter((line) => /^warn|WARNING/.test(line)).forEach((line) => console.log(`   ${line}`));
 	} catch (err) {
 		failed = true;
