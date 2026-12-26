@@ -77,8 +77,10 @@ static void _copy_cstr(char *p_dst, size_t p_dst_size, const char *p_src) {
 		p_dst[0] = 0;
 		return;
 	}
-	strncpy(p_dst, p_src, p_dst_size - 1);
-	p_dst[p_dst_size - 1] = 0;
+	const char *end = static_cast<const char *>(memchr(p_src, 0, p_dst_size - 1));
+	const size_t length = end ? size_t(end - p_src) : p_dst_size - 1;
+	memcpy(p_dst, p_src, length);
+	p_dst[length] = 0;
 }
 
 // The main thread publishes complete JSON into one of three fixed slots.
@@ -353,9 +355,9 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	_copy_cstr(json_path, sizeof(json_path), p_dump_path);
 	size_t n = strlen(json_path);
 	if (n >= 4 && (strcmp(json_path + n - 4, ".dmp") == 0 || strcmp(json_path + n - 4, ".DMP") == 0)) {
-		json_path[n - 4] = 0;
+		n -= 4;
 	}
-	strncat(json_path, ".json", sizeof(json_path) - strlen(json_path) - 1);
+	_copy_cstr(json_path + n, sizeof(json_path) - n, ".json");
 
 	const char *slash = strrchr(p_dump_path, '/');
 #ifdef WINDOWS_ENABLED
