@@ -5,6 +5,7 @@ extends ColorRect
 const SAVE_PATH := "user://saves/touches.cfg"
 
 var touches := 0
+var field := LineEdit.new()
 
 
 func _ready() -> void:
@@ -13,12 +14,16 @@ func _ready() -> void:
 		touches = save.get_value("game", "touches")
 	print("MINI-GAME ready ", get_viewport_rect().size)
 	print("MINI-GAME saved touches: ", touches)
+	field.position = Vector2(800, 40)
+	field.size = Vector2(400, 80)
+	field.text_submitted.connect(func(text: String) -> void: print("MINI-GAME text ", text, " ", field.caret_column))
+	add_child(field)
 	_ask_server()
 	_talk_to_server()
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and event.pressed:
+	if event is InputEventScreenTouch and event.pressed and not field.get_rect().has_point(event.position):
 		var square := ColorRect.new()
 		square.color = Color(1, 0, 0)
 		square.size = Vector2(80, 80)

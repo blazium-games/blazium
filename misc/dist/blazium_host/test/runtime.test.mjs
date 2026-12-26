@@ -26,6 +26,7 @@ function loadRuntime() {
 		"blazium_adapter.js",
 		"blazium_audio.js",
 		"blazium_fetch.js",
+		"blazium_keyboard.js",
 		"blazium_network.js",
 		"blazium_storage.js",
 		"blazium_runtime.js",
@@ -43,6 +44,7 @@ const runtimeFiles = [
 	"blazium_adapter.js",
 	"blazium_audio.js",
 	"blazium_fetch.js",
+	"blazium_keyboard.js",
 	"blazium_network.js",
 	"blazium_storage.js",
 	"blazium_runtime.js",
@@ -666,6 +668,68 @@ for (const [provider, creator] of [["wechat", "createWebAudioContext"], ["douyin
 	lost.task.events.onError({ errMsg: "again" });
 	assert.deepEqual(lost.events, [["onerror", undefined], ["onclose", 1006]]);
 	page.console.error = error;
+}
+
+// The keyboard of a platform.
+{
+	const page = loadRuntime();
+	const calls = [];
+	const events = {};
+	const api = {};
+	for (const name of ["showKeyboard", "hideKeyboard", "updateKeyboard"]) {
+		api[name] = (options) => calls.push([name, options]);
+	}
+	for (const name of ["Input", "Confirm", "Complete"]) {
+		api[`onKeyboard${name}`] = (callback) => {
+			events[name] = (value) => callback({ value });
+		};
+	}
+	const keyboard = page.BlaziumHostKeyboard;
+	keyboard.open({});
+	assert.equal(keyboard.available(), false);
+	keyboard.open(api);
+	assert.equal(keyboard.available(), true);
+	let news = [];
+	keyboard.init((text, cursor) => news.push(`${text} ${cursor}`), () => news.push("enter"));
+
+	keyboard.show("ab", 0, 12);
+	const { defaultValue, maxLength, multiple, confirmHold, keyboardType } = calls[0][1];
+	assert.deepEqual([defaultValue, maxLength, multiple, confirmHold, keyboardType], ["ab", 12, false, false, "text"]);
+	events.Input("abc");
+	events.Input("abc\u{1f600}");
+	events.Confirm("abc\u{1f600}");
+	assert.deepEqual(news, ["abc 3", "abc\u{1f600} 4", "enter"]);
+
+	// The game went to the next field before the news about the first one arrived.
+	news = [];
+	keyboard.hide();
+	keyboard.show("", 2, -1);
+	assert.deepEqual([calls.length, calls[1][0], calls[1][1].keyboardType, calls[1][1].maxLength], [2, "showKeyboard", "number", 65535]);
+	events.Complete("abc");
+	assert.deepEqual(news, []);
+	events.Input("7");
+	events.Complete("7*");
+	assert.deepEqual(news, ["7 1", "7* 2"]);
+	events.Input("8");
+	assert.equal(news.length, 2, "a closed keyboard writes nothing");
+
+	// Several lines: the button only closes the keyboard.
+	news = [];
+	keyboard.show("", 1, 0);
+	assert.equal(calls[2][1].multiple, true);
+	events.Confirm("a\nb");
+	assert.deepEqual(news, ["a\nb 3"]);
+	keyboard.hide();
+	assert.equal(calls[3][0], "hideKeyboard");
+
+	// A keyboard that did not open can be opened again.
+	const warn = page.console.warn;
+	page.console.warn = () => {};
+	keyboard.show("", 0, 0);
+	calls[4][1].fail({ errMsg: "no" });
+	keyboard.show("", 0, 0);
+	assert.equal(calls[5][0], "showKeyboard");
+	page.console.warn = warn;
 }
 
 console.log("blazium host runtime tests passed");
