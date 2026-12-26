@@ -232,7 +232,7 @@ int luau_module::call_in_coroutine(const Ref<LuaState> &p_state, int p_nargs, co
 
 static void check_can_wait(lua_State *p_L, const char *p_function) {
 	if (!g_scheduler || !lua_isyieldable(p_L)) {
-		luaL_error(p_L, "%s() cannot be used here. It works in script methods and in functions that a signal calls, but not in property getters and setters, in metamethods, in methods called with self.super, or while a script loads.", p_function);
+		luaL_error(p_L, "%s() cannot be used here. It works in script methods and in functions that a signal calls, but not in property getters and setters, in metamethods, or while a script loads.", p_function);
 	}
 }
 
