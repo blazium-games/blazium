@@ -114,6 +114,8 @@ void test_performance_names() {
 	CHECK(PerformanceMetrics::metrics_endpoint("https://api.example.com/api/v1/public/events") == "https://api.example.com/api/v1/public/metrics");
 	CHECK(PerformanceMetrics::metrics_endpoint("http://127.0.0.1:8080/v1/events") == "http://127.0.0.1:8080/v1/metrics");
 	CHECK(PerformanceMetrics::metrics_endpoint("https://stats.example.com/") == "https://stats.example.com/v1/metrics");
+	CHECK(PerformanceMetrics::metrics_endpoint("https://stats.example.com/v1/events?key=1") == "https://stats.example.com/v1/metrics?key=1");
+	CHECK(PerformanceMetrics::metrics_endpoint("https://stats.example.com/collect").is_empty());
 }
 
 #ifdef ANALYTICS_ENABLED

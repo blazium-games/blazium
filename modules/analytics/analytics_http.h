@@ -69,6 +69,7 @@ class AnalyticsHTTP {
 	static void run(void *p_arg);
 
 public:
+	// The address for the events: "/v1/events" is added when p_endpoint has no path.
 	static String normalize_endpoint(const String &p_endpoint);
 	static String delete_endpoint(const String &p_endpoint);
 	// True for an answer that stays the same however often a request is sent, such

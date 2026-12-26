@@ -59,7 +59,7 @@
 			<param index="0" name="name" type="String" />
 			<param index="1" name="callable" type="Callable" />
 			<description>
-				Registers [param callable] under [param name] so MCP clients can invoke it with [code]execute_command("run_custom_command", {"name": name, "args": [...]})[/code]. Registering the same name replaces the previous callable.
+				Registers [param callable] under [param name] so MCP clients can invoke it with [code]execute_command("run_custom_command", {"name": name, "args": [...]})[/code]. Registering the same name replaces the previous callable. The TCP connection needs a token, see [member ProjectSettings.blazium/justamcp/runtime_token].
 			</description>
 		</method>
 		<method name="register_prompt">

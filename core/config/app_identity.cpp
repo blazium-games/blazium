@@ -30,6 +30,8 @@
 #include "app_identity.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/templates/list.h"
 #include "core/version.h"
@@ -176,4 +178,58 @@ String AppIdentity::editor_fallback_app_id() {
 
 String AppIdentity::editor_fallback_build_id() {
 	return String(VERSION_HASH);
+}
+
+String AppIdentity::own_games_file() {
+	return OS::get_singleton() ? OS::get_singleton()->get_data_path().path_join("Blazium").path_join("own_games.txt") : String();
+}
+
+static PackedStringArray _own_games() {
+	PackedStringArray out;
+	const String path = AppIdentity::own_games_file();
+	if (path.is_empty() || !FileAccess::exists(path)) {
+		return out;
+	}
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+	while (file.is_valid() && !file->eof_reached()) {
+		const String line = file->get_line().strip_edges();
+		if (!line.is_empty() && !out.has(line)) {
+			out.push_back(line);
+		}
+	}
+	return out;
+}
+
+bool AppIdentity::is_own_computer(const String &p_app_id) {
+	return !p_app_id.is_empty() && _own_games().has(p_app_id);
+}
+
+Error AppIdentity::set_own_computer(const String &p_app_id, bool p_own) {
+	const String path = own_games_file();
+	if (path.is_empty() || p_app_id.is_empty() || p_app_id.contains_char('\n')) {
+		return ERR_INVALID_PARAMETER;
+	}
+	PackedStringArray games = _own_games();
+	if (games.has(p_app_id) == p_own) {
+		return OK;
+	}
+	if (p_own) {
+		games.push_back(p_app_id);
+	} else {
+		games.erase(p_app_id);
+	}
+	Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	ERR_FAIL_COND_V(dir.is_null(), ERR_UNAVAILABLE);
+	const Error err = dir->make_dir_recursive(path.get_base_dir());
+	if (err != OK) {
+		return err;
+	}
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	if (file.is_null()) {
+		return FileAccess::get_open_error();
+	}
+	for (const String &game : games) {
+		file->store_line(game);
+	}
+	return OK;
 }

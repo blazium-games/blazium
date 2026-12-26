@@ -36,6 +36,8 @@
 #include "core/os/thread.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/list.h"
+#include "core/templates/safe_refcount.h"
+#include "core/variant/type_info.h"
 
 class RCONClient : public RefCounted {
 	GDCLASS(RCONClient, RefCounted);
@@ -72,8 +74,11 @@ private:
 	// Threading
 	Thread network_thread;
 	Mutex mutex;
-	bool thread_running = false;
-	bool stop_thread = false;
+	SafeFlag stop_thread;
+
+	// Only the network thread uses the peers while it runs. Other threads queue their packets here.
+	bool can_send = false;
+	List<PackedByteArray> outgoing_packets;
 
 	// Keep-alive (BattlEye)
 	uint64_t last_keepalive_time = 0;
@@ -113,6 +118,8 @@ private:
 	void _process_network_source();
 	void _process_network_battleye();
 	void _send_keepalive_battleye();
+	void _set_can_send(bool p_can_send);
+	void _send_outgoing_packets();
 
 	// Processing functions
 	void _process_source_packet(const PackedByteArray &p_packet);

@@ -39,8 +39,9 @@ Ref<Resource> ResourceFormatLoaderLuau::load(const String &p_path, const String 
 
 	const String path = p_original_path.is_empty() ? p_path : p_original_path;
 	Error err = OK;
-	if (path.get_extension().to_lower() == "luauc") {
-		err = luau_script->load_bytecode_file(path);
+	if (p_path.get_extension().to_lower() == "luauc") {
+		// An exported project redirects the script to its compiled file. The script keeps its own path.
+		err = luau_script->load_bytecode_file(p_path, path);
 	} else {
 		err = luau_script->load_source_code(path);
 	}

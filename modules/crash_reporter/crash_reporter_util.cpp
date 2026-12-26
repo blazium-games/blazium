@@ -61,6 +61,8 @@ String state_to_string(ReportState p_state) {
 			return "submitted";
 		case STATE_FAILED:
 			return "failed";
+		case STATE_REFUSED:
+			return "refused";
 		case STATE_PENDING:
 		default:
 			return "pending";
@@ -77,6 +79,9 @@ ReportState state_from_string(const String &p_state) {
 	}
 	if (s == "failed") {
 		return STATE_FAILED;
+	}
+	if (s == "refused") {
+		return STATE_REFUSED;
 	}
 	return STATE_PENDING;
 }
@@ -100,17 +105,24 @@ String read_text_file(const String &p_path, Error *r_err) {
 	return f->get_as_utf8_string();
 }
 
-Error write_state(const String &p_dump_path, ReportState p_state) {
-	return write_text_file(state_path_for_dump(p_dump_path), state_to_string(p_state));
+Error write_state(const String &p_dump_path, ReportState p_state, const String &p_reason) {
+	String text = state_to_string(p_state);
+	if (!p_reason.is_empty()) {
+		text += "\n" + p_reason.replace("\n", " ");
+	}
+	return write_text_file(state_path_for_dump(p_dump_path), text);
 }
 
-ReportState read_state(const String &p_dump_path) {
+ReportState read_state(const String &p_dump_path, String *r_reason) {
 	Error err = OK;
 	const String text = read_text_file(state_path_for_dump(p_dump_path), &err);
 	if (err != OK) {
 		return STATE_PENDING;
 	}
-	return state_from_string(text);
+	if (r_reason) {
+		*r_reason = text.get_slice_count("\n") > 1 ? text.get_slice("\n", 1).strip_edges() : String();
+	}
+	return state_from_string(text.get_slice("\n", 0));
 }
 
 Dictionary parse_metadata_json(const String &p_json) {
@@ -176,99 +188,103 @@ static uint64_t _file_mtime(const String &p_path) {
 	return FileAccess::get_modified_time(p_path);
 }
 
-TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
-	TypedArray<Dictionary> out;
+namespace {
+
+struct LocalReport {
+	String path;
+	uint64_t modified = 0;
+	bool is_script = false;
+	bool submitted = false;
+};
+
+// Waiting reports come before sent ones, then the newest first. Dump names are
+// random, so only the file time tells which report is older.
+struct LocalReportOrder {
+	bool operator()(const LocalReport &p_a, const LocalReport &p_b) const {
+		if (p_a.submitted != p_b.submitted) {
+			return p_b.submitted;
+		}
+		if (p_a.modified != p_b.modified) {
+			return p_a.modified > p_b.modified;
+		}
+		return p_a.path > p_b.path;
+	}
+};
+
+Vector<LocalReport> list_local_reports(const String &p_crash_dir) {
+	Vector<LocalReport> reports;
 	Ref<DirAccess> dir = DirAccess::open(p_crash_dir);
 	if (dir.is_null()) {
-		return out;
+		return reports;
 	}
-
-	const uint64_t now = Time::get_singleton() ? Time::get_singleton()->get_unix_time_from_system() : 0;
-	const uint64_t retain_sec = p_retain_days > 0 ? (uint64_t)p_retain_days * 86400 : 0;
-
 	dir->list_dir_begin();
-	String fname = dir->get_next();
-	Vector<String> dumps;
-	while (!fname.is_empty()) {
-		if (!dir->current_is_dir() && (fname.get_extension().to_lower() == "dmp" || (fname.begins_with("script-") && fname.get_extension() == "script"))) {
-			dumps.push_back(p_crash_dir.path_join(fname));
-		}
-		fname = dir->get_next();
-	}
-	dir->list_dir_end();
-
-	dumps.sort();
-	for (int i = 0; i < dumps.size(); i++) {
-		const String dump_path = dumps[i];
-		if (retain_sec > 0 && now > 0) {
-			const uint64_t mtime = _file_mtime(dump_path);
-			if (mtime > 0 && now > mtime && (now - mtime) > retain_sec) {
-				continue;
-			}
-		}
-		const ReportState st = read_state(dump_path);
-		if (st == STATE_SUBMITTED) {
+	for (String fname = dir->get_next(); !fname.is_empty(); fname = dir->get_next()) {
+		if (dir->current_is_dir()) {
 			continue;
 		}
+		LocalReport report;
+		report.is_script = fname.begins_with("script-") && fname.get_extension() == "script";
+		if (!report.is_script && fname.get_extension().to_lower() != "dmp") {
+			continue;
+		}
+		report.path = p_crash_dir.path_join(fname);
+		report.modified = _file_mtime(report.path);
+		report.submitted = read_state(report.path) == STATE_SUBMITTED;
+		reports.push_back(report);
+	}
+	dir->list_dir_end();
+	reports.sort_custom<LocalReportOrder>();
+	return reports;
+}
+
+bool is_expired(const LocalReport &p_report, int p_retain_days) {
+	const uint64_t now = Time::get_singleton() ? Time::get_singleton()->get_unix_time_from_system() : 0;
+	const uint64_t retain_sec = p_retain_days > 0 ? (uint64_t)p_retain_days * 86400 : 0;
+	return retain_sec > 0 && p_report.modified > 0 && now > p_report.modified && now - p_report.modified > retain_sec;
+}
+
+} //namespace
+
+// The limit counts crashes and script errors apart, so that a script error
+// never hides or removes a crash.
+TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
+	TypedArray<Dictionary> out;
+	int found[2] = { 0, 0 };
+	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
+		if (report.submitted || is_expired(report, p_retain_days)) {
+			continue;
+		}
+		if (p_max_pending > 0 && found[report.is_script] >= p_max_pending) {
+			continue;
+		}
+		found[report.is_script]++;
 		Dictionary row;
-		row["id"] = report_id_from_dump_path(dump_path);
-		row["dump_path"] = dump_path;
-		row["metadata_path"] = sidecar_path_for_dump(dump_path);
-		row["state"] = state_to_string(st);
+		row["id"] = report_id_from_dump_path(report.path);
+		row["dump_path"] = report.path;
+		row["metadata_path"] = sidecar_path_for_dump(report.path);
+		String reason;
+		row["state"] = state_to_string(read_state(report.path, &reason));
+		row["state_reason"] = reason;
 		Error err = OK;
-		const String meta_text = read_text_file(sidecar_path_for_dump(dump_path), &err);
+		const String meta_text = read_text_file(sidecar_path_for_dump(report.path), &err);
 		if (err == OK) {
 			row["metadata"] = parse_metadata_json(meta_text);
 		} else {
 			row["metadata"] = Dictionary();
 		}
 		out.push_back(row);
-		if (p_max_pending > 0 && out.size() >= p_max_pending) {
-			break;
-		}
 	}
 	return out;
 }
 
 void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
-	Ref<DirAccess> dir = DirAccess::open(p_crash_dir);
-	if (dir.is_null()) {
-		return;
-	}
-	dir->list_dir_begin();
-	Vector<String> dumps;
-	String fname = dir->get_next();
-	while (!fname.is_empty()) {
-		if (!dir->current_is_dir() && (fname.get_extension().to_lower() == "dmp" || (fname.begins_with("script-") && fname.get_extension() == "script"))) {
-			dumps.push_back(p_crash_dir.path_join(fname));
+	int kept[2] = { 0, 0 };
+	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
+		if (is_expired(report, p_retain_days) || (p_max_pending > 0 && kept[report.is_script] >= p_max_pending)) {
+			discard_report_files(report.path);
+			continue;
 		}
-		fname = dir->get_next();
-	}
-	dir->list_dir_end();
-	dumps.sort();
-
-	const uint64_t now = Time::get_singleton() ? Time::get_singleton()->get_unix_time_from_system() : 0;
-	const uint64_t retain_sec = p_retain_days > 0 ? (uint64_t)p_retain_days * 86400 : 0;
-
-	int kept = 0;
-	for (int i = dumps.size() - 1; i >= 0; i--) {
-		const String dump_path = dumps[i];
-		bool drop = false;
-		if (retain_sec > 0 && now > 0) {
-			const uint64_t mtime = _file_mtime(dump_path);
-			if (mtime > 0 && now > mtime && (now - mtime) > retain_sec) {
-				drop = true;
-			}
-		}
-		if (!drop) {
-			kept++;
-			if (p_max_pending > 0 && kept > p_max_pending) {
-				drop = true;
-			}
-		}
-		if (drop) {
-			discard_report_files(dump_path);
-		}
+		kept[report.is_script]++;
 	}
 }
 

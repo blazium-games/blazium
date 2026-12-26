@@ -218,11 +218,15 @@ String JustAMCPRuntime::tcp_bind_address() {
 }
 
 String JustAMCPRuntime::configured_tcp_token() {
+	// The environment goes first, so a token never has to be stored in the project.
+	if (OS::get_singleton()) {
+		const String env_token = OS::get_singleton()->get_environment("JUSTAMCP_RUNTIME_TOKEN").strip_edges();
+		if (!env_token.is_empty()) {
+			return env_token;
+		}
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("blazium/justamcp/runtime_token")) {
 		return String(ProjectSettings::get_singleton()->get_setting("blazium/justamcp/runtime_token")).strip_edges();
-	}
-	if (OS::get_singleton()) {
-		return OS::get_singleton()->get_environment("JUSTAMCP_RUNTIME_TOKEN").strip_edges();
 	}
 	return String();
 }
@@ -237,6 +241,10 @@ bool JustAMCPRuntime::tcp_token_matches(const String &p_presented) {
 		return false;
 	}
 	return crypto->constant_time_compare(expected.to_utf8_buffer(), p_presented.to_utf8_buffer());
+}
+
+void JustAMCPRuntime::_warn_custom_commands_need_token() {
+	WARN_PRINT_ONCE("[MCP Runtime] Commands from register_custom_command() cannot be called from outside, because the raw TCP connection of this game has no token. Set the project setting blazium/justamcp/runtime_token or the environment variable JUSTAMCP_RUNTIME_TOKEN. Tools from register_tool() work without it.");
 }
 
 void JustAMCPRuntime::_start_server() {
@@ -291,12 +299,20 @@ void JustAMCPRuntime::_start_server() {
 	}
 
 	if (configured_tcp_token().is_empty()) {
-		ERR_PRINT("[MCP Runtime] Refusing to start TCP bridge without a token. Set blazium/justamcp/runtime_token.");
-		if (!http_host || !http_host->is_server_started()) {
+		tcp_off_without_token = true;
+		if (http_host && http_host->is_server_started()) {
+			// MCP clients use the HTTP address. Only custom commands need the raw connection.
+			if (!_custom_commands.is_empty()) {
+				_warn_custom_commands_need_token();
+			}
+			print_line(vformat("BLAZIUM_READY:{\"proto\":\"blazium/1\",\"port\":%d,\"engine\":\"Blazium\",\"mcp\":\"http://127.0.0.1:%d/mcp\"}", port, port));
+		} else {
+			ERR_PRINT("[MCP Runtime] The raw TCP connection of this game is off, because it has no token. Set the project setting blazium/justamcp/runtime_token or the environment variable JUSTAMCP_RUNTIME_TOKEN.");
 			enabled = false;
 		}
 		return;
 	}
+	tcp_off_without_token = false;
 	const String bind_address = tcp_bind_address();
 
 	int tcp_port = port;
@@ -489,7 +505,7 @@ void JustAMCPRuntime::_handle_message(Ref<StreamPeerTCP> p_client, const String 
 	Dictionary message = result;
 	const String presented = message.get("token", "");
 	if (!tcp_token_matches(presented)) {
-		_send_error(p_client, "token required");
+		_send_error(p_client, "Token required. Send \"token\" with each message. It must match the project setting blazium/justamcp/runtime_token or the environment variable JUSTAMCP_RUNTIME_TOKEN of the game.");
 		return;
 	}
 	String command = message.get("command", "");

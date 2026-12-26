@@ -44,8 +44,36 @@ void TiledTileson::_bind_methods() {
 
 TiledTileson::TiledTileson() {}
 
+// tileson leaves the cells out when a layer or chunk is over its limits (see tileson.hpp).
+// Saving such a map would lose the user's tiles, so the whole map is refused.
+static bool _are_layers_complete(std::vector<tson::Layer> &p_layers) {
+	for (tson::Layer &layer : p_layers) {
+		const String name = to_godot_string(layer.getName());
+		const Vector2i size(layer.getSize().x, layer.getSize().y);
+		const bool has_encoded_cells = layer.getEncoding() == "base64" && !layer.getBase64Data().empty();
+		const String compression = to_godot_string(layer.getCompression());
+		ERR_FAIL_COND_V_MSG(has_encoded_cells && layer.getData().empty() && !compression.is_empty(), false, vformat("Tiled layer \"%s\" is compressed with %s, which cannot be read. In Tiled, set the map property \"Tile Layer Format\" to CSV or \"Base64 (uncompressed)\" and save the map again. The map is not loaded.", name, compression));
+		ERR_FAIL_COND_V_MSG(has_encoded_cells && layer.getData().empty() && size != Vector2i(), false, vformat("Tiled layer \"%s\" (%d x %d) cannot be read: it has more than 67108864 cells, or its data does not match its size. The map is not loaded.", name, size.x, size.y));
+
+		for (tson::Chunk &chunk : layer.getChunks()) {
+			const Vector2i chunk_size(chunk.getSize().x, chunk.getSize().y);
+			ERR_FAIL_COND_V_MSG(chunk.getData().empty() && !chunk.getBase64Data().empty(), false, vformat("Tiled layer \"%s\" of an infinite map is stored as Base64, which cannot be read. In Tiled, set the map property \"Tile Layer Format\" to CSV and save the map again. The map is not loaded.", name));
+			const bool has_cells = !chunk.getData().empty();
+			ERR_FAIL_COND_V_MSG(!has_cells && chunk_size != Vector2i(), false, vformat("A chunk (%d x %d) of the Tiled layer \"%s\" cannot be read: it has more than 67108864 cells, or its data does not match its size. The map is not loaded.", chunk_size.x, chunk_size.y, name));
+		}
+
+		if (!_are_layers_complete(layer.getLayers())) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static Ref<TiledMap> _map_from_parsed(std::unique_ptr<tson::Map> p_parsed) {
 	if (p_parsed && p_parsed->getStatus() == tson::ParseStatus::OK) {
+		if (!_are_layers_complete(p_parsed->getLayers())) {
+			return Ref<TiledMap>();
+		}
 		Ref<TiledMap> godot_map;
 		godot_map.instantiate();
 		godot_map->set_map(std::move(p_parsed));

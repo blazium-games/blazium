@@ -260,7 +260,7 @@
 			Master switch after a template is compiled with [code]analytics=yes[/code]. When [code]false[/code], events are not queued or sent.
 		</member>
 		<member name="application/analytics/endpoint" type="String" setter="" getter="" default="&quot;&quot;">
-			POST URL for game analytics ingest, e.g. [code]https://analytics.example.com/v1/events[/code]. Empty keeps events queued only. Read-only when the export template was built with a non-empty [code]template_analytics_endpoint[/code]. The editor ingest URL is baked with [code]editor_analytics_endpoint[/code]; an empty editor URL disables collection and sending.
+			POST URL for game analytics ingest, e.g. [code]https://analytics.example.com/v1/events[/code]. An address with a path is used exactly as it is entered. If it is only a host, such as [code]https://analytics.example.com[/code], [code]/v1/events[/code] is added. Performance and script error reports are sent only when the path ends with [code]/v1/events[/code] or [code]/v1/public/events[/code]. Empty keeps events queued only. Read-only when the export template was built with a non-empty [code]template_analytics_endpoint[/code]. The editor ingest URL is baked with [code]editor_analytics_endpoint[/code]; an empty editor URL disables collection and sending.
 		</member>
 		<member name="application/analytics/install_health" type="bool" setter="" getter="" default="false">
 			Allows launch events to count installations after the player explicitly accepts analytics. A random identifier is stored in [code]user://analytics/install_id[/code]. Call [method Analytics.reset_install_id] to reset it.
@@ -1063,6 +1063,9 @@
 		</member>
 		<member name="blazium/justamcp/resources/Which Interface" type="bool" setter="" getter="" default="true">
 			Read-only MCP resource metadata for [code]Which Interface[/code]. Description: How to choose the editor host or the game host.
+		</member>
+		<member name="blazium/justamcp/runtime_token" type="String" setter="" getter="" default="&quot;&quot;">
+			Token for the raw TCP connection to a running game, which calls commands from [method JustAMCPRuntime.register_custom_command]. Each message must contain it as [code]token[/code]. Without a token, this connection stays off. The HTTP MCP address of the game ([code]/mcp[/code]) does not use it. The environment variable [code]JUSTAMCP_RUNTIME_TOKEN[/code] goes first. Prefer it, because project settings are part of an exported game.
 		</member>
 		<member name="blazium/justamcp/save_requires_confirmation" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], requires explicit confirmation before MCP tools persist modified scenes or resources to disk.

@@ -241,6 +241,77 @@ String CrazyGames::get_environment() {
 	return host_call("getEnvironment");
 }
 
+Playgama::Playgama() {
+	host_id = "playgama";
+}
+
+void Playgama::_bind_methods() {
+	PortalApi<Playgama>::bind_common();
+	ClassDB::bind_method(D_METHOD("game_ready"), &Playgama::game_ready);
+	ClassDB::bind_method(D_METHOD("gameplay_start"), &Playgama::gameplay_start);
+	ClassDB::bind_method(D_METHOD("gameplay_stop"), &Playgama::gameplay_stop);
+	ClassDB::bind_method(D_METHOD("show_interstitial"), &Playgama::show_interstitial);
+	ClassDB::bind_method(D_METHOD("show_rewarded"), &Playgama::show_rewarded);
+	ClassDB::bind_method(D_METHOD("is_rewarded_supported"), &Playgama::is_rewarded_supported);
+	ClassDB::bind_method(D_METHOD("submit_score", "board", "score"), &Playgama::submit_score);
+	ClassDB::bind_method(D_METHOD("save_data", "key", "value"), &Playgama::save_data);
+	ClassDB::bind_method(D_METHOD("load_data", "key"), &Playgama::load_data);
+	ClassDB::bind_method(D_METHOD("get_platform_id"), &Playgama::get_platform_id);
+	ClassDB::bind_method(D_METHOD("get_language"), &Playgama::get_language);
+}
+
+void Playgama::game_ready() {
+	(void)host_call("gameReady");
+}
+
+void Playgama::gameplay_start() {
+	(void)host_call("gameplayStart");
+}
+
+void Playgama::gameplay_stop() {
+	(void)host_call("gameplayStop");
+}
+
+void Playgama::show_interstitial() {
+	(void)host_call("showInterstitial");
+}
+
+void Playgama::show_rewarded() {
+	(void)host_call("showRewarded");
+}
+
+bool Playgama::is_rewarded_supported() {
+	return host_call("isRewardedSupported") == "true";
+}
+
+void Playgama::submit_score(const String &p_board, int p_score) {
+	Dictionary args;
+	args["board"] = p_board;
+	args["score"] = p_score;
+	(void)host_call("submitScore", args);
+}
+
+void Playgama::save_data(const String &p_key, const String &p_value) {
+	Dictionary args;
+	args["key"] = p_key;
+	args["value"] = p_value;
+	(void)host_call("saveData", args);
+}
+
+void Playgama::load_data(const String &p_key) {
+	Dictionary args;
+	args["key"] = p_key;
+	(void)host_call("loadData", args);
+}
+
+String Playgama::get_platform_id() {
+	return host_call("getPlatformId");
+}
+
+String Playgama::get_language() {
+	return host_call("getLanguage");
+}
+
 Poki::Poki() {
 	host_id = "poki";
 }

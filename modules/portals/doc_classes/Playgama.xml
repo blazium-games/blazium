@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Playgama" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Playgama export.
+	</brief_description>
+	<description>
+		Connects a game to Playgama Bridge, which reaches many Web game portals with one export. It shows ads, saves data, sends scores, and tells the portal when the game is ready.
+		Export with the [b]Playgama[/b] preset. The game pauses for an ad with [signal paused] and goes on with [signal resumed]. Portals can be set up in [code]playgama-bridge-config.json[/code] next to [code]index.html[/code]. An export keeps a file that is already there.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="game_ready">
+			<return type="void" />
+			<description>
+				Tells the portal that the player can start. Call it once, when the first playable screen is visible. The loading screen of the portal stays until then.
+			</description>
+		</method>
+		<method name="gameplay_start">
+			<return type="void" />
+			<description>
+				Marks the start of gameplay.
+			</description>
+		</method>
+		<method name="gameplay_stop">
+			<return type="void" />
+			<description>
+				Marks the end of gameplay, for example in a menu.
+			</description>
+		</method>
+		<method name="get_language">
+			<return type="String" />
+			<description>
+				Returns the language code of the player, such as [code]en[/code].
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_platform_id">
+			<return type="String" />
+			<description>
+				Returns the portal that shows the game, such as [code]playgama[/code] or [code]y8[/code]. It is [code]mock[/code] on your own computer.
+			</description>
+		</method>
+		<method name="is_on_host" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when Playgama Bridge is ready. The game also starts when Bridge is blocked or fails. This method then returns [code]false[/code].
+			</description>
+		</method>
+		<method name="is_rewarded_supported">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this portal has rewarded ads. Hide the button for a rewarded ad if it is [code]false[/code].
+			</description>
+		</method>
+		<method name="load_data">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Loads a saved text. The answer comes with [signal result]: the method is [code]loadData[/code], and the payload has [code skip-lint]key[/code], [code]found[/code] and [code]value[/code].
+			</description>
+		</method>
+		<method name="save_data">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Saves a text for the player. The portal decides if it is kept online or in the browser. [signal result] reports the method [code]saveData[/code] with [code skip-lint]key[/code] and [code]ok[/code].
+			</description>
+		</method>
+		<method name="show_interstitial">
+			<return type="void" />
+			<description>
+				Shows an ad between two parts of the game. [signal result] reports the method [code]interstitial[/code] with the payload [code]closed[/code] or [code]failed[/code].
+			</description>
+		</method>
+		<method name="show_rewarded">
+			<return type="void" />
+			<description>
+				Shows an ad for a reward. [signal result] reports the method [code]rewarded[/code]. Give the reward only for the payload [code]rewarded[/code]. The payload [code]closed[/code] or [code]failed[/code] ends the ad.
+			</description>
+		</method>
+		<method name="submit_score">
+			<return type="void" />
+			<param index="0" name="board" type="String" />
+			<param index="1" name="score" type="int" />
+			<description>
+				Sends a score to a leaderboard from [code]playgama-bridge-config.json[/code]. It does nothing on a portal without leaderboards.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="paused">
+			<description>
+			</description>
+		</signal>
+		<signal name="result">
+			<param index="0" name="json" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="resumed">
+			<description>
+			</description>
+		</signal>
+		<signal name="unavailable">
+			<param index="0" name="message" type="String" />
+			<description>
+			</description>
+		</signal>
+	</signals>
+</class>

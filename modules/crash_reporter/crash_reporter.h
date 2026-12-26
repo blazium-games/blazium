@@ -63,6 +63,7 @@ private:
 	void _capture_preview();
 	void _save_script_report();
 	bool include_system = false;
+	String log_file;
 	bool watch_hangs = false;
 	Thread watchdog;
 	SafeFlag watch_stop;
@@ -85,6 +86,7 @@ private:
 	void _publish_context();
 	void _sample_context(uint64_t p_now);
 	void _stop_watchdog();
+	void _use_log();
 	void _sync_breakpad_handler();
 	static void _watchdog(void *p_data);
 	static void _on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type);
@@ -117,6 +119,7 @@ private:
 	void _startup_actions();
 	void _print_console_dump(const String &p_path);
 	String _resolve_env_or_baked(const String &p_env, const String &p_baked, const String &p_fallback) const;
+	bool _uses_project_settings() const;
 	String _setting_string(const String &p_key, const String &p_fallback) const;
 	bool _setting_bool(const String &p_key, bool p_fallback) const;
 	int _setting_int(const String &p_key, int p_fallback) const;
@@ -137,6 +140,7 @@ public:
 
 	void report_user_data_dir_ready();
 	void set_log_path(const String &p_path);
+	void set_session_id(const String &p_session);
 	void process_frame();
 	void shutdown();
 	void add_breadcrumb(const String &p_message);

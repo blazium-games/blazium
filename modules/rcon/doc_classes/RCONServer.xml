@@ -134,8 +134,10 @@
 			<param index="0" name="port" type="int" />
 			<param index="1" name="password" type="String" />
 			<param index="2" name="protocol" type="int" enum="RCONServer.Protocol" />
+			<param index="3" name="bind_address" type="String" default="&quot;127.0.0.1&quot;" />
 			<description>
-				Starts the RCON server on the specified [param port] with the given [param password] and [param protocol].
+				Starts the RCON server on the specified [param port] with the given [param password] and [param protocol]. The password must not be empty.
+				By default, only programs on the same computer can connect. To administrate the server from another computer, set [param bind_address] to the IP address of the network interface to listen on, or to [code]"*"[/code] for all of them. A warning is then printed once.
 				Returns [constant OK] if the server started successfully, or an error code otherwise.
 				[b]Security Warning:[/b] RCON passwords are transmitted in plain text. Use strong passwords and consider VPN/SSH tunneling for remote access.
 				[codeblock]

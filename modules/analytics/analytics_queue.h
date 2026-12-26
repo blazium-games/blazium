@@ -40,6 +40,9 @@ public:
 	static constexpr int MAX_BATCH_BYTES = 256 * 1024;
 	static int eviction_tier(const String &p_event);
 	static String events_path(const String &p_dir);
+	// The time that decides which events are too old. A clock that is set forward
+	// while the game runs does not make the waiting events older.
+	static int64_t expiry_time(int64_t p_start_unix, uint64_t p_running_msec, int64_t p_now_unix);
 	static Error append(const String &p_dir, const Dictionary &p_event, int p_max_bytes = MAX_BYTES);
 	static TypedArray<Dictionary> load(const String &p_dir, int p_limit = 0);
 	static Error acknowledge(const String &p_dir, const Dictionary &p_ids);

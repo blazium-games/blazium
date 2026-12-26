@@ -47,6 +47,7 @@ enum ReportState {
 	STATE_UPLOADING,
 	STATE_SUBMITTED,
 	STATE_FAILED,
+	STATE_REFUSED,
 };
 
 struct MultipartBody {
@@ -63,8 +64,9 @@ ReportState state_from_string(const String &p_state);
 Error write_text_file(const String &p_path, const String &p_text);
 String read_text_file(const String &p_path, Error *r_err = nullptr);
 
-Error write_state(const String &p_dump_path, ReportState p_state);
-ReportState read_state(const String &p_dump_path);
+// The state is on the first line. A failed or refused report keeps its reason on the second.
+Error write_state(const String &p_dump_path, ReportState p_state, const String &p_reason = String());
+ReportState read_state(const String &p_dump_path, String *r_reason = nullptr);
 
 Dictionary parse_metadata_json(const String &p_json);
 String metadata_to_json(const Dictionary &p_meta);

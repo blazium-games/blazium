@@ -1686,6 +1686,8 @@
 		<member name="PhysicsServer3DManager" type="PhysicsServer3DManager" setter="" getter="">
 			The [PhysicsServer3DManager] singleton.
 		</member>
+		<member name="Playgama" type="Playgama" setter="" getter="">
+		</member>
 		<member name="Poki" type="Poki" setter="" getter="">
 		</member>
 		<member name="ProjectSettings" type="ProjectSettings" setter="" getter="">

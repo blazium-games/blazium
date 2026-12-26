@@ -183,6 +183,8 @@ void test_script_error_threads() {
 void test_script_error_consent() {
 	CHECK(ScriptErrors::errors_endpoint("https://blazium.games/api/v1/public/events") == "https://blazium.games/api/v1/public/errors");
 	CHECK(ScriptErrors::errors_endpoint("https://example.com") == "https://example.com/v1/errors");
+	CHECK(ScriptErrors::errors_endpoint("https://example.com/v1/events?key=1") == "https://example.com/v1/errors?key=1");
+	CHECK(ScriptErrors::errors_endpoint("https://example.com/collect").is_empty());
 #ifdef ANALYTICS_ENABLED
 	Ref<TCPServer> server;
 	server.instantiate();

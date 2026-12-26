@@ -29,6 +29,8 @@
 
 #include "luau_bytecode_format.h"
 
+#include "luau_class_info.h"
+
 #include "core/crypto/crypto_core.h"
 #include "core/io/compression.h"
 
@@ -37,6 +39,9 @@ using namespace luau_module;
 namespace {
 constexpr int MAX_LUAU_BYTECODE = 16 * 1024 * 1024;
 constexpr int EXPORT_KEY_LEN = 16;
+// A pack can come from somebody else, so the settings in front of the bytecode are limited.
+constexpr int MAX_SETTINGS_LENGTH = 256 * 1024;
+constexpr int MAX_SETTINGS_LINES = 4096;
 
 bool fill_export_key(uint8_t *p_dst, int p_len) {
 	CryptoCore::RandomGenerator rng;
@@ -131,6 +136,49 @@ Vector<uint8_t> LuauBytecodeFormat::wrap_for_write(const PackedByteArray &p_byte
 		wrapped = encrypt_data(wrapped);
 	}
 	return wrapped;
+}
+
+PackedByteArray LuauBytecodeFormat::add_settings(const PackedByteArray &p_bytecode, const String &p_source) {
+	String settings;
+	for (const String &source_line : p_source.split("\n")) {
+		const String line = source_line.strip_edges();
+		if (line.begins_with("--!") || (line.begins_with("---") && line.substr(3).strip_edges().begins_with("@"))) {
+			settings += line + "\n";
+		}
+	}
+	// The parent class has to be known before the script runs.
+	LuauClassInfo info;
+	LuauClassInfo::parse_global_class_metadata_from_source(p_source, &info);
+	settings += vformat("extends = \"%s\"\n", info.extends);
+
+	const CharString text = settings.utf8();
+	ERR_FAIL_COND_V_MSG(text.length() > MAX_SETTINGS_LENGTH || settings.count("\n") > MAX_SETTINGS_LINES, PackedByteArray(), "The Luau script has too many settings in comments.");
+
+	PackedByteArray out;
+	out.resize(8 + text.length() + p_bytecode.size());
+	memcpy(out.ptrw(), MAGIC_SETTINGS, 4);
+	write_u32(out.ptrw() + 4, (uint32_t)text.length());
+	memcpy(out.ptrw() + 8, text.get_data(), text.length());
+	memcpy(out.ptrw() + 8 + text.length(), p_bytecode.ptr(), p_bytecode.size());
+	return out;
+}
+
+String LuauBytecodeFormat::take_settings(PackedByteArray &r_bytecode) {
+	if (r_bytecode.size() < 4 || memcmp(r_bytecode.ptr(), MAGIC_SETTINGS, 4) != 0) {
+		return String();
+	}
+	const uint32_t length = r_bytecode.size() < 8 ? UINT32_MAX : read_u32(r_bytecode.ptr() + 4);
+	if (length > (uint32_t)MAX_SETTINGS_LENGTH || length > (uint32_t)r_bytecode.size() - 8) {
+		r_bytecode.clear();
+		return String();
+	}
+	const String settings = String::utf8(reinterpret_cast<const char *>(r_bytecode.ptr() + 8), length);
+	if (settings.count("\n") > MAX_SETTINGS_LINES) {
+		r_bytecode.clear();
+		return String();
+	}
+	r_bytecode = r_bytecode.slice(8 + length);
+	return settings;
 }
 
 PackedByteArray LuauBytecodeFormat::unwrap(const Vector<uint8_t> &p_file_data, bool *r_was_compressed) {

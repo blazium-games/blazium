@@ -29,9 +29,13 @@
 
 #pragma once
 
+#include "core/object/class_db.h"
+#include "core/os/os.h"
+#include "core/string/ustring.h"
 #include "tests/test_macros.h"
 
 #include "core/object/callable_method_pointer.h"
+#include "modules/rcon/rcon_client.h"
 #include "modules/rcon/rcon_packet.h"
 #include "modules/rcon/rcon_server.h"
 
@@ -123,6 +127,80 @@ TEST_CASE("[RCONServer] Server initialization and state") {
 
 	CHECK(server->start_server(0, "", RCONServer::PROTOCOL_SOURCE) == ERR_INVALID_PARAMETER);
 	CHECK(server->get_state() == RCONServer::STATE_STOPPED);
+
+	ERR_PRINT_OFF;
+	CHECK(server->start_server(0, "password", RCONServer::PROTOCOL_SOURCE, "not an address") == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(server->get_state() == RCONServer::STATE_STOPPED);
+}
+
+TEST_CASE("[RCONServer] Listens locally unless an address is passed") {
+	const MethodBind *method = ClassDB::get_method("RCONServer", "start_server");
+	REQUIRE(method);
+	CHECK(method->get_argument_count() == 4);
+	CHECK(method->get_default_argument(3) == Variant("127.0.0.1"));
+
+	Ref<RCONServer> server;
+	server.instantiate();
+	CHECK(server->start_server(47615, "password", RCONServer::PROTOCOL_SOURCE) == OK);
+	server->stop_server();
+
+	ERR_PRINT_OFF;
+	CHECK(server->start_server(47616, "password", RCONServer::PROTOCOL_SOURCE, "*") == OK);
+	ERR_PRINT_ON;
+	server->stop_server();
+}
+
+static RCONServer *answering_server = nullptr;
+static String received_response;
+
+static void answer_command(int p_client_id, const String &p_args, int p_request_id) {
+	answering_server->send_response(p_client_id, p_request_id, "got " + p_args);
+}
+
+static void store_response(const String &p_response) {
+	received_response = p_response;
+}
+
+static void check_round_trip(RCONServer::Protocol p_server_protocol, RCONClient::Protocol p_client_protocol, int p_port) {
+	Ref<RCONServer> server;
+	server.instantiate();
+	answering_server = server.ptr();
+	received_response = String();
+	server->register_command("say", callable_mp_static(answer_command));
+	REQUIRE(server->start_server(p_port, "password", p_server_protocol) == OK);
+
+	Ref<RCONClient> client;
+	client.instantiate();
+	REQUIRE(client->connect_to_server("127.0.0.1", p_port, "password", p_client_protocol) == OK);
+
+	bool sent = false;
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (received_response.is_empty() && OS::get_singleton()->get_ticks_msec() - start < 10000) {
+		server->poll();
+		client->poll();
+		if (!sent && client->is_authenticated()) {
+			client->send_command("say hello", callable_mp_static(store_response));
+			sent = true;
+		}
+		OS::get_singleton()->delay_usec(1000);
+	}
+	CHECK(sent);
+	CHECK(received_response == "got hello");
+
+	client->disconnect_from_server();
+	CHECK_FALSE(client->is_authenticated());
+	server->stop_server();
+	answering_server = nullptr;
+}
+
+TEST_CASE("[RCONServer] A client sends a command and gets the response") {
+	SUBCASE("Source") {
+		check_round_trip(RCONServer::PROTOCOL_SOURCE, RCONClient::PROTOCOL_SOURCE, 47617);
+	}
+	SUBCASE("BattlEye") {
+		check_round_trip(RCONServer::PROTOCOL_BATTLEYE, RCONClient::PROTOCOL_BATTLEYE, 47618);
+	}
 }
 
 TEST_CASE("[RCONServer] Command registration") {
