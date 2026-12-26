@@ -44,9 +44,9 @@
 				Stops the function for the given number of seconds while the game goes on, and returns the seconds that really passed. [member Engine.time_scale] changes the speed.
 				[codeblock lang=text]
 				_ready = function(self)
-					print("now")
-					wait(2)
-					print("two seconds later")
+				    print("now")
+				    wait(2)
+				    print("two seconds later")
 				end,
 				[/codeblock]
 				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] waits too and gets the value.
