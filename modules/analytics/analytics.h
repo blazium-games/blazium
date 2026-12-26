@@ -217,6 +217,7 @@ public:
 	void set_consent(const Variant &p_consent);
 	Dictionary get_telemetry_consent() const;
 	Error set_telemetry_consent(const Dictionary &p_choices);
+	Error set_consent_from_window(const Dictionary &p_choices, int p_window_text);
 	String get_category_consent(const String &p_category) const;
 	Error set_category_consent(const String &p_category, bool p_accepted);
 	bool has_consent_choice() const;

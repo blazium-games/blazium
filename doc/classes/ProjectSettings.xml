@@ -390,6 +390,9 @@
 		<member name="application/analytics/performance/frame_window_sec" type="int" setter="" getter="" default="60">
 			How many seconds of frames are added up before they are stored. A new scene always starts a new window.
 		</member>
+		<member name="application/analytics/performance/gpu_driver" type="bool" setter="" getter="" default="false">
+			Sends the version of the graphics driver, such as [code]560.94[/code], with the other performance data. This only happens after the player accepted performance metrics in [TelemetryConsentDialog], because its text names the driver version. An answer given in an older engine or set from code does not count. Not available in browsers, with ANGLE, with Metal, or on headless servers. See also [member application/analytics/performance/cpu_gpu].
+		</member>
 		<member name="application/analytics/performance/level_window_sec" type="int" setter="" getter="" default="300">
 			How many seconds of everything but frames are added up before they are stored. These values are read once a second and change slowly, so a longer window than [member application/analytics/performance/frame_window_sec] saves data.
 		</member>

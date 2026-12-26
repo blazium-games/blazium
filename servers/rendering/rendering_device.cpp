@@ -8120,6 +8120,10 @@ String RenderingDevice::get_device_api_version() const {
 	return driver->get_api_version();
 }
 
+String RenderingDevice::get_device_driver_version() const {
+	return driver->get_driver_version();
+}
+
 String RenderingDevice::get_device_pipeline_cache_uuid() const {
 	return driver->get_pipeline_cache_uuid();
 }

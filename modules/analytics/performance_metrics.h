@@ -163,6 +163,7 @@ private:
 
 public:
 	static String gpu_family(const String &p_adapter);
+	static String driver_version(const String &p_text, const String &p_adapter, bool p_opengl);
 	static String metrics_endpoint(const String &p_endpoint);
 
 	String get_directory() const;

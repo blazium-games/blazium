@@ -53,6 +53,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 #include "modules/modules_enabled.gen.h"
@@ -153,6 +154,53 @@ String PerformanceMetrics::metrics_endpoint(const String &p_endpoint) {
 		return String();
 	}
 	return address.trim_suffix("events") + "metrics" + (query < 0 ? String() : events.substr(query));
+}
+
+// Keeps only the version from what the graphics API says about the driver, such as
+// "3.3.0 NVIDIA 560.94", "Mesa 24.2.8-1ubuntu1" or "31.0.15.6094".
+String PerformanceMetrics::driver_version(const String &p_text, const String &p_adapter, bool p_opengl) {
+	// These name themselves, not the driver below them.
+	if (p_text.contains("ANGLE") || p_text.contains("WebGL")) {
+		return String();
+	}
+	bool api_version = p_opengl; // OpenGL puts its own version first.
+	const int length = p_text.length();
+	for (int i = 0; i < length;) {
+		if (!is_digit(p_text[i])) {
+			i++;
+			continue;
+		}
+		const int start = i;
+		while (i < length && (is_digit(p_text[i]) || (p_text[i] == '.' && i + 1 < length && is_digit(p_text[i + 1])))) {
+			i++;
+		}
+		String version = p_text.substr(start, i - start);
+		// Mali drivers are called r32p1.
+		if (start > 0 && p_text[start - 1] == 'r' && i + 1 < length && p_text[i] == 'p' && is_digit(p_text[i + 1])) {
+			int end = i + 1;
+			while (end < length && is_digit(p_text[end])) {
+				end++;
+			}
+			return p_text.substr(start - 1, end - start + 1).left(32);
+		}
+		if (!version.contains_char('.')) {
+			continue;
+		}
+		if (api_version) {
+			api_version = false;
+			continue;
+		}
+		// Windows calls NVIDIA's 560.94 "31.0.15.6094".
+		const PackedStringArray parts = version.split(".");
+		if (parts.size() == 4 && p_adapter.containsn("nvidia")) {
+			const String digits = (parts[2] + parts[3].lpad(4, "0")).right(5);
+			if (digits.length() == 5) {
+				version = digits.left(3) + "." + digits.right(2);
+			}
+		}
+		return version.left(32);
+	}
+	return String();
 }
 
 // A card's full name says more about a player than a developer needs. Cards of
@@ -553,6 +601,16 @@ Dictionary PerformanceMetrics::_attributes() const {
 	out["max_fps"] = Engine::get_singleton()->get_max_fps();
 	out["renderer"] = os->get_current_rendering_method();
 	out["driver"] = os->get_current_rendering_driver_name();
+	// A yes to the older words of the window did not name the driver version.
+	if (bool(GLOBAL_GET("application/analytics/performance/gpu_driver")) &&
+			TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) >= 2 && RenderingServer::get_singleton()) {
+		const RenderingDevice *device = RenderingDevice::get_singleton();
+		const RenderingServer *rendering = RenderingServer::get_singleton();
+		const String version = driver_version(device ? device->get_device_driver_version() : rendering->get_video_adapter_api_version(), rendering->get_video_adapter_name(), !device);
+		if (!version.is_empty()) {
+			out["gpu_driver"] = version;
+		}
+	}
 	return out;
 }
 

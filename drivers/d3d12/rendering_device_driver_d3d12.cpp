@@ -6160,6 +6160,14 @@ String RenderingDeviceDriverD3D12::get_api_version() const {
 	return vformat("%d_%d", feature_level / 10, feature_level % 10);
 }
 
+String RenderingDeviceDriverD3D12::get_driver_version() const {
+	LARGE_INTEGER version = {};
+	if (!adapter || FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version))) {
+		return String();
+	}
+	return vformat("%d.%d.%d.%d", HIWORD(version.HighPart), LOWORD(version.HighPart), HIWORD(version.LowPart), LOWORD(version.LowPart));
+}
+
 String RenderingDeviceDriverD3D12::get_pipeline_cache_uuid() const {
 	return pipeline_cache_id;
 }
