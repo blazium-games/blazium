@@ -2580,7 +2580,8 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 		}
 
 		if (!shared_objects.is_empty() && sign_enabled && codesign_tool == 2) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Code Signing"), TTR("'rcodesign' doesn't support signing applications with embedded dynamic libraries."));
+			// rcodesign signs them as well, but only a Mac can check the result.
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Code Signing"), TTR("This application contains dynamic libraries (GDExtension or .NET), and 'rcodesign' signs them as well. Before you publish it, check it on a Mac with \"codesign --verify --deep --strict <app path>\" and start it there once."));
 		}
 
 		bool sandbox = p_preset->get("codesign/entitlements/app_sandbox/enabled");
