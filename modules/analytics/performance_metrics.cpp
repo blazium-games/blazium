@@ -53,8 +53,11 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
-#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
+
+#ifdef RD_ENABLED
+#include "servers/rendering/rendering_device.h"
+#endif
 
 #include "modules/modules_enabled.gen.h"
 
@@ -604,9 +607,16 @@ Dictionary PerformanceMetrics::_attributes() const {
 	// A yes to the older words of the window did not name the driver version.
 	if (bool(GLOBAL_GET("application/analytics/performance/gpu_driver")) &&
 			TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) >= 2 && RenderingServer::get_singleton()) {
-		const RenderingDevice *device = RenderingDevice::get_singleton();
 		const RenderingServer *rendering = RenderingServer::get_singleton();
-		const String version = driver_version(device ? device->get_device_driver_version() : rendering->get_video_adapter_api_version(), rendering->get_video_adapter_name(), !device);
+		String text = rendering->get_video_adapter_api_version();
+		bool opengl = true;
+#ifdef RD_ENABLED // Web builds have no RenderingDevice.
+		if (const RenderingDevice *device = RenderingDevice::get_singleton()) {
+			text = device->get_device_driver_version();
+			opengl = false;
+		}
+#endif
+		const String version = driver_version(text, rendering->get_video_adapter_name(), opengl);
 		if (!version.is_empty()) {
 			out["gpu_driver"] = version;
 		}
