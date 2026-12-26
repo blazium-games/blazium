@@ -47,6 +47,7 @@ void test_analytics_zero_network_and_files_when_declined();
 void test_analytics_restricted_session_blocks_all();
 void test_analytics_field_inventory_allowlist();
 void test_telemetry_consent_dialog();
+void test_telemetry_consent_dialog_layout();
 void test_analytics_typed_events_and_contract();
 void test_analytics_global_fields_and_user_properties_precedence();
 void test_analytics_app_id_no_project_name_fallback();
@@ -58,6 +59,7 @@ void test_analytics_endpoint_address();
 void test_analytics_clock_changes();
 #ifdef TOOLS_ENABLED
 void test_analytics_editor_export();
+void test_analytics_endpoint_warning();
 void test_analytics_debugger_panel();
 #endif
 
@@ -113,6 +115,10 @@ TEST_CASE("[SceneTree][Modules][Analytics] TelemetryConsentDialog saves and relo
 	test_telemetry_consent_dialog();
 }
 
+TEST_CASE("[SceneTree][Modules][Analytics] TelemetryConsentDialog keeps its buttons in reach in low windows") {
+	test_telemetry_consent_dialog_layout();
+}
+
 TEST_CASE("[Modules][Analytics] typed events match unified contract and local validation") {
 	test_analytics_typed_events_and_contract();
 }
@@ -144,6 +150,10 @@ TEST_CASE("[Modules][Analytics] HTTP 202 partial rejections, 403 retry halt, 429
 #ifdef TOOLS_ENABLED
 TEST_CASE("[Modules][Analytics] registered game manifest, crash reporter bundling, test report inputs, and export failure status") {
 	test_analytics_editor_export();
+}
+
+TEST_CASE("[Modules][Analytics] export warns when analytics is on without an address") {
+	test_analytics_endpoint_warning();
 }
 
 TEST_CASE("[SceneTree][Modules][Analytics] editor Analytics debugger panel updates live queue, answers, and refusals") {

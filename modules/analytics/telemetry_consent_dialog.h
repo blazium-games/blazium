@@ -40,6 +40,7 @@ class LinkButton;
 class MarginContainer;
 class PanelContainer;
 class ScrollContainer;
+class VBoxContainer;
 
 class TelemetryConsentDialog : public Control {
 	GDCLASS(TelemetryConsentDialog, Control);
@@ -54,6 +55,8 @@ private:
 	ColorRect *backdrop = nullptr;
 	PanelContainer *panel = nullptr;
 	MarginContainer *panel_margin = nullptr;
+	ScrollContainer *window_scroll = nullptr;
+	VBoxContainer *content = nullptr;
 	ScrollContainer *scroll = nullptr;
 	Label *title_label = nullptr;
 	Label *intro_label = nullptr;

@@ -94,6 +94,9 @@ Error store_string_at_path(const String &p_path, const String &p_data);
 // This method will be called ONLY when gradle build is enabled.
 Error rename_and_store_file_in_gradle_project(void *p_userdata, const String &p_path, const Vector<uint8_t> &p_data, int p_file, int p_total, const Vector<String> &p_enc_in_filters, const Vector<String> &p_enc_ex_filters, const Vector<uint8_t> &p_key, uint64_t p_seed);
 
+// Returns the name in p_appnames (locale to name) that fits a locale of the Android template best, or p_default.
+String _get_app_name_for_locale(const Dictionary &p_appnames, const String &p_locale, const String &p_default);
+
 // Creates strings.xml files inside the gradle project for different locales.
 Error _create_project_name_strings_files(const Ref<EditorExportPreset> &p_preset, const String &project_name, const String &p_gradle_build_dir);
 

@@ -492,7 +492,7 @@
 			On Windows, spawn the sidecar immediately after a dump. Ignored on Linux (unsafe in a signal handler).
 		</member>
 		<member name="application/crash_reporter/spawn_on_next_launch" type="bool" setter="" getter="" default="true">
-			Scan pending dumps at startup and spawn the sidecar once.
+			If [code]true[/code], a start of the game opens the reporter program when a crash or freeze is waiting that the player has not seen there yet. Script errors alone do not open it. They are in its list when it opens for another reason, or after [method CrashReporter.launch_reporter]. This applies to the upload modes Sidecar and Both.
 		</member>
 		<member name="application/crash_reporter/spawn_open_console" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the sidecar process is started with a console window (debug).

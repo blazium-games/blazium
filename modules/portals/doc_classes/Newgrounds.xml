@@ -4,7 +4,7 @@
 		Newgrounds.io export.
 	</brief_description>
 	<description>
-		Unlocks medals, submits scores, and reads or writes cloud saves. Secure calls wait in a queue until the player is signed in.
+		Unlocks medals, submits scores, and reads or writes cloud saves. The calls wait until the player is signed in. The answer to each call arrives through [signal result] with [code]method[/code] and [code]payload[/code]. When a call fails, [code]payload[/code] has an [code]error[/code] text.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -13,7 +13,7 @@
 			<return type="String" />
 			<param index="0" name="key" type="String" />
 			<description>
-				Requests a cloud save. The value arrives through [signal result].
+				Requests a cloud save. [param key] is the number of the save slot, such as [code]"1"[/code]. The answer arrives through [signal result] with [code skip-lint]key[/code] and [code]value[/code]. [code]value[/code] is [code]null[/code] when the slot is empty.
 			</description>
 		</method>
 		<method name="cloud_save">
@@ -21,7 +21,7 @@
 			<param index="0" name="key" type="String" />
 			<param index="1" name="value" type="String" />
 			<description>
-				Writes a cloud save. The call is queued while signed out.
+				Writes a cloud save. [param key] is the number of the save slot, such as [code]"1"[/code]. The call is queued while signed out.
 			</description>
 		</method>
 		<method name="get_last_error" qualifiers="const">
@@ -37,7 +37,7 @@
 		<method name="log_in">
 			<return type="void" />
 			<description>
-				Opens the Newgrounds sign-in page.
+				Opens the Newgrounds sign-in page in a new window. Call it from a button, or the browser blocks the window. [signal result] then has the player's [code]name[/code].
 			</description>
 		</method>
 		<method name="submit_score">
@@ -45,7 +45,7 @@
 			<param index="0" name="board" type="String" />
 			<param index="1" name="score" type="int" />
 			<description>
-				Submits a score. The call is queued while signed out.
+				Submits a score. [param board] is the number of the scoreboard. The call is queued while signed out.
 			</description>
 		</method>
 		<method name="unlock_medal">
