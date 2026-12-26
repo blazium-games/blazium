@@ -32,6 +32,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/os/os.h"
 #include "core/os/time.h"
 
 // Queue eviction priority per the unified SDK event specification:
@@ -55,6 +56,17 @@ int AnalyticsQueue::eviction_tier(const String &p_event) {
 
 String AnalyticsQueue::events_path(const String &p_dir) {
 	return p_dir.path_join("events.jsonl");
+}
+
+int64_t AnalyticsQueue::expiry_time(int64_t p_start_unix, uint64_t p_running_msec, int64_t p_now_unix) {
+	return MIN(p_now_unix, p_start_unix + int64_t(p_running_msec / 1000));
+}
+
+static int64_t _expiry_now() {
+	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	const uint64_t ticks = OS::get_singleton()->get_ticks_msec();
+	static const int64_t start_unix = now - int64_t(ticks / 1000);
+	return AnalyticsQueue::expiry_time(start_unix, ticks, now);
 }
 
 static bool _expired(const Dictionary &p_event, int64_t p_now) {
@@ -111,7 +123,7 @@ TypedArray<Dictionary> AnalyticsQueue::load(const String &p_dir, int p_limit) {
 		file->seek(file->get_length() - MAX_BYTES - 1);
 		(void)file->get_line();
 	}
-	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	const int64_t now = _expiry_now();
 	Ref<JSON> json;
 	json.instantiate();
 	while (!file->eof_reached() && (p_limit <= 0 || out.size() < p_limit)) {
@@ -158,7 +170,7 @@ Error AnalyticsQueue::replace(const String &p_dir, const TypedArray<Dictionary> 
 		return clear(p_dir);
 	}
 	const int cap = p_max_bytes > 0 ? p_max_bytes : MAX_BYTES;
-	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	const int64_t now = _expiry_now();
 
 	struct RowInfo {
 		String line;
@@ -224,7 +236,7 @@ Error AnalyticsQueue::acknowledge(const String &p_dir, const Dictionary &p_ids) 
 	if (src.is_null() || dst.is_null()) {
 		return ERR_CANT_OPEN;
 	}
-	const int64_t now = Time::get_singleton()->get_unix_time_from_system();
+	const int64_t now = _expiry_now();
 	Ref<JSON> json;
 	json.instantiate();
 	while (src->get_position() < src->get_length()) {

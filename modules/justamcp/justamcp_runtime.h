@@ -93,6 +93,8 @@ private:
 
 	static void _debug_print(const String &p_message);
 	void _start_server();
+	bool tcp_off_without_token = false;
+	static void _warn_custom_commands_need_token();
 	void _send_welcome(Ref<StreamPeerTCP> p_client);
 	void _handle_message(Ref<StreamPeerTCP> p_client, const String &p_data);
 	void _deferred_execute_command(Ref<StreamPeerTCP> p_client, String p_command, Dictionary p_params, Variant p_request_id);

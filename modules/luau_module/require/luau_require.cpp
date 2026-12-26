@@ -30,12 +30,13 @@
 #include "luau_require.h"
 
 #include "luau.h"
-
+#include "luau_bytecode_format.h"
 #include "luau_codegen.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+
 #include <lualib.h>
 
 using namespace luau_module;
@@ -44,6 +45,20 @@ namespace {
 
 static constexpr char PACKAGE_REGISTRY_KEY[] = "_LUAU_package";
 
+// Exporting a project can replace a script with its compiled file.
+static String get_compiled_path(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	return extension == "luau" || extension == "lua" ? p_path.get_basename() + ".luauc" : String();
+}
+
+static bool module_exists(const String &p_path) {
+	if (FileAccess::exists(p_path)) {
+		return true;
+	}
+	const String compiled_path = get_compiled_path(p_path);
+	return !compiled_path.is_empty() && FileAccess::exists(compiled_path);
+}
+
 static int file_loader(lua_State *p_L) {
 	const char *filename = lua_tostring(p_L, lua_upvalueindex(1));
 	if (!filename) {
@@ -51,19 +66,32 @@ static int file_loader(lua_State *p_L) {
 		return 0;
 	}
 
-	Ref<FileAccess> file = FileAccess::open(String::utf8(filename), FileAccess::READ);
-	if (file.is_null()) {
-		luaL_error(p_L, "error loading module: unable to open file '%s'", filename);
-		return 0;
-	}
+	const String path = String::utf8(filename);
+	const String compiled_path = get_compiled_path(path);
+	String source;
+	PackedByteArray bytecode;
+	if (!FileAccess::exists(path) && !compiled_path.is_empty() && FileAccess::exists(compiled_path)) {
+		bytecode = LuauBytecodeFormat::unwrap(LuauBytecodeFormat::decrypt_export_data(FileAccess::get_file_as_bytes(compiled_path)));
+		source = LuauBytecodeFormat::take_settings(bytecode);
+		if (bytecode.is_empty()) {
+			luaL_error(p_L, "error loading module '%s': its compiled file is damaged", filename);
+			return 0;
+		}
+	} else {
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+		if (file.is_null()) {
+			luaL_error(p_L, "error loading module: unable to open file '%s'", filename);
+			return 0;
+		}
 
-	const String source = file->get_as_text();
-	if (source.is_empty() && file->get_error() != OK) {
-		luaL_error(p_L, "error loading module: unable to read file '%s'", filename);
-		return 0;
-	}
+		source = file->get_as_text();
+		if (source.is_empty() && file->get_error() != OK) {
+			luaL_error(p_L, "error loading module: unable to read file '%s'", filename);
+			return 0;
+		}
 
-	const PackedByteArray bytecode = Luau::compile(source);
+		bytecode = Luau::compile(source);
+	}
 	if (bytecode.is_empty()) {
 		luaL_error(p_L, "error loading module: failed to compile '%s'", filename);
 		return 0;
@@ -101,13 +129,13 @@ bool LuauRequire::searchpath(const String &p_name, const String &p_path, String 
 
 	if (module_name.begins_with("res://")) {
 		static const char *suffixes[] = { ".luau", ".lua", ".mod.luau", "/init.luau", nullptr };
-		if (FileAccess::exists(module_name)) {
+		if (module_exists(module_name)) {
 			r_filename = module_name;
 			return true;
 		}
 		for (const char **suffix = suffixes; *suffix; suffix++) {
 			const String candidate = module_name + *suffix;
-			if (FileAccess::exists(candidate)) {
+			if (module_exists(candidate)) {
 				r_filename = candidate;
 				return true;
 			}
@@ -127,7 +155,7 @@ bool LuauRequire::searchpath(const String &p_name, const String &p_path, String 
 		candidate = candidate.replace("?", module_name);
 		candidate = candidate.replace("!", exec_repl);
 
-		if (FileAccess::exists(candidate)) {
+		if (module_exists(candidate)) {
 			r_filename = candidate;
 			return true;
 		}

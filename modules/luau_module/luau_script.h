@@ -51,9 +51,11 @@ class LuauScript : public Script {
 
 	String source;
 	PackedByteArray bytecode;
+	String settings; // From a compiled file, used when there is no source.
 	LuauClassInfo class_info;
 	int class_table_ref = LUA_NOREF;
 	Ref<luau_module::LuaState> class_vm;
+	Ref<LuauScript> parent; // Runs in the same class VM, so it has to stay loaded.
 
 	HashSet<Object *> instances;
 	HashSet<PlaceHolderScriptInstance *> placeholders;
@@ -69,7 +71,7 @@ protected:
 
 public:
 	Error load_source_code(const String &p_path);
-	Error load_bytecode_file(const String &p_path);
+	Error load_bytecode_file(const String &p_path, const String &p_script_path = String());
 
 	virtual bool can_instantiate() const override;
 	virtual Ref<Script> get_base_script() const override;

@@ -41,13 +41,13 @@
 		<method name="get_player_name">
 			<return type="String" />
 			<description>
-				Returns the instant-game player name.
+				Returns the instant-game player name. Empty with SDK 8.0, which no longer gives games this value. Set [code]meta/sdk_version[/code] to [code]6.3[/code] in the export preset to keep it.
 			</description>
 		</method>
 		<method name="get_player_photo">
 			<return type="String" />
 			<description>
-				Returns the instant-game player photo URL.
+				Returns the instant-game player photo URL. Empty with SDK 8.0, which no longer gives games this value. Set [code]meta/sdk_version[/code] to [code]6.3[/code] in the export preset to keep it.
 			</description>
 		</method>
 		<method name="is_on_host" qualifiers="const">

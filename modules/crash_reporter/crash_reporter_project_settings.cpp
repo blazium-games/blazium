@@ -113,6 +113,14 @@ void crash_reporter_register_project_settings() {
 }
 
 #ifdef TOOLS_ENABLED
+static void _own_computer_changed() {
+	const String app_id = AppIdentity::resolve_app_id(String(), String());
+	if (app_id.is_empty()) {
+		return; // Only a project with an app ID can be marked.
+	}
+	AppIdentity::set_own_computer(app_id, EDITOR_GET("blazium/crash_reporter/this_is_my_computer"));
+}
+
 void crash_reporter_register_editor_settings() {
 	if (!EditorSettings::get_singleton()) {
 		return;
@@ -133,5 +141,10 @@ void crash_reporter_register_editor_settings() {
 	const uint32_t read_only = PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY;
 	es->add_property_hint(PropertyInfo(Variant::STRING, "blazium/crash_reporter/app_id", PROPERTY_HINT_NONE, "", read_only));
 	es->add_property_hint(PropertyInfo(Variant::STRING, "blazium/crash_reporter/build_id", PROPERTY_HINT_NONE, "", read_only));
+	// It is about the open project, and the Hub can change it as well. So the file
+	// decides and not the saved setting.
+	EDITOR_DEF_BASIC("blazium/crash_reporter/this_is_my_computer", false);
+	es->set_setting("blazium/crash_reporter/this_is_my_computer", AppIdentity::is_own_computer(AppIdentity::resolve_app_id(String(), String())));
+	es->connect("settings_changed", callable_mp_static(&_own_computer_changed));
 }
 #endif

@@ -44,6 +44,7 @@
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/json.h"
+#include "core/io/logger.h"
 #include "core/object/script_language.h"
 #include "core/os/memory.h"
 #include "core/os/os.h"
@@ -179,11 +180,21 @@ String CrashReporter::_resolve_env_or_baked(const String &p_env, const String &p
 #endif
 }
 
-String CrashReporter::_setting_string(const String &p_key, const String &p_fallback) const {
+bool CrashReporter::_uses_project_settings() const {
 #ifdef TOOLS_ENABLED
-	(void)p_key;
-	return p_fallback;
+	// The editor also runs the project when somebody presses Play. That process
+	// is the game: it uses the game's settings, ID and folder, not the editor's.
+	const Engine *engine = Engine::get_singleton();
+	return engine && !engine->is_editor_hint() && !engine->is_project_manager_hint() && ProjectSettings::get_singleton() && !ProjectSettings::get_singleton()->get_resource_path().is_empty();
 #else
+	return true;
+#endif
+}
+
+String CrashReporter::_setting_string(const String &p_key, const String &p_fallback) const {
+	if (!_uses_project_settings()) {
+		return p_fallback;
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting(p_key)) {
 		const String v = ProjectSettings::get_singleton()->get_setting_with_override(p_key);
 		if (!v.is_empty()) {
@@ -191,31 +202,26 @@ String CrashReporter::_setting_string(const String &p_key, const String &p_fallb
 		}
 	}
 	return p_fallback;
-#endif
 }
 
 bool CrashReporter::_setting_bool(const String &p_key, bool p_fallback) const {
-#ifdef TOOLS_ENABLED
-	(void)p_key;
-	return p_fallback;
-#else
+	if (!_uses_project_settings()) {
+		return p_fallback;
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting(p_key)) {
 		return ProjectSettings::get_singleton()->get_setting_with_override(p_key);
 	}
 	return p_fallback;
-#endif
 }
 
 int CrashReporter::_setting_int(const String &p_key, int p_fallback) const {
-#ifdef TOOLS_ENABLED
-	(void)p_key;
-	return p_fallback;
-#else
+	if (!_uses_project_settings()) {
+		return p_fallback;
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting(p_key)) {
 		return ProjectSettings::get_singleton()->get_setting_with_override(p_key);
 	}
 	return p_fallback;
-#endif
 }
 
 #ifdef TOOLS_ENABLED
@@ -281,12 +287,18 @@ bool CrashReporter::is_enabled() const {
 	}
 #ifdef TOOLS_ENABLED
 	if (OS::get_singleton() && OS::get_singleton()->has_environment("BLAZIUM_CRASH_REPORTER_ENABLED")) {
-		return OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_ENABLED") == "1" || OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_ENABLED").to_lower() == "true";
+		const String choice = OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_ENABLED").to_lower();
+		const bool on = choice == "1" || choice == "true";
+		// A project started with Play inherits this. "Off" counts for it as well, but only the project turns reports on.
+		if (!on || !_uses_project_settings()) {
+			return on;
+		}
 	}
-	return true;
-#else
-	return _setting_bool("application/crash_reporter/enabled", false);
+	if (!_uses_project_settings()) {
+		return true;
+	}
 #endif
+	return _setting_bool("application/crash_reporter/enabled", false);
 }
 
 void CrashReporter::set_enabled(bool p_enabled) {
@@ -299,33 +311,30 @@ bool CrashReporter::is_crashes_allowed() const {
 	if (TelemetryConsent::is_restricted_session()) {
 		return false;
 	}
-#ifdef TOOLS_ENABLED
-	return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) != TelemetryConsent::STATE_DECLINED;
-#else
+	if (!_uses_project_settings()) {
+		return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) != TelemetryConsent::STATE_DECLINED;
+	}
 	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, _setting_bool("application/crash_reporter/require_user_consent", true));
-#endif
 }
 
 bool CrashReporter::is_errors_allowed() const {
 	if (TelemetryConsent::is_restricted_session()) {
 		return false;
 	}
-#ifdef TOOLS_ENABLED
-	return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_ERRORS) != TelemetryConsent::STATE_DECLINED;
-#else
+	if (!_uses_project_settings()) {
+		return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_ERRORS) != TelemetryConsent::STATE_DECLINED;
+	}
 	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_ERRORS, _setting_bool("application/crash_reporter/require_user_consent", true));
-#endif
 }
 
 bool CrashReporter::is_performance_allowed() const {
 	if (TelemetryConsent::is_restricted_session()) {
 		return false;
 	}
-#ifdef TOOLS_ENABLED
-	return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_PERFORMANCE) != TelemetryConsent::STATE_DECLINED;
-#else
+	if (!_uses_project_settings()) {
+		return TelemetryConsent::get_category(TelemetryConsent::CATEGORY_PERFORMANCE) != TelemetryConsent::STATE_DECLINED;
+	}
 	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_PERFORMANCE, _setting_bool("application/analytics/require_user_consent", true));
-#endif
 }
 
 Error CrashReporter::clear_pending_reports(bool p_include_crashes, bool p_include_errors) {
@@ -426,83 +435,78 @@ void CrashReporter::apply_telemetry_consent() {
 	if (crashes_ok || errors_ok) {
 		_begin_context();
 	}
+	_use_log();
 }
 
 String CrashReporter::get_app_id() const {
 #ifdef TOOLS_ENABLED
-	const String baked = CR_BAKED(APP_ID).strip_edges();
-	return baked.is_empty() ? AppIdentity::editor_fallback_app_id() : baked;
-#else
-	return AppIdentity::resolve_app_id(String(CRASH_REPORTER_TEMPLATE_APP_ID), String());
+	if (!_uses_project_settings()) {
+		const String baked = CR_BAKED(APP_ID).strip_edges();
+		return baked.is_empty() ? AppIdentity::editor_fallback_app_id() : baked;
+	}
 #endif
+	return AppIdentity::resolve_app_id(String(CRASH_REPORTER_TEMPLATE_APP_ID), String());
 }
 
 String CrashReporter::get_build_id() const {
 #ifdef TOOLS_ENABLED
-	const String baked = CR_BAKED(BUILD_ID).strip_edges();
-	return baked.is_empty() ? AppIdentity::editor_fallback_build_id() : baked;
-#else
-	return AppIdentity::resolve_build_id(String(CRASH_REPORTER_TEMPLATE_BUILD_ID), _setting_string("application/config/version", String()));
+	if (!_uses_project_settings()) {
+		const String baked = CR_BAKED(BUILD_ID).strip_edges();
+		return baked.is_empty() ? AppIdentity::editor_fallback_build_id() : baked;
+	}
 #endif
+	return AppIdentity::resolve_build_id(String(CRASH_REPORTER_TEMPLATE_BUILD_ID), _setting_string("application/config/version", String()));
 }
 
 String CrashReporter::get_app_name() const {
-	const String baked = CR_BAKED(APP_NAME);
-	const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_APP_NAME", baked, String());
 #ifdef TOOLS_ENABLED
-	return from_env.is_empty() ? String("Blazium Editor") : from_env;
-#else
-	if (!from_env.is_empty()) {
-		return from_env;
+	if (!_uses_project_settings()) {
+		const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_APP_NAME", CR_BAKED(APP_NAME), String());
+		return from_env.is_empty() ? String("Blazium Editor") : from_env;
 	}
+#endif
 	const String setting = _setting_string("application/crash_reporter/app_name", String());
 	if (!setting.is_empty()) {
 		return setting;
 	}
 	return _setting_string("application/config/name", String());
-#endif
 }
 
 String CrashReporter::get_app_version() const {
-	const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_APP_VERSION", String(), String());
 #ifdef TOOLS_ENABLED
-	return from_env.is_empty() ? String(VERSION_FULL_NAME) : from_env;
-#else
-	if (!from_env.is_empty()) {
-		return from_env;
+	if (!_uses_project_settings()) {
+		const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_APP_VERSION", String(), String());
+		return from_env.is_empty() ? String(VERSION_FULL_NAME) : from_env;
 	}
+#endif
 	const String setting = _setting_string("application/crash_reporter/app_version", String());
 	if (!setting.is_empty()) {
 		return setting;
 	}
 	return _setting_string("application/config/version", String());
-#endif
 }
 
 String CrashReporter::get_build_channel() const {
-	const String baked = CR_BAKED(BUILD_CHANNEL);
-	const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_BUILD_CHANNEL", baked, String());
 #ifdef TOOLS_ENABLED
-	return from_env.is_empty() ? String("dev") : from_env;
-#else
-	if (!from_env.is_empty()) {
-		return from_env;
+	if (!_uses_project_settings()) {
+		const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_BUILD_CHANNEL", CR_BAKED(BUILD_CHANNEL), String());
+		return from_env.is_empty() ? String("dev") : from_env;
 	}
+	// The service files these reports as the developer's own.
+	return "editor";
+#else
 	return _setting_string("application/crash_reporter/build_channel", "release");
 #endif
 }
 
 String CrashReporter::get_contact_url() const {
-	const String baked = CR_BAKED(CONTACT_URL);
-	const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_CONTACT_URL", baked, String());
 #ifdef TOOLS_ENABLED
-	return from_env.is_empty() ? String("https://github.com/blazium-games/blazium/issues") : from_env;
-#else
-	if (!from_env.is_empty()) {
-		return from_env;
+	if (!_uses_project_settings()) {
+		const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_CONTACT_URL", CR_BAKED(CONTACT_URL), String());
+		return from_env.is_empty() ? String("https://github.com/blazium-games/blazium/issues") : from_env;
 	}
-	return _setting_string("application/crash_reporter/contact_url", String());
 #endif
+	return _setting_string("application/crash_reporter/contact_url", String());
 }
 
 String CrashReporter::get_privacy_policy_url() const {
@@ -511,40 +515,37 @@ String CrashReporter::get_privacy_policy_url() const {
 
 String CrashReporter::get_endpoint() const {
 #ifdef TOOLS_ENABLED
-	const String baked = CR_BAKED(ENDPOINT);
-	return _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_ENDPOINT", baked, String());
-#else
+	if (!_uses_project_settings()) {
+		return _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_ENDPOINT", CR_BAKED(ENDPOINT), String());
+	}
+#endif
 	const String baked = String(CRASH_REPORTER_TEMPLATE_ENDPOINT).strip_edges();
 	if (!baked.is_empty()) {
 		return baked;
 	}
-	const String from_env = _resolve_env_or_baked("BLAZIUM_CRASH_REPORTER_ENDPOINT", String(), String());
-	if (!from_env.is_empty()) {
-		return from_env;
-	}
 	return _setting_string("application/crash_reporter/endpoint", String());
-#endif
 }
 
 String CrashReporter::get_crash_directory() const {
 #ifdef TOOLS_ENABLED
-	if (OS::get_singleton() && OS::get_singleton()->has_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR")) {
-		return OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
+	if (!_uses_project_settings()) {
+		if (OS::get_singleton() && OS::get_singleton()->has_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR")) {
+			return OS::get_singleton()->get_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
+		}
+		String base;
+		if (EditorPaths::get_singleton()) {
+			base = EditorPaths::get_singleton()->get_data_dir();
+		} else if (OS::get_singleton()) {
+			base = OS::get_singleton()->get_data_path();
+		}
+		return base.path_join("crashes");
 	}
-	String base;
-	if (EditorPaths::get_singleton()) {
-		base = EditorPaths::get_singleton()->get_data_dir();
-	} else if (OS::get_singleton()) {
-		base = OS::get_singleton()->get_data_path();
-	}
-	return base.path_join("crashes");
-#else
+#endif
 	String dir_name = _setting_string("application/crash_reporter/crash_dir_name", "crashes");
 	if (dir_name.is_empty()) {
 		dir_name = "crashes";
 	}
 	return OS::get_singleton()->get_user_data_dir().path_join(dir_name);
-#endif
 }
 
 String CrashReporter::_resolve_reporter_path() const {
@@ -558,14 +559,17 @@ String CrashReporter::_resolve_reporter_path() const {
 
 String CrashReporter::_compute_reporter_path() const {
 #ifdef TOOLS_ENABLED
-	const String cli = AppIdentity::cmdline_flag_value("crash-reporter");
-	if (cli.is_empty()) {
-		return String();
+	const String window_env = "BLAZIUM_CRASH_REPORTER_WINDOW";
+	String path = AppIdentity::cmdline_flag_value("crash-reporter");
+	if (path.is_empty()) {
+		// A game started with Play gets no arguments of the editor.
+		return _uses_project_settings() ? OS::get_singleton()->get_environment(window_env) : String();
 	}
-	if (cli.is_absolute_path()) {
-		return cli;
+	if (!path.is_absolute_path()) {
+		path = OS::get_singleton()->get_executable_path().get_base_dir().path_join(path);
 	}
-	return OS::get_singleton()->get_executable_path().get_base_dir().path_join(cli);
+	OS::get_singleton()->set_environment(window_env, path);
+	return path;
 #else
 	String filename = _setting_string("application/crash_reporter/reporter_filename", String()).strip_edges();
 	const String path_setting = _setting_string("application/crash_reporter/reporter_path", String()).strip_edges();
@@ -653,6 +657,17 @@ void CrashReporter::_cache_breakpad_identity() {
 	const CharString contact = get_contact_url().utf8();
 	const CharString build_id = get_build_id().utf8();
 	breakpad_cache_identity(app_id.get_data(), app_name.get_data(), app_version.get_data(), engine_version.get_data(), engine_hash.get_data(), os_name.get_data(), arch.get_data(), channel.get_data(), contact.get_data(), build_id.get_data(), get_endpoint() == "https://api.blazium.online/api/v1/public/crashes");
+
+	String flags;
+	if (_uses_project_settings()) {
+#ifdef DEBUG_ENABLED
+		flags += ", \"debug_build\": true";
+#endif
+		if (AppIdentity::is_own_computer(get_app_id())) {
+			flags += ", \"own_computer\": true";
+		}
+	}
+	breakpad_cache_run_flags(flags.utf8().get_data());
 
 	const int mode = get_upload_mode();
 	const bool spawn = is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/spawn_on_crash", true) && (mode == UPLOAD_SIDECAR || mode == UPLOAD_BOTH);
@@ -816,6 +831,14 @@ void CrashReporter::_save_script_report() {
 	}
 	Dictionary details = extra_context.duplicate(true);
 	details["kind"] = "script_error";
+	if (_uses_project_settings()) {
+#ifdef DEBUG_ENABLED
+		details["debug_build"] = true;
+#endif
+		if (AppIdentity::is_own_computer(get_app_id())) {
+			details["own_computer"] = true;
+		}
+	}
 	details["context"] = context_data;
 	Dictionary data;
 	data["id"] = id;
@@ -927,7 +950,8 @@ void CrashReporter::_upload_worker(void *p_data) {
 			CrashReporterUtil::discard_report_files(task.dump);
 		}
 	} else {
-		CrashReporterUtil::write_state(task.dump, CrashReporterUtil::STATE_FAILED);
+		const bool refused = CrashReporterHTTP::is_report_refused(task.result);
+		CrashReporterUtil::write_state(task.dump, refused ? CrashReporterUtil::STATE_REFUSED : CrashReporterUtil::STATE_FAILED, task.result.message);
 	}
 	self->upload_done.set();
 }
@@ -1009,6 +1033,10 @@ Error CrashReporter::_queue_pending(bool p_automatic) {
 	for (int i = 0; i < pending.size(); i++) {
 		const Dictionary row = pending[i];
 		if (p_automatic) {
+			// The game can still send a refused report again with upload_report().
+			if (String(row.get("state", String())) == "refused") {
+				continue;
+			}
 			const Dictionary meta = row.get("metadata", Dictionary());
 			const Dictionary details = meta.get("metadata", Dictionary());
 			const String kind = details.get("kind", String());
@@ -1055,8 +1083,18 @@ void CrashReporter::_poll_upload() {
 	uploading = false;
 	if (result.error == OK) {
 		emit_signal(SNAME("upload_progress"), id, total, total);
+		print_line(vformat("Crash report %s was sent.", id));
 		emit_signal(SNAME("upload_succeeded"), id, result.response_code);
 	} else {
+		if (CrashReporterHTTP::is_report_refused(result)) {
+			print_line(vformat("Crash report %s was refused (%s). It is kept and not sent again by itself.", id, result.message));
+		} else {
+			print_line(vformat("Crash report %s was not sent (%s). It is kept for the next try.", id, result.message));
+		}
+		if (result.response_code == 429) {
+			// The other reports would be turned away as well.
+			queued.clear();
+		}
 		emit_signal(SNAME("upload_failed"), id, result.message, result.response_code);
 	}
 	if (!uploading) {
@@ -1302,12 +1340,28 @@ void CrashReporter::process_frame() {
 #endif
 }
 
+void CrashReporter::set_session_id(const String &p_session) {
+	if (context_data.has("session_id")) {
+		context_data["session_id"] = p_session;
+		_publish_context();
+	}
+}
+
 void CrashReporter::set_log_path(const String &p_path) {
+	log_file = p_path;
+	_use_log();
+}
+
+// The player can also agree while the game runs, so this runs again after every choice.
+void CrashReporter::_use_log() {
 #ifdef USE_BREAKPAD
-	if (is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true)) {
-		const String full_path = ProjectSettings::get_singleton()->globalize_path(p_path);
+	if (!log_file.is_empty() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true)) {
+		const String full_path = ProjectSettings::get_singleton()->globalize_path(log_file);
 		const int limit = CLAMP(_setting_int("application/crash_reporter/log_tail_kb", 64), 1, 1024);
 		breakpad_set_log(full_path.utf8().get_data(), limit * 1024);
+		// Release templates keep the last lines in memory. A crash would lose them,
+		// and a crash handler cannot write them out.
+		Logger::set_flush_stdout_on_print(true);
 		context_data["log_filename"] = full_path.get_file();
 		_publish_context();
 	}
@@ -1332,6 +1386,7 @@ void CrashReporter::_startup_actions() {
 		return;
 	}
 	_sync_breakpad_handler();
+	_use_log(); // The project setting for the log is applied after set_log_path().
 	CrashReporterUtil::prune_old_reports(get_crash_directory(), _setting_int("application/crash_reporter/max_pending", 10), _setting_int("application/crash_reporter/retain_days", 30));
 
 #ifdef TOOLS_ENABLED

@@ -43,7 +43,6 @@
 #include "core/templates/list.h"
 #include "core/variant/array.h"
 #include "scene/gui/control.h"
-#include "scene/main/canvas_item.h"
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
 #include <lualib.h>
@@ -538,19 +537,8 @@ Variant LuauScriptInstance::callp(const StringName &p_method, const Variant **p_
 void LuauScriptInstance::notification(int p_notification, bool p_reversed) {
 	Node *node = Object::cast_to<Node>(owner);
 
+	// Node itself calls _enter_tree, _exit_tree, _ready, _process and _physics_process, and CanvasItem calls _draw.
 	switch (p_notification) {
-		case Node::NOTIFICATION_ENTER_TREE:
-			if (script->has_method("_enter_tree")) {
-				const Variant **args = nullptr;
-				call_method_void("_enter_tree", args, 0);
-			}
-			break;
-		case Node::NOTIFICATION_EXIT_TREE:
-			if (script->has_method("_exit_tree")) {
-				const Variant **args = nullptr;
-				call_method_void("_exit_tree", args, 0);
-			}
-			break;
 		case Node::NOTIFICATION_READY:
 			if (node) {
 				if (script->has_method("_process")) {
@@ -559,24 +547,6 @@ void LuauScriptInstance::notification(int p_notification, bool p_reversed) {
 				if (script->has_method("_physics_process")) {
 					node->set_physics_process(true);
 				}
-			}
-			if (script->has_method("_ready")) {
-				const Variant **args = nullptr;
-				call_method_void("_ready", args, 0);
-			}
-			break;
-		case Node::NOTIFICATION_PROCESS:
-			if (node && script->has_method("_process")) {
-				Variant delta = node->get_process_delta_time();
-				const Variant *args[1] = { &delta };
-				call_method_void("_process", args, 1);
-			}
-			break;
-		case Node::NOTIFICATION_PHYSICS_PROCESS:
-			if (node && script->has_method("_physics_process")) {
-				Variant delta = node->get_physics_process_delta_time();
-				const Variant *args[1] = { &delta };
-				call_method_void("_physics_process", args, 1);
 			}
 			break;
 		case Node::NOTIFICATION_APPLICATION_FOCUS_IN:
@@ -619,12 +589,6 @@ void LuauScriptInstance::notification(int p_notification, bool p_reversed) {
 			if (script->has_method("_wm_close_request")) {
 				const Variant **args = nullptr;
 				call_method_void("_wm_close_request", args, 0);
-			}
-			break;
-		case CanvasItem::NOTIFICATION_DRAW:
-			if (Object::cast_to<CanvasItem>(owner) && script->has_method("_draw")) {
-				const Variant **args = nullptr;
-				call_method_void("_draw", args, 0);
 			}
 			break;
 		default:

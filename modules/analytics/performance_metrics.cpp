@@ -34,6 +34,7 @@
 #include "analytics_queue.h"
 #include "process_memory.h"
 
+#include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
@@ -114,10 +115,13 @@ String PerformanceMetrics::get_directory() const {
 
 String PerformanceMetrics::metrics_endpoint(const String &p_endpoint) {
 	const String events = AnalyticsHTTP::normalize_endpoint(p_endpoint);
-	const int at = events.rfind("/v1/events");
-	const int at_public = events.rfind("/v1/public/events");
-	const int cut = MAX(at, at_public);
-	return cut < 0 ? String() : events.substr(0, cut) + (at_public > at ? "/v1/public/metrics" : "/v1/metrics");
+	const int query = events.find("?");
+	const String address = query < 0 ? events : events.substr(0, query);
+	// An own server with another path takes events only.
+	if (!address.ends_with("/v1/events") && !address.ends_with("/v1/public/events")) {
+		return String();
+	}
+	return address.trim_suffix("events") + "metrics" + (query < 0 ? String() : events.substr(query));
 }
 
 // A card's full name says more about a player than a developer needs. Cards of
@@ -363,7 +367,8 @@ void PerformanceMetrics::_sample(uint64_t p_now) {
 			const RID viewport = SceneTree::get_singleton()->get_root()->get_viewport_rid();
 			_level("render_cpu_time", "ms", rendering->viewport_get_measured_render_time_cpu(viewport) + rendering->get_frame_setup_time_cpu());
 			const double gpu = rendering->viewport_get_measured_render_time_gpu(viewport);
-			if (gpu > 0.0) {
+			// Zero means not measured. A minute for one frame is a broken clock.
+			if (gpu > 0.0 && gpu < 60000.0) {
 				_level("gpu_time", "ms", gpu);
 			}
 		}
@@ -552,6 +557,9 @@ void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
 	batch["channel"] = analytics->get_release_channel();
 	batch["editor"] = EngineDebugger::is_active() || OS::get_singleton()->has_feature("editor");
 	batch["debug_build"] = OS::get_singleton()->has_feature("debug");
+	if (AppIdentity::is_own_computer(analytics->get_app_id())) {
+		batch["origin"] = "developer";
+	}
 	batch["scene"] = scene_path;
 	if (!_is_headless() && RenderingServer::get_singleton()) {
 		batch["gpu_family"] = gpu_family(RenderingServer::get_singleton()->get_video_adapter_name());

@@ -103,7 +103,7 @@
 		<method name="get_pending_reports" qualifiers="const">
 			<return type="Dictionary[]" />
 			<description>
-				Returns pending crash reports as dictionaries with [code]id[/code], [code]dump_path[/code], [code]metadata[/code], and [code]state[/code].
+				Returns pending crash reports as dictionaries with [code]id[/code], [code]dump_path[/code], [code]metadata[/code], [code]state[/code], and [code]state_reason[/code]. A report with the state [code]refused[/code] is not sent again on its own.
 			</description>
 		</method>
 		<method name="get_privacy_policy_url" qualifiers="const">

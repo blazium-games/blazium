@@ -43,4 +43,10 @@ public:
 	static String resolve_endpoint(const String &p_baked, const String &p_project_key, const String &p_fallback = String());
 	static String editor_fallback_app_id();
 	static String editor_fallback_build_id();
+	// A developer marks a computer as their own for one game, in the editor or the
+	// Hub. That game then says so, and its reports do not count as a player's. Other
+	// games on the computer are never told.
+	static String own_games_file();
+	static bool is_own_computer(const String &p_app_id);
+	static Error set_own_computer(const String &p_app_id, bool p_own);
 };

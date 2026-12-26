@@ -8761,7 +8761,10 @@ tson::Tile tson::Tile::CreateFlippedTile(uint32_t gid, tson::Map* map)
 	tile.m_gid = gid;
 
 	// Compute local id from global id
-	tile.m_id = tile.m_gid - tile.m_map->getTilesetByGid(tile.m_gid)->getFirstgid() + 1;
+	// A map can name tiles that no tileset has. The caller skips them, because their gid is not in the tile map.
+	tson::Tileset *tileset = tile.m_map->getTilesetByGid(tile.m_gid);
+	if (tileset != nullptr)
+		tile.m_id = tile.m_gid - tileset->getFirstgid() + 1;
 
 	return tile;
 }
@@ -8881,6 +8884,8 @@ void tson::Tile::performDataCalculations()
 	{
 		int firstId = m_tileset->getFirstgid(); //First tile id of the tileset
 		int columns = m_tileset->getColumns();
+		if (columns <= 0)
+			return;
 		int rows = m_tileset->getTileCount() / columns;
 		int lastId = (m_tileset->getFirstgid() + m_tileset->getTileCount()) - 1;
 
@@ -9008,9 +9013,17 @@ void tson::Layer::decompressData()
 		hasBeenDecoded = true;
 	}
 
-	if(!m_compression.empty() && container->contains(m_compression))
+	if(!m_compression.empty())
 	{
-		data = container->get(m_compression)->decompress(data);
+		if(container->contains(m_compression))
+		{
+			data = container->get(m_compression)->decompress(data);
+		}
+		else if(hasBeenDecoded)
+		{
+			m_data.clear(); // Still compressed, so these bytes are not tile numbers.
+			return;
+		}
 	}
 
 	if(hasBeenDecoded)

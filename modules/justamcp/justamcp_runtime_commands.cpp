@@ -337,6 +337,9 @@ void JustAMCPRuntime::register_custom_command(const String &p_name, const Callab
 		_connect_tree_exiting(tree_singleton);
 	}
 	_custom_commands[p_name] = p_callable;
+	if (tcp_off_without_token) {
+		_warn_custom_commands_need_token();
+	}
 }
 
 void JustAMCPRuntime::unregister_custom_command(const String &p_name) {
