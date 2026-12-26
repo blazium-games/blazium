@@ -1625,11 +1625,7 @@ void EditorExportPlatformAndroid::_fix_resources(const Ref<EditorExportPreset> &
 
 			} else {
 				String lang = str.substr(str.rfind_char('-') + 1).replace("-", "_");
-				if (appnames.has(lang)) {
-					str = appnames[lang];
-				} else {
-					str = get_project_name(package_name);
-				}
+				str = _get_app_name_for_locale(appnames, lang, get_project_name(package_name));
 			}
 		}
 

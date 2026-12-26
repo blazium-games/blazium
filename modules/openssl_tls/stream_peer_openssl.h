@@ -38,6 +38,7 @@ class StreamPeerOpenSSL : public StreamPeerTLS {
 	Status status = STATUS_DISCONNECTED;
 	Ref<StreamPeer> base;
 	Ref<TLSContextOpenSSL> tls_ctx;
+	uint64_t bytes_written = 0;
 
 	static StreamPeerTLS *_create_func(bool p_notify_postinitialize);
 	static BIO_METHOD *bio_method();
@@ -52,6 +53,9 @@ class StreamPeerOpenSSL : public StreamPeerTLS {
 	Error _do_handshake();
 
 public:
+	// put_data() gives up when the other side takes nothing for this long.
+	static inline uint64_t write_timeout_msec = 30000;
+
 	void poll() override;
 	Error accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options) override;
 	Error connect_to_stream(Ref<StreamPeer> p_base, const String &p_common_name, Ref<TLSOptions> p_options) override;

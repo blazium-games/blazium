@@ -62,6 +62,7 @@ class AnalyticsHTTP {
 	int error_code = 0;
 	int retry_after_sec = 0;
 	Array rejected;
+	Dictionary hints;
 	String message;
 	String reply_summary;
 
@@ -77,6 +78,8 @@ public:
 	static bool is_final_refusal(int p_code) { return p_code >= 400 && p_code < 500 && p_code != 408 && p_code != 425 && p_code != 429; }
 	static int accepted_count(const String &p_json, int p_count);
 	static int parse_ack(const String &p_json, int p_count, Array &r_rejected);
+	// What the service noticed about each event of a test, such as a misspelled field, by the event's place in the batch.
+	static Dictionary parse_hints(const String &p_json);
 	static void parse_error_body(const String &p_json, int &r_code, String &r_message);
 	static int parse_retry_after_lines(const List<String> &p_headers);
 
@@ -90,6 +93,7 @@ public:
 	int get_error_code() const { return error_code; }
 	int get_retry_after_sec() const { return retry_after_sec; }
 	Array get_rejected() const { return rejected; }
+	Dictionary get_hints() const { return hints; }
 	String get_error() const { return message; }
 	String get_reply_summary() const { return reply_summary; }
 	~AnalyticsHTTP();

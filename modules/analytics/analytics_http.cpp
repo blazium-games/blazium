@@ -74,6 +74,44 @@ String AnalyticsHTTP::delete_endpoint(const String &p_endpoint) {
 	return endpoint;
 }
 
+Dictionary AnalyticsHTTP::parse_hints(const String &p_json) {
+	Dictionary found;
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(p_json) != OK || json->get_data().get_type() != Variant::DICTIONARY) {
+		return found;
+	}
+	const Variant results = Dictionary(json->get_data()).get("results", Variant());
+	if (results.get_type() != Variant::ARRAY) {
+		return found;
+	}
+	const Array rows = results;
+	for (int i = 0; i < rows.size(); i++) {
+		if (rows[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary row = rows[i];
+		const Variant warnings = row.get("warnings", Variant());
+		if (warnings.get_type() != Variant::ARRAY) {
+			continue;
+		}
+		const Array list = warnings;
+		String text;
+		for (int j = 0; j < list.size(); j++) {
+			if (list[j].get_type() == Variant::DICTIONARY) {
+				const String hint = Dictionary(list[j]).get("message", String());
+				if (!hint.is_empty()) {
+					text += (text.is_empty() ? "" : " ") + hint;
+				}
+			}
+		}
+		if (!text.is_empty()) {
+			found[int(row.get("index", -1))] = text;
+		}
+	}
+	return found;
+}
+
 // Only acknowledge a complete partition. An empty reply, missing indexes,
 // duplicate indexes or a truncated JSON body must leave the queue intact.
 int AnalyticsHTTP::parse_ack(const String &p_json, int p_count, Array &r_rejected) {
@@ -313,6 +351,7 @@ bool AnalyticsHTTP::advance() {
 		return true;
 	}
 	accepted = parse_ack(reply_text, count, rejected);
+	hints = parse_hints(reply_text);
 	if (accepted < 0) {
 		message = "Analytics acknowledgment is incomplete.";
 	}

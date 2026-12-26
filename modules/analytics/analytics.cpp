@@ -47,6 +47,7 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/os/time.h"
+#include "core/templates/hash_set.h"
 #include "core/version.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
@@ -1830,7 +1831,19 @@ bool Analytics::is_test_mode() const {
 	if (has_test_mode_override) {
 		return test_mode_override;
 	}
-	return _setting_bool("application/analytics/test_mode", false);
+	// The events of the editor itself are no tests of the project.
+	if (_is_editor_context()) {
+		return false;
+	}
+	if (_setting_bool("application/analytics/test_mode", false)) {
+		return true;
+	}
+#ifdef TOOLS_ENABLED
+	// A game that was started with Play in the editor. It is connected to the editor's debugger.
+	return EngineDebugger::is_active() && _setting_bool("application/analytics/test_mode_in_editor", true);
+#else
+	return false;
+#endif
 }
 
 void Analytics::set_config_version(const String &p_version) {
@@ -2222,6 +2235,26 @@ void Analytics::set_performance_filter(const Callable &p_filter) {
 	performance->set_filter(p_filter);
 }
 
+bool Analytics::count(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call count() on the main thread.");
+	return performance->add_custom(OS::get_singleton()->get_ticks_usec(), PerformanceMetrics::CUSTOM_COUNTER, p_metric, p_value, p_unit, p_attributes);
+}
+
+bool Analytics::gauge(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call gauge() on the main thread.");
+	return performance->add_custom(OS::get_singleton()->get_ticks_usec(), PerformanceMetrics::CUSTOM_GAUGE, p_metric, p_value, p_unit, p_attributes);
+}
+
+bool Analytics::distribution(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call distribution() on the main thread.");
+	return performance->add_custom(OS::get_singleton()->get_ticks_usec(), PerformanceMetrics::CUSTOM_DISTRIBUTION, p_metric, p_value, p_unit, p_attributes);
+}
+
+bool Analytics::set_metric_attributes(const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call set_metric_attributes() on the main thread.");
+	return performance->set_custom_attributes(p_attributes);
+}
+
 void Analytics::notify_input() {
 	if (!first_input_sent && !input_pending && session_start_sent) {
 		input_pending = true;
@@ -2292,6 +2325,7 @@ void Analytics::process_frame() {
 		const int err_code = request->get_error_code();
 		const int retry_after = request->get_retry_after_sec();
 		const Array rejected = request->get_rejected();
+		const Dictionary hints = request->get_hints();
 		const String message = request->get_error();
 		const Dictionary completed = sending_ids.duplicate();
 		const Vector<String> sent_names = sending_event_names;
@@ -2301,14 +2335,28 @@ void Analytics::process_frame() {
 		_cancel_send();
 
 		if (http_code == 202 && accepted >= 0) {
+			HashSet<int> refused_rows;
 			for (int i = 0; i < rejected.size(); i++) {
 				const Dictionary rej = rejected[i];
+				refused_rows.insert(int(rej.get("index", -1)));
 				const int idx = int(rej.get("index", -1));
 				const int rcode = int(rej.get("code", 0));
 				const String rmsg = String(rej.get("message", String()));
 				const String ev_name = (idx >= 0 && idx < sent_names.size()) ? sent_names[idx] : String("unknown");
 				const String reason = rcode > 0 ? vformat("%d: %s", rcode, rmsg) : rmsg;
 				_emit_refused(ev_name, reason, true);
+			}
+			if (is_test_mode()) {
+				for (int i = 0; i < sent_names.size(); i++) {
+					if (refused_rows.has(i)) {
+						continue; // Said above.
+					}
+					if (hints.has(i)) {
+						WARN_PRINT(vformat("[Blazium test] %s: accepted, but %s", sent_names[i], String(hints[i])));
+					} else {
+						print_line(vformat("[Blazium test] %s: accepted.", sent_names[i]));
+					}
+				}
 			}
 			_record_answer(202, accepted, rejected.size(), 0, rejected.is_empty() ? vformat("Accepted %d event(s).", accepted) : vformat("Accepted %d, rejected %d.", accepted, rejected.size()));
 			if (AnalyticsQueue::acknowledge(queue_dir, completed) != OK) {
@@ -2388,6 +2436,9 @@ void Analytics::process_frame() {
 			return;
 		}
 
+		if (is_test_mode() && retries == 0) {
+			WARN_PRINT(vformat("[Blazium test] %s: not sent. %s", sent_names.is_empty() ? String("events") : sent_names[0], message));
+		}
 		// 5xx, network errors, or incomplete 202 acknowledgments retain the queue
 		// with unchanged event_id values and retry with exponential backoff.
 		_record_answer(http_code, 0, 0, err_code, message);
@@ -2715,6 +2766,10 @@ void Analytics::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_user_properties", "properties"), &Analytics::set_user_properties);
 	ClassDB::bind_method(D_METHOD("set_performance_quality", "quality"), &Analytics::set_performance_quality);
 	ClassDB::bind_method(D_METHOD("set_performance_filter", "filter"), &Analytics::set_performance_filter);
+	ClassDB::bind_method(D_METHOD("count", "metric", "value", "unit", "attributes"), &Analytics::count, DEFVAL(1.0), DEFVAL("count"), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("gauge", "metric", "value", "unit", "attributes"), &Analytics::gauge, DEFVAL("count"), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("distribution", "metric", "value", "unit", "attributes"), &Analytics::distribution, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("set_metric_attributes", "attributes"), &Analytics::set_metric_attributes);
 	ClassDB::bind_method(D_METHOD("set_global_fields", "fields"), &Analytics::set_global_fields);
 	ClassDB::bind_method(D_METHOD("get_global_fields"), &Analytics::get_global_fields);
 	ClassDB::bind_method(D_METHOD("clear_global_fields"), &Analytics::clear_global_fields);

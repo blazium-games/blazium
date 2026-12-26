@@ -163,7 +163,7 @@ def get_version_info(module_version_string="", silent=False):
         "external_minor": int(os.getenv("EXTERNAL_MINOR", version.external_minor)),
         "external_patch": int(os.getenv("EXTERNAL_PATCH", version.external_patch)),
         "external_status": os.getenv("EXTERNAL_STATUS", version.external_status),
-        "external_sha": os.getenv("EXTERNAL_SHA", version.external_status),
+        "external_sha": os.getenv("EXTERNAL_SHA", version.external_sha),
         "mirror_list": os.getenv("MIRROR_LIST_URL", version.mirror_list),
         "version_url": os.getenv("VERSION_URL", version.version_url),
     }

@@ -119,7 +119,7 @@ void test_performance_names() {
 }
 
 #ifdef ANALYTICS_ENABLED
-static const char *GROUPS[] = { "frame", "cpu_gpu", "rendering", "memory", "network", "loading" };
+static const char *GROUPS[] = { "frame", "cpu_gpu", "rendering", "memory", "network", "loading", "custom" };
 
 // Every test drives a collector of its own with a made-up clock.
 struct PerformanceFixture {
@@ -287,7 +287,7 @@ void test_performance_headless() {
 #ifdef ANALYTICS_ENABLED
 	PerformanceFixture test("performance_headless", true);
 	test.frames(200, 0);
-	CHECK(test.metrics.get_groups() == (PerformanceMetrics::GROUP_MEMORY | PerformanceMetrics::GROUP_NETWORK | PerformanceMetrics::GROUP_LOADING));
+	CHECK(test.metrics.get_groups() == (PerformanceMetrics::GROUP_MEMORY | PerformanceMetrics::GROUP_NETWORK | PerformanceMetrics::GROUP_LOADING | PerformanceMetrics::GROUP_CUSTOM));
 	test.metrics.close_window(test.now, true);
 	REQUIRE(test.rows().size() == 1);
 	const Dictionary row = test.rows()[0];
@@ -456,6 +456,107 @@ void test_performance_cost() {
 	CHECK(rows.size() >= 60);
 	CHECK(bytes < PerformanceMetrics::MAX_BYTES_PER_HOUR);
 	CHECK(usec < 50.0);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_custom() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_custom", true);
+	for (const char *group : { "frame", "cpu_gpu", "rendering", "memory", "network", "loading" }) {
+		PerformanceFixture::set("performance/" + String(group), false);
+	}
+	const auto add = [&test](PerformanceMetrics::CustomType p_type, const String &p_name, double p_value, const String &p_unit = "count", const Dictionary &p_attributes = Dictionary()) {
+		return test.metrics.add_custom(test.now, p_type, p_name, p_value, p_unit, p_attributes);
+	};
+	Dictionary shared;
+	shared["difficulty"] = "hard";
+	shared["level"] = 1;
+	Dictionary own;
+	own["level"] = 7;
+
+	// The first value comes before the first frame.
+	CHECK(test.metrics.set_custom_attributes(shared));
+	CHECK(add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 1234567.0, "count", own));
+	CHECK(add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 2.0, "count", own));
+	CHECK(add(PerformanceMetrics::CUSTOM_GAUGE, "height", -4.0, "m"));
+	CHECK(add(PerformanceMetrics::CUSTOM_GAUGE, "height", 10.5, "m"));
+	for (const double value : { 12.0, 15.0, 18.0, 21.0 }) {
+		CHECK(add(PerformanceMetrics::CUSTOM_DISTRIBUTION, "load_time", value, "ms"));
+	}
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 1);
+	CHECK(int(Dictionary(test.rows()[0])["count"]) == 3);
+	const Dictionary shots = PerformanceFixture::find(test.rows()[0], "shots");
+	CHECK(String(shots["type"]) == "counter");
+	CHECK(int(shots["count"]) == 2);
+	CHECK(double(shots["sum"]) == 1234569.0);
+	CHECK(int(Dictionary(shots["attributes"])["level"]) == 7);
+	CHECK(String(Dictionary(shots["attributes"])["difficulty"]) == "hard");
+	CHECK(Dictionary(shots["attributes"]).size() == 2);
+	const Dictionary height = PerformanceFixture::find(test.rows()[0], "height");
+	CHECK(String(height["type"]) == "gauge");
+	CHECK(double(height["min"]) == -4.0);
+	CHECK(double(height["max"]) == 10.5);
+	CHECK(double(height["sum"]) == 6.5);
+	const Dictionary load_time = PerformanceFixture::find(test.rows()[0], "load_time");
+	CHECK(String(load_time["unit"]) == "ms");
+	CHECK(Array(load_time["buckets"]).size() == 4);
+
+	// The service would refuse these.
+	ERR_PRINT_OFF;
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "Shots", 1.0));
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "", 1.0));
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "a", -1.0));
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "a", 1.0, "Big Unit"));
+	CHECK(!add(PerformanceMetrics::CUSTOM_GAUGE, "a", NAN));
+	CHECK(!add(PerformanceMetrics::CUSTOM_GAUGE, "a", 1e16));
+	CHECK(!add(PerformanceMetrics::CUSTOM_GAUGE, "shots", 1.0));
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 1.0, "ms"));
+	Dictionary wrong;
+	wrong["Bad Key"] = 1;
+	CHECK(!add(PerformanceMetrics::CUSTOM_GAUGE, "a", 1.0, "count", wrong));
+	wrong.clear();
+	wrong["list"] = Array();
+	CHECK(!add(PerformanceMetrics::CUSTOM_GAUGE, "a", 1.0, "count", wrong));
+	wrong.clear();
+	for (int i = 0; i < 9; i++) {
+		wrong["k" + itos(i)] = i;
+	}
+	CHECK(!add(PerformanceMetrics::CUSTOM_GAUGE, "a", 1.0, "count", wrong));
+	CHECK(!test.metrics.set_custom_attributes(wrong));
+
+	// Many different attributes go into several rows that each fit a request.
+	AnalyticsQueue::clear(test.metrics.get_directory());
+	int kept = 0;
+	for (int i = 0; i < 100; i++) {
+		Dictionary attributes;
+		attributes["text"] = String("x").repeat(1000) + itos(i);
+		kept += add(PerformanceMetrics::CUSTOM_GAUGE, "many", i, "count", attributes);
+	}
+	ERR_PRINT_ON;
+	CHECK(kept == PerformanceMetrics::MAX_CUSTOM);
+	test.metrics.close_window(test.now, true);
+	int stored = 0;
+	CHECK(test.rows().size() > 1);
+	for (int i = 0; i < test.rows().size(); i++) {
+		const Dictionary row = test.rows()[i];
+		stored += int(row["count"]);
+		CHECK(String(row["windows"]).utf8().length() < PerformanceMetrics::MAX_BATCH_BYTES / 2);
+	}
+	CHECK(stored == kept);
+
+	// A no deletes everything, and the switch in the project counts too.
+	CHECK(add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 1.0));
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 1.0));
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	PerformanceFixture::set("performance/custom", false);
+	test.metrics.refresh(test.now);
+	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 1.0));
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif

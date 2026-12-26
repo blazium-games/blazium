@@ -27,6 +27,24 @@
 				Removes all global fields previously set via [method set_global_fields].
 			</description>
 		</method>
+		<method name="count">
+			<return type="bool" />
+			<param index="0" name="metric" type="String" />
+			<param index="1" name="value" type="float" default="1.0" />
+			<param index="2" name="unit" type="String" default="&quot;count&quot;" />
+			<param index="3" name="attributes" type="Dictionary" default="{}" />
+			<description>
+				Adds [param value] to a number of your own that only goes up, such as shots fired. The values are added up on the device and sent as a performance metric. Turn on [member ProjectSettings.application/analytics/performance/custom] first.
+				[param metric] starts with a letter and has only [code]a-z[/code], [code]0-9[/code], dots and underscores. It keeps the kind and the [param unit] it was first sent with. [param attributes] are text, numbers or booleans, up to 8 for each metric. Use a few fixed values, and nothing about a person.
+				Returns [code]false[/code] when the value is not counted, for example before the player accepted the [code]performance[/code] category. A wrong name, unit or value also prints a warning, once for each reason.
+				[codeblock]
+				Analytics.set_metric_attributes({ "difficulty": "hard" })
+				Analytics.count("shots_fired", 1, "count", { "weapon": "bow" })
+				Analytics.gauge("enemies_alive", 12)
+				Analytics.distribution("level_load_time", 840, "ms")
+				[/codeblock]
+			</description>
+		</method>
 		<method name="currency_earned">
 			<return type="void" />
 			<param index="0" name="currency" type="String" />
@@ -51,6 +69,16 @@
 				Wipes all local analytics queue files, counters, session state, global/user fields, and the local install identifier, and sends an asynchronous deletion request to [code]POST /api/v1/public/telemetry/delete[/code] for the previous install identifier if one existed.
 			</description>
 		</method>
+		<method name="distribution">
+			<return type="bool" />
+			<param index="0" name="metric" type="String" />
+			<param index="1" name="value" type="float" />
+			<param index="2" name="unit" type="String" />
+			<param index="3" name="attributes" type="Dictionary" default="{}" />
+			<description>
+				Records a value you want percentiles of, such as a loading time in [code]ms[/code]. See [method count] for the parameters and the result.
+			</description>
+		</method>
 		<method name="end_session">
 			<return type="void" />
 			<description>
@@ -70,6 +98,16 @@
 			<return type="void" />
 			<description>
 				Starts a non-blocking POST of queued events in bounded batches (up to 100 events and 256 KiB per request) with [code]partial: true[/code]. The sender also automatically flushes pending events at startup, every 30 seconds, or at 50 queued events. Emits [signal flush_succeeded] or [signal flush_failed] when delivery finishes, and [signal event_refused] for any row rejected by the service. Permanent HTTP 403 build/app errors pause automatic retries for that build.
+			</description>
+		</method>
+		<method name="gauge">
+			<return type="bool" />
+			<param index="0" name="metric" type="String" />
+			<param index="1" name="value" type="float" />
+			<param index="2" name="unit" type="String" default="&quot;count&quot;" />
+			<param index="3" name="attributes" type="Dictionary" default="{}" />
+			<description>
+				Records a level that goes up and down, such as enemies alive. It can be below zero. See [method count] for the parameters and the result.
 			</description>
 		</method>
 		<method name="get_app_id" qualifiers="const">
@@ -236,6 +274,7 @@
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] when developer test mode is active ([code]editor_test: true[/code] and immediate flushing).
+				A game that is started from the editor is in test mode, unless the project setting [code]application/analytics/test_mode_in_editor[/code] is off. The Output panel then says for each event whether the service accepted it, and names a misspelled field.
 			</description>
 		</method>
 		<method name="item_acquired">
@@ -363,6 +402,13 @@
 			<param index="0" name="fields" type="Dictionary" />
 			<description>
 				Merges key-value pairs into the global fields attached to every subsequent event. Passing [code]null[/code] or an empty string removes a key. Global fields never overwrite an event's own fields or reserved envelope keys.
+			</description>
+		</method>
+		<method name="set_metric_attributes">
+			<return type="bool" />
+			<param index="0" name="attributes" type="Dictionary" />
+			<description>
+				Sets attributes that go with every value of [method count], [method gauge] and [method distribution] from now on, such as the difficulty. An attribute of the value itself wins. An empty dictionary removes them. Returns [code]false[/code] when one is not allowed.
 			</description>
 		</method>
 		<method name="set_performance_filter">

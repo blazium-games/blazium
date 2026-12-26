@@ -54,10 +54,30 @@
 #include <signal.h>
 #include <stdlib.h>
 
+#ifdef USE_BREAKPAD
+static void handle_abort(int p_sig, siginfo_t *p_info, void *p_context) {
+	// SA_RESETHAND restores the default disposition before we enter.
+	breakpad_handle_signal(p_sig, p_info, p_context);
+	abort();
+}
+
+static void reset_abort_handler() {
+	struct sigaction current = {};
+	if (sigaction(SIGABRT, nullptr, &current) == 0 && (current.sa_flags & SA_SIGINFO) && current.sa_sigaction == handle_abort) {
+		signal(SIGABRT, SIG_DFL);
+	}
+}
+
+static void handle_crash(int sig, siginfo_t *p_info, void *p_context) {
+#else
 static void handle_crash(int sig) {
+#endif
 	signal(SIGSEGV, SIG_DFL);
 	signal(SIGFPE, SIG_DFL);
 	signal(SIGILL, SIG_DFL);
+#ifdef USE_BREAKPAD
+	reset_abort_handler();
+#endif
 
 	if (OS::get_singleton() == nullptr) {
 		abort();
@@ -68,7 +88,7 @@ static void handle_crash(int sig) {
 	}
 
 #ifdef USE_BREAKPAD
-	breakpad_handle_signal(sig);
+	breakpad_handle_signal(sig, p_info, p_context);
 #endif
 
 	void *bt_buffer[256];
@@ -177,6 +197,9 @@ void CrashHandler::disable() {
 	signal(SIGSEGV, SIG_DFL);
 	signal(SIGFPE, SIG_DFL);
 	signal(SIGILL, SIG_DFL);
+#ifdef USE_BREAKPAD
+	reset_abort_handler();
+#endif
 #endif
 #ifdef USE_BREAKPAD
 	disable_breakpad();
@@ -187,8 +210,28 @@ void CrashHandler::disable() {
 
 void CrashHandler::initialize() {
 #ifdef CRASH_HANDLER_ENABLED
+#ifdef USE_BREAKPAD
+	// Keep the original fault location and register state for the minidump.
+	struct sigaction action = {};
+	action.sa_sigaction = handle_crash;
+	action.sa_flags = SA_SIGINFO | SA_RESTART;
+	sigemptyset(&action.sa_mask);
+	sigaction(SIGSEGV, &action, nullptr);
+	sigaction(SIGFPE, &action, nullptr);
+	sigaction(SIGILL, &action, nullptr);
+
+	// Keep an existing abort handler. Other faults end in abort() too, so
+	// remove our handler before printing their backtrace to avoid a second dump.
+	struct sigaction current = {};
+	if (sigaction(SIGABRT, nullptr, &current) == 0 && current.sa_handler == SIG_DFL) {
+		action.sa_sigaction = handle_abort;
+		action.sa_flags |= SA_RESETHAND;
+		sigaction(SIGABRT, &action, nullptr);
+	}
+#else
 	signal(SIGSEGV, handle_crash);
 	signal(SIGFPE, handle_crash);
 	signal(SIGILL, handle_crash);
+#endif
 #endif
 }

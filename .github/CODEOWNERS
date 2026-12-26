@@ -244,6 +244,7 @@
 # Tests
 
 /tests/                                       @godotengine/tests
+/tests/editor/                                @godotengine/editor @godotengine/tests
 
 # Thirdparty
 

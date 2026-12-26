@@ -65,7 +65,7 @@ private:
 		FLAG_MASK = FLAG_NULL_IS_OK - 1,
 	};
 
-	Mutex mutex;
+	mutable Mutex mutex;
 
 	Allocator *allocator = nullptr;
 	bool allocator_is_custom = false;
@@ -75,6 +75,8 @@ private:
 	uint32_t max_pages = 0;
 	uint32_t pages_used = 0;
 	bool flushing = false;
+	uint32_t flush_page = 0;
+	uint32_t flush_offset = 0;
 
 #ifdef DEV_ENABLED
 	bool is_current_thread_override = false;

@@ -65,11 +65,14 @@ static constexpr uint64_t SECOND = 1000000;
 static constexpr uint64_t SEND_INTERVAL = 120 * SECOND;
 static constexpr int MAX_WINDOWS_PER_MINUTE = 30;
 static constexpr int MAX_METRICS_PER_WINDOW = 200;
+static constexpr int MAX_ATTRIBUTES = 8;
+static constexpr double MAX_CUSTOM_VALUE = 1e15;
 static constexpr double HITCH_MSEC[3] = { 50.0, 100.0, 500.0 };
 // V-Sync never gives frames of exactly the same length. Only a frame that is
 // clearly too long counts as over budget.
 static constexpr double BUDGET_TOLERANCE = 1.2;
 
+static const char *CUSTOM_TYPES[3] = { "counter", "gauge", "distribution" };
 static const char *HITCH_NAMES[3] = { "frame_hitch_50ms", "frame_hitch_100ms", "frame_hitch_500ms" };
 
 static String _random_id() {
@@ -88,6 +91,34 @@ static double _rounded(double p_value) {
 	}
 	const double step = Math::pow(10.0, Math::floor(Math::log(Math::abs(p_value)) / Math::log(10.0)) - 5.0);
 	return step >= 1.0 ? Math::round(p_value / step) * step : Math::round(p_value / step) / Math::round(1.0 / step);
+}
+
+// Starts with a letter, then lowercase letters, digits, underscores and what
+// p_extra allows. The service refuses every other name.
+static bool _is_plain_name(const String &p_text, int p_length, char32_t p_extra) {
+	if (p_text.is_empty() || p_text.length() > p_length || !is_ascii_lower_case(p_text[0])) {
+		return false;
+	}
+	for (int i = 1; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (!is_ascii_lower_case(c) && !is_digit(c) && c != '_' && (c != p_extra || p_extra == 0)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool _is_unit(const String &p_text) {
+	if (p_text.is_empty() || p_text.length() > 24) {
+		return false;
+	}
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (!is_ascii_lower_case(c) && !is_digit(c) && c != '%' && c != '/' && c != '_') {
+			return false;
+		}
+	}
+	return true;
 }
 
 static int64_t _nearest(int64_t p_value, std::initializer_list<int> p_steps) {
@@ -213,12 +244,13 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 			{ "application/analytics/performance/memory", GROUP_MEMORY },
 			{ "application/analytics/performance/network", GROUP_NETWORK },
 			{ "application/analytics/performance/loading", GROUP_LOADING },
+			{ "application/analytics/performance/custom", GROUP_CUSTOM },
 		};
 		for (const Switch &item : switches) {
 			wanted |= bool(GLOBAL_GET(item.setting)) ? int(item.group) : 0;
 		}
 		if (_is_headless()) {
-			wanted &= GROUP_MEMORY | GROUP_NETWORK | GROUP_LOADING;
+			wanted &= GROUP_MEMORY | GROUP_NETWORK | GROUP_LOADING | GROUP_CUSTOM;
 		}
 	}
 #endif
@@ -267,6 +299,7 @@ void PerformanceMetrics::_restart(uint64_t p_now, bool p_levels) {
 	frame_start = p_now;
 	if (p_levels) {
 		levels.clear();
+		custom.clear();
 		level_start = p_now;
 	}
 }
@@ -507,6 +540,101 @@ Dictionary PerformanceMetrics::_attributes() const {
 	return out;
 }
 
+// Says each problem once, because a value can come in every frame.
+bool PerformanceMetrics::_custom_problem(const String &p_text) {
+	if (custom_problems.size() < 50 && !custom_problems.has(p_text)) {
+		custom_problems.insert(p_text);
+		WARN_PRINT("Analytics: metric " + p_text + ".");
+	}
+	return false;
+}
+
+String PerformanceMetrics::_attribute_problem(const Dictionary &p_attributes) {
+	const Array keys = p_attributes.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		if (!_is_plain_name(keys[i], 32, 0)) {
+			return "an attribute name starts with a letter and has only a-z, 0-9 and _";
+		}
+		const Variant value = p_attributes[keys[i]];
+		const Variant::Type type = value.get_type();
+		const bool number = type == Variant::FLOAT && Math::is_finite(double(value));
+		if (!number && type != Variant::BOOL && type != Variant::INT && type != Variant::STRING && type != Variant::STRING_NAME) {
+			return "an attribute is text, a number, true or false";
+		}
+	}
+	return String();
+}
+
+bool PerformanceMetrics::set_custom_attributes(const Dictionary &p_attributes) {
+	String problem = _attribute_problem(p_attributes);
+	if (problem.is_empty() && p_attributes.size() > MAX_ATTRIBUTES) {
+		problem = vformat("attributes: at most %d can go with every value", MAX_ATTRIBUTES);
+	}
+	if (!problem.is_empty()) {
+		return _custom_problem(problem);
+	}
+	custom_attributes = p_attributes.duplicate();
+	return true;
+}
+
+bool PerformanceMetrics::add_custom(uint64_t p_now, CustomType p_type, const String &p_name, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	if (!started) {
+		refresh(p_now); // An autoload can measure before the first frame.
+	}
+	if (!(groups & GROUP_CUSTOM) || gate.is_background()) {
+		return false;
+	}
+	if (!_is_plain_name(p_name, 64, '.')) {
+		return _custom_problem(p_name.left(64) + ": a name starts with a letter and has only a-z, 0-9, dots and _");
+	}
+	if (!_is_unit(p_unit)) {
+		return _custom_problem(p_name + ": a unit has 1 to 24 characters such as ms, bytes or count");
+	}
+	if (!Math::is_finite(p_value) || Math::abs(p_value) > MAX_CUSTOM_VALUE) {
+		return _custom_problem(p_name + ": the value is not an ordinary number");
+	}
+	if (p_type != CUSTOM_GAUGE && p_value < 0.0) {
+		return _custom_problem(p_name + ": only gauge() takes a value below zero");
+	}
+	const String kind = String(CUSTOM_TYPES[p_type]) + " in " + p_unit;
+	const String *known = custom_kinds.getptr(p_name);
+	if (known && *known != kind) {
+		return _custom_problem(vformat("%s: it is already a %s, so it cannot be a %s", p_name, *known, kind));
+	}
+	const String problem = _attribute_problem(p_attributes);
+	if (!problem.is_empty()) {
+		return _custom_problem(p_name + ": " + problem);
+	}
+	Dictionary attributes = custom_attributes.duplicate();
+	attributes.merge(p_attributes, true);
+	if (attributes.size() > MAX_ATTRIBUTES) {
+		return _custom_problem(vformat("%s: it has more than %d attributes", p_name, MAX_ATTRIBUTES));
+	}
+	const String key = p_name + JSON::stringify(attributes);
+	Custom *row = custom.getptr(key);
+	if (!row) {
+		if (custom.size() >= MAX_CUSTOM) {
+			return _custom_problem(p_name + ": there are too many different attribute values, so some are left out");
+		}
+		Custom fresh;
+		fresh.name = p_name;
+		fresh.unit = p_unit;
+		fresh.type = p_type;
+		fresh.attributes = attributes;
+		row = &custom.insert(key, fresh)->value;
+	}
+	custom_kinds[p_name] = kind;
+	if (Math::abs(row->values.value.sum + p_value) > MAX_CUSTOM_VALUE) {
+		return false;
+	}
+	if (p_type == CUSTOM_DISTRIBUTION) {
+		row->values.add(p_value);
+	} else {
+		row->values.value.add(p_value, true);
+	}
+	return true;
+}
+
 void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
 	Array windows = loading;
 	loading = Array();
@@ -534,6 +662,16 @@ void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
 			if (level.value.value.count) {
 				windows.push_back(_metric(level.key, level.value.counter ? "counter" : "gauge", level.value.unit, level_start, p_now, level.value.value));
 			}
+		}
+		for (const KeyValue<String, Custom> &item : custom) {
+			const Custom &row = item.value;
+			const CharString unit = row.unit.utf8();
+			Dictionary window = row.type == CUSTOM_DISTRIBUTION ? _distribution(row.name, unit.get_data(), level_start, p_now, row.values) : _metric(row.name, CUSTOM_TYPES[row.type], unit.get_data(), level_start, p_now, row.values.value);
+			// What the game counts has to add up to the last digit.
+			window["sum"] = row.values.value.sum;
+			// Only the game's own. They replace those of the batch, such as the renderer.
+			window["attributes"] = row.attributes;
+			windows.push_back(window);
 		}
 	}
 	_restart(p_now, p_all);
@@ -598,16 +736,37 @@ void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
 	if (!groups || windows.is_empty() || windows.size() > MAX_METRICS_PER_WINDOW) {
 		return;
 	}
-	const String rows = JSON::stringify(windows, "", false);
+	// A row takes half of MAX_BATCH_BYTES at most, so many metrics become several rows.
+	String rows;
+	int count = 0;
+	const int shared = JSON::stringify(batch, "", false).utf8().length();
+	int bytes = shared;
+	for (int i = 0; i < windows.size(); i++) {
+		const String window = JSON::stringify(windows[i], "", false);
+		const int size = window.utf8().length() + 1;
+		if (count && bytes + size > MAX_BATCH_BYTES / 2) {
+			_store(batch, rows, count);
+			rows = String();
+			count = 0;
+			bytes = shared;
+		}
+		rows += (count ? "," : "") + window;
+		bytes += size;
+		count++;
+	}
+	_store(batch, rows, count);
+}
+
+void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windows, int p_count) {
 	Dictionary row;
 	row["event_id"] = _random_id();
 	row["client_time"] = int64_t(Time::get_singleton()->get_unix_time_from_system());
 	row["app_id"] = analytics->get_app_id();
 	row["build_id"] = analytics->get_build_id();
-	row["count"] = windows.size();
+	row["count"] = p_count;
 	// Kept as text: reading numbers back from JSON would turn counts into decimals.
-	row["batch"] = JSON::stringify(batch, "", false).trim_suffix("}");
-	row["windows"] = rows.substr(1, rows.length() - 2);
+	row["batch"] = JSON::stringify(p_batch, "", false).trim_suffix("}");
+	row["windows"] = p_windows;
 	if (String(row["event_id"]).is_empty() || String(row["windows"]).utf8().length() + String(row["batch"]).utf8().length() > MAX_BATCH_BYTES / 2) {
 		return;
 	}

@@ -42,8 +42,9 @@ struct PerformanceValue {
 	double lowest = 0.0;
 	double highest = 0.0;
 
-	void add(double p_value) {
-		if (!std::isfinite(p_value) || p_value < 0.0) {
+	// Only a level that the game measures itself can be below zero.
+	void add(double p_value, bool p_signed = false) {
+		if (!std::isfinite(p_value) || (p_value < 0.0 && !p_signed)) {
 			return;
 		}
 		lowest = count == 0 || p_value < lowest ? p_value : lowest;
