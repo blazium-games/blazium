@@ -31,7 +31,9 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
+#include "core/object/script_backtrace.h"
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
 #include "scene/2d/node_2d.h"
@@ -49,6 +51,15 @@
 #include "modules/luau_module/luau_script.h"
 #include "modules/luau_module/luau_script_language.h"
 #include "modules/luau_module/resource_loader_luau.h"
+#include "modules/modules_enabled.gen.h"
+
+#include <lua.h>
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/script_errors.h"
+#endif
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif
 
 namespace TestLuauModule {
 
@@ -412,6 +423,215 @@ return gdclass(Probe)
 
 	root->remove_child(node);
 	memdelete(node);
+}
+
+// Collects what a logger gets for each error.
+struct ErrorCollector {
+	struct Entry {
+		String place;
+		ErrorHandlerType type = ERR_HANDLER_ERROR;
+		PackedStringArray stack;
+	};
+	Vector<Entry> entries;
+#ifdef MODULE_ANALYTICS_ENABLED
+	ScriptErrorLog log;
+#endif
+	ErrorHandlerList handler;
+
+	static void on_error(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		ErrorCollector *self = static_cast<ErrorCollector *>(p_self);
+		Entry entry;
+		entry.place = vformat("%s:%d %s", String::utf8(p_file), p_line, String::utf8(p_function));
+		entry.type = p_type;
+		for (const ScriptLanguage::StackInfo &frame : LuauScriptLanguage::get_singleton()->debug_get_current_stack_info()) {
+			entry.stack.push_back(vformat("%s:%d %s", frame.file, frame.line, frame.func));
+		}
+		self->entries.push_back(entry);
+#ifdef MODULE_ANALYTICS_ENABLED
+		// The tests start no script server, so nothing collects the stacks of all languages.
+		Vector<Ref<ScriptBacktrace>> backtraces;
+#ifdef MODULE_GDSCRIPT_ENABLED
+		backtraces.push_back(Ref<ScriptBacktrace>(memnew(ScriptBacktrace(GDScriptLanguage::get_singleton()))));
+#endif
+		backtraces.push_back(Ref<ScriptBacktrace>(memnew(ScriptBacktrace(LuauScriptLanguage::get_singleton()))));
+		self->log.log_error(p_function, p_file, p_line, p_error, p_message, p_editor_notify, (Logger::ErrorType)p_type, backtraces);
+#endif
+	}
+
+	ErrorCollector() {
+#ifdef MODULE_ANALYTICS_ENABLED
+		log.set_enabled(true);
+#endif
+		handler.errfunc = on_error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorCollector() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+static const char *FAILING_SCRIPT = R"(local Bad = { extends = "Node" }
+function Bad:fail()
+	local x = nil
+	return x.marigold
+end
+function Bad:outer()
+	self:fail()
+end
+function Bad:get_callback()
+	return function()
+		error("marigold@example.com")
+	end
+end
+function Bad:engine_error()
+	self.self:get_child(99)
+end
+function Bad:forever()
+	return 1 + self:forever()
+end
+function Bad:fine()
+	return 5
+end
+return gdclass(Bad)
+)";
+
+TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+
+	Ref<LuauScript> script;
+	script.instantiate();
+	script->set_path("res://luau_errors_test.luau", true);
+	script->set_source_code(FAILING_SCRIPT);
+	REQUIRE(script->reload() == OK);
+	Node *node = memnew(Node);
+	node->set_script(script);
+
+	SUBCASE("In a method") {
+		ErrorCollector errors;
+		Callable::CallError status;
+		node->callp("outer", nullptr, 0, status);
+		CHECK(status.error == Callable::CallError::CALL_OK);
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+		CHECK(errors.entries[0].place == "res://luau_errors_test.luau:4 fail");
+		REQUIRE(errors.entries[0].stack.size() == 2);
+		CHECK(errors.entries[0].stack[0] == "res://luau_errors_test.luau:4 fail");
+		CHECK(errors.entries[0].stack[1] == "res://luau_errors_test.luau:7 outer");
+#ifdef MODULE_ANALYTICS_ENABLED
+		const Array sent = errors.log.take(10);
+		REQUIRE(sent.size() == 1);
+		const Dictionary entry = sent[0];
+		CHECK(entry["type"] == "SCRIPT_ERROR");
+		CHECK(entry["file"] == "res://luau_errors_test.luau");
+		CHECK(int(entry["line"]) == 4);
+		CHECK(entry["function"] == "fail");
+		CHECK(Array(entry["stack"]).size() == 2);
+		CHECK(!JSON::stringify(sent).contains("marigold"));
+#endif
+		// Nothing is left behind for the next error or the next call.
+		CHECK(lang->debug_get_current_stack_info().is_empty());
+		CHECK(int(node->call("fine")) == 5);
+	}
+
+	SUBCASE("In a function that the engine calls") {
+		const Callable callback = node->call("get_callback");
+		ErrorCollector errors;
+		callback.call();
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+		CHECK(errors.entries[0].place.begins_with("res://luau_errors_test.luau:11 "));
+#ifdef MODULE_ANALYTICS_ENABLED
+		const Array sent = errors.log.take(10);
+		CHECK(sent.size() == 1);
+		CHECK(!JSON::stringify(sent).contains("marigold"));
+#endif
+	}
+
+	SUBCASE("In an engine function that the script calls") {
+		ErrorCollector errors;
+		node->call("engine_error");
+		REQUIRE(errors.entries.size() >= 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_ERROR);
+		REQUIRE(errors.entries[0].stack.size() == 1);
+		CHECK(errors.entries[0].stack[0] == "res://luau_errors_test.luau:15 engine_error");
+	}
+
+	SUBCASE("After an endless recursion") {
+		ErrorCollector errors;
+		node->call("forever");
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].place == "res://luau_errors_test.luau:18 forever");
+		CHECK(errors.entries[0].stack.size() == 64);
+		CHECK(int(node->call("fine")) == 5);
+	}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+	SUBCASE("When GDScript calls it") {
+		if (!GDScriptLanguage::get_singleton()->get_global_map().has("Node")) {
+			GDScriptLanguage::get_singleton()->init(); // No GDScript test ran before.
+		}
+		Ref<GDScript> caller_script;
+		caller_script.instantiate();
+		caller_script->set_path("res://luau_errors_caller.gd", true);
+		caller_script->set_source_code("extends RefCounted\n\nfunc go(node):\n\tnode.outer()\n\treturn 3\n");
+		REQUIRE(caller_script->reload() == OK);
+		Ref<RefCounted> caller;
+		caller.instantiate();
+		caller->set_script(caller_script);
+		ErrorCollector errors;
+		CHECK(int(caller->call("go", node)) == 3);
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].place == "res://luau_errors_test.luau:4 fail");
+#ifdef MODULE_ANALYTICS_ENABLED
+		const Array sent = errors.log.take(10);
+		REQUIRE(sent.size() == 1);
+		const Array stack = Dictionary(sent[0])["stack"];
+		REQUIRE(stack.size() == 2);
+		CHECK(Dictionary(stack[0])["file"] == "res://luau_errors_test.luau");
+#endif
+	}
+#endif
+
+	memdelete(node);
+}
+
+TEST_CASE("[Modules][LuauModule] an error in a coroutine after a wait names its line") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	Ref<luau_module::LuaState> vm;
+	vm.instantiate();
+	lua_State *L = vm->get_lua_state();
+	luau_module::install_scheduler_libs(L, &lang->get_task_scheduler());
+	lua_State *thread = lua_newthread(L);
+	REQUIRE(vm->load_string("wait(0.01)\nlocal x = nil\nprint(x.y)\n", "@res://luau_late_test.luau"));
+	lua_xmove(L, thread, 1);
+	REQUIRE(lua_resume(thread, nullptr, 0) == LUA_YIELD);
+	ErrorCollector errors;
+	lang->get_task_scheduler().frame(1.0);
+	REQUIRE(errors.entries.size() == 1);
+	CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+	CHECK(errors.entries[0].place.begins_with("res://luau_late_test.luau:3 "));
+}
+
+TEST_CASE("[Modules][LuauModule] an error while a script loads names its line") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	Ref<LuauScript> script;
+	script.instantiate();
+	script->set_path("res://luau_load_error_test.luau", true);
+	script->set_source_code("local x = nil\nprint(x.y)\nreturn {}\n");
+	ErrorCollector errors;
+	CHECK(script->reload() != OK);
+	REQUIRE(errors.entries.size() >= 1);
+	CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+	CHECK(errors.entries[0].place.begins_with("res://luau_load_error_test.luau:2 "));
 }
 
 } //namespace TestLuauModule

@@ -105,6 +105,11 @@ void godotsharp_internal_script_debugger_send_error(const String *p_func,
 			true, p_type, *p_stack_info_vector);
 }
 
+void godotsharp_internal_report_exception(const String *p_func, const String *p_file, int32_t p_line,
+		const String *p_text, const Vector<ScriptLanguage::StackInfo> *p_stack_info_vector) {
+	CSharpLanguage::report_exception(*p_func, *p_file, p_line, *p_text, *p_stack_info_vector);
+}
+
 bool godotsharp_internal_script_debugger_is_active() {
 	return EngineDebugger::is_active();
 }
@@ -1594,6 +1599,7 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_stack_info_vector_destroy,
 	(void *)godotsharp_internal_editor_file_system_update_files,
 	(void *)godotsharp_internal_script_debugger_send_error,
+	(void *)godotsharp_internal_report_exception,
 	(void *)godotsharp_internal_script_debugger_is_active,
 	(void *)godotsharp_internal_object_get_associated_gchandle,
 	(void *)godotsharp_internal_object_disposed,

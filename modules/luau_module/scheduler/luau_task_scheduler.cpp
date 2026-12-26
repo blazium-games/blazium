@@ -30,11 +30,13 @@
 #include "scheduler/luau_task_scheduler.h"
 
 #include "bindings/variant.h"
+#include "luau_errors.h"
 #include "scheduler/luau_wait_signal_task.h"
 
 #include "core/error/error_macros.h"
 #include "core/object/object.h"
 #include "core/os/time.h"
+
 #include <lualib.h>
 
 using namespace luau_module;
@@ -42,10 +44,6 @@ using namespace luau_module;
 namespace {
 
 static LuauTaskScheduler *g_scheduler = nullptr;
-
-static int resume_thread(lua_State *p_L, int p_nresults) {
-	return lua_resume(p_L, nullptr, p_nresults);
-}
 
 } //namespace
 
@@ -99,10 +97,11 @@ void LuauTaskScheduler::frame(double p_delta) {
 		if (task->is_complete()) {
 			if (task->should_resume()) {
 				const int results = task->push_results(L);
-				const int status = resume_thread(L, results);
+				LuauStack error_stack;
+				const int status = resume_protected(L, results, error_stack);
 				if (status != LUA_OK && status != LUA_YIELD) {
 					if (lua_gettop(L) > 0 && lua_isstring(L, -1)) {
-						ERR_PRINT(String("LuauTaskScheduler resume error: ") + lua_tostring(L, -1));
+						report_script_error(String::utf8(lua_tostring(L, -1)), error_stack);
 						lua_pop(L, 1);
 					}
 				}

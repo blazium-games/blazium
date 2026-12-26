@@ -69,6 +69,10 @@ namespace Godot.NativeInterop
             in godot_string p_file, int p_line, in godot_string p_err, in godot_string p_descr,
             godot_error_handler_type p_type, in DebuggingUtils.godot_stack_info_vector p_stack_info_vector);
 
+        internal static partial void godotsharp_internal_report_exception(in godot_string p_func,
+            in godot_string p_file, int p_line, in godot_string p_text,
+            in DebuggingUtils.godot_stack_info_vector p_stack_info_vector);
+
         internal static partial godot_bool godotsharp_internal_script_debugger_is_active();
 
         internal static partial IntPtr godotsharp_internal_object_get_associated_gchandle(IntPtr ptr);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -105,6 +106,122 @@ namespace Godot.NativeInterop
             }
         }
 
+        // The folder of the project on the computer that built the game.
+        private static string? _projectFolder;
+
+        private static void CollectStackFrames(Exception exception, List<StackFrame> frames)
+        {
+            if (exception.InnerException != null)
+                CollectStackFrames(exception.InnerException, frames);
+
+            frames.AddRange(new StackTrace(exception, fNeedFileInfo: true).GetFrames());
+        }
+
+        private static List<string> GetScriptPaths(StackFrame frame)
+        {
+            var paths = new List<string>();
+
+            // The generated code that calls the script is inside its class too.
+            if (frame.GetMethod()?.DeclaringType?.Name == "GodotInternal")
+                return paths;
+
+            // Lambdas and async methods are in a class of their own, inside the class of the script.
+            for (Type? type = frame.GetMethod()?.DeclaringType; type != null && paths.Count == 0; type = type.DeclaringType)
+            {
+                foreach (var attribute in type.GetCustomAttributes<ScriptPathAttribute>(inherit: false))
+                    paths.Add(attribute.Path);
+            }
+
+            return paths;
+        }
+
+        private static void FindProjectFolder(StackFrame frame)
+        {
+            string? file = frame.GetFileName()?.Replace('\\', '/');
+
+            if (file == null)
+                return;
+
+            foreach (string path in GetScriptPaths(frame))
+            {
+                string relative = path["res://".Length..];
+
+                if (file.EndsWith("/" + relative, StringComparison.Ordinal))
+                    _projectFolder = file[..^relative.Length];
+            }
+        }
+
+        // Returns null for code outside the project. A path like that can hold the name of a person.
+        private static string? GetProjectPath(StackFrame frame)
+        {
+            string? file = frame.GetFileName()?.Replace('\\', '/');
+
+            if (file == null)
+            {
+                // Without debug symbols, the script is still known, but not the line.
+                var paths = GetScriptPaths(frame);
+                return paths.Count == 1 ? paths[0] : null;
+            }
+
+            string? folder = _projectFolder;
+
+            if (folder == null || !file.StartsWith(folder, StringComparison.Ordinal))
+                return null;
+
+            string relative = file[folder.Length..];
+            return relative.StartsWith(".godot/", StringComparison.Ordinal) ? null : "res://" + relative; // Not generated code.
+        }
+
+        private static void ReportException(string text, Exception e)
+        {
+            var stackFrames = new List<StackFrame>();
+            CollectStackFrames(e, stackFrames);
+
+            foreach (StackFrame frame in stackFrames)
+                FindProjectFolder(frame);
+
+            var frames = new List<StackInfoTuple>();
+            StackInfoTuple? place = null;
+
+            foreach (StackFrame frame in stackFrames)
+            {
+                string? path = GetProjectPath(frame);
+                DebuggingUtils.GetStackFrameMethodDecl(frame, out string methodDecl);
+                var info = new StackInfoTuple(path ?? frame.GetFileName(), methodDecl, frame.GetFileLineNumber());
+                frames.Add(info);
+
+                // The first own code, because the exception often comes from inside a library.
+                if (path != null)
+                    place ??= info;
+            }
+
+            if (place == null && frames.Count > 0)
+                place = frames[0];
+
+            using godot_string nFile = Marshaling.ConvertStringToNative(place?.File ?? "");
+            using godot_string nFunc = Marshaling.ConvertStringToNative(place?.Func ?? "");
+            using godot_string nText = Marshaling.ConvertStringToNative(text);
+
+            using DebuggingUtils.godot_stack_info_vector stackInfoVector = default;
+
+            stackInfoVector.Resize(frames.Count);
+
+            unsafe
+            {
+                for (int i = 0; i < frames.Count; i++)
+                {
+                    DebuggingUtils.godot_stack_info* stackInfo = &stackInfoVector.Elements[i];
+
+                    // The Vector disposes of them, see SendToScriptDebugger().
+                    stackInfo->File = Marshaling.ConvertStringToNative(frames[i].File);
+                    stackInfo->Func = Marshaling.ConvertStringToNative(frames[i].Func);
+                    stackInfo->Line = frames[i].Line;
+                }
+            }
+
+            NativeFuncs.godotsharp_internal_report_exception(nFunc, nFile, place?.Line ?? 0, nText, stackInfoVector);
+        }
+
         public static void LogException(Exception e)
         {
             try
@@ -115,7 +232,7 @@ namespace Godot.NativeInterop
                 }
                 else
                 {
-                    GD.PushError(e.ToString());
+                    ReportException(e.ToString(), e);
                 }
             }
             catch (Exception unexpected)
@@ -134,7 +251,7 @@ namespace Godot.NativeInterop
                 }
 
                 // In this case, print it as well in addition to sending it to the script debugger
-                GD.PushError("Unhandled exception\n" + e);
+                ReportException("Unhandled exception\n" + e, e);
             }
             catch (Exception unexpected)
             {
