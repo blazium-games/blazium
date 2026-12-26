@@ -50,6 +50,10 @@
 #include "core/os/time.h"
 #include "core/templates/hash_set.h"
 #include "core/version.h"
+#include "scene/gui/button.h"
+#include "scene/gui/scroll_container.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/export/editor_export_platform_pc.h"
@@ -664,6 +668,55 @@ void test_telemetry_consent_dialog() {
 	memdelete(dialog);
 }
 
+void test_telemetry_consent_dialog_layout() {
+	const String dir = _analytics_test_dir("consent_dialog_layout");
+	_reset_queue_dir(dir);
+	struct Case {
+		Size2 area;
+		bool whole_window_scrolls;
+	};
+	const Case cases[] = {
+		{ Size2(1920, 1080), false },
+		{ Size2(1152, 648), false },
+		{ Size2(390, 844), false },
+		{ Size2(640, 360), true },
+		{ Size2(844, 390), true },
+		{ Size2(480, 270), true },
+	};
+	for (const Case &c : cases) {
+		CAPTURE(c.area);
+		Control *holder = memnew(Control);
+		SceneTree::get_singleton()->get_root()->add_child(holder);
+		holder->set_size(c.area);
+		TelemetryConsentDialog *dialog = memnew(TelemetryConsentDialog);
+		dialog->hide();
+		holder->add_child(dialog);
+		dialog->open_for_settings(); // With "Cancel", so it has the most buttons.
+		for (int i = 0; i < 8; i++) {
+			SceneTree::get_singleton()->process(0);
+		}
+		CHECK(dialog->get_size().is_equal_approx(c.area));
+
+		Control *panel = Object::cast_to<Control>(dialog->find_child("Panel", true, false));
+		ScrollContainer *whole = Object::cast_to<ScrollContainer>(dialog->find_child("WindowScroll", true, false));
+		Button *cancel = Object::cast_to<Button>(dialog->find_child("CancelButton", true, false));
+		REQUIRE(panel != nullptr);
+		REQUIRE(whole != nullptr);
+		REQUIRE(cancel != nullptr);
+		const Rect2 window = Rect2(dialog->get_global_position(), c.area);
+		CHECK(window.encloses(panel->get_global_rect()));
+		CHECK((whole->get_vertical_scroll_mode() != ScrollContainer::SCROLL_MODE_DISABLED) == c.whole_window_scrolls);
+
+		// The keyboard or a gamepad reaches the last button, and it is then in view.
+		cancel->grab_focus();
+		for (int i = 0; i < 4; i++) {
+			SceneTree::get_singleton()->process(0);
+		}
+		CHECK(window.encloses(cancel->get_global_rect()));
+		memdelete(holder);
+	}
+}
+
 void test_analytics_typed_events_and_contract() {
 #ifdef ANALYTICS_ENABLED
 	Analytics *a = Analytics::get_singleton();
@@ -1063,6 +1116,12 @@ void test_analytics_clock_changes() {
 
 void test_analytics_http_403_429_and_refused_events() {
 #ifdef ANALYTICS_ENABLED
+	const Dictionary hints = AnalyticsHTTP::parse_hints("{\"ok\":true,\"count\":2,\"rejected\":[],\"results\":[{\"index\":0,\"ok\":true},{\"index\":1,\"ok\":true,\"warnings\":[{\"field\":\"points\",\"message\":\"level_complete has no field points. Did you mean score?\"}]}]}");
+	CHECK(hints.size() == 1);
+	CHECK(String(hints.get(1, String())) == "level_complete has no field points. Did you mean score?");
+	CHECK(AnalyticsHTTP::parse_hints("{\"results\":null}").is_empty());
+	CHECK(AnalyticsHTTP::parse_hints(String()).is_empty());
+
 	Analytics *a = Analytics::get_singleton();
 	REQUIRE(a != nullptr);
 	_enable_game_analytics(true);
@@ -1168,6 +1227,32 @@ void test_analytics_http_403_429_and_refused_events() {
 }
 
 #ifdef TOOLS_ENABLED
+void test_analytics_endpoint_warning() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	REQUIRE(ps != nullptr);
+	const Variant enabled = ps->get_setting("application/analytics/enabled", false);
+	const Variant endpoint = ps->get_setting("application/analytics/endpoint", String());
+	const Variant school = ps->get_setting("application/analytics/school_project", false);
+
+	ps->set("application/analytics/school_project", false);
+	ps->set("application/analytics/endpoint", String());
+	ps->set("application/analytics/enabled", false);
+	CHECK(AnalyticsBuild::endpoint_warning().is_empty());
+	ps->set("application/analytics/enabled", true);
+	CHECK(AnalyticsBuild::endpoint_warning().contains("application/analytics/endpoint"));
+	ps->set("application/analytics/endpoint", "  ");
+	CHECK(!AnalyticsBuild::endpoint_warning().is_empty());
+	ps->set("application/analytics/school_project", true); // Sends nothing on purpose.
+	CHECK(AnalyticsBuild::endpoint_warning().is_empty());
+	ps->set("application/analytics/school_project", false);
+	ps->set("application/analytics/endpoint", "https://analytics.example.com");
+	CHECK(AnalyticsBuild::endpoint_warning().is_empty());
+
+	ps->set("application/analytics/enabled", enabled);
+	ps->set("application/analytics/endpoint", endpoint);
+	ps->set("application/analytics/school_project", school);
+}
+
 static void _write_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());

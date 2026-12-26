@@ -268,6 +268,10 @@ public:
 	void set_user_properties(const Dictionary &p_properties);
 	void set_performance_quality(const String &p_quality);
 	void set_performance_filter(const Callable &p_filter);
+	bool count(const String &p_metric, double p_value = 1.0, const String &p_unit = "count", const Dictionary &p_attributes = Dictionary());
+	bool gauge(const String &p_metric, double p_value, const String &p_unit = "count", const Dictionary &p_attributes = Dictionary());
+	bool distribution(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes = Dictionary());
+	bool set_metric_attributes(const Dictionary &p_attributes);
 	PerformanceMetrics *get_performance() const { return performance; }
 	ScriptErrors *get_script_errors() const { return script_errors; }
 	void set_global_fields(const Dictionary &p_fields);

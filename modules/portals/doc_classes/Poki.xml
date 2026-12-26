@@ -46,7 +46,7 @@
 		<method name="rewarded_break">
 			<return type="void" />
 			<description>
-				Runs a rewarded break.
+				Runs a rewarded break. [signal result] arrives before [signal break_done], with the method [code]rewardedBreak[/code] and [code]rewarded[/code]. Give the reward only when it is [code]true[/code].
 			</description>
 		</method>
 	</methods>

@@ -83,6 +83,7 @@
 #include "tests/core/math/test_vector4.h"
 #include "tests/core/math/test_vector4i.h"
 #include "tests/core/object/test_class_db.h"
+#include "tests/core/object/test_message_queue.h"
 #include "tests/core/object/test_method_bind.h"
 #include "tests/core/object/test_object.h"
 #include "tests/core/object/test_undo_redo.h"
@@ -178,6 +179,11 @@
 #include "tests/scene/test_skeleton_3d.h"
 #include "tests/scene/test_sky.h"
 #endif // _3D_DISABLED
+
+#ifdef TOOLS_ENABLED
+#include "tests/editor/test_android_app_names.h"
+#include "tests/editor/test_engine_update_label.h"
+#endif // TOOLS_ENABLED
 
 #include "modules/modules_tests.gen.h"
 

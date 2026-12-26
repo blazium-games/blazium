@@ -17,7 +17,7 @@
 		<method name="get_username">
 			<return type="String" />
 			<description>
-				Returns the Reddit username supplied to the page.
+				Returns the username of the player from the Devvit Web context. Returns an empty string for a visitor who is not signed in, and outside of Reddit.
 			</description>
 		</method>
 		<method name="is_on_host" qualifiers="const">
@@ -29,7 +29,7 @@
 			<return type="void" />
 			<param index="0" name="score" type="int" />
 			<description>
-				Submits a score to the Reddit host.
+				Sends a [code skip-lint]score[/code] message to the parent page. Only older apps with a page of their own around the game receive it. Reddit itself keeps no scores: in a Devvit Web app, send the score to an [code]/api/[/code] address of your app's server with [HTTPRequest] and store it there.
 			</description>
 		</method>
 	</methods>

@@ -393,6 +393,13 @@ Ref<CryptoKey> CryptoMbedTLS::generate_rsa(int p_bytes) {
 Ref<X509Certificate> CryptoMbedTLS::generate_self_signed_certificate(Ref<CryptoKey> p_key, const String &p_issuer_name, const String &p_not_before, const String &p_not_after) {
 	Ref<CryptoKeyMbedTLS> key = static_cast<Ref<CryptoKeyMbedTLS>>(p_key);
 	ERR_FAIL_COND_V_MSG(key.is_null(), nullptr, "Invalid private key argument.");
+
+	uint8_t rand_serial[20] = {};
+	ERR_FAIL_COND_V(mbedtls_ctr_drbg_random(&ctr_drbg, rand_serial, sizeof(rand_serial)) != 0, nullptr);
+	// Match 4.8. A nonzero first byte avoids redundant DER padding and
+	// clearing the sign bit keeps the positive serial within 20 bytes.
+	rand_serial[0] = (rand_serial[0] & 0x7F) | 0x40;
+
 	mbedtls_x509write_cert crt;
 	mbedtls_x509write_crt_init(&crt);
 
@@ -402,9 +409,6 @@ Ref<X509Certificate> CryptoMbedTLS::generate_self_signed_certificate(Ref<CryptoK
 	mbedtls_x509write_crt_set_issuer_name(&crt, p_issuer_name.utf8().get_data());
 	mbedtls_x509write_crt_set_version(&crt, MBEDTLS_X509_CRT_VERSION_3);
 	mbedtls_x509write_crt_set_md_alg(&crt, MBEDTLS_MD_SHA256);
-
-	uint8_t rand_serial[20];
-	mbedtls_ctr_drbg_random(&ctr_drbg, rand_serial, sizeof(rand_serial));
 
 #if MBEDTLS_VERSION_MAJOR >= 3
 	mbedtls_x509write_crt_set_serial_raw(&crt, rand_serial, sizeof(rand_serial));

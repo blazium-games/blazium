@@ -34,6 +34,7 @@
 #include "core/object/object_id.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/variant/array.h"
 #include "core/variant/callable.h"
 #include "core/variant/dictionary.h"
@@ -52,17 +53,34 @@ public:
 		GROUP_MEMORY = 8,
 		GROUP_NETWORK = 16,
 		GROUP_LOADING = 32,
+		GROUP_CUSTOM = 64,
+	};
+
+	enum CustomType {
+		CUSTOM_COUNTER,
+		CUSTOM_GAUGE,
+		CUSTOM_DISTRIBUTION,
 	};
 
 	static constexpr int MAX_QUEUE_BYTES = 1024 * 1024;
 	static constexpr int MAX_BATCH_BYTES = 64 * 1024;
 	static constexpr int MAX_BYTES_PER_HOUR = 150 * 1024;
+	static constexpr int MAX_CUSTOM = 64;
 
 private:
 	struct Level {
 		const char *unit = "";
 		bool counter = false;
 		PerformanceValue value;
+	};
+
+	// One metric of the game with one set of attributes.
+	struct Custom {
+		String name;
+		String unit;
+		CustomType type = CUSTOM_COUNTER;
+		Dictionary attributes;
+		PerformanceHistogram values; // The buckets are used by distributions only.
 	};
 
 	Analytics *analytics = nullptr;
@@ -81,6 +99,10 @@ private:
 	double budget_msec = 1000.0 / 60.0;
 	HashMap<String, Level> levels;
 	Array loading;
+	HashMap<String, Custom> custom;
+	HashMap<String, String> custom_kinds; // A metric keeps the type and unit it was first sent with.
+	HashSet<String> custom_problems;
+	Dictionary custom_attributes;
 
 	String scene_path;
 	String session_id;
@@ -110,6 +132,9 @@ private:
 	Dictionary _metric(const String &p_name, const char *p_type, const char *p_unit, uint64_t p_start, uint64_t p_now, const PerformanceValue &p_value) const;
 	Dictionary _distribution(const String &p_name, const char *p_unit, uint64_t p_start, uint64_t p_now, const PerformanceHistogram &p_values) const;
 	void _restart(uint64_t p_now, bool p_levels);
+	bool _custom_problem(const String &p_text);
+	static String _attribute_problem(const Dictionary &p_attributes);
+	void _store(const Dictionary &p_batch, const String &p_windows, int p_count);
 	void _poll_request(uint64_t p_now);
 	void _retry(uint64_t p_now);
 	void _forget();
@@ -131,6 +156,10 @@ public:
 	void send(uint64_t p_now);
 	void cancel_send();
 	void shutdown(uint64_t p_now);
+
+	// Numbers the game measures itself. False when the value is not counted.
+	bool add_custom(uint64_t p_now, CustomType p_type, const String &p_name, double p_value, const String &p_unit, const Dictionary &p_attributes);
+	bool set_custom_attributes(const Dictionary &p_attributes);
 
 	void set_quality(const String &p_quality) { quality = p_quality.strip_edges().left(32); }
 	void set_filter(const Callable &p_filter) { filter = p_filter; }

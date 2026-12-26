@@ -31,6 +31,7 @@
 #include "gradle_export_util.h"
 
 #include "core/config/project_settings.h"
+#include "core/string/translation_server.h"
 
 int _get_android_orientation_value(DisplayServer::ScreenOrientation screen_orientation) {
 	switch (screen_orientation) {
@@ -193,6 +194,22 @@ String _android_xml_escape(const String &p_string) {
 			.xml_escape(false);
 }
 
+String _get_app_name_for_locale(const Dictionary &p_appnames, const String &p_locale, const String &p_default) {
+	// A phone set to Spanish (Spain) reads "es_ES" and never falls back to "es", so a name for "es" has to go into both.
+	// This also matches the old codes that Android uses for Hebrew ("iw") and Indonesian ("in").
+	// The same language scores 5. Another country or script lowers that, and then the default name is the better one.
+	int best_score = 4;
+	String best_name = p_default;
+	for (int i = 0; i < p_appnames.size(); i++) {
+		const int score = TranslationServer::get_singleton()->compare_locales(p_locale, p_appnames.get_key_at_index(i));
+		if (score > best_score) {
+			best_score = score;
+			best_name = p_appnames.get_value_at_index(i);
+		}
+	}
+	return best_name;
+}
+
 // Creates strings.xml files inside the gradle project for different locales.
 Error _create_project_name_strings_files(const Ref<EditorExportPreset> &p_preset, const String &project_name, const String &p_gradle_build_dir) {
 	print_verbose("Creating strings resources for supported locales for project " + project_name);
@@ -221,8 +238,8 @@ Error _create_project_name_strings_files(const Ref<EditorExportPreset> &p_preset
 		}
 		String locale = file.replace("values-", "").replace("-r", "_");
 		String locale_directory = p_gradle_build_dir.path_join("res/" + file + "/godot_project_name_string.xml");
-		if (appnames.has(locale)) {
-			String locale_project_name = appnames[locale];
+		const String locale_project_name = _get_app_name_for_locale(appnames, locale, project_name);
+		if (locale_project_name != project_name) {
 			String processed_xml_string = vformat(GODOT_PROJECT_NAME_XML_STRING, _android_xml_escape(locale_project_name));
 			print_verbose("Storing project name for locale " + locale + " under " + locale_directory);
 			store_string_at_path(locale_directory, processed_xml_string);
