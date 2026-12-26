@@ -420,7 +420,7 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 	}
 }
 
-// The main thread's SEH filter writes a dump and continues the exception search.
+// The main thread's exception filter writes a dump and continues the exception search.
 // Only capture here if the exception has not already been recorded.
 static bool _win_crash_filter(void *, EXCEPTION_POINTERS *, MDRawAssertionInfo *) {
 	return !g_crashed.load() && !IsDebuggerPresent();
