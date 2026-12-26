@@ -72,10 +72,12 @@
 			}
 			if (typeof api.onHide === "function") {
 				api.onHide(function () {
-					bridge.flushUser();
 					if (bridge._slots.hidden) {
 						bridge._slots.hidden();
 					}
+					// Again after the other listeners, because the game may save when it loses the focus.
+					bridge.flushUser();
+					setTimeout(bridge.flushUser, 0);
 				});
 			}
 			if (typeof api.onError === "function") {
@@ -87,30 +89,8 @@
 			}
 		},
 		flushUser: function () {
-			const engine = bridge.engine;
-			if (!engine || typeof engine.copyFSToAdapter !== "function") {
-				return;
-			}
-			try {
-				engine.copyFSToAdapter("/userfs/save.bin");
-			} catch (err) {
-				// The save file is created by the game when it writes user://.
-			}
-		},
-		restoreUser: function () {
-			const engine = bridge.engine;
-			if (!engine || typeof engine.ensureFSDirectory !== "function") {
-				return;
-			}
-			engine.ensureFSDirectory("/userfs");
-			const fs = bridge.api && typeof bridge.api.getFileSystemManager === "function" ? bridge.api.getFileSystemManager() : null;
-			if (!fs || typeof fs.readFileSync !== "function" || typeof engine.copyToFS !== "function") {
-				return;
-			}
-			try {
-				engine.copyToFS("/userfs/save.bin", fs.readFileSync("user/save.bin"));
-			} catch (err) {
-				// A new game has no saved file yet.
+			if (root.BlaziumHostStorage) {
+				root.BlaziumHostStorage.flush();
 			}
 		},
 		writeHostFile: function (path, data) {

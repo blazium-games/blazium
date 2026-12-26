@@ -45,7 +45,7 @@ function platform() {
 	const page = self;
 	const post = page.postMessage.bind(page);
 	const say = (kind, ...args) => post({ kind, text: args.map((arg) => String((arg && arg.stack) || arg)).join(" ") });
-	const { fetch: get, XMLHttpRequest: Request, WebAssembly: Wasm, Function: Compile, URL: Address } = page;
+	const { fetch: get, XMLHttpRequest: Request, WebAssembly: Wasm, Function: Compile, URL: Address, TextDecoder: Decoder } = page;
 	const touches = {};
 	page.addEventListener("unhandledrejection", (event) => say("error", event.reason));
 	page.addEventListener("error", (event) => say("error", event.message));
@@ -77,8 +77,54 @@ function platform() {
 			new Compile("require", "module", "exports", `${load(file)}\n//# sourceURL=${file}`)(near, module, module.exports);
 			return module.exports;
 		};
+		// The folder of the player. It is empty at the first start and stays between two starts.
+		const folder = provider === "Douyin" ? "ttfile://user" : "disk://user";
+		const disk = (method, filePath, data) => {
+			if (!filePath.startsWith(`${folder}/`)) {
+				throw new Error(`permission denied, cannot access file path ${filePath}`);
+			}
+			const request = new Request();
+			request.open(method, `/disk/${provider}/${filePath.slice(folder.length + 1)}`, false);
+			request.responseType = "arraybuffer";
+			request.send(data);
+			if (request.status !== 200) {
+				throw new Error(`no such file or directory ${filePath}`);
+			}
+			return request.response;
+		};
+		const files = {
+			readFile: ({ filePath, success, fail }) => {
+				get(`/package/${filePath}`).then(async (answer) => {
+					if (answer.ok) {
+						success({ data: await answer.arrayBuffer() });
+					} else {
+						fail({ errMsg: `no such file ${filePath}` });
+					}
+				});
+			},
+			readFileSync: (filePath, encoding) => {
+				const data = disk("GET", filePath);
+				return encoding ? new Decoder().decode(data) : data;
+			},
+			writeFileSync: (filePath, data) => {
+				if (!(data.length || data.byteLength)) {
+					throw new Error("data to write is empty");
+				}
+				disk("PUT", filePath, data);
+			},
+			accessSync: (filePath) => {
+				disk("GET", filePath);
+			},
+		};
+		// TikTok has this only from version 0.15.0 on.
+		if (provider !== "TikTok") {
+			files.unlinkSync = (filePath) => {
+				disk("DELETE", filePath);
+			};
+		}
 		let canvases = 0;
 		const api = {
+			env: { USER_DATA_PATH: folder },
 			createCanvas: () => {
 				canvases += 1;
 				if (canvases > 1) {
@@ -95,21 +141,7 @@ function platform() {
 					fail({ errMsg: String(err.stack || err) });
 				}
 			},
-			getFileSystemManager: () => ({
-				readFile: ({ filePath, success, fail }) => {
-					get(`/package/${filePath}`).then(async (answer) => {
-						if (answer.ok) {
-							success({ data: await answer.arrayBuffer() });
-						} else {
-							fail({ errMsg: `no such file ${filePath}` });
-						}
-					});
-				},
-				readFileSync: (filePath) => {
-					throw new Error(`no such file ${filePath}`);
-				},
-				writeFileSync: () => {},
-			}),
+			getFileSystemManager: () => files,
 			getRandomValues: ({ length, success }) => success({ randomValues: new Uint8Array(length).map((_, i) => (i * 7919) % 251).buffer }),
 			onShow: () => {},
 			onHide: () => {},
@@ -159,6 +191,7 @@ function platform() {
 }
 
 let packageDir = "";
+const disk = new Map();
 const server = http.createServer((request, response) => {
 	const url = new URL(request.url, "http://x");
 	if (url.pathname === "/") {
@@ -169,6 +202,21 @@ const server = http.createServer((request, response) => {
 	if (url.pathname === "/platform.js") {
 		response.writeHead(200, { "content-type": "text/javascript" });
 		response.end(`(${platform})();`);
+		return;
+	}
+	if (url.pathname.startsWith("/disk/")) {
+		const parts = [];
+		request.on("data", (part) => parts.push(part));
+		request.on("end", () => {
+			const found = request.method === "PUT" || disk.has(url.pathname);
+			response.writeHead(found ? 200 : 404);
+			response.end(request.method === "GET" ? disk.get(url.pathname) : undefined);
+			if (request.method === "PUT") {
+				disk.set(url.pathname, Buffer.concat(parts));
+			} else if (request.method === "DELETE") {
+				disk.delete(url.pathname);
+			}
+		});
 		return;
 	}
 	const file = path.join(packageDir, url.pathname.replace("/package/", ""));
@@ -210,9 +258,24 @@ async function waitFor(what, check, log) {
 	throw new Error(`${what} did not happen. Messages:\n${log.join("\n")}`);
 }
 
+// Starts the exported game in a new page. The storage of the player stays.
+async function open(provider) {
+	const page = await browser.newPage({ viewport: VIEW });
+	const log = [];
+	await page.exposeFunction("report", ({ kind, text }) => log.push(`${kind}: ${text}`));
+	await page.goto(`http://127.0.0.1:${server.address().port}/`);
+	await page.evaluate(({ provider, view }) => {
+		const screen = document.querySelector("canvas").transferControlToOffscreen();
+		window.platform = new Worker("/platform.js");
+		window.platform.onmessage = (event) => window.report(event.data);
+		window.platform.postMessage({ provider, screen, view }, [screen]);
+	}, { provider, view: VIEW });
+	await waitFor("The start of the game", () => log.some((line) => line.includes("MINI-GAME saved touches")), log);
+	return { page, log };
+}
+
 let failed = false;
 for (const provider of ["WeChat", "Douyin", "TikTok"]) {
-	const page = await browser.newPage({ viewport: VIEW });
 	try {
 		packageDir = path.join(work, provider);
 		fs.mkdirSync(packageDir);
@@ -220,18 +283,9 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 		assert.equal(result.status, 0, `the export ended with ${result.status}:\n${result.stdout}\n${result.stderr}`);
 		assert.ok(zlib.brotliDecompressSync(fs.readFileSync(path.join(packageDir, "engine/blazium.wasm.br"))).equals(wasm), "the packed module differs from the template");
 
-		const log = [];
-		await page.exposeFunction("report", ({ kind, text }) => log.push(`${kind}: ${text}`));
-		await page.goto(`http://127.0.0.1:${server.address().port}/`);
-		await page.evaluate(({ provider, view }) => {
-			const screen = document.querySelector("canvas").transferControlToOffscreen();
-			window.platform = new Worker("/platform.js");
-			window.platform.onmessage = (event) => window.report(event.data);
-			window.platform.postMessage({ provider, screen, view }, [screen]);
-		}, { provider, view: VIEW });
-
-		await waitFor("The start of the game", () => log.some((line) => line.includes("MINI-GAME ready")), log);
+		const { page, log } = await open(provider);
 		assert.ok(log.some((line) => line.includes("MINI-GAME ready (1280.0, 720.0)")), `wrong size of the screen:\n${log.join("\n")}`);
+		assert.ok(log.some((line) => line.includes("MINI-GAME saved touches: 0")), `the first start found a save:\n${log.join("\n")}`);
 		const point = { identifier: 0, clientX: 150, clientY: 90, pageX: 150, pageY: 90 };
 		const other = [500, 300];
 		await waitFor("The picture", async () => (await colorAt(page, 150, 90)) === "0,255,0" && (await colorAt(page, ...other)) === "0,255,0", log);
@@ -242,15 +296,24 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 		await waitFor("The answer to the touch", async () => (await colorAt(page, 150, 90)) === "255,0,0", log);
 		assert.ok(log.some((line) => line.includes("MINI-GAME touch (300.0, 180.0)")), `wrong place of the touch:\n${log.join("\n")}`);
 		assert.equal(await colorAt(page, ...other), "0,255,0");
+		await waitFor("The save", () => Array.from(disk.keys()).some((name) => name.startsWith(`/disk/${provider}/`) && name.includes("index")), log);
+		await page.close();
+
+		const again = await open(provider);
+		assert.ok(again.log.some((line) => line.includes("MINI-GAME saved touches: 1")), `the save is gone after a restart:\n${again.log.join("\n")}`);
+		await again.page.close();
+		log.push(...again.log);
+
 		const errors = log.filter((line) => /^error|ERROR/.test(line));
 		assert.deepEqual(errors, [], "errors while the game ran");
-		console.log(`ok: ${provider} exports, starts, draws and reacts to a touch`);
+		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch and keeps its saves`);
 		log.filter((line) => /^warn|WARNING/.test(line)).forEach((line) => console.log(`   ${line}`));
 	} catch (err) {
 		failed = true;
 		console.log(`FAILED: ${provider}\n${err.message}`);
 	}
-	await page.close();
+	// A game that failed would slow down the next one.
+	await Promise.all(browser.contexts().map((context) => context.close()));
 }
 await browser.close();
 server.close();
