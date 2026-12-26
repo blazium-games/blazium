@@ -420,6 +420,12 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 	}
 }
 
+// The main thread's SEH filter writes a dump and continues the exception search.
+// Only capture here if the exception has not already been recorded.
+static bool _win_crash_filter(void *, EXCEPTION_POINTERS *, MDRawAssertionInfo *) {
+	return !g_crashed.load() && !IsDebuggerPresent();
+}
+
 static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump_id, void *p_context, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded) {
 	if (!succeeded || !dump_path || !minidump_id) {
 		return succeeded;
@@ -493,8 +499,8 @@ void initialize_breakpad(bool p_register_handlers) {
 #ifdef WINDOWS_ENABLED
 	wchar_t wpath[1024];
 	MultiByteToWideChar(CP_UTF8, 0, g_dump_dir, -1, wpath, 1024);
-	const int handler_types = p_register_handlers ? google_breakpad::ExceptionHandler::HANDLER_ALL : google_breakpad::ExceptionHandler::HANDLER_NONE;
-	g_handler = new google_breakpad::ExceptionHandler(std::wstring(wpath), nullptr, _win_dump_callback, nullptr, handler_types);
+	const int handler_types = p_register_handlers ? google_breakpad::ExceptionHandler::HANDLER_EXCEPTION : google_breakpad::ExceptionHandler::HANDLER_NONE;
+	g_handler = new google_breakpad::ExceptionHandler(std::wstring(wpath), p_register_handlers ? _win_crash_filter : nullptr, _win_dump_callback, nullptr, handler_types);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	g_handler = new google_breakpad::ExceptionHandler(descriptor, nullptr, _linux_dump_callback, nullptr, p_register_handlers, -1);
@@ -546,15 +552,13 @@ void breakpad_cache_spawn(const char *p_reporter_utf8, bool p_spawn_on_crash) {
 	g_spawn_on_crash = p_spawn_on_crash;
 }
 
-void breakpad_handle_signal(int p_sig) {
 #ifndef WINDOWS_ENABLED
+void breakpad_handle_signal(int p_sig, siginfo_t *p_info, void *p_context) {
 	if (g_handler) {
-		g_handler->SimulateSignalDelivery(p_sig);
+		g_handler->HandleSignal(p_sig, p_info, p_context);
 	}
-#else
-	(void)p_sig;
-#endif
 }
+#endif
 
 void breakpad_handle_exception_pointers(void *p_exinfo) {
 #ifdef WINDOWS_ENABLED

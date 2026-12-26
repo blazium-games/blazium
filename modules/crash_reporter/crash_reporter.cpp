@@ -387,7 +387,10 @@ void CrashReporter::_sync_breakpad_handler() {
 		}
 		_cache_breakpad_identity();
 		breakpad_set_dump_path(get_crash_directory().utf8().get_data());
-#if !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
+#if defined(WINDOWS_ENABLED) && defined(_MSC_VER) && !defined(TOOLS_ENABLED)
+		// The SEH frame around main cannot see unhandled exceptions on other threads.
+		initialize_breakpad(true);
+#elif !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
 		// Linux release templates omit the engine's debug signal handler.
 		initialize_breakpad(true);
 #else
