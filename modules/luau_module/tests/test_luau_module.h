@@ -526,7 +526,7 @@ function Bad:get_callback()
 	end
 end
 function Bad:engine_error()
-	self.self:get_child(99)
+	self.self.get_child(99)
 end
 function Bad:forever()
 	return 1 + self:forever()
