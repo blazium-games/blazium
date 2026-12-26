@@ -621,7 +621,9 @@ class SampleNode {
 		if (this.isCanceled) {
 			return;
 		}
-		this._source.connect(this.getPositionWorklet());
+		if (GodotAudio.ctx.audioWorklet) {
+			this._source.connect(this.getPositionWorklet());
+		}
 		if (start) {
 			this.start();
 		}
@@ -1275,7 +1277,8 @@ const _GodotAudio = {
 			GodotOS.atexit(GodotAudio.close_async);
 
 			const path = GodotConfig.locate_file('blazium.audio.position.worklet.js');
-			GodotAudio.audioPositionWorkletPromise = ctx.audioWorklet.addModule(path);
+			// Mini-game platforms have no worklet. The sounds play without a reported position there.
+			GodotAudio.audioPositionWorkletPromise = ctx.audioWorklet ? ctx.audioWorklet.addModule(path) : Promise.resolve();
 
 			return ctx.destination.channelCount;
 		},

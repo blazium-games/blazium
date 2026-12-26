@@ -24,6 +24,27 @@ func _input(event: InputEvent) -> void:
 		add_child(square)
 		print("MINI-GAME touch ", event.position)
 		_save()
+		_play(AudioServer.PLAYBACK_TYPE_STREAM)
+		_play(AudioServer.PLAYBACK_TYPE_SAMPLE)
+
+
+## Plays a tone, mixed by the engine or by the platform.
+func _play(type: AudioServer.PlaybackType) -> void:
+	var tone := PackedByteArray()
+	tone.resize(22050 * 2)
+	for i in 22050:
+		tone.encode_s16(i * 2, int(sin(i * TAU * 440.0 / 22050.0) * 16000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = 22050
+	stream.data = tone
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = 22050
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.playback_type = type
+	add_child(player)
+	player.play()
 
 
 func _save() -> void:

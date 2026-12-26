@@ -47,6 +47,7 @@ function platform() {
 	const say = (kind, ...args) => post({ kind, text: args.map((arg) => String((arg && arg.stack) || arg)).join(" ") });
 	const { fetch: get, XMLHttpRequest: Request, WebAssembly: Wasm, Function: Compile, URL: Address, TextDecoder: Decoder } = page;
 	const touches = {};
+	const app = { show: [], hide: [] };
 	page.addEventListener("unhandledrejection", (event) => say("error", event.reason));
 	page.addEventListener("error", (event) => say("error", event.message));
 	page.addEventListener("message", ({ data }) => {
@@ -54,10 +55,85 @@ function platform() {
 			touches[data.touch]({ touches: [], changedTouches: [data.point], timeStamp: 0 });
 			return;
 		}
+		if (data.app) {
+			app[data.app].forEach((callback) => callback());
+			return;
+		}
 		start(data);
 	});
 	for (const level of ["log", "info", "warn", "error"]) {
 		console[level] = (...args) => say(level, ...args);
+	}
+
+	// The web audio of a platform: no worklet, and connect() returns nothing. It has no speaker, so
+	// it reports if a sound that is not silent reaches the output.
+	function createSound() {
+		const RATE = 44100;
+		const processors = [];
+		let heard = false;
+		const peak = (buffer) => buffer.getChannelData(0).reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+		const reaches = (node, target) => node === target || (node.targets || []).some((next) => reaches(next, target));
+		const node = (more) => ({
+			targets: [],
+			connect(target) {
+				this.targets.push(target);
+			},
+			disconnect() {
+				this.targets = [];
+			},
+			...more,
+		});
+		const createBuffer = (channels, length) => {
+			const data = Array.from({ length: channels }, () => new Float32Array(length));
+			return { length, numberOfChannels: channels, sampleRate: RATE, getChannelData: (channel) => data[channel] };
+		};
+		const context = {
+			state: "running",
+			sampleRate: RATE,
+			currentTime: 0,
+			destination: node(),
+			onstatechange: null,
+			createBuffer,
+			createGain: () => node({ gain: { value: 1 } }),
+			createChannelSplitter: () => node(),
+			createChannelMerger: () => node(),
+			createBufferSource: () => node({
+				playbackRate: { value: 1 },
+				start() {
+					say("log", "SOUND sample", peak(this.buffer) > 0.1 && reaches(this, context.destination));
+				},
+				stop() {},
+			}),
+			createScriptProcessor: (bufferSize, inputs, outputs) => {
+				const processor = node({ bufferSize, inputs, outputs });
+				processors.push(processor);
+				return processor;
+			},
+			change: async (state) => {
+				heard = false;
+				context.state = state;
+				say("log", "SOUND", state);
+				if (context.onstatechange) {
+					context.onstatechange();
+				}
+			},
+			suspend: () => context.change("suspended"),
+			resume: () => context.change("running"),
+			close: () => context.change("closed"),
+		};
+		setInterval(() => {
+			for (const processor of context.state === "running" ? processors : []) {
+				const event = { inputBuffer: createBuffer(processor.inputs, processor.bufferSize), outputBuffer: createBuffer(processor.outputs, processor.bufferSize) };
+				if (processor.onaudioprocess) {
+					processor.onaudioprocess(event);
+				}
+				if (!heard && peak(event.outputBuffer) > 0.1 && reaches(processor, context.destination)) {
+					heard = true;
+					say("log", "SOUND stream");
+				}
+			}
+		}, 25);
+		return context;
 	}
 
 	function start({ provider, screen, view }) {
@@ -143,10 +219,11 @@ function platform() {
 			},
 			getFileSystemManager: () => files,
 			getRandomValues: ({ length, success }) => success({ randomValues: new Uint8Array(length).map((_, i) => (i * 7919) % 251).buffer }),
-			onShow: () => {},
-			onHide: () => {},
+			onShow: (callback) => app.show.push(callback),
+			onHide: (callback) => app.hide.push(callback),
 			onError: () => {},
 		};
+		api[provider === "Douyin" ? "getAudioContext" : "createWebAudioContext"] = createSound;
 		for (const name of ["Start", "Move", "End", "Cancel"]) {
 			api[`onTouch${name}`] = (callback) => {
 				touches[name] = callback;
@@ -296,6 +373,13 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 		await waitFor("The answer to the touch", async () => (await colorAt(page, 150, 90)) === "255,0,0", log);
 		assert.ok(log.some((line) => line.includes("MINI-GAME touch (300.0, 180.0)")), `wrong place of the touch:\n${log.join("\n")}`);
 		assert.equal(await colorAt(page, ...other), "0,255,0");
+		await waitFor("The sound of the engine", () => log.includes("log: SOUND stream"), log);
+		await waitFor("The sound of the platform", () => log.includes("log: SOUND sample true"), log);
+		await page.evaluate(() => window.platform.postMessage({ app: "hide" }));
+		await waitFor("The silence in the background", () => log.includes("log: SOUND suspended"), log);
+		const heard = log.length;
+		await page.evaluate(() => window.platform.postMessage({ app: "show" }));
+		await waitFor("The sound after the background", () => log.lastIndexOf("log: SOUND stream") >= heard, log);
 		await waitFor("The save", () => Array.from(disk.keys()).some((name) => name.startsWith(`/disk/${provider}/`) && name.includes("index")), log);
 		await page.close();
 
@@ -306,7 +390,7 @@ for (const provider of ["WeChat", "Douyin", "TikTok"]) {
 
 		const errors = log.filter((line) => /^error|ERROR/.test(line));
 		assert.deepEqual(errors, [], "errors while the game ran");
-		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch and keeps its saves`);
+		console.log(`ok: ${provider} exports, starts, draws, reacts to a touch, plays sound and keeps its saves`);
 		log.filter((line) => /^warn|WARNING/.test(line)).forEach((line) => console.log(`   ${line}`));
 	} catch (err) {
 		failed = true;

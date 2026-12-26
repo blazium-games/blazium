@@ -632,6 +632,7 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 
 	const char *runtime[][2] = {
 		{ "blazium_adapter.js", "js/blazium_adapter.js" },
+		{ "blazium_audio.js", "js/blazium_audio.js" },
 		{ "blazium_fetch.js", "js/blazium_fetch.js" },
 		{ "blazium_storage.js", "js/blazium_storage.js" },
 		{ "blazium_runtime.js", "js/blazium_runtime.js" },
@@ -651,6 +652,7 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 	}
 
 	const String game_js = String("require(\"./js/blazium_adapter.js\");\n") +
+			"require(\"./js/blazium_audio.js\");\n" +
 			"require(\"./js/blazium_fetch.js\");\n" +
 			"require(\"./js/blazium_storage.js\");\n" +
 			"require(\"./js/blazium_runtime.js\");\n" +
