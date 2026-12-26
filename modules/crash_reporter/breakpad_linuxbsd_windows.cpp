@@ -45,6 +45,11 @@
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
+#elif defined(MACOS_ENABLED)
+#include "client/mac/handler/exception_handler.h"
+
+#include <fcntl.h>
+#include <unistd.h>
 #else
 #include "client/linux/handler/exception_handler.h"
 #include "client/linux/handler/minidump_descriptor.h"
@@ -589,6 +594,37 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 	_spawn_reporter_win(g_last_dump);
 	return succeeded;
 }
+#elif defined(MACOS_ENABLED)
+// After a crash all other threads are stopped here, except after abort(). One of
+// them may hold the lock of stderr, so write the message directly.
+static bool _mac_dump_callback(const char *p_dir, const char *p_id, void *p_context, bool p_succeeded) {
+	if (!p_succeeded || !p_dir || !p_id) {
+		if (!p_context) {
+			g_crashed.store(true);
+			_write_crash_marker();
+		}
+		return false;
+	}
+	char path[2048];
+	snprintf(path, sizeof(path), "%s/%s.dmp", p_dir, p_id);
+	if (p_context == &g_watchdog_handler) {
+		_write_sidecar(path, true);
+		return true;
+	}
+	_copy_cstr(g_last_dump, sizeof(g_last_dump), path);
+	if (!p_context) {
+		g_crashed.store(true);
+		_write_crash_marker();
+	}
+	_write_sidecar(g_last_dump, false);
+	char text[2304];
+	const int length = snprintf(text, sizeof(text), "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
+	if (length > 0 && write(STDERR_FILENO, text, length) < 0) {
+		return false; // Nobody reads the output. The report is saved.
+	}
+	// False lets the system end the game with its normal signal.
+	return false;
+}
 #else
 // Breakpad asks its newest handler first when a signal arrives, even one that
 // was made without a signal handler. Only the crash handler may take it, or a
@@ -644,6 +680,8 @@ void initialize_breakpad(bool p_register_handlers) {
 		_win_set_abort_handler(true);
 	}
 #endif
+#elif defined(MACOS_ENABLED)
+	g_handler = new google_breakpad::ExceptionHandler(g_dump_dir, nullptr, _mac_dump_callback, nullptr, p_register_handlers, nullptr);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	g_handler = new google_breakpad::ExceptionHandler(descriptor, nullptr, _linux_dump_callback, nullptr, p_register_handlers, -1);
@@ -670,6 +708,8 @@ void breakpad_set_dump_path(const char *p_utf8_path) {
 	wchar_t wpath[1024];
 	MultiByteToWideChar(CP_UTF8, 0, p_utf8_path, -1, wpath, 1024);
 	g_handler->set_dump_path(std::wstring(wpath));
+#elif defined(MACOS_ENABLED)
+	g_handler->set_dump_path(p_utf8_path);
 #else
 	g_handler->set_minidump_descriptor(google_breakpad::MinidumpDescriptor(p_utf8_path));
 #endif
@@ -699,7 +739,7 @@ void breakpad_cache_spawn(const char *p_reporter_utf8, const char *p_game_utf8, 
 	g_spawn_on_crash = p_spawn_on_crash;
 }
 
-#ifndef WINDOWS_ENABLED
+#if !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 void breakpad_handle_signal(int p_sig, siginfo_t *p_info, void *p_context) {
 	if (g_handler) {
 		g_handler->HandleSignal(p_sig, p_info, p_context);
@@ -733,6 +773,8 @@ void breakpad_watchdog_enable(bool p_enable) {
 	if (MultiByteToWideChar(CP_UTF8, 0, g_dump_dir, -1, path, 1024)) {
 		g_watchdog_handler = new google_breakpad::ExceptionHandler(std::wstring(path), nullptr, _win_dump_callback, &g_watchdog_handler, google_breakpad::ExceptionHandler::HANDLER_NONE);
 	}
+#elif defined(MACOS_ENABLED)
+	g_watchdog_handler = new google_breakpad::ExceptionHandler(g_dump_dir, nullptr, _mac_dump_callback, &g_watchdog_handler, false, nullptr);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	g_watchdog_handler = new google_breakpad::ExceptionHandler(descriptor, _only_on_request, _linux_dump_callback, &g_watchdog_handler, false, -1);
@@ -741,7 +783,11 @@ void breakpad_watchdog_enable(bool p_enable) {
 
 void breakpad_write_hang() {
 	if (g_watchdog_handler && !g_crashed.load()) {
+#ifdef MACOS_ENABLED
+		g_watchdog_handler->WriteMinidump(true); // Names the thread that asked, as on Linux.
+#else
 		g_watchdog_handler->WriteMinidump();
+#endif
 	}
 }
 
@@ -756,6 +802,9 @@ void breakpad_write_minidump() {
 		google_breakpad::ExceptionHandler manual(std::wstring(path), nullptr, _win_dump_callback, &g_manual_context, google_breakpad::ExceptionHandler::HANDLER_NONE);
 		manual.WriteMinidump();
 	}
+#elif defined(MACOS_ENABLED)
+	google_breakpad::ExceptionHandler manual(g_dump_dir, nullptr, _mac_dump_callback, &g_manual_context, false, nullptr);
+	manual.WriteMinidump(true);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	google_breakpad::ExceptionHandler manual(descriptor, _only_on_request, _linux_dump_callback, &g_manual_context, false, -1);

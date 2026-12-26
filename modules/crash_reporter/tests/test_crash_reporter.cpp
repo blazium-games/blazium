@@ -236,6 +236,18 @@ void test_crash_reporter_keeps_the_newest() {
 	CHECK(newest_crash);
 	CHECK(script_error);
 
+	// A dump without its header was never finished. It is not offered or sent.
+	const String broken = dir.path_join("77777777-broken.dmp");
+	Ref<FileAccess> unfinished = FileAccess::open(broken, FileAccess::WRITE);
+	REQUIRE(unfinished.is_valid());
+	unfinished->store_64(0);
+	unfinished->store_64(1);
+	unfinished.unref();
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::prune_old_reports(dir, 10, 0);
+	CHECK(FileAccess::exists(broken)); // It may still be written right now.
+	CrashReporterUtil::discard_report_files(broken);
+
 	CrashReporterUtil::prune_old_reports(dir, 2, 0);
 	CHECK(FileAccess::exists(newer));
 	CHECK(FileAccess::exists(older)); // A sent report goes before a waiting one.

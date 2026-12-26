@@ -390,6 +390,10 @@ void CrashReporter::_sync_breakpad_handler() {
 #if defined(WINDOWS_ENABLED) && defined(_MSC_VER) && !defined(TOOLS_ENABLED)
 		// The exception handler around main cannot see unhandled exceptions on other threads.
 		initialize_breakpad(true);
+#elif defined(MACOS_ENABLED)
+		// Mach exceptions arrive before signals, so the engine's own signal
+		// handler still prints its trace afterwards.
+		initialize_breakpad(true);
 #elif !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
 		// Linux release templates omit the engine's debug signal handler.
 		initialize_breakpad(true);
@@ -1297,6 +1301,11 @@ void CrashReporter::_begin_context() {
 	include_system = _setting_bool("application/crash_reporter/include_system_info", true);
 	watch_hangs = is_crashes_allowed() && _setting_bool("application/crash_reporter/detect_hangs", false) &&
 			_setting_bool("application/crash_reporter/require_user_consent", true);
+#ifdef MACOS_ENABLED
+	// An open menu, a system dialog and a covered window can stop the frames of a
+	// healthy game. Off until each of them is checked on a real Mac.
+	watch_hangs = false;
+#endif
 	// With the analytics setting on, script errors are counted and sent in batches
 	// without a report the player has to look at.
 	capture_script_errors = is_errors_allowed() && !_setting_bool("application/analytics/script_errors", false) && capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
