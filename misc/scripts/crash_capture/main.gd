@@ -5,7 +5,7 @@ var worker := Thread.new()
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	if OS.has_feature("editor") or args.size() != 1 or args[0] not in ["main", "worker"]:
+	if OS.has_feature("editor") or args.size() != 1 or args[0] not in ["main", "worker", "abort"]:
 		get_tree().quit(2)
 		return
 	if not Engine.has_singleton("CrashReporter"):
@@ -32,7 +32,10 @@ func _ready() -> void:
 		return
 	marker.store_string(args[0])
 	marker.close()
-	if args[0] == "worker":
+	if args[0] == "abort":
+		# The runner signals this process after checking the marker.
+		OS.delay_msec(15000)
+	elif args[0] == "worker":
 		if worker.start(reporter.induce_crash) == OK:
 			worker.wait_to_finish()
 	else:
