@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 
+import http.client
 import itertools
 import json
 import os
 import pathlib
 import subprocess
+import time
 import urllib.request
 from typing import Any
 
@@ -15,11 +17,28 @@ UTILITY_FUNCTIONS_FILE = PROJECT_PATH.joinpath("utility_functions.txt")
 
 
 def download_gdextension_api(reftag: str) -> dict[str, Any]:
-    with urllib.request.urlopen(
-        f"https://raw.githubusercontent.com/godotengine/godot-cpp/godot-{reftag}/gdextension/extension_api.json"
-    ) as f:
-        gdextension_api_json: dict[str, Any] = json.load(f)
-    return gdextension_api_json
+    urls = (
+        f"https://raw.githubusercontent.com/godotengine/godot-cpp/godot-{reftag}/gdextension/extension_api.json",
+        f"https://api.github.com/repos/godotengine/godot-cpp/contents/gdextension/extension_api.json?ref=godot-{reftag}",
+    )
+    for attempt in range(3):
+        for url in urls:
+            request = urllib.request.Request(url, headers={"Accept": "application/vnd.github.raw+json"})
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    data: dict[str, Any] = json.load(response)
+                if not isinstance(data, dict) or not isinstance(data.get("header"), dict):
+                    raise ValueError("Missing API header")
+                header = data["header"]
+                version = f"{header.get('version_major')}.{header.get('version_minor')}-{header.get('version_status')}"
+                if version != reftag or not isinstance(data.get("classes"), list) or not data["classes"]:
+                    raise ValueError(f"Invalid API reference for {reftag}")
+                return data
+            except (OSError, http.client.HTTPException, ValueError) as error:
+                print(f"Could not load {url}: {error}")
+        if attempt < 2:
+            time.sleep(2**attempt)
+    raise RuntimeError(f"Could not download a valid GDExtension API for {reftag}")
 
 
 def remove_test_data_files():
@@ -127,7 +146,7 @@ def compatibility_check(godot4_bin: str) -> bool:
     Checks if methods specified for previous Godot versions can be properly loaded with
     the latest Godot4 binary.
     """
-    # A bit crude albeit working solution – use stderr to check for compatibility-related errors.
+    # A bit crude albeit working solution â€“ use stderr to check for compatibility-related errors.
     proc = subprocess.Popen(
         [godot4_bin, "--headless", "-e", "--path", PROJECT_PATH],
         stdout=subprocess.PIPE,
