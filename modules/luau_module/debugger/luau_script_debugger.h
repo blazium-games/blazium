@@ -66,6 +66,7 @@ public:
 	void set_breakpoint(const String &p_path, int p_line, bool p_enabled);
 	void clear_breakpoints(const String &p_path);
 	bool should_break_at(const String &p_source, int p_line) const;
+	bool wants_trace() const;
 	bool begin_traced_execution(const Ref<luau_module::LuaState> &p_state);
 	void end_traced_execution(const Ref<luau_module::LuaState> &p_state);
 

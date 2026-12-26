@@ -31,6 +31,7 @@
 
 #include "bindings/variant.h"
 #include "luau_errors.h"
+#include "luau_script_language.h"
 #include "scheduler/luau_wait_signal_task.h"
 
 #include "core/error/error_macros.h"
@@ -44,6 +45,7 @@ using namespace luau_module;
 namespace {
 
 static LuauTaskScheduler *g_scheduler = nullptr;
+thread_local LuauOwnerScope *owner_scope = nullptr;
 
 } //namespace
 
@@ -62,7 +64,7 @@ LuauScheduledTask::~LuauScheduledTask() {
 
 LuauWaitTask::LuauWaitTask(lua_State *p_L, double p_duration_secs) :
 		LuauScheduledTask(p_L) {
-	remaining_usec = (uint64_t)(p_duration_secs * 1e6);
+	remaining_usec = p_duration_secs > 0.0 ? (uint64_t)(MIN(p_duration_secs, 1e9) * 1e6) : 0;
 	start_time_usec = Time::get_singleton()->get_ticks_usec();
 }
 
@@ -85,56 +87,172 @@ void LuauWaitTask::update(double p_delta) {
 	}
 }
 
-void LuauTaskScheduler::frame(double p_delta) {
-	List<Pair<lua_State *, LuauScheduledTask *>>::Element *elem = tasks.front();
-	while (elem) {
-		Pair<lua_State *, LuauScheduledTask *> &entry = elem->get();
-		lua_State *L = entry.first;
-		LuauScheduledTask *task = entry.second;
+LuauOwnerScope::LuauOwnerScope(const void *p_owner) :
+		owner(p_owner), outer(owner_scope) {
+	owner_scope = this;
+}
 
-		task->update(p_delta);
+LuauOwnerScope::~LuauOwnerScope() {
+	owner_scope = outer;
+}
 
-		if (task->is_complete()) {
-			if (task->should_resume()) {
-				const int results = task->push_results(L);
-				LuauStack error_stack;
-				const int status = resume_protected(L, results, error_stack);
-				if (status != LUA_OK && status != LUA_YIELD) {
-					if (lua_gettop(L) > 0 && lua_isstring(L, -1)) {
-						report_script_error(String::utf8(lua_tostring(L, -1)), error_stack);
-						lua_pop(L, 1);
-					}
-				}
+template <typename F>
+void LuauTaskScheduler::cancel_if(F p_matches) {
+	for (List<Entry> *list : { &tasks, &ready }) {
+		List<Entry>::Element *elem = list->front();
+		while (elem) {
+			List<Entry>::Element *next = elem->next();
+			if (p_matches(elem->get())) {
+				LuauScheduledTask *task = elem->get().task;
+				list->erase(elem);
+				memdelete(task);
 			}
-
-			memdelete(task);
-			List<Pair<lua_State *, LuauScheduledTask *>>::Element *to_remove = elem;
-			elem = elem->next();
-			to_remove->erase();
-			continue;
+			elem = next;
 		}
+	}
+}
 
-		elem = elem->next();
+void LuauTaskScheduler::cancel_owner(const void *p_owner) {
+	for (LuauOwnerScope *scope = owner_scope; scope; scope = scope->outer) {
+		if (scope->owner == p_owner) {
+			scope->gone = true;
+		}
+	}
+	if (g_scheduler && p_owner) {
+		g_scheduler->cancel_if([p_owner](const Entry &p_entry) { return p_entry.owner == p_owner; });
+	}
+}
+
+void LuauTaskScheduler::cancel_thread(lua_State *p_L) {
+	if (g_scheduler) {
+		g_scheduler->cancel_if([p_L](const Entry &p_entry) { return p_entry.L == p_L; });
+	}
+}
+
+void LuauTaskScheduler::cancel_vm(lua_State *p_main_L) {
+	if (g_scheduler) {
+		g_scheduler->cancel_if([p_main_L](const Entry &p_entry) { return lua_mainthread(p_entry.L) == p_main_L; });
+	}
+}
+
+LuauTaskScheduler::~LuauTaskScheduler() {
+	cancel_if([](const Entry &) { return true; });
+	if (g_scheduler == this) {
+		g_scheduler = nullptr;
+	}
+}
+
+void LuauTaskScheduler::resume(const Entry &p_entry) {
+	Ref<LuaState> state(LuaState::find_main_lua_state(p_entry.L)); // The function can free the last script that uses this VM.
+	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
+		lua_singlestep(p_entry.L, lang->get_debugger().wants_trace());
+	}
+
+	LuauOwnerScope scope(p_entry.owner);
+	const int results = p_entry.task->push_results(p_entry.L);
+	LuauStack error_stack;
+	const int status = resume_protected(p_entry.L, results, error_stack);
+	if (status == LUA_YIELD) {
+		if (scope.is_owner_gone()) {
+			cancel_thread(p_entry.L);
+		}
+	} else if (status != LUA_OK) {
+		const char *text = lua_gettop(p_entry.L) > 0 ? lua_tostring(p_entry.L, -1) : nullptr;
+		report_script_error(text ? String::utf8(text) : String("The function failed with a value that is not a text."), error_stack);
+	}
+	memdelete(p_entry.task);
+}
+
+void LuauTaskScheduler::frame(double p_delta) {
+	List<Entry>::Element *elem = tasks.front();
+	while (elem) {
+		List<Entry>::Element *next = elem->next();
+		elem->get().task->update(p_delta);
+		if (elem->get().task->is_complete()) {
+			ready.push_back(elem->get());
+			tasks.erase(elem);
+		}
+		elem = next;
+	}
+	// The functions can start new tasks and cancel others.
+	while (ready.front()) {
+		const Entry entry = ready.front()->get();
+		ready.pop_front();
+		resume(entry);
 	}
 }
 
 void LuauTaskScheduler::register_task(lua_State *p_L, LuauScheduledTask *p_task) {
-	tasks.push_front(Pair<lua_State *, LuauScheduledTask *>(p_L, p_task));
+	tasks.push_back({ p_L, p_task, owner_scope ? owner_scope->owner : nullptr });
+}
+
+int luau_module::call_in_coroutine(const Ref<LuaState> &p_state, int p_nargs, const void *p_owner, Variant &r_ret, String &r_error, LuauStack &r_error_stack) {
+	const Ref<LuaState> state = p_state; // The function can free its own object and script.
+	lua_State *L = state->get_lua_state();
+	int ref = LUA_NOREF;
+	lua_State *thread = state->take_coroutine(ref);
+	if (!thread || !lua_checkstack(thread, p_nargs + 1)) {
+		lua_pop(L, p_nargs + 1);
+		if (thread) {
+			state->give_back_coroutine(thread, ref);
+		}
+		r_error = "Stack overflow. Too many arguments.";
+		return LUA_ERRMEM;
+	}
+	lua_xmove(L, thread, p_nargs + 1);
+	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
+		lua_singlestep(thread, lang->get_debugger().wants_trace());
+	}
+
+	LuauOwnerScope scope(p_owner);
+	const int status = resume_protected(thread, p_nargs, r_error_stack);
+	if (!state->is_valid()) {
+		return status;
+	}
+	if (status == LUA_YIELD) {
+		if (scope.is_owner_gone()) {
+			LuauTaskScheduler::cancel_thread(thread);
+		}
+		lua_unref(L, ref); // The task keeps the coroutine.
+		return status;
+	}
+	if (status == LUA_OK) {
+		if (lua_gettop(thread) > 0) {
+			r_ret = to_variant(thread, 1);
+		}
+		lua_settop(thread, 0);
+	} else {
+		const char *text = lua_gettop(thread) > 0 ? lua_tostring(thread, -1) : nullptr;
+		r_error = text ? String::utf8(text) : String("The function failed with a value that is not a text.");
+		lua_resetthread(thread);
+	}
+	state->give_back_coroutine(thread, ref);
+	return status;
+}
+
+static void check_can_wait(lua_State *p_L, const char *p_function) {
+	if (!g_scheduler || !lua_isyieldable(p_L)) {
+		luaL_error(p_L, "%s() cannot be used here. It works in script methods and in functions that a signal calls, but not in property getters and setters, in metamethods, in methods called with self.super, or while a script loads.", p_function);
+	}
 }
 
 static int luau_wait(lua_State *p_L) {
-	ERR_FAIL_NULL_V(g_scheduler, 0);
 	const double duration = luaL_checknumber(p_L, 1);
+	check_can_wait(p_L, "wait");
 	g_scheduler->register_task(p_L, memnew(LuauWaitTask(p_L, duration)));
 	return lua_yield(p_L, 0);
 }
 
 static int luau_wait_signal(lua_State *p_L) {
-	ERR_FAIL_NULL_V(g_scheduler, 0);
-	const Variant sig_var = to_variant(p_L, 1);
-	ERR_FAIL_COND_V(sig_var.get_type() != Variant::SIGNAL, 0);
-	Signal signal = sig_var;
-	const double timeout = luaL_optnumber(p_L, 2, 10.0);
+	// Either a signal, or an object and the name of its signal, because `button.pressed` is only the name.
+	const Variant source = to_variant(p_L, 1);
+	Object *object = source.get_type() == Variant::OBJECT ? source.get_validated_object() : nullptr;
+	const Signal signal = object ? Signal(object, StringName(luaL_checkstring(p_L, 2))) : Signal(source);
+	if (!signal.get_object() || !signal.get_object()->has_signal(signal.get_name())) {
+		luaL_argerror(p_L, 1, "a signal is needed, or an existing object and the name of one of its signals");
+	}
+	const double timeout = luaL_optnumber(p_L, object ? 3 : 2, -1.0);
+	check_can_wait(p_L, "await");
 	g_scheduler->register_task(p_L, memnew(LuauWaitSignalTask(p_L, signal, timeout)));
 	return lua_yield(p_L, 0);
 }

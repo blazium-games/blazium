@@ -49,6 +49,7 @@ class LuauScriptLanguage : public ScriptLanguage {
 	SelfList<LuauScript>::List script_list;
 	HashMap<StringName, Variant> named_globals;
 	luau_module::LuauTaskScheduler task_scheduler;
+	uint64_t last_frame_usec = 0;
 	luau_module::LuauScriptDebugger debugger;
 	LuauParserPool parser_pool;
 

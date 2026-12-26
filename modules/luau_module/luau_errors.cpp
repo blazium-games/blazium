@@ -44,29 +44,34 @@ namespace {
 constexpr int MAX_FRAMES = 64; // An endless recursion has thousands.
 constexpr const char *HANDLER_KEY = "blazium_error_handler";
 
-thread_local lua_State *running = nullptr;
 thread_local LuauStack *caught = nullptr;
 thread_local const LuauStack *reported = nullptr;
 
+class RunningScope;
+thread_local RunningScope *running = nullptr;
+
 class RunningScope {
-	lua_State *outer_running = running;
 	LuauStack *outer_caught = caught;
 
 public:
-	RunningScope(lua_State *p_L, LuauStack &r_error_stack) {
-		running = p_L;
+	lua_State *const L;
+	RunningScope *const outer = running;
+
+	RunningScope(lua_State *p_L, LuauStack &r_error_stack) :
+			L(p_L) {
+		running = this;
 		caught = &r_error_stack;
 	}
 	~RunningScope() {
-		running = outer_running;
+		running = outer;
 		caught = outer_caught;
 	}
 };
 
-void append_frames(lua_State *p_L, LuauStack &r_stack) {
+void append_thread_frames(lua_State *p_L, LuauStack &r_stack) {
 	lua_Debug ar;
 	for (int level = 0; r_stack.size() < MAX_FRAMES && lua_getinfo(p_L, level, "sln", &ar); level++) {
-		if (!ar.source || (ar.what && strcmp(ar.what, "C") == 0)) {
+		if (!ar.source || (ar.what && strcmp(ar.what, "C") == 0) || strcmp(ar.source, "=super") == 0) {
 			continue;
 		}
 		ScriptLanguage::StackInfo frame;
@@ -74,6 +79,18 @@ void append_frames(lua_State *p_L, LuauStack &r_stack) {
 		frame.func = ar.name ? String::utf8(ar.name) : String("<anonymous>");
 		frame.line = ar.currentline;
 		r_stack.push_back(frame);
+	}
+}
+
+// Each script method runs in its own coroutine, so the callers in the same VM are in other ones.
+void append_frames(lua_State *p_L, LuauStack &r_stack) {
+	append_thread_frames(p_L, r_stack);
+	const lua_State *last = p_L;
+	for (const RunningScope *scope = running; scope && lua_mainthread(scope->L) == lua_mainthread(p_L); scope = scope->outer) {
+		if (scope->L != last) {
+			append_thread_frames(scope->L, r_stack);
+			last = scope->L;
+		}
 	}
 }
 
@@ -107,8 +124,9 @@ int luau_module::call_protected(lua_State *p_L, int p_nargs, int p_nresults, Lua
 }
 
 int luau_module::resume_protected(lua_State *p_L, int p_nargs, LuauStack &r_error_stack) {
+	lua_State *from = running ? running->L : nullptr; // Luau counts the nested calls with it.
 	RunningScope scope(p_L, r_error_stack);
-	const int status = lua_resume(p_L, nullptr, p_nargs);
+	const int status = lua_resume(p_L, from, p_nargs);
 	if (status != LUA_OK && status != LUA_YIELD && status != LUA_BREAK) {
 		append_frames(p_L, r_error_stack); // A failed coroutine keeps its stack.
 	}
@@ -133,7 +151,7 @@ LuauStack luau_module::get_current_stack() {
 	}
 	LuauStack stack;
 	if (running) {
-		append_frames(running, stack);
+		append_frames(running->L, stack);
 	}
 	return stack;
 }

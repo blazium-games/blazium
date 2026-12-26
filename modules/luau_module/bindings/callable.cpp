@@ -34,6 +34,7 @@
 #include "helpers.h"
 #include "lua_state.h"
 #include "luau_errors.h"
+#include "scheduler/luau_task_scheduler.h"
 
 #include "core/error/error_macros.h"
 #include "core/os/memory.h"
@@ -178,7 +179,7 @@ Callable luau_module::to_callable(lua_State *L, int p_index) {
 
 	int value_ref = lua_ref(L, p_index);
 
-	LuaState *state = LuaState::find_lua_state(L);
+	LuaState *state = LuaState::find_main_lua_state(L); // A coroutine can end before the Callable is used.
 	ERR_FAIL_COND_V_MSG(!state, Callable(), "to_callable(): Could not find existing LuaState for the given lua_State.");
 
 	LuaCallable *lc = memnew(LuaCallable(state, value_ref));
@@ -340,7 +341,7 @@ void LuaCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_r
 		return;
 	}
 
-	lua_State *L = state->get_lua_state();
+	lua_State *L = state->get_main_thread()->get_lua_state();
 	if (!L) {
 		ERR_PRINT("LuaCallable.call(): lua_State is null");
 		r_call_error.error = Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL;
@@ -386,17 +387,11 @@ void LuaCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_r
 	}
 
 	LuauStack error_stack;
-	int status = call_protected(L, self_arg + p_argcount, 1, error_stack);
-	if (status != LUA_OK) {
-		const char *error_msg = lua_tostring(L, -1);
-		report_script_error(error_msg ? String::utf8(error_msg) : String("The function failed with a value that is not a text."), error_stack);
-		lua_pop(L, 1);
-
-		return;
+	String error;
+	const int status = call_in_coroutine(state->get_main_thread(), self_arg + p_argcount, nullptr, r_return_value, error, error_stack);
+	if (status != LUA_OK && status != LUA_YIELD) {
+		report_script_error(error, error_stack);
 	}
-
-	r_return_value = to_variant(L, -1);
-	lua_pop(L, 1);
 }
 
 bool LuaCallable::compare_equal(const CallableCustom *p_a, const CallableCustom *p_b) {
