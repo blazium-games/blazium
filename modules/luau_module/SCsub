@@ -61,7 +61,7 @@ env.Prepend(CPPPATH=[thirdparty_dir + "VM/include"])
 
 
 def enable_luau_exceptions(target_env):
-    # Luau Ast/Analysis uses C++ exceptions in headers and sources.
+    # Luau reports errors with C++ exceptions, and its Ast/Analysis headers use them too.
     if env.msvc:
         target_env.Append(CXXFLAGS=["/EHsc"])
         target_env["CPPDEFINES"] = [
@@ -97,6 +97,10 @@ env.modules_sources += thirdparty_obj
 
 module_obj = []
 
+# Luau throws its errors through the functions of this module. Without exceptions their objects are never freed,
+# and on Apple's arm64 processors the whole program ends.
+enable_luau_exceptions(env_luau_module)
+
 env_luau_module.add_source_files(module_obj, "*.cpp")
 env_luau_module.add_source_files(module_obj, "bindings/*.cpp")
 env_luau_module.add_source_files(module_obj, "require/*.cpp")
@@ -105,7 +109,6 @@ env_luau_module.add_source_files(module_obj, "scheduler/*.cpp")
 
 env_analysis = env_luau_module.Clone()
 env_analysis.disable_warnings()
-enable_luau_exceptions(env_analysis)
 env_analysis.add_source_files(module_obj, "analysis/*.cpp")
 
 if env.editor_build:
