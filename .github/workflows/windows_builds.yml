@@ -358,7 +358,7 @@ jobs:
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
-          ${{ matrix.bin }} --headless --test --force-colors --abort-after=1 --log-file=test.log
+          python misc/scripts/run_unit_tests.py ${{ matrix.bin }} --headless --test --force-colors --abort-after=1 --log-file=test.log
 
       - name: Upload unit test log
         if: failure() && matrix.tests && !matrix.xbox_module_test
@@ -373,4 +373,4 @@ jobs:
         timeout-minutes: 15
         run: |
           ${{ matrix.bin }} --version
-          ${{ matrix.bin }} --headless --test --force-colors --test-case="*[XboxModule]*"
+          python misc/scripts/run_unit_tests.py ${{ matrix.bin }} --headless --test --force-colors --test-case="*[XboxModule]*"
