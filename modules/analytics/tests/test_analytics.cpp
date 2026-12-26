@@ -1332,6 +1332,23 @@ void test_analytics_play_session_needs_the_new_text() {
 	a->level_start("w1-2");
 	CHECK(!send(1).contains("session_alive"));
 
+	// A yes that cannot be saved still counts for this run.
+	const String blocked = dir.path_join("blocked");
+	{
+		Ref<FileAccess> f = FileAccess::open(blocked, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("a file, not a folder");
+	}
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", blocked.path_join("telemetry_consent.json"));
+	CHECK(a->get_agreed_session_id().is_empty());
+	ERR_PRINT_OFF;
+	CHECK(a->set_consent_from_window(yes, 2) != OK);
+	ERR_PRINT_ON;
+	CHECK(!a->get_agreed_session_id().is_empty());
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
+	TelemetryConsent::clear_runtime_cache();
+	DirAccess::remove_absolute(blocked);
+
 	server->stop();
 	a->_reset_for_testing();
 	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
