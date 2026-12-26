@@ -294,6 +294,31 @@ void test_crash_reporter_sidecar_sha256() {
 	CHECK(!CrashReporterUtil::sidecar_sha256_matches(path + ".missing", sha));
 }
 
+#ifndef TOOLS_ENABLED
+// Export templates ignore the editor's environment override and use project
+// settings. Never run the consent cleanup test in the normal reports folder.
+struct CrashTemplateTestSettings {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant enabled = settings->get_setting("application/crash_reporter/enabled");
+	const Variant consent = settings->get_setting("application/crash_reporter/require_user_consent");
+	const Variant folder = settings->get_setting("application/crash_reporter/crash_dir_name");
+
+	const String name = "crash_test_" + itos(OS::get_singleton()->get_process_id()) + "_" + itos(OS::get_singleton()->get_ticks_usec());
+
+	explicit CrashTemplateTestSettings(bool p_require_consent) {
+		settings->set_setting("application/crash_reporter/crash_dir_name", name);
+		settings->set_setting("application/crash_reporter/enabled", true);
+		settings->set_setting("application/crash_reporter/require_user_consent", p_require_consent);
+	}
+
+	~CrashTemplateTestSettings() {
+		settings->set_setting("application/crash_reporter/crash_dir_name", folder);
+		settings->set_setting("application/crash_reporter/enabled", enabled);
+		settings->set_setting("application/crash_reporter/require_user_consent", consent);
+	}
+};
+#endif
+
 void test_crash_reporter_dump_apis() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
@@ -305,6 +330,10 @@ void test_crash_reporter_dump_apis() {
 	// As in the test for consent: a project left loaded makes this the game.
 	const bool original_hint = Engine::get_singleton()->is_editor_hint();
 	Engine::get_singleton()->set_editor_hint(true);
+#ifndef TOOLS_ENABLED
+	CrashTemplateTestSettings test_settings(false);
+	REQUIRE(cr->get_crash_directory().get_file() == test_settings.name);
+#endif
 	const String path = cr->write_minidump();
 	CHECK(!path.is_empty());
 	CHECK(FileAccess::exists(path));
@@ -319,6 +348,11 @@ void test_crash_reporter_dump_apis() {
 	CHECK(String(fields.get("id", String())) == path.get_file().get_basename());
 	CHECK(String(fields.get("app_id", String())) == cr->get_app_id());
 	CHECK(String(fields.get("build_id", String())) == cr->get_build_id());
+#ifndef TOOLS_ENABLED
+	if (path.get_base_dir() == cr->get_crash_directory()) {
+		CrashReporterUtil::discard_report_files(path);
+	}
+#endif
 	Engine::get_singleton()->set_editor_hint(original_hint);
 #else
 	CHECK(!cr->is_breakpad_enabled());
@@ -330,7 +364,13 @@ void test_crash_reporter_consent_and_cleanup() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
 
+#ifdef TOOLS_ENABLED
 	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_consent_test");
+#else
+	CrashTemplateTestSettings test_settings(true);
+	const String dir = cr->get_crash_directory();
+	REQUIRE(dir.get_file() == test_settings.name);
+#endif
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	REQUIRE(da.is_valid());
 	da->make_dir_recursive(dir);
@@ -391,7 +431,9 @@ void test_crash_reporter_consent_and_cleanup() {
 	Engine::get_singleton()->set_editor_hint(original_hint);
 	OS::get_singleton()->unset_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
 	TelemetryConsent::clear_runtime_cache();
+#ifdef TOOLS_ENABLED
 	cr->set_enabled(true);
+#endif
 }
 
 // Plays the crash service on a local port. Each connection gets the next answer.
