@@ -39,6 +39,7 @@
 #include "editor/editor_vcs_interface.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/project_manager/project_creator.h"
+#include "editor/project_manager/project_import_plugin.h"
 #include "editor/themes/editor_icons.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
@@ -78,10 +79,39 @@ void ProjectDialog::_set_message(const String &p_msg, MessageType p_type, InputT
 }
 
 static bool is_zip_file(Ref<DirAccess> p_d, const String &p_path) {
-	return p_path.get_extension() == "zip" && p_d->file_exists(p_path);
+	return p_path.get_extension().to_lower() == "zip" && p_d->file_exists(p_path);
+}
+
+bool ProjectDialog::_import_directory_is_project(const String &p_path) {
+	if (!chosen_importer || !DirAccess::dir_exists_absolute(p_path)) {
+		return false;
+	}
+	return chosen_importer->selects_directory(p_path);
+}
+
+void ProjectDialog::_adjust_foreign_install_dir() {
+	if (mode != MODE_IMPORT || !chosen_importer) {
+		return;
+	}
+	String path = project_path->get_text().simplify_path();
+	if (!chosen_importer->recognizes_path(path)) {
+		return;
+	}
+	String suggested = OS::get_singleton()->get_safe_dir_name(chosen_importer->get_suggested_directory_name(path));
+	if (suggested.is_empty() || suggested == auto_dir) {
+		return;
+	}
+	String current = install_path->get_text().simplify_path();
+	if (current.get_file() == auto_dir) {
+		auto_dir = suggested;
+		install_path->set_text(current.get_base_dir().path_join(suggested));
+	}
 }
 
 void ProjectDialog::_validate_path() {
+	foreign_importer = nullptr;
+	foreign_source = String();
+
 	_set_message("", MESSAGE_SUCCESS, PROJECT_PATH);
 	_set_message("", MESSAGE_SUCCESS, INSTALL_PATH);
 
@@ -150,12 +180,21 @@ void ProjectDialog::_validate_path() {
 			}
 
 			if (ret == UNZ_END_OF_LIST_OF_FILE) {
-				_set_message(TTR("Invalid \".zip\" project file; it doesn't contain a \"project.blazium\" or \"project.godot\" file."), MESSAGE_ERROR);
 				unzClose(pkg);
-				return;
+				if (!chosen_importer || !chosen_importer->recognizes_path(zip_path)) {
+					if (chosen_importer) {
+						_set_message(vformat(TTR("This ZIP is not a %s."), chosen_importer->get_file_filter_description()), MESSAGE_ERROR);
+					} else {
+						_set_message(TTR("Invalid \".zip\" project file; it doesn't contain a \"project.blazium\" or \"project.godot\" file."), MESSAGE_ERROR);
+					}
+					return;
+				}
+				foreign_importer = chosen_importer;
+				foreign_source = zip_path;
+				_set_message(chosen_importer->get_import_message(zip_path), MESSAGE_SUCCESS);
+			} else {
+				unzClose(pkg);
 			}
-
-			unzClose(pkg);
 		} else if (d->dir_exists(path) && ProjectSettings::project_settings_exists(path)) {
 			zip_path = "";
 
@@ -163,11 +202,26 @@ void ProjectDialog::_validate_path() {
 			install_path_container->hide();
 
 			_set_message(TTR("Valid project found at path."), MESSAGE_SUCCESS);
+		} else if (chosen_importer && chosen_importer->recognizes_path(path)) {
+			zip_path = "";
+			foreign_importer = chosen_importer;
+			foreign_source = path;
+			target_path = install_path->get_text().simplify_path();
+			target_path_input_type = INSTALL_PATH;
+
+			create_dir->show();
+			install_path_container->show();
+
+			_set_message(chosen_importer->get_import_message(path), MESSAGE_SUCCESS);
 		} else {
 			create_dir->hide();
 			install_path_container->hide();
 
-			_set_message(TTR("Please choose a \"project.blazium\" or \"project.godot\", a directory with one, or a \".zip\" file."), MESSAGE_ERROR);
+			if (chosen_importer) {
+				_set_message(vformat(TTR("Choose a %s, or a ZIP that contains one."), chosen_importer->get_file_filter_description()), MESSAGE_ERROR);
+			} else {
+				_set_message(TTR("Please choose a \"project.blazium\" or \"project.godot\", a directory with one, or a \".zip\" file."), MESSAGE_ERROR);
+			}
 			return;
 		}
 	}
@@ -244,6 +298,8 @@ void ProjectDialog::_validate_path() {
 
 			if (!is_folder_empty) {
 				_set_message(TTR("The selected path is not empty. Choosing an empty folder is highly recommended."), MESSAGE_WARNING, target_path_input_type);
+			} else if (foreign_importer) {
+				_set_message(foreign_importer->get_import_message(foreign_source), MESSAGE_SUCCESS, target_path_input_type);
 			}
 		}
 	}
@@ -351,6 +407,7 @@ void ProjectDialog::_project_name_changed() {
 void ProjectDialog::_project_path_changed() {
 	if (mode == MODE_IMPORT) {
 		_update_target_auto_dir();
+		_adjust_foreign_install_dir();
 	}
 
 	_validate_path();
@@ -379,10 +436,24 @@ void ProjectDialog::_browse_project_path() {
 	if (mode == MODE_IMPORT) {
 		fdialog_project->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_ANY);
 		fdialog_project->clear_filters();
-		fdialog_project->add_filter("project.blazium", vformat("%s %s", VERSION_NAME, TTR("Project")));
-		fdialog_project->add_filter("project.godot", vformat("%s %s (Godot)", VERSION_NAME, TTR("Project")));
-		fdialog_project->add_filter("*.zip", TTR("ZIP File"));
+		fdialog_project->set_ok_button_text(TTR("Open"));
+		if (chosen_importer) {
+			fdialog_project->set_title(vformat(TTR("Open %s"), chosen_importer->get_file_filter_description()));
+			String filter = chosen_importer->get_file_filter();
+			if (!filter.is_empty()) {
+				fdialog_project->add_filter(filter, chosen_importer->get_file_filter_description());
+			}
+			// Folder projects are chosen inside this dialog, which a native picker cannot do.
+			fdialog_project->set_selectable_directory_callback(callable_mp(this, &ProjectDialog::_import_directory_is_project));
+		} else {
+			fdialog_project->set_title(TTR("Open Blazium / Godot Project"));
+			fdialog_project->add_filter("project.blazium", vformat("%s %s", VERSION_NAME, TTR("Project")));
+			fdialog_project->add_filter("project.godot", vformat("%s %s (Godot)", VERSION_NAME, TTR("Project")));
+			fdialog_project->add_filter("*.zip", TTR("ZIP File"));
+			fdialog_project->set_selectable_directory_callback(Callable());
+		}
 	} else {
+		fdialog_project->set_selectable_directory_callback(Callable());
 		fdialog_project->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_DIR);
 	}
 
@@ -534,6 +605,25 @@ void ProjectDialog::ok_pressed() {
 	// Two cases for importing a ZIP.
 	switch (mode) {
 		case MODE_IMPORT: {
+			if (foreign_importer) {
+				path = install_path->get_text().simplify_path();
+				if (create_dir->is_pressed()) {
+					Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+					if (da.is_null() || (!da->dir_exists(path) && da->make_dir(path) != OK)) {
+						_set_message(TTR("Couldn't create project directory, check permissions."), MESSAGE_ERROR);
+						return;
+					}
+				}
+				String import_error;
+				Error import_err = foreign_importer->import_project(foreign_source, path, import_error);
+				if (import_err != OK) {
+					dialog_error->set_text(import_error.is_empty() ? TTR("Couldn't import the project.") : import_error);
+					dialog_error->popup_centered();
+					return;
+				}
+				break;
+			}
+
 			if (zip_path.is_empty()) {
 				break;
 			}
@@ -708,6 +798,13 @@ void ProjectDialog::set_zip_title(const String &p_title) {
 
 void ProjectDialog::set_mode(Mode p_mode) {
 	mode = p_mode;
+	if (p_mode != MODE_IMPORT) {
+		chosen_importer = nullptr;
+	}
+}
+
+void ProjectDialog::set_import_plugin(ProjectImportPlugin *p_plugin) {
+	chosen_importer = p_plugin;
 }
 
 void ProjectDialog::set_project_name(const String &p_name) {
@@ -768,7 +865,11 @@ void ProjectDialog::show_dialog(bool p_reset_name) {
 		edit_check_box->show();
 
 		if (mode == MODE_IMPORT) {
-			set_title(TTR("Import Existing Project"));
+			if (chosen_importer) {
+				set_title(vformat(TTR("Import %s"), chosen_importer->get_file_filter_description()));
+			} else {
+				set_title(TTR("Import Existing Project"));
+			}
 			set_ok_button_text(TTR("Import"));
 
 			name_container->hide();
