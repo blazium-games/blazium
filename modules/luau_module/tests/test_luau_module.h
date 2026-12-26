@@ -659,6 +659,139 @@ struct LuauClassChain {
 	}
 };
 
+TEST_CASE("[SceneTree][Modules][LuauModule] a child class has the methods of its parents") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+
+	LuauClassChain chain;
+	chain.add("TestLuauChainBase", R"(
+local Base = {
+	extends = "Node",
+	class_name = "TestLuauChainBase",
+	speed = 7,
+	hello = function(self, name)
+		return "hello " .. name
+	end,
+	who = function(self)
+		return "base"
+	end,
+	has_parent = function(self)
+		return self.super ~= nil
+	end,
+	sum = function(self, a, b)
+		return a + b
+	end,
+	_enter_tree = function(self)
+		self.base_enter = (self.base_enter or 0) + 1
+	end,
+	_ready = function(self)
+		self.base_ready = (self.base_ready or 0) + 1
+	end,
+	_process = function(self, _delta)
+		self.base_process = (self.base_process or 0) + 1
+	end,
+	count = function(self, key)
+		return self[key] or 0
+	end,
+}
+return gdclass(Base)
+)");
+	chain.add("TestLuauChainMiddle", R"(
+local Middle = {
+	extends = "TestLuauChainBase",
+	class_name = "TestLuauChainMiddle",
+	who = function(self)
+		return self.super.who() .. " middle"
+	end,
+	sum = function(self, a, b)
+		local inner = function()
+			return self.super.sum(a, b)
+		end
+		return inner() * 10
+	end,
+	_ready = function(self)
+		self.super._ready()
+		self.middle_ready = (self.middle_ready or 0) + 1
+	end,
+}
+return gdclass(Middle)
+)");
+	chain.add("TestLuauChainLeaf", R"(
+local Leaf = {
+	extends = "TestLuauChainMiddle",
+	class_name = "TestLuauChainLeaf",
+	who = function(self)
+		return self.super.who() .. " leaf"
+	end,
+	call_hello = function(self)
+		return self:hello("you")
+	end,
+	call_super_hello = function(self)
+		return self.super.hello("you")
+	end,
+	knows_missing = function(self)
+		return self.missing ~= nil or self.super.missing ~= nil
+	end,
+}
+return gdclass(Leaf)
+)");
+
+	Ref<LuauScript> leaf = ResourceLoader::load(chain.paths[2]);
+	REQUIRE(leaf.is_valid());
+	Node *node = memnew(Node);
+	node->set_script(leaf);
+
+	SUBCASE("Calls from outside and through self") {
+		CHECK(node->has_method("hello"));
+		CHECK_FALSE(node->has_method("missing"));
+		CHECK(String(node->call("hello", "world")) == "hello world");
+		CHECK(String(node->call("call_hello")) == "hello you");
+		CHECK(int(node->get("speed")) == 7);
+
+		List<MethodInfo> methods;
+		leaf->get_script_method_list(&methods);
+		int found = 0;
+		for (const MethodInfo &method : methods) {
+			found += method.name == "hello";
+		}
+		CHECK(found == 1);
+	}
+
+	SUBCASE("super belongs to the class it is written in and returns values") {
+		CHECK(String(node->call("who")) == "base middle leaf");
+		CHECK(String(node->call("call_super_hello")) == "hello you");
+		CHECK(int(node->call("sum", 2, 3)) == 50);
+		CHECK_FALSE(bool(node->call("has_parent")));
+		CHECK_FALSE(bool(node->call("knows_missing")));
+	}
+
+	SUBCASE("Life-cycle methods of the parents run once") {
+		Window *root = SceneTree::get_singleton()->get_root();
+		root->add_child(node);
+		CHECK(int(node->call("count", "base_enter")) == 1);
+		CHECK(int(node->call("count", "base_ready")) == 1);
+		CHECK(int(node->call("count", "middle_ready")) == 1);
+		CHECK(node->is_processing());
+		SceneTree::get_singleton()->process(0.1);
+		CHECK(int(node->call("count", "base_process")) == 1);
+		root->remove_child(node);
+	}
+
+	SUBCASE("The child still works after its parent was reloaded") {
+		Ref<LuauScript> middle = ResourceLoader::load(chain.paths[1]);
+		Ref<LuauScript> base = ResourceLoader::load(chain.paths[0]);
+		CHECK(base->reload(true) == OK);
+		CHECK(String(node->call("who")) == "base middle leaf");
+		CHECK(middle->reload(true) == OK);
+		CHECK(leaf->reload(true) == OK);
+		CHECK(String(node->call("who")) == "base middle leaf");
+		CHECK(String(node->call("call_hello")) == "hello you");
+	}
+
+	memdelete(node);
+}
+
 TEST_CASE("[SceneTree][Modules][LuauModule] a script method can wait") {
 	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
 	REQUIRE(lang != nullptr);
@@ -702,8 +835,7 @@ local Leaf = {
 		print(x.y)
 	end,
 	through_super = function(self, log)
-		self.super.slow(log)
-		log.set_meta("after_super", true)
+		log.set_meta("sum", self.super.slow(log) + 1)
 	end,
 	own_slow = function(self)
 		wait(0.5)
@@ -797,14 +929,12 @@ return gdclass(Leaf)
 		CHECK(errors.entries.is_empty());
 	}
 
-	SUBCASE("A method called with super cannot wait and says so") {
+	SUBCASE("A method called with super waits too and gives its value") {
 		node->call("through_super", log);
-		CHECK(errors.entries.size() >= 1);
-		const int before = errors.entries.size();
+		CHECK_FALSE(log->has_meta("sum"));
 		scheduler.frame(1.0);
-		CHECK_FALSE(log->has_meta("base"));
-		CHECK_FALSE(log->has_meta("after_super"));
-		CHECK(errors.entries.size() == before);
+		CHECK(int(log->get_meta("sum", 0)) == 6);
+		CHECK(errors.entries.is_empty());
 	}
 
 	SUBCASE("super after a wait does not touch an object that is gone") {
