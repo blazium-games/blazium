@@ -983,12 +983,31 @@ void EditorExportPlatformAndroid::_write_tmp_manifest(const Ref<EditorExportPres
 			"<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
 			"    xmlns:tools=\"http://schemas.android.com/tools\">\n";
 
+	String plugin_contents;
+	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
+	for (int i = 0; i < export_plugins.size(); i++) {
+		if (export_plugins[i]->supports_platform(Ref<EditorExportPlatform>(this))) {
+			const String contents = export_plugins[i]->get_android_manifest_element_contents(Ref<EditorExportPlatform>(this), p_debug);
+			if (!contents.is_empty()) {
+				const String export_plugin_name = export_plugins[i]->get_name();
+				plugin_contents += "<!-- Start of manifest element contents from " + export_plugin_name + " -->\n";
+				plugin_contents += contents;
+				plugin_contents += "\n";
+				plugin_contents += "<!-- End of manifest element contents from " + export_plugin_name + " -->\n";
+			}
+		}
+	}
+
 	manifest_text += _get_screen_sizes_tag(p_preset);
 	manifest_text += _get_gles_tag();
 	if (p_export_format != EXPORT_FORMAT_AAR && bool(p_preset->get("package/show_in_android_tv"))) {
 		// Android assumes that every app needs a touchscreen. Google Play then hides the app on TVs.
-		manifest_text += "    <uses-feature tools:node=\"replace\" android:name=\"android.software.leanback\" android:required=\"false\" />\n";
-		manifest_text += "    <uses-feature tools:node=\"replace\" android:name=\"android.hardware.touchscreen\" android:required=\"false\" />\n";
+		// A plugin may already say so. The same feature twice in one manifest ends up twice in the app.
+		for (const char *feature : { "android.software.leanback", "android.hardware.touchscreen" }) {
+			if (!plugin_contents.contains(vformat("\"%s\"", feature)) && !plugin_contents.contains(vformat("'%s'", feature))) {
+				manifest_text += vformat("    <uses-feature tools:node=\"replace\" android:name=\"%s\" android:required=\"false\" />\n", feature);
+			}
+		}
 	}
 
 	Vector<String> perms;
@@ -1008,19 +1027,7 @@ void EditorExportPlatformAndroid::_write_tmp_manifest(const Ref<EditorExportPres
 		manifest_text += vformat("    <uses-feature tools:node=\"replace\" android:name=\"%s\" android:required=\"%s\" android:version=\"%s\" />\n", features[i].name, features[i].required, features[i].version);
 	}
 
-	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
-	for (int i = 0; i < export_plugins.size(); i++) {
-		if (export_plugins[i]->supports_platform(Ref<EditorExportPlatform>(this))) {
-			const String contents = export_plugins[i]->get_android_manifest_element_contents(Ref<EditorExportPlatform>(this), p_debug);
-			if (!contents.is_empty()) {
-				const String export_plugin_name = export_plugins[i]->get_name();
-				manifest_text += "<!-- Start of manifest element contents from " + export_plugin_name + " -->\n";
-				manifest_text += contents;
-				manifest_text += "\n";
-				manifest_text += "<!-- End of manifest element contents from " + export_plugin_name + " -->\n";
-			}
-		}
-	}
+	manifest_text += plugin_contents;
 
 	manifest_text += _get_application_tag(Ref<EditorExportPlatform>(this), p_preset, p_export_format, _has_read_write_storage_permission(perms), p_debug, manifest_metadata);
 	manifest_text += "</manifest>\n";
