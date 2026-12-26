@@ -517,6 +517,16 @@ void test_crash_reporter_two_step_incomplete_answer() {
 		CHECK(service.requests.size() == 1);
 	}
 
+	// A malformed acknowledgment must not clear the local queue, even on a retry.
+	for (const char *json : { R"({"ok":true,"repeated":true})", R"({"ok":true,"repeated":true,"uploads":null})", R"({"ok":false,"repeated":true,"uploads":{}})", R"({"ok":"true","origin":"test","uploads":{}})", R"({"ok":true,"repeated":"false","uploads":{}})", R"({"uploads":{}})" }) {
+		service.answer("200 OK", json);
+		CHECK_MESSAGE(service.send(dump, log).error == ERR_PARSE_ERROR, json);
+		CHECK(service.requests.size() == 1);
+		service.answer("200 OK", json);
+		CHECK_MESSAGE(service.send(Vector<uint8_t>(), Vector<uint8_t>()).error == ERR_PARSE_ERROR, json);
+		CHECK(service.requests.size() == 1);
+	}
+
 	// Both files arrived earlier, or a setup test takes none.
 	for (const char *json : { R"({"ok":true,"repeated":true,"uploads":{}})", R"({"ok":true,"origin":"test","uploads":{}})" }) {
 		service.answer("200 OK", json);
