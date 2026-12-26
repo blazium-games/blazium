@@ -146,7 +146,7 @@ def compatibility_check(godot4_bin: str) -> bool:
     Checks if methods specified for previous Godot versions can be properly loaded with
     the latest Godot4 binary.
     """
-    # A bit crude albeit working solution â€“ use stderr to check for compatibility-related errors.
+    # A bit crude albeit working solution – use stderr to check for compatibility-related errors.
     proc = subprocess.Popen(
         [godot4_bin, "--headless", "-e", "--path", PROJECT_PATH],
         stdout=subprocess.PIPE,
