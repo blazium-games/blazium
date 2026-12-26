@@ -465,6 +465,7 @@ Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not write devvit.json."));
 				return err;
 			}
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("Reddit shows the default page inside the feed. Before you publish, add a small launch screen as \"default\" and open the game from it as a second entry."));
 		}
 	}
 	return OK;
@@ -620,14 +621,16 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 		return err;
 	}
 
+	// The hosts run game.js of a package folder when that package is loaded. It has to start
+	// the engine script, because nothing else does.
+	err = write_text(root.path_join("engine/game.js"), "require(\"./blazium.js\");\n");
+	if (err != OK) {
+		return err;
+	}
 	if (host_id == "tiktok") {
 		const char *entry = script_body("tiktok_entry.js");
 		const String comment = entry ? String::utf8(entry) : String("/* Blazium host entry. */\n");
 		err = ensure_dir(root.path_join("subpacks"));
-		if (err != OK) {
-			return err;
-		}
-		err = write_text(root.path_join("engine/game.js"), comment);
 		if (err != OK) {
 			return err;
 		}

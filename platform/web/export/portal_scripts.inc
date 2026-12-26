@@ -940,6 +940,11 @@ static const char *portal_script_bodies[] = {
 	});
 	P.handlers.reddit = {
 		getUsername: function () {
+			// Devvit Web gives the page its context. Older apps answer through page messages.
+			const context = (root.devvit && root.devvit.context) || {};
+			if (context.username) {
+				return String(context.username);
+			}
 			if (!state.username && root.parent && root.parent !== root) {
 				root.parent.postMessage({ type: 'request-user' }, '*');
 			}
