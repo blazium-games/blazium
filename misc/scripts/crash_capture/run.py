@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 
-def exception_thread(dump: bytes, abort: bool = False) -> int:
+def exception_thread(dump: bytes, abort: bool = False, *, windows_code: int | None = None) -> int:
     """Read the exception stream and verify its thread exists in the thread list."""
     if dump[:4] != b"MDMP":
         raise ValueError("not a minidump")
@@ -34,7 +34,9 @@ def exception_thread(dump: bytes, abort: bool = False) -> int:
                 raise ValueError("invalid exception stream")
             fault = int(struct.unpack_from("<I", dump, offset)[0])
             code = struct.unpack_from("<I", dump, offset + 8)[0]
-            expected = (signal.SIGABRT,) if abort else (11, 0xC0000005)
+            expected: tuple[int, ...] = (signal.SIGABRT,) if abort else (11, 0xC0000005)
+            if windows_code is not None:
+                expected = (windows_code,)
             if code not in expected:
                 raise ValueError(f"unexpected exception code {code:#x}")
     if not fault or fault not in threads:
