@@ -35,6 +35,7 @@
 #include "core/input/shortcut.h"
 #include "core/object/callable_mp.h"
 #include "core/string/ustring.h"
+#include "editor/docks/editor_dock.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/obfuscation_export_plugin.h"
@@ -111,8 +112,8 @@ void ObfuscationEditorPlugin::_update_badge() {
 }
 
 void ObfuscationEditorPlugin::_badge_pressed() {
-	if (report_scroll) {
-		make_bottom_panel_item_visible(report_scroll);
+	if (report_dock) {
+		report_dock->make_visible();
 	}
 }
 
@@ -364,10 +365,15 @@ ObfuscationEditorPlugin::ObfuscationEditorPlugin() {
 	badge->connect(SceneStringName(theme_changed), callable_mp(this, &ObfuscationEditorPlugin::_update_badge));
 	add_control_to_container(CONTAINER_TOOLBAR, badge);
 
-	report_scroll = memnew(ScrollContainer);
+	report_dock = memnew(EditorDock);
 	// Not "Obfuscation": that is the settings window's name, and editor
 	// layouts match panels by name.
-	report_scroll->set_name(TTRC("Obfuscation Report"));
+	report_dock->set_title(TTRC("Obfuscation Report"));
+	report_dock->set_global(false);
+	report_dock->set_transient(true);
+	report_dock->set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
+	report_dock->set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL);
+	ScrollContainer *report_scroll = memnew(ScrollContainer);
 	report_scroll->set_custom_minimum_size(Size2(0, 180) * EDSCALE);
 	report_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	report_panel = memnew(VBoxContainer);
@@ -386,7 +392,8 @@ ObfuscationEditorPlugin::ObfuscationEditorPlugin() {
 	report_notes = memnew(Label);
 	report_notes->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	report_panel->add_child(report_notes);
-	add_control_to_bottom_panel(report_scroll, TTRC("Obfuscation Report"));
+	report_dock->add_child(report_scroll);
+	add_dock(report_dock);
 
 	ObfuscationExportPlugin::set_report_callback(callable_mp(this, &ObfuscationEditorPlugin::_report_ready));
 	_refresh();
@@ -399,10 +406,10 @@ ObfuscationEditorPlugin::~ObfuscationEditorPlugin() {
 		memdelete(badge);
 		badge = nullptr;
 	}
-	if (report_scroll) {
-		remove_control_from_bottom_panel(report_scroll);
-		memdelete(report_scroll);
-		report_scroll = nullptr;
+	if (report_dock) {
+		remove_dock(report_dock);
+		memdelete(report_dock);
+		report_dock = nullptr;
 		report_panel = nullptr;
 	}
 	if (dock) {

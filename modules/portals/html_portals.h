@@ -124,6 +124,29 @@ public:
 	String get_environment();
 };
 
+class Playgama : public Object, public PortalApi<Playgama> {
+	GDCLASS(Playgama, Object);
+
+protected:
+	static void _bind_methods();
+	PORTAL_HOST_HANDLERS(Playgama)
+
+public:
+	PORTAL_HOST_PUBLIC(Playgama)
+	Playgama();
+	void game_ready();
+	void gameplay_start();
+	void gameplay_stop();
+	void show_interstitial();
+	void show_rewarded();
+	bool is_rewarded_supported();
+	void submit_score(const String &p_board, int p_score);
+	void save_data(const String &p_key, const String &p_value);
+	void load_data(const String &p_key);
+	String get_platform_id();
+	String get_language();
+};
+
 class Poki : public Object, public PortalApi<Poki> {
 	GDCLASS(Poki, Object);
 

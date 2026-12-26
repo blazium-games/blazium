@@ -599,11 +599,25 @@ String EditorExportPlatform::get_official_debugsymbols_file_name(const String &p
 }
 
 String EditorExportPlatform::find_export_template(const String &p_template_file_name, String *r_err) const {
-	String current_version = GODOT_VERSION_FULL_CONFIG;
+	String current_version = EXTERNAL_VERSION_FULL_CONFIG;
 	String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version).path_join(p_template_file_name);
 
 	if (FileAccess::exists(template_path)) {
 		return template_path;
+	}
+
+	// Up to 0.9.141 the editor used one folder for all versions. Its templates can be
+	// older than the editor, so say so. A Gradle build has to match the editor exactly.
+	const String old_version = GODOT_VERSION_FULL_CONFIG;
+	if (old_version != current_version && p_template_file_name != "android_source.zip") {
+		const String old_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(old_version).path_join(p_template_file_name);
+		if (FileAccess::exists(old_path)) {
+			WARN_PRINT_ONCE(vformat("Using the export templates in the old folder \"%s\". They can be older than this editor. Install the export templates of version %s.", old_path.get_base_dir(), current_version));
+			if (r_err) {
+				*r_err += vformat(TTR("The export template is from the old folder and can be older than this editor. Install the export templates of version %s:"), current_version) + "\n" + old_path + "\n";
+			}
+			return old_path;
+		}
 	}
 
 	// Not found.
@@ -1179,8 +1193,12 @@ Dictionary EditorExportPlatform::get_internal_export_files(const Ref<EditorExpor
 						export_ok = true;
 					}
 				} else {
-					String current_version = GODOT_VERSION_FULL_CONFIG;
+					String current_version = EXTERNAL_VERSION_FULL_CONFIG;
 					String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version);
+					const String installed_data = find_export_template(ts_name);
+					if (!installed_data.is_empty()) {
+						template_path = installed_data.get_base_dir();
+					}
 					if (p_debug && p_preset->has("custom_template/debug") && p_preset->get("custom_template/debug") != "") {
 						template_path = p_preset->get("custom_template/debug").operator String().get_base_dir();
 					} else if (!p_debug && p_preset->has("custom_template/release") && p_preset->get("custom_template/release") != "") {

@@ -34,6 +34,9 @@
 #include "core/io/resource_loader.h"
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
+#include "scene/2d/node_2d.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -335,6 +338,80 @@ return gdclass(Counter)
 
 	memdelete(first);
 	memdelete(second);
+}
+
+TEST_CASE("[SceneTree][Modules][LuauModule] life-cycle methods run once") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+
+	Ref<LuauScript> script;
+	script.instantiate();
+	script->set_source_code(R"(
+local Probe = {
+	extends = "Node2D",
+
+	_enter_tree = function(self)
+		self.enter_calls = (self.enter_calls or 0) + 1
+	end,
+
+	_ready = function(self)
+		self.ready_calls = (self.ready_calls or 0) + 1
+	end,
+
+	_process = function(self, _delta)
+		self.process_calls = (self.process_calls or 0) + 1
+	end,
+
+	_physics_process = function(self, _delta)
+		self.physics_calls = (self.physics_calls or 0) + 1
+	end,
+
+	_draw = function(self)
+		self.draw_calls = (self.draw_calls or 0) + 1
+	end,
+
+	_exit_tree = function(self)
+		self.exit_calls = (self.exit_calls or 0) + 1
+	end,
+
+	calls = function(self, name)
+		return self[name .. "_calls"] or 0
+	end,
+}
+
+return gdclass(Probe)
+)");
+	REQUIRE(script->reload() == OK);
+
+	Node2D *node = memnew(Node2D);
+	node->set_script(script);
+	Window *root = SceneTree::get_singleton()->get_root();
+
+	root->add_child(node);
+	CHECK(int(node->call("calls", "enter")) == 1);
+	CHECK(int(node->call("calls", "ready")) == 1);
+	CHECK(node->is_processing());
+	CHECK(node->is_physics_processing());
+
+	SceneTree::get_singleton()->process(0.1);
+	CHECK(int(node->call("calls", "process")) == 1);
+	CHECK(int(node->call("calls", "draw")) == 1);
+	SceneTree::get_singleton()->process(0.1);
+	CHECK(int(node->call("calls", "process")) == 2);
+	SceneTree::get_singleton()->physics_process(0.1);
+	CHECK(int(node->call("calls", "physics")) == 1);
+
+	root->remove_child(node);
+	CHECK(int(node->call("calls", "exit")) == 1);
+
+	node->request_ready();
+	root->add_child(node);
+	CHECK(int(node->call("calls", "enter")) == 2);
+	CHECK(int(node->call("calls", "ready")) == 2);
+
+	root->remove_child(node);
+	memdelete(node);
 }
 
 } //namespace TestLuauModule

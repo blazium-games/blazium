@@ -1087,7 +1087,7 @@ Dictionary JustAMCPAgentGapTools::execute(const String &p_tool_name, const Dicti
 		if (!_xr_enabled()) {
 			return _xr_disabled();
 		}
-		const int mask = p_tool_name == "xr_set_head_pose" ? XRServer::TRACKER_HEAD : XRServer::TRACKER_CONTROLLER;
+		const int mask = p_tool_name == "xr_set_head_pose" ? XRServer::TRACKER_CAMERA : XRServer::TRACKER_CONTROLLER;
 		const Ref<XRPositionalTracker> tracker = _first_tracker(mask);
 		if (tracker.is_null() || !_set_tracker_pose(tracker, p_args)) {
 			return _xr_unavailable(p_tool_name == "xr_set_head_pose" ? String("XR head tracker unavailable") : String("XR controller tracker unavailable"));

@@ -92,6 +92,13 @@ TEST_CASE("[Portals] off-host fallbacks") {
 	crazygames->gameplay_start();
 	CHECK(crazygames->get_last_error() == expected);
 
+	Playgama *playgama = singleton_of<Playgama>("Playgama");
+	REQUIRE(playgama != nullptr);
+	CHECK_FALSE(playgama->is_rewarded_supported());
+	CHECK(playgama->get_platform_id().is_empty());
+	playgama->show_rewarded();
+	CHECK(playgama->get_last_error() == expected);
+
 	Poki *poki = singleton_of<Poki>("Poki");
 	REQUIRE(poki != nullptr);
 	poki->commercial_break();

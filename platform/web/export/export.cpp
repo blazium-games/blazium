@@ -68,6 +68,7 @@ void register_web_exporter() {
 		"Meta",
 		"GameDistribution",
 		"Betacade",
+		"Playgama",
 		"WeChat",
 		"Douyin",
 		"TikTok",
@@ -83,17 +84,18 @@ void register_web_exporter() {
 		"meta",
 		"gamedistribution",
 		"betacade",
+		"playgama",
 		"wechat",
 		"douyin",
 		"tiktok",
 	};
-	for (int i = 0; i < 13; i++) {
+	for (int i = 0; i < 14; i++) {
 		Ref<EditorExportPlatformHost> host;
 		host.instantiate();
-		const bool folder = i >= 10;
-		const bool index_html = String::utf8(ids[i]) == "crazygames" || String::utf8(ids[i]) == "meta" || String::utf8(ids[i]) == "betacade";
+		const bool folder = i >= 11;
+		const bool index_html = String::utf8(ids[i]) == "crazygames" || String::utf8(ids[i]) == "meta" || String::utf8(ids[i]) == "betacade" || String::utf8(ids[i]) == "playgama";
 		const bool reddit = String::utf8(ids[i]) == "reddit";
-		const bool boot = String::utf8(ids[i]) == "discord" || String::utf8(ids[i]) == "telegram" || String::utf8(ids[i]) == "crazygames" || String::utf8(ids[i]) == "poki" || String::utf8(ids[i]) == "meta";
+		const bool boot = String::utf8(ids[i]) == "discord" || String::utf8(ids[i]) == "telegram" || String::utf8(ids[i]) == "crazygames" || String::utf8(ids[i]) == "poki" || String::utf8(ids[i]) == "meta" || String::utf8(ids[i]) == "playgama";
 		host->configure(names[i], ids[i], folder, index_html, reddit, boot);
 		EditorExport::get_singleton()->add_export_platform(host);
 	}

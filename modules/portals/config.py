@@ -15,6 +15,7 @@ def get_doc_classes():
         "Newgrounds",
         "CrazyGames",
         "Poki",
+        "Playgama",
         "Meta",
         "GameDistribution",
         "WeChat",

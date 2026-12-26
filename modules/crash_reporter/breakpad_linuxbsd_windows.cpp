@@ -61,6 +61,7 @@ static char g_os[64] = { 0 };
 static char g_arch[64] = { 0 };
 static bool g_platform_upload = false;
 static char g_build_channel[64] = { 0 };
+static char g_run_flags[64] = { 0 };
 static char g_build_id[256] = { 0 };
 static char g_contact_url[512] = { 0 };
 static char g_reporter_path[1024] = { 0 };
@@ -86,6 +87,8 @@ static char g_hang_extra[3][16384] = {};
 static std::atomic<int> g_ready{ 0 };
 static std::atomic<int> g_reading{ -1 };
 static google_breakpad::ExceptionHandler *g_watchdog_handler = nullptr;
+// Reading a crash can take longer than the watchdog waits. That is no freeze.
+static std::atomic<bool> g_crashed{ false };
 static char g_log_path[2048] = {};
 static int g_log_bytes = 0;
 
@@ -356,6 +359,7 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	f.field("arch", g_arch);
 	f.append("\t\"metadata\": {\"kind\": ");
 	f.append(p_hang ? "\"hang\"" : "\"crash\"");
+	f.append(g_run_flags);
 	const int active = g_ready.load();
 	int idle = -1;
 	if (g_reading.compare_exchange_strong(idle, active)) {
@@ -382,13 +386,6 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 	if (!g_spawn_on_crash || !g_reporter_path[0]) {
 		return;
 	}
-	char cmd[4096];
-	STARTUPINFOA si;
-	PROCESS_INFORMATION pi;
-	ZeroMemory(&si, sizeof(si));
-	si.cb = sizeof(si);
-	ZeroMemory(&pi, sizeof(pi));
-
 	const char *slash = strrchr(p_dump_path, '\\');
 	if (!slash) {
 		slash = strrchr(p_dump_path, '/');
@@ -400,9 +397,21 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 	if (n >= 4) {
 		id[n - 4] = 0;
 	}
+	char cmd[4096];
 	snprintf(cmd, sizeof(cmd), "\"%s\" --crash-dir \"%s\" --report-id \"%s\" --app-id \"%s\" --build-id \"%s\"",
 			g_reporter_path, g_dump_dir, id, g_app_id, g_build_id);
-	CreateProcessA(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+	// The paths are UTF-8. The ANSI call would break a user folder with letters
+	// outside the system code page, and the window would not open.
+	wchar_t wide_cmd[4096];
+	if (!MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wide_cmd, 4096)) {
+		return;
+	}
+	STARTUPINFOW si;
+	PROCESS_INFORMATION pi;
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	ZeroMemory(&pi, sizeof(pi));
+	CreateProcessW(nullptr, wide_cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
 	if (pi.hThread) {
 		CloseHandle(pi.hThread);
 	}
@@ -427,6 +436,7 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 	}
 	snprintf(g_last_dump, sizeof(g_last_dump), "%s\\%s.dmp", path_utf8, id_utf8);
 	if (!p_context) {
+		g_crashed.store(true);
 		_write_crash_marker();
 	}
 	_write_sidecar(g_last_dump, false);
@@ -436,6 +446,13 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 	return succeeded;
 }
 #else
+// Breakpad asks its newest handler first when a signal arrives, even one that
+// was made without a signal handler. Only the crash handler may take it, or a
+// crash would be filed as a freeze.
+static bool _only_on_request(void *) {
+	return false;
+}
+
 static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &descriptor, void *p_context, bool succeeded) {
 	if (!succeeded) {
 		return succeeded;
@@ -446,6 +463,7 @@ static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &desc
 	}
 	_copy_cstr(g_last_dump, sizeof(g_last_dump), descriptor.path());
 	if (!p_context) {
+		g_crashed.store(true);
 		_write_crash_marker();
 	}
 	_write_sidecar(g_last_dump, false);
@@ -519,6 +537,10 @@ void breakpad_cache_identity(const char *p_app_id, const char *p_app_name, const
 	_copy_cstr(g_build_id, sizeof(g_build_id), p_build_id);
 }
 
+void breakpad_cache_run_flags(const char *p_json) {
+	_copy_cstr(g_run_flags, sizeof(g_run_flags), p_json);
+}
+
 void breakpad_cache_spawn(const char *p_reporter_utf8, bool p_spawn_on_crash) {
 	_copy_cstr(g_reporter_path, sizeof(g_reporter_path), p_reporter_utf8);
 	g_spawn_on_crash = p_spawn_on_crash;
@@ -562,12 +584,12 @@ void breakpad_watchdog_enable(bool p_enable) {
 	}
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
-	g_watchdog_handler = new google_breakpad::ExceptionHandler(descriptor, nullptr, _linux_dump_callback, &g_watchdog_handler, false, -1);
+	g_watchdog_handler = new google_breakpad::ExceptionHandler(descriptor, _only_on_request, _linux_dump_callback, &g_watchdog_handler, false, -1);
 #endif
 }
 
 void breakpad_write_hang() {
-	if (g_watchdog_handler) {
+	if (g_watchdog_handler && !g_crashed.load()) {
 		g_watchdog_handler->WriteMinidump();
 	}
 }
@@ -585,7 +607,7 @@ void breakpad_write_minidump() {
 	}
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
-	google_breakpad::ExceptionHandler manual(descriptor, nullptr, _linux_dump_callback, &g_manual_context, false, -1);
+	google_breakpad::ExceptionHandler manual(descriptor, _only_on_request, _linux_dump_callback, &g_manual_context, false, -1);
 	manual.WriteMinidump();
 #endif
 }

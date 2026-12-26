@@ -45,6 +45,7 @@
 #endif
 #include "core/input/shortcut.h"
 #include "core/os/os.h"
+#include "editor/docks/editor_dock.h"
 #include "editor/editor_interface.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -237,11 +238,13 @@ void BlaziumGamesEditorPlugin::_notification(int p_what) {
 	if (p_what == NOTIFICATION_ENTER_TREE) {
 		export_plugin.instantiate();
 		add_export_plugin(export_plugin);
-		dock = memnew(BlaziumGamesDock);
-		dock->set_name("Blazium Games");
-		add_control_to_dock(DOCK_SLOT_RIGHT_UL, dock);
+		dock = memnew(EditorDock);
+		dock->set_title("Blazium Games");
+		dock->set_default_slot(EditorDock::DOCK_SLOT_RIGHT_UL);
+		dock->add_child(memnew(BlaziumGamesDock));
+		add_dock(dock);
 	} else if (p_what == NOTIFICATION_EXIT_TREE) {
-		remove_control_from_docks(dock);
+		remove_dock(dock);
 		memdelete(dock);
 		dock = nullptr;
 		remove_export_plugin(export_plugin);

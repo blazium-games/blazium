@@ -38,8 +38,52 @@ bool CrashReporterHTTP::is_blazium_games_endpoint(const String &p_endpoint) {
 	return p_endpoint.to_lower().contains("/api/v1/public/crashes");
 }
 
+bool CrashReporterHTTP::may_retry(const CrashReporterHTTPResult &p_result) {
+	if (p_result.error == OK || p_result.error == ERR_SKIP || p_result.error == ERR_INVALID_PARAMETER) {
+		return false;
+	}
+	const int code = p_result.response_code;
+	return code == 0 || code == 408 || code == 429 || code >= 500;
+}
+
+bool CrashReporterHTTP::is_report_refused(const CrashReporterHTTPResult &p_result) {
+	if (p_result.error == OK) {
+		return false;
+	}
+	const int code = p_result.response_code;
+	return code == 400 || code == 413 || code == 415 || code == 422;
+}
+
 // Test builds compile the client too, so it can be tested against a local server.
 #if (defined(CRASH_REPORTER_ENABLED) && !defined(TOOLS_ENABLED)) || defined(TESTS_ENABLED)
+
+static void _read_retry_after(const Ref<HTTPClient> &p_client, CrashReporterHTTPResult &r_result) {
+	List<String> headers;
+	p_client->get_response_headers(&headers);
+	for (const String &header : headers) {
+		if (header.to_lower().begins_with("retry-after:")) {
+			r_result.retry_after_sec = MAX(header.substr(12).strip_edges().to_int(), 0);
+		}
+	}
+}
+
+// Waits longer before each new try. Returns false if the service asks for a longer
+// wait than a running game should spend on it. The report then waits for the next start.
+static bool _wait_for_retry(const CrashReporterHTTPResult &p_result, int p_attempt, int p_backoff_sec, const SafeFlag *r_cancel) {
+	const int longest_wait_sec = 120;
+	if (p_result.retry_after_sec > longest_wait_sec) {
+		return false;
+	}
+	const int64_t growing = int64_t(MAX(p_backoff_sec, 1)) << MIN(p_attempt, 10);
+	const int wait_sec = MAX(int(MIN(growing, int64_t(longest_wait_sec))), p_result.retry_after_sec);
+	for (int tick = 0; tick < wait_sec * 100; tick++) {
+		if (r_cancel && r_cancel->is_set()) {
+			break;
+		}
+		OS::get_singleton()->delay_usec(10000);
+	}
+	return true;
+}
 
 static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const String &p_app_id, const String &p_build_id, const String &p_user_agent, const Vector<uint8_t> &p_body, const String &p_content_type, int p_timeout_sec, bool p_verify_tls, const SafeFlag *r_cancel) {
 	CrashReporterHTTPResult result;
@@ -139,6 +183,7 @@ static CrashReporterHTTPResult _upload_once(const String &p_endpoint, const Stri
 	} else {
 		result.error = FAILED;
 		result.message = vformat("HTTP %d", result.response_code);
+		_read_retry_after(client, result);
 	}
 	return result;
 }
@@ -153,16 +198,11 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report(const String &p_endpoin
 			return last;
 		}
 		last = _upload_once(p_endpoint, p_app_id, p_build_id, p_user_agent, p_body, p_content_type, p_timeout_sec, p_verify_tls, r_cancel);
-		if (last.error == OK || last.error == ERR_SKIP || last.error == ERR_INVALID_PARAMETER) {
+		if (!may_retry(last)) {
 			return last;
 		}
-		if (i + 1 < attempts) {
-			for (int tick = 0; tick < MAX(p_retry_backoff_sec, 1) * 100; tick++) {
-				if (r_cancel && r_cancel->is_set()) {
-					break;
-				}
-				OS::get_singleton()->delay_usec(10000);
-			}
+		if (i + 1 < attempts && !_wait_for_retry(last, i, p_retry_backoff_sec, r_cancel)) {
+			return last;
 		}
 	}
 	return last;
@@ -266,6 +306,7 @@ static CrashReporterHTTPResult _http_exchange(HTTPClient::Method p_method, const
 	} else {
 		result.error = FAILED;
 		result.message = vformat("HTTP %d", result.response_code);
+		_read_retry_after(client, result);
 	}
 	return result;
 }
@@ -293,16 +334,11 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report_two_step(const String &
 		}
 		resp_body = String();
 		last = _http_exchange(HTTPClient::METHOD_POST, p_endpoint, headers, p_metadata_json, p_timeout_sec, p_verify_tls, r_cancel, &resp_body);
-		if (last.error == OK || last.error == ERR_SKIP || last.error == ERR_INVALID_PARAMETER) {
+		if (!may_retry(last)) {
 			break;
 		}
-		if (i + 1 < attempts) {
-			for (int tick = 0; tick < MAX(p_retry_backoff_sec, 1) * 100; tick++) {
-				if (r_cancel && r_cancel->is_set()) {
-					break;
-				}
-				OS::get_singleton()->delay_usec(10000);
-			}
+		if (i + 1 < attempts && !_wait_for_retry(last, i, p_retry_backoff_sec, r_cancel)) {
+			return last;
 		}
 	}
 	if (last.error != OK) {
@@ -343,7 +379,17 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report_two_step(const String &
 		Vector<String> put_headers;
 		put_headers.push_back("Content-Type: " + p_ct);
 		put_headers.push_back("User-Agent: " + p_user_agent);
-		return _http_exchange(HTTPClient::METHOD_PUT, url, put_headers, p_bytes, p_timeout_sec, p_verify_tls, r_cancel, nullptr);
+		CrashReporterHTTPResult put_res;
+		for (int i = 0; i < attempts; i++) {
+			put_res = _http_exchange(HTTPClient::METHOD_PUT, url, put_headers, p_bytes, p_timeout_sec, p_verify_tls, r_cancel, nullptr);
+			if (!may_retry(put_res)) {
+				break;
+			}
+			if (i + 1 < attempts && !_wait_for_retry(put_res, i, p_retry_backoff_sec, r_cancel)) {
+				break;
+			}
+		}
+		return put_res;
 	};
 
 	CrashReporterHTTPResult dump_res = put_artifact("dump", p_dump_bytes, "application/octet-stream");

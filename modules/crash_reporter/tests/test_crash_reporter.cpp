@@ -105,6 +105,56 @@ void test_crash_reporter_state_and_scan() {
 	CHECK(!FileAccess::exists(dump));
 }
 
+static void _write_test_report(const String &p_path) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(f.is_valid());
+	f->store_buffer((const uint8_t *)"MDMP", 4);
+}
+
+void test_crash_reporter_keeps_the_newest() {
+	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_queue_test");
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	da->make_dir_recursive(dir);
+	// The older crash has the name that sorts last.
+	const String older = dir.path_join("ffffffff-old.dmp");
+	const String newer = dir.path_join("00000000-new.dmp");
+	const String sent = dir.path_join("88888888-sent.dmp");
+	const String script = dir.path_join("script-0123456789abcdef.script");
+	_write_test_report(older);
+	OS::get_singleton()->delay_usec(1100000); // File times count whole seconds.
+	_write_test_report(newer);
+	_write_test_report(sent);
+	_write_test_report(script);
+	CHECK(CrashReporterUtil::write_state(sent, CrashReporterUtil::STATE_SUBMITTED) == OK);
+
+	TypedArray<Dictionary> pending = CrashReporterUtil::scan_pending_reports(dir, 1, 0);
+	REQUIRE(pending.size() == 2);
+	bool newest_crash = false;
+	bool script_error = false;
+	for (int i = 0; i < pending.size(); i++) {
+		const String path = Dictionary(pending[i])["dump_path"];
+		newest_crash |= path == newer;
+		script_error |= path == script;
+	}
+	CHECK(newest_crash);
+	CHECK(script_error);
+
+	CrashReporterUtil::prune_old_reports(dir, 2, 0);
+	CHECK(FileAccess::exists(newer));
+	CHECK(FileAccess::exists(older)); // A sent report goes before a waiting one.
+	CHECK(!FileAccess::exists(sent));
+	CHECK(FileAccess::exists(script));
+
+	CrashReporterUtil::prune_old_reports(dir, 1, 0);
+	CHECK(FileAccess::exists(newer));
+	CHECK(!FileAccess::exists(older));
+	CHECK(FileAccess::exists(script));
+
+	CrashReporterUtil::discard_report_files(newer);
+	CrashReporterUtil::discard_report_files(script);
+	da->remove(dir);
+}
+
 void test_crash_reporter_metadata_json() {
 	Dictionary meta;
 	meta["id"] = "abc";
@@ -170,6 +220,22 @@ void test_crash_reporter_shared_identity() {
 #endif
 }
 
+void test_crash_reporter_own_computer() {
+	const String mine = "test-own-game";
+	const String other = "test-other-game";
+	CHECK(!AppIdentity::is_own_computer(String()));
+	CHECK(AppIdentity::set_own_computer(String(), true) != OK);
+	REQUIRE(AppIdentity::set_own_computer(mine, true) == OK);
+	CHECK(AppIdentity::is_own_computer(mine));
+	CHECK_MESSAGE(!AppIdentity::is_own_computer(other), "No other game may learn that a developer plays it.");
+	CHECK(AppIdentity::set_own_computer(other, true) == OK);
+	CHECK(AppIdentity::set_own_computer(mine, false) == OK);
+	CHECK(!AppIdentity::is_own_computer(mine));
+	CHECK(AppIdentity::is_own_computer(other));
+	CHECK(AppIdentity::set_own_computer(other, false) == OK);
+	CHECK(!AppIdentity::is_own_computer(other));
+}
+
 void test_crash_reporter_sidecar_sha256() {
 	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_sha_test");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -197,6 +263,9 @@ void test_crash_reporter_dump_apis() {
 	(void)last_before;
 #ifdef USE_BREAKPAD
 	CHECK(cr->is_breakpad_enabled());
+	// As in the test for consent: a project left loaded makes this the game.
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
 	const String path = cr->write_minidump();
 	CHECK(!path.is_empty());
 	CHECK(FileAccess::exists(path));
@@ -210,6 +279,7 @@ void test_crash_reporter_dump_apis() {
 	CHECK(String(fields.get("id", String())) == path.get_file().get_basename());
 	CHECK(String(fields.get("app_id", String())) == cr->get_app_id());
 	CHECK(String(fields.get("build_id", String())) == cr->get_build_id());
+	Engine::get_singleton()->set_editor_hint(original_hint);
 #else
 	CHECK(!cr->is_breakpad_enabled());
 	CHECK(cr->write_minidump().is_empty());
@@ -229,6 +299,10 @@ void test_crash_reporter_consent_and_cleanup() {
 	if (FileAccess::exists(consent_path)) {
 		DirAccess::remove_absolute(consent_path);
 	}
+	// Another test can leave a project loaded. The process then counts as the
+	// game, which does not use the editor's folder.
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
 	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
 	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
 	TelemetryConsent::clear_runtime_cache();
@@ -274,6 +348,7 @@ void test_crash_reporter_consent_and_cleanup() {
 
 	// Clean up test environment overrides.
 	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", String());
+	Engine::get_singleton()->set_editor_hint(original_hint);
 	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
 	TelemetryConsent::clear_runtime_cache();
 	cr->set_enabled(true);
@@ -295,8 +370,8 @@ struct CrashTestService {
 
 	String url() const { return vformat("http://127.0.0.1:%d", server->get_local_port()); }
 
-	void answer(const String &p_status, const String &p_json, int p_missing_bytes = 0) {
-		answers.push_back(vformat("HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", p_status, p_json.utf8().length() + p_missing_bytes, p_json));
+	void answer(const String &p_status, const String &p_json, int p_missing_bytes = 0, const String &p_header = String()) {
+		answers.push_back(vformat("HTTP/1.1 %s\r\nContent-Type: application/json\r\n%sContent-Length: %d\r\n\r\n%s", p_status, p_header, p_json.utf8().length() + p_missing_bytes, p_json));
 	}
 
 	static void run(void *p_self) {
@@ -348,7 +423,7 @@ struct CrashTestService {
 		}
 	}
 
-	CrashReporterHTTPResult send(const Vector<uint8_t> &p_dump, const Vector<uint8_t> &p_log) {
+	CrashReporterHTTPResult send(const Vector<uint8_t> &p_dump, const Vector<uint8_t> &p_log, int p_retries = 0) {
 		Dictionary meta;
 		meta["id"] = "0a1b2c3d-0000-4000-8000-000000000001";
 		meta["has_dump"] = !p_dump.is_empty();
@@ -357,7 +432,7 @@ struct CrashTestService {
 		requests.clear();
 		stop.clear();
 		thread.start(run, this);
-		const CrashReporterHTTPResult result = CrashReporterHTTP::upload_report_two_step(endpoint, "game", "build", "BlaziumCrashReporter/test", JSON::stringify(meta).to_utf8_buffer(), p_dump, p_log, 10, true, 0, 1);
+		const CrashReporterHTTPResult result = CrashReporterHTTP::upload_report_two_step(endpoint, "game", "build", "BlaziumCrashReporter/test", JSON::stringify(meta).to_utf8_buffer(), p_dump, p_log, 10, true, p_retries, 1);
 		stop.set();
 		thread.wait_to_finish();
 		answers.clear();
@@ -453,4 +528,55 @@ void test_crash_reporter_two_step_incomplete_answer() {
 	service.answer("201 Created", R"({"ok":true,"uploads":{}})");
 	CHECK(service.send(Vector<uint8_t>(), Vector<uint8_t>()).error == OK);
 	CHECK(service.requests.size() == 1);
+}
+
+void test_crash_reporter_retries_only_what_can_pass() {
+	const Vector<uint8_t> dump = String("MDMP-dump").to_utf8_buffer();
+	const Vector<uint8_t> none;
+	CrashTestService service;
+	const String stored = vformat(R"({"ok":true,"uploads":{"dump":{"url":"%s/api/v1/public/crash/d1"}}})", service.url());
+
+	// A refusal stays the same, so one try is enough.
+	for (const char *status : { "400 Bad Request", "401 Unauthorized", "403 Forbidden", "415 Unsupported Media Type" }) {
+		service.answer(status, "{}");
+		CHECK(service.send(dump, none, 2).error != OK);
+		CHECK_MESSAGE(service.requests.size() == 1, status);
+	}
+
+	// A busy service and a file that failed once are tried again. The report is not posted twice.
+	service.answer("503 Service Unavailable", "{}");
+	service.answer("201 Created", stored);
+	service.answer("502 Bad Gateway", "{}");
+	service.answer("200 OK", "{}");
+	CHECK(service.send(dump, none, 1).error == OK);
+	REQUIRE(service.requests.size() == 4);
+	CHECK(service.requests[1].head.begins_with("POST "));
+	CHECK(service.requests[2].head.begins_with("PUT "));
+	CHECK(service.requests[3].head.begins_with("PUT "));
+	CHECK(service.requests[3].body == dump);
+
+	// A short Retry-After is waited for. A long one leaves the report for the next start.
+	service.answer("429 Too Many Requests", "{}", 0, "Retry-After: 2\r\n");
+	service.answer("201 Created", stored);
+	service.answer("200 OK", "{}");
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	CHECK(service.send(dump, none, 1).error == OK);
+	CHECK(OS::get_singleton()->get_ticks_msec() - start >= 1900);
+	service.answer("429 Too Many Requests", "{}", 0, "Retry-After: 3600\r\n");
+	const CrashReporterHTTPResult limited = service.send(dump, none, 3);
+	CHECK(limited.response_code == 429);
+	CHECK(limited.retry_after_sec == 3600);
+	CHECK(service.requests.size() == 1);
+
+	// The reason of a refusal stays with the report.
+	CrashReporterHTTPResult refused;
+	refused.response_code = 400;
+	CHECK(CrashReporterHTTP::is_report_refused(refused));
+	refused.response_code = 401;
+	CHECK(!CrashReporterHTTP::is_report_refused(refused));
+	const String path = OS::get_singleton()->get_cache_path().path_join("blazium_crash_refused.dmp");
+	CHECK(CrashReporterUtil::write_state(path, CrashReporterUtil::STATE_REFUSED, "HTTP 400") == OK);
+	String reason;
+	CHECK(CrashReporterUtil::read_state(path, &reason) == CrashReporterUtil::STATE_REFUSED);
+	CHECK(reason == "HTTP 400");
 }

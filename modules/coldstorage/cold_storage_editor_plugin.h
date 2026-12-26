@@ -77,7 +77,6 @@ public:
 	static ColdStorageEditorPlugin *get_singleton() { return singleton; }
 
 	virtual String get_plugin_name() const override { return "ColdStorage"; }
-	bool has_main_screen() const override { return false; }
 
 	void refresh_status_from_vcs();
 

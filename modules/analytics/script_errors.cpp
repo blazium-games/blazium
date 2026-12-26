@@ -34,6 +34,7 @@
 #include "analytics_queue.h"
 #include "performance_metrics.h"
 
+#include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
@@ -219,7 +220,12 @@ String ScriptErrors::get_directory() const {
 
 String ScriptErrors::errors_endpoint(const String &p_endpoint) {
 	const String metrics = PerformanceMetrics::metrics_endpoint(p_endpoint);
-	return metrics.is_empty() ? String() : metrics.trim_suffix("metrics") + "errors";
+	if (metrics.is_empty()) {
+		return metrics;
+	}
+	const int query = metrics.find("?");
+	const String address = query < 0 ? metrics : metrics.substr(0, query);
+	return address.trim_suffix("metrics") + "errors" + (query < 0 ? String() : metrics.substr(query));
 }
 
 void ScriptErrors::install() {
@@ -325,6 +331,8 @@ bool ScriptErrors::_store_batch(const Array &p_errors) {
 	batch["debug_build"] = os->has_feature("debug");
 	if (!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {
 		batch["origin"] = "server";
+	} else if (AppIdentity::is_own_computer(analytics->get_app_id())) {
+		batch["origin"] = "developer";
 	}
 	batch["errors"] = p_errors;
 	Dictionary row;

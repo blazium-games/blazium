@@ -553,11 +553,7 @@ Dictionary remote_control_cmd_snapshot_editor(const Dictionary &p_args) {
 	if (!EditorNode::get_singleton() || !EditorNode::get_editor_main_screen()) {
 		return _err("Editor main screen not available");
 	}
-	Control *main_screen_control = EditorNode::get_editor_main_screen()->get_control();
-	if (!main_screen_control) {
-		return _err("Cannot get the editor main screen control");
-	}
-	Viewport *viewport = main_screen_control->get_viewport();
+	Viewport *viewport = EditorNode::get_editor_main_screen()->get_viewport();
 	if (!viewport) {
 		return _err("Cannot get a viewport from the editor main screen");
 	}

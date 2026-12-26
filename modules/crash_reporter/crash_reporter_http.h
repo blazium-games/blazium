@@ -37,12 +37,18 @@
 struct CrashReporterHTTPResult {
 	Error error = FAILED;
 	int response_code = 0;
+	int retry_after_sec = 0; // From the Retry-After header, 0 if there was none.
 	String message;
 };
 
 class CrashReporterHTTP {
 public:
 	static bool is_blazium_games_endpoint(const String &p_endpoint);
+
+	// A lost connection, a timeout, 429 or a server error can pass. Another refusal stays the same.
+	static bool may_retry(const CrashReporterHTTPResult &p_result);
+	// The report itself was refused, so sending the same report again cannot succeed.
+	static bool is_report_refused(const CrashReporterHTTPResult &p_result);
 
 	static CrashReporterHTTPResult upload_report(
 			const String &p_endpoint,

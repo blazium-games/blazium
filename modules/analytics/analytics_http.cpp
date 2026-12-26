@@ -34,18 +34,28 @@
 #include "core/version.h"
 
 String AnalyticsHTTP::normalize_endpoint(const String &p_endpoint) {
-	String endpoint = p_endpoint.strip_edges();
-	while (endpoint.ends_with("/")) {
-		endpoint = endpoint.substr(0, endpoint.length() - 1);
+	const String endpoint = p_endpoint.strip_edges();
+	if (endpoint.is_empty()) {
+		return endpoint;
 	}
-	if (!endpoint.is_empty() && !endpoint.contains("/v1/events") && !endpoint.contains("/api/v1/public/events")) {
-		endpoint += "/v1/events";
+	// Only a bare host gets our path. The address of an own server stays as it was entered.
+	const int scheme = endpoint.find("://");
+	const int host = scheme < 0 ? 0 : scheme + 3;
+	const int query = endpoint.find("?", host);
+	const String address = query < 0 ? endpoint : endpoint.substr(0, query);
+	const int slash = address.find("/", host);
+	if (slash >= 0 && slash != address.length() - 1) {
+		return endpoint;
 	}
-	return endpoint;
+	return address.trim_suffix("/") + "/v1/events" + (query < 0 ? String() : endpoint.substr(query));
 }
 
 String AnalyticsHTTP::delete_endpoint(const String &p_endpoint) {
 	String endpoint = p_endpoint.strip_edges();
+	const int query = endpoint.find("?");
+	if (query >= 0) {
+		return delete_endpoint(endpoint.substr(0, query)) + endpoint.substr(query);
+	}
 	while (endpoint.ends_with("/")) {
 		endpoint = endpoint.substr(0, endpoint.length() - 1);
 	}

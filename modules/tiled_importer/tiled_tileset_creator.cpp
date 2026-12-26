@@ -446,7 +446,8 @@ void TiledTilesetCreator::handle_objectgroup(Ref<TiledLayer> p_object_group, Til
 			Ref<OccluderPolygon2D> occ_p = memnew(OccluderPolygon2D);
 			occ_p->set_polygon(polygon);
 			ensure_layer_existing(2, occ);
-			p_current_tile->set_occluder(occ, occ_p);
+			p_current_tile->set_occluder_polygons_count(occ, 1);
+			p_current_tile->set_occluder_polygon(occ, 0, occ_p);
 		}
 
 		int phys = get_special_property(obj->get_properties(), "physics_layer");

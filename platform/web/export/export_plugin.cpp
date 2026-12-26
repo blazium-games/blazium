@@ -179,14 +179,6 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 		head_include += "<link rel=\"manifest\" href=\"" + p_name + ".manifest.json\">\n";
 		config["serviceWorker"] = p_name + ".service.worker.js";
 	}
-	if (p_preset->get("blazium/youtube_playable/enabled")) {
-		// The YouTube Playables SDK must be first.
-		head_include += "<script src=\"https://www.youtube.com/game_api/v1\"></script>\n";
-		head_include += "<script src=\"" + p_name + ".youtube.playables.js\"></script>\n";
-	}
-	if (p_preset->get("blazium/discord_embed/enabled")) {
-		head_include += "<script src=\"" + p_name + ".discord.embed.js\"></script>\n";
-	}
 	String blazium_header_embeds;
 	if (p_preset->get("blazium/web_headers/enabled")) {
 		if (p_preset->has("blazium/web_headers/title")) {
@@ -239,8 +231,7 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	replaces["$BLAZIUM_HEADER_EMBEDS"] = blazium_header_embeds;
 	replaces["$GODOT_CONFIG"] = str_config;
 	replaces["$BLAZIUM_ENGINE_STARTER"] = p_name + ".engine.starter.js";
-	const bool third_party = p_preset->get("blazium/discord_embed/enabled") || p_preset->get("blazium/youtube_playable/enabled");
-	replaces["$BLAZIUM_THIRD_PARTY"] = third_party ? vformat("<script src=\"%s.third.party.js\"></script>", p_name) : String();
+	replaces["$BLAZIUM_THIRD_PARTY"] = _export_third_party_scripts(p_preset, p_name);
 	replaces["$GODOT_SPLASH_COLOR"] = "#" + Color(get_project_setting(p_preset, "application/boot_splash/bg_color")).to_html(false);
 
 	Vector<String> godot_splash_classes;

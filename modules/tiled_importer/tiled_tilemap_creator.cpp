@@ -789,17 +789,10 @@ void TiledTilemapCreator::create_polygons_on_alternative_tiles(TileData *p_sourc
 
 	int occlusion_layers_count = _tileset->get_occlusion_layers_count();
 	for (int layer_id = 0; layer_id < occlusion_layers_count; layer_id++) {
-		Ref<OccluderPolygon2D> occ;
-		if (_godot_version >= 0x040400) {
-			int occ_count = p_source_data->get_occluder_polygons_count(layer_id);
-			if (occ_count == 0) {
-				continue;
-			}
-			occ = p_source_data->get_occluder_polygon(layer_id, 0);
-		} else {
-			occ = p_source_data->get_occluder(layer_id);
+		if (p_source_data->get_occluder_polygons_count(layer_id) == 0) {
+			continue;
 		}
-
+		Ref<OccluderPolygon2D> occ = p_source_data->get_occluder_polygon(layer_id, 0);
 		if (occ.is_null()) {
 			continue;
 		}
@@ -826,12 +819,8 @@ void TiledTilemapCreator::create_polygons_on_alternative_tiles(TileData *p_sourc
 		Ref<OccluderPolygon2D> occluder_polygon = memnew(OccluderPolygon2D);
 		occluder_polygon->set_polygon(pts_new);
 
-		if (_godot_version >= 0x040400) {
-			p_target_data->set_occluder_polygons_count(layer_id, 1);
-			p_target_data->set_occluder_polygon(layer_id, 0, occluder_polygon);
-		} else {
-			p_target_data->set_occluder(layer_id, occluder_polygon);
-		}
+		p_target_data->set_occluder_polygons_count(layer_id, 1);
+		p_target_data->set_occluder_polygon(layer_id, 0, occluder_polygon);
 	}
 }
 void TiledTilemapCreator::create_map_from_data(const Array &p_data, int p_offset_x, int p_offset_y, int p_width) {

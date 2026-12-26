@@ -63,6 +63,10 @@ Utilities::Utilities() {
 		frames[i].timestamp_result_names.resize(max_timestamp_query_elements);
 		frames[i].timestamp_cpu_result_values.resize(max_timestamp_query_elements);
 		frames[i].timestamp_result_values.resize(max_timestamp_query_elements);
+		// OpenGL ES and WebGL never write GPU times, so without this they are random.
+		for (uint64_t &value : frames[i].timestamp_result_values) {
+			value = 0;
+		}
 		frames[i].timestamp_result_count = 0;
 	}
 }

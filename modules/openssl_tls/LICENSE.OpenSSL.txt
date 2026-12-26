@@ -1,5 +1,5 @@
 Blazium engine source is MIT (see LICENSE.txt at the repository root).
-This module links OpenSSL 4.1.0. OpenSSL stays under the Apache License 2.0
+This module links OpenSSL 4.1.1. OpenSSL stays under the Apache License 2.0
 below and is not relicensed as MIT.
 
 Apache 2.0 section 1 says a work that merely links to the library is not a
@@ -11,8 +11,8 @@ OpenSSL's external/perl helper is GPL and is used only to build OpenSSL.
 It is not linked into the engine. The OpenSSL sources are downloaded at
 build time and are not vendored in this repository.
 
-Upstream: https://github.com/openssl/openssl/releases/tag/openssl-4.1.0
-Version: 4.1.0 (23 Oct 2026)
+Upstream: https://github.com/openssl/openssl/releases/tag/openssl-4.1.1
+Version: 4.1.1 (1 Dec 2026)
 License: Apache License 2.0
 
 

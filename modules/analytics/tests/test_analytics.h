@@ -54,6 +54,8 @@ void test_analytics_reset_install_id_preserves_session_end();
 void test_analytics_pause_resume_and_unclean_recovery();
 void test_analytics_tiered_queue_eviction();
 void test_analytics_http_403_429_and_refused_events();
+void test_analytics_endpoint_address();
+void test_analytics_clock_changes();
 #ifdef TOOLS_ENABLED
 void test_analytics_editor_export();
 void test_analytics_debugger_panel();
@@ -61,6 +63,14 @@ void test_analytics_debugger_panel();
 
 TEST_CASE("[Modules][Analytics] queue JSONL roundtrip") {
 	test_analytics_queue_roundtrip();
+}
+
+TEST_CASE("[Modules][Analytics] address of an own server") {
+	test_analytics_endpoint_address();
+}
+
+TEST_CASE("[Modules][Analytics] a changed clock keeps waiting events") {
+	test_analytics_clock_changes();
 }
 
 TEST_CASE("[Modules][Analytics] consent gates queue") {
