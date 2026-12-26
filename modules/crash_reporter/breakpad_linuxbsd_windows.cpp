@@ -481,6 +481,21 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	f.finish();
 }
 
+#ifndef WINDOWS_ENABLED
+// Writing the dump failed half way, for example on a full disk. Keep what is
+// known, so that a crash still counts and a freeze is not taken for a crash.
+static void _write_failed_dump(const char *p_path, const void *p_context) {
+	if (!p_context) {
+		g_crashed.store(true);
+		_write_crash_marker();
+	}
+	// Without a dump nobody would find and delete the details.
+	if (p_context != &g_manual_context && p_path && p_path[0] && access(p_path, F_OK) == 0) {
+		_write_sidecar(p_path, p_context == &g_watchdog_handler);
+	}
+}
+#endif
+
 #ifdef WINDOWS_ENABLED
 static void _spawn_reporter_win(const char *p_dump_path) {
 	if (!g_spawn_on_crash || !g_reporter_path[0]) {
@@ -598,15 +613,14 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 // After a crash all other threads are stopped here, except after abort(). One of
 // them may hold the lock of stderr, so write the message directly.
 static bool _mac_dump_callback(const char *p_dir, const char *p_id, void *p_context, bool p_succeeded) {
-	if (!p_succeeded || !p_dir || !p_id) {
-		if (!p_context) {
-			g_crashed.store(true);
-			_write_crash_marker();
-		}
+	char path[2048] = {};
+	if (p_dir && p_id) {
+		snprintf(path, sizeof(path), "%s/%s.dmp", p_dir, p_id);
+	}
+	if (!p_succeeded || !path[0]) {
+		_write_failed_dump(path, p_context);
 		return false;
 	}
-	char path[2048];
-	snprintf(path, sizeof(path), "%s/%s.dmp", p_dir, p_id);
 	if (p_context == &g_watchdog_handler) {
 		_write_sidecar(path, true);
 		return true;
@@ -635,6 +649,7 @@ static bool _only_on_request(void *) {
 
 static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &descriptor, void *p_context, bool succeeded) {
 	if (!succeeded) {
+		_write_failed_dump(descriptor.path(), p_context);
 		return succeeded;
 	}
 	if (p_context == &g_watchdog_handler) {

@@ -1023,6 +1023,9 @@ Error CrashReporter::upload_report(const String &p_id) {
 	if (CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_SUBMITTED) {
 		return ERR_ALREADY_EXISTS;
 	}
+	if (CrashReporterUtil::is_unfinished_report(dump)) {
+		return ERR_FILE_CORRUPT;
+	}
 	// Resolve configuration on the main thread. The worker only handles files
 	// and HTTP, and never touches the scene tree, project settings or signals.
 	job.id = p_id;

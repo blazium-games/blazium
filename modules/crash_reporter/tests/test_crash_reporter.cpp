@@ -79,6 +79,7 @@ void test_crash_reporter_state_and_scan() {
 		REQUIRE(f.is_valid());
 		f->store_buffer((const uint8_t *)"MDMP", 4);
 	}
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::sidecar_path_for_dump(dump), R"({"metadata":{"kind":"crash"}})") == OK);
 	CHECK(CrashReporterUtil::report_id_from_dump_path(dump) == "2026-01-01T000000_test");
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_PENDING);
 	const String log = dump.get_basename() + ".log";
@@ -152,6 +153,7 @@ static void _write_test_report(const String &p_path) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());
 	f->store_buffer((const uint8_t *)"MDMP", 4);
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::sidecar_path_for_dump(p_path), R"({"metadata":{"kind":"crash"}})") == OK);
 }
 
 void test_crash_reporter_cleans_game_texts() {
@@ -247,6 +249,22 @@ void test_crash_reporter_keeps_the_newest() {
 	CrashReporterUtil::prune_old_reports(dir, 10, 0);
 	CHECK(FileAccess::exists(broken)); // It may still be written right now.
 	CrashReporterUtil::discard_report_files(broken);
+
+	// Without complete details nobody knows that it is a freeze, which the player
+	// has to agree to first.
+	const String unknown = dir.path_join("66666666-unknown.dmp");
+	_write_test_report(unknown);
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 4);
+	const String details = CrashReporterUtil::sidecar_path_for_dump(unknown);
+	for (const char *text : { "", "{", R"({"metadata": {"kind": "hang")", "[]", "{}", R"({"metadata":"crash"})", R"({"metadata":{"context":{}}})" }) {
+		CHECK(CrashReporterUtil::write_text_file(details, text) == OK);
+		CHECK(CrashReporterUtil::is_unfinished_report(unknown));
+		CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	}
+	DirAccess::remove_absolute(details);
+	CHECK(CrashReporterUtil::is_unfinished_report(unknown));
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::discard_report_files(unknown);
 
 	CrashReporterUtil::prune_old_reports(dir, 2, 0);
 	CHECK(FileAccess::exists(newer));
