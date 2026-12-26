@@ -682,7 +682,7 @@ editor_build_id = _first_nonempty(
     env.get("editor_build_id", ""),
 )
 
-_crash_reporter_platforms = ("windows", "linuxbsd")
+_crash_reporter_platforms = ("windows", "linuxbsd", "macos")
 
 if env.editor_build:
     if env.get("crash_reporter"):
@@ -690,7 +690,7 @@ if env.editor_build:
     if env.get("editor_crash_reporter"):
         if env["platform"] not in _crash_reporter_platforms:
             print_warning(
-                f"editor_crash_reporter=yes is ignored on {env['platform']}; crash reporter is Windows/Linux only."
+                f"editor_crash_reporter=yes is ignored on {env['platform']}; crash reporter is Windows/Linux/macOS only."
             )
         else:
             env.Append(CPPDEFINES=["CRASH_REPORTER_ENABLED", "USE_BREAKPAD"])
@@ -720,7 +720,7 @@ elif env.get("crash_reporter"):
         env.Append(CPPDEFINES=["CRASH_REPORTER_ENABLED"])
     elif env["platform"] not in _crash_reporter_platforms:
         print_warning(
-            f"crash_reporter=yes is ignored on {env['platform']}; crash reporter is Windows/Linux/Android only."
+            f"crash_reporter=yes is ignored on {env['platform']}; crash reporter is Windows/Linux/macOS/Android only."
         )
     else:
         env.Append(CPPDEFINES=["CRASH_REPORTER_ENABLED", "USE_BREAKPAD"])

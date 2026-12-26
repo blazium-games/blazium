@@ -58,6 +58,26 @@ if use_breakpad:
             "src/common/windows/guid_string.cc",
             "src/common/windows/string_utils.cc",
         ]
+    elif env["platform"] == "macos":
+        thirdparty_sources = [
+            "src/common/convert_UTF.cc",
+            "src/common/md5.cc",
+            "src/common/string_conversion.cc",
+            "src/client/minidump_file_writer.cc",
+            "src/client/mac/handler/breakpad_nlist_64.cc",
+            "src/client/mac/handler/dynamic_images.cc",
+            "src/client/mac/handler/exception_handler.cc",
+            "src/client/mac/handler/minidump_generator.cc",
+            "src/client/mac/crash_generation/crash_generation_client.cc",
+            "src/common/mac/MachIPC.mm",
+            "src/common/mac/arch_utilities.cc",
+            "src/common/mac/bootstrap_compat.cc",
+            "src/common/mac/file_id.cc",
+            "src/common/mac/macho_id.cc",
+            "src/common/mac/macho_utilities.cc",
+            "src/common/mac/macho_walker.cc",
+            "src/common/mac/string_utilities.cc",
+        ]
     else:
         thirdparty_sources = [
             "src/common/convert_UTF.cc",
