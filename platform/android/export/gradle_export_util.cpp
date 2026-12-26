@@ -307,7 +307,7 @@ String _get_activity_tag(const Ref<EditorExportPlatform> &p_export_platform, con
 	// Update the BlaziumApp activity tag.
 	String orientation = _get_android_orientation_label(DisplayServerEnums::ScreenOrientation(int(p_export_platform->get_project_setting(p_preset, "display/window/handheld/orientation"))));
 	String manifest_activity_text = vformat(
-			"        <activity android:name=\".BlaziumApp\" "
+			"        <activity android:name=\"com.godot.game.BlaziumApp\" "
 			"tools:replace=\"android:screenOrientation,android:excludeFromRecents,android:resizeableActivity\" "
 			"tools:node=\"mergeOnlyAttributes\" "
 			"android:excludeFromRecents=\"%s\" "
@@ -327,8 +327,8 @@ String _get_activity_tag(const Ref<EditorExportPlatform> &p_export_platform, con
 	// Update the BlaziumAppLauncher activity tag.
 	manifest_activity_text += "        <activity-alias\n"
 							  "            tools:node=\"mergeOnlyAttributes\"\n"
-							  "            android:name=\".BlaziumAppLauncher\"\n"
-							  "            android:targetActivity=\".BlaziumApp\"\n"
+							  "            android:name=\"com.godot.game.BlaziumAppLauncher\"\n"
+							  "            android:targetActivity=\"com.godot.game.BlaziumApp\"\n"
 							  "            android:exported=\"true\">\n";
 
 	manifest_activity_text += "            <intent-filter>\n"
