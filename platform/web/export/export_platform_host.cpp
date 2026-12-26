@@ -32,7 +32,6 @@
 #include "portal_scripts.inc"
 
 #include "core/config/project_settings.h"
-#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -554,21 +553,14 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 		return ERR_FILE_NOT_FOUND;
 	}
 
+	// The engine can only unpack Brotli, so the template brings the packed module.
 	Vector<uint8_t> wasm;
-	err = read_template_file(template_path, "blazium.wasm", wasm);
+	err = read_template_file(template_path, "blazium.wasm.br", wasm);
 	if (err != OK || wasm.is_empty()) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("The host template is missing blazium.wasm."));
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("The host template is missing blazium.wasm.br. Install the export templates of this engine version. In a template that you built yourself, pack blazium.wasm with \"brotli -q 11\" and add the result to the ZIP file."));
 		return ERR_FILE_CORRUPT;
 	}
-	Vector<uint8_t> compressed;
-	compressed.resize(Compression::get_max_compressed_buffer_size(wasm.size(), Compression::MODE_BROTLI));
-	const int compressed_size = Compression::compress(compressed.ptrw(), wasm.ptr(), wasm.size(), Compression::MODE_BROTLI);
-	if (compressed_size <= 0) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not compress the WebAssembly module."));
-		return FAILED;
-	}
-	compressed.resize(compressed_size);
-	err = write_bytes(root.path_join("engine/blazium.wasm.br"), compressed);
+	err = write_bytes(root.path_join("engine/blazium.wasm.br"), wasm);
 	if (err != OK) {
 		return err;
 	}
