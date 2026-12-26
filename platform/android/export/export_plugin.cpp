@@ -1798,7 +1798,7 @@ void EditorExportPlatformAndroid::_fix_resources(const Ref<EditorExportPreset> &
 				domain->set_locale_override(lang);
 				str = domain->translate(project_name, String());
 			} else {
-				str = appnames.get(lang, project_name);
+				str = _get_app_name_for_locale(appnames, lang, project_name);
 			}
 		}
 
