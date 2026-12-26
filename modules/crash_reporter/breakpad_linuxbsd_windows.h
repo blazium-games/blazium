@@ -46,6 +46,8 @@ void breakpad_cache_identity(const char *p_app_id, const char *p_app_name, const
 // JSON members after "kind" in the metadata, each with a comma before it.
 void breakpad_cache_run_flags(const char *p_json);
 void breakpad_cache_spawn(const char *p_reporter_utf8, const char *p_game_utf8, bool p_spawn_on_crash);
+// The language of the game, for the reporter program.
+void breakpad_cache_language(const char *p_locale);
 void breakpad_handle_exception_pointers(void *p_exinfo);
 void breakpad_write_minidump();
 void breakpad_cache_health(const char *p_path, const char *p_event);

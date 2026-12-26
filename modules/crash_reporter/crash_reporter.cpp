@@ -52,6 +52,7 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/string/print_string.h"
+#include "core/string/translation_server.h"
 #include "core/version.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/multiplayer_peer.h"
@@ -731,6 +732,10 @@ Error CrashReporter::_launch_reporter_internal(const String &p_report_id) {
 		args.push_back("--privacy-url");
 		args.push_back(get_privacy_policy_url());
 	}
+	if (TranslationServer::get_singleton()) {
+		args.push_back("--language");
+		args.push_back(TranslationServer::get_singleton()->get_locale());
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/crash_reporter/reporter_args")) {
 		const PackedStringArray extra = ProjectSettings::get_singleton()->get_setting_with_override("application/crash_reporter/reporter_args");
 		for (int i = 0; i < extra.size(); i++) {
@@ -1254,6 +1259,12 @@ void CrashReporter::_watchdog(void *p_data) {
 
 void CrashReporter::_sample_context(uint64_t p_now) {
 #ifdef USE_BREAKPAD
+	// The player can change the language at any time.
+	const String locale = TranslationServer::get_singleton() ? TranslationServer::get_singleton()->get_locale() : String();
+	if (locale != reporter_language) {
+		reporter_language = locale;
+		breakpad_cache_language(locale.utf8().get_data());
+	}
 	DisplayServer *display = DisplayServer::get_singleton();
 	if (include_system && !context_data.has("gpu") && RenderingServer::get_singleton()) {
 		context_data["gpu"] = RenderingServer::get_singleton()->get_video_adapter_name();

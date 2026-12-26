@@ -80,6 +80,7 @@ private:
 	int sample_frames = 0;
 	int network_status = -1;
 	ErrorHandlerList problem_handler;
+	String reporter_language;
 	Dictionary context_data;
 	Dictionary tags;
 	Array breadcrumbs;

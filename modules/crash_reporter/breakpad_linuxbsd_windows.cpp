@@ -67,6 +67,7 @@ static char g_build_id[256] = { 0 };
 static char g_contact_url[512] = { 0 };
 static char g_reporter_path[1024] = { 0 };
 static char g_game_path[1024] = { 0 }; // Lets the reporter program start the game again.
+static char g_language[64] = { 0 };
 static bool g_spawn_on_crash = false;
 
 static void _copy_cstr(char *p_dst, size_t p_dst_size, const char *p_src) {
@@ -438,9 +439,10 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 		id[n - 4] = 0;
 	}
 	char cmd[4096];
-	const int length = snprintf(cmd, sizeof(cmd), "\"%s\" --crash-dir \"%s\" --report-id \"%s\" --app-id \"%s\" --build-id \"%s\"%s%s%s",
+	const int length = snprintf(cmd, sizeof(cmd), "\"%s\" --crash-dir \"%s\" --report-id \"%s\" --app-id \"%s\" --build-id \"%s\"%s%s%s%s%s%s",
 			g_reporter_path, g_dump_dir, id, g_app_id, g_build_id,
-			g_game_path[0] ? " --restart \"" : "", g_game_path, g_game_path[0] ? "\"" : "");
+			g_game_path[0] ? " --restart \"" : "", g_game_path, g_game_path[0] ? "\"" : "",
+			g_language[0] ? " --language \"" : "", g_language, g_language[0] ? "\"" : "");
 	if (length < 0 || length >= (int)sizeof(cmd)) {
 		return; // A shortened command would name a wrong file.
 	}
@@ -595,6 +597,10 @@ void breakpad_cache_spawn(const char *p_reporter_utf8, const char *p_game_utf8, 
 	_copy_cstr(g_reporter_path, sizeof(g_reporter_path), p_reporter_utf8);
 	_copy_cstr(g_game_path, sizeof(g_game_path), p_game_utf8);
 	g_spawn_on_crash = p_spawn_on_crash;
+}
+
+void breakpad_cache_language(const char *p_locale) {
+	_copy_cstr(g_language, sizeof(g_language), p_locale);
 }
 
 #ifndef WINDOWS_ENABLED
