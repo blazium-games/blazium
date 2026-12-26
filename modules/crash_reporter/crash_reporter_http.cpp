@@ -356,10 +356,19 @@ CrashReporterHTTPResult CrashReporterHTTP::upload_report_two_step(const String &
 		return last;
 	}
 	Dictionary root = parsed;
-	Dictionary uploads = root.get("uploads", Dictionary());
+	// Only an explicit empty map confirms that a repeated report has no files left.
+	const Variant accepted = root.get("ok", false);
+	const Variant uploads_field = root.get("uploads", Variant());
+	const Variant repeated = root.get("repeated", false);
+	if (accepted.get_type() != Variant::BOOL || !bool(accepted) || uploads_field.get_type() != Variant::DICTIONARY || repeated.get_type() != Variant::BOOL) {
+		last.error = ERR_PARSE_ERROR;
+		last.message = "The service did not confirm the crash report. The files remain on this device.";
+		return last;
+	}
+	Dictionary uploads = uploads_field;
 	// An answer to a repeated report leaves out the files that have arrived, and a
 	// setup test takes no files. Any other missing address means a file is not stored.
-	const bool files_settled = !root.has("uploads_refused") && (bool(root.get("repeated", false)) || String(root.get("origin", String())) == "test");
+	const bool files_settled = !root.has("uploads_refused") && (bool(repeated) || String(root.get("origin", String())) == "test");
 
 	auto put_artifact = [&](const String &p_key, const Vector<uint8_t> &p_bytes, const String &p_ct) -> CrashReporterHTTPResult {
 		CrashReporterHTTPResult ok_res;

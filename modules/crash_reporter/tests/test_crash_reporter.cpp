@@ -373,6 +373,31 @@ struct CrashTemplateTestSettings {
 };
 #endif
 
+#ifdef USE_BREAKPAD
+struct ScopedCrashTestPath {
+	const String key;
+	const bool existed;
+	const String previous;
+
+	ScopedCrashTestPath(const String &p_key, const String &p_path) :
+			key(p_key),
+			existed(OS::get_singleton()->has_environment(key)),
+			previous(OS::get_singleton()->get_environment(key)) {
+		OS::get_singleton()->set_environment(key, p_path);
+		TelemetryConsent::clear_runtime_cache();
+	}
+
+	~ScopedCrashTestPath() {
+		if (existed) {
+			OS::get_singleton()->set_environment(key, previous);
+		} else {
+			OS::get_singleton()->unset_environment(key);
+		}
+		TelemetryConsent::clear_runtime_cache();
+	}
+};
+#endif
+
 void test_crash_reporter_dump_apis() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
@@ -381,13 +406,19 @@ void test_crash_reporter_dump_apis() {
 	(void)last_before;
 #ifdef USE_BREAKPAD
 	CHECK(cr->is_breakpad_enabled());
-	// As in the test for consent: a project left loaded makes this the game.
+	// A developer may already have declined reporting. Never read or change
+	// their saved choice, or create a test dump in their real reports folder.
 	const bool original_hint = Engine::get_singleton()->is_editor_hint();
 	Engine::get_singleton()->set_editor_hint(true);
-#ifndef TOOLS_ENABLED
+#ifdef TOOLS_ENABLED
+	const String dir = OS::get_singleton()->get_cache_path().path_join("dump_test_" + itos(OS::get_singleton()->get_process_id()) + "_" + itos(OS::get_singleton()->get_ticks_usec()));
+	ScopedCrashTestPath crash_dir("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+#else
 	CrashTemplateTestSettings test_settings(false);
-	REQUIRE(cr->get_crash_directory().get_file() == test_settings.name);
+	const String dir = OS::get_singleton()->get_user_data_dir().path_join(test_settings.name);
 #endif
+	ScopedCrashTestPath consent("BLAZIUM_TELEMETRY_CONSENT_PATH", dir.path_join("telemetry_consent.json"));
+	REQUIRE(cr->get_crash_directory() == dir);
 	const String path = cr->write_minidump();
 	CHECK(!path.is_empty());
 	CHECK(FileAccess::exists(path));
@@ -402,11 +433,10 @@ void test_crash_reporter_dump_apis() {
 	CHECK(String(fields.get("id", String())) == path.get_file().get_basename());
 	CHECK(String(fields.get("app_id", String())) == cr->get_app_id());
 	CHECK(String(fields.get("build_id", String())) == cr->get_build_id());
-#ifndef TOOLS_ENABLED
-	if (path.get_base_dir() == cr->get_crash_directory()) {
+	if (!path.is_empty() && path.get_base_dir() == dir) {
 		CrashReporterUtil::discard_report_files(path);
+		DirAccess::remove_absolute(dir);
 	}
-#endif
 	Engine::get_singleton()->set_editor_hint(original_hint);
 #else
 	CHECK(!cr->is_breakpad_enabled());
@@ -650,6 +680,16 @@ void test_crash_reporter_two_step_incomplete_answer() {
 	for (const String &json : { String("<html></html>"), String(R"({"ok":true,"origin":"player"})"), String(R"({"ok":true,"origin":"player","uploads":{}})"), "{" + log_only + "}", String(R"({"ok":true,"uploads":{"dump":{"url":""}}})"), String(R"({"ok":true,"repeated":true,"uploads":{},"uploads_refused":"daily_file_limit"})") }) {
 		service.answer("201 Created", json);
 		CHECK_MESSAGE(service.send(dump, log).error != OK, json);
+		CHECK(service.requests.size() == 1);
+	}
+
+	// A malformed acknowledgment must not clear the local queue, even on a retry.
+	for (const char *json : { R"({"ok":true,"repeated":true})", R"({"ok":true,"repeated":true,"uploads":null})", R"({"ok":false,"repeated":true,"uploads":{}})", R"({"ok":"true","origin":"test","uploads":{}})", R"({"ok":true,"repeated":"false","uploads":{}})", R"({"uploads":{}})" }) {
+		service.answer("200 OK", json);
+		CHECK_MESSAGE(service.send(dump, log).error == ERR_PARSE_ERROR, json);
+		CHECK(service.requests.size() == 1);
+		service.answer("200 OK", json);
+		CHECK_MESSAGE(service.send(Vector<uint8_t>(), Vector<uint8_t>()).error == ERR_PARSE_ERROR, json);
 		CHECK(service.requests.size() == 1);
 	}
 
