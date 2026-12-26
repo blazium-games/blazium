@@ -152,7 +152,7 @@ static int try_callable_call(lua_State *L) {
 	}
 	if (error.error != Callable::CallError::CALL_OK) {
 		String message = Variant::get_callable_error_text(callable, pointers.ptr(), count, error);
-		if (method && count > 0 && args[0].get_type() == Variant::OBJECT && ObjectID(args[0]) == callable.get_object_id() &&
+		if (method && count > 0 && args[0].get_type() == Variant::OBJECT && args[0].get_validated_object() == callable.get_object() &&
 				(error.error == Callable::CallError::CALL_ERROR_TOO_MANY_ARGUMENTS || (error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT && error.argument == 0))) {
 			message += ". Use a dot instead of a colon to call an engine method.";
 		}
