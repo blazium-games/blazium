@@ -44,6 +44,22 @@ removed after each case.
 
 The main and worker cases use `CrashReporter.induce_crash()`. On Linux a third
 case sends SIGABRT to the isolated game after it confirms local capture.
-The kernel can deliver that signal to any unblocked thread. Stack exhaustion,
-Windows aborts, symbolication and delivery remain outside this fixture. Run `python -m unittest` here
+The kernel can deliver that signal to any unblocked thread. Symbolication and delivery remain outside this fixture. Run `python -m unittest` here
 to check the dump reader without launching a game.
+
+## Windows aborts and stack exhaustion
+
+Run `python windows_fault.py` from an x64 MSVC developer prompt. The Windows
+template CI job also runs this check. It compiles the same Breakpad bridge
+into a small executable with its own static C runtime. It runs disposable
+children on the main thread and a worker, verifies the exception thread
+and code, and checks that disabling capture and existing signal handlers
+are respected. Each child writes only in a temporary directory.
+
+A Windows CRT abort can bypass unhandled exception filters. The bridge
+records `STATUS_FATAL_APP_EXIT` on SIGABRT before the CRT terminates the
+process. This covers code using the engine's runtime. A DLL linked with
+its own static CRT has separate signal handlers. Its abort can still end
+the process without a dump. Stack exhaustion is tested with real recursion
+and must produce `EXCEPTION_STACK_OVERFLOW`. Do not rely on a game callback
+when the stack is exhausted.

@@ -232,6 +232,10 @@ jobs:
         with:
           arch: x64
 
+      - name: Check Windows abort and stack overflow capture
+        if: matrix.cache-name == 'windows-template'
+        run: python misc/scripts/crash_capture/windows_fault.py
+
       # windows-latest's MSVC STL (14.52) refuses Clang older than 22 (STL1000),
       # and the image's own LLVM is 20. Install LLVM 22 in its own folder and put
       # it first on PATH, after the MSVC setup, so clang-cl, lld-link and
