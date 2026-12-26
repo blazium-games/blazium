@@ -382,7 +382,7 @@ static int super_method_trampoline(lua_State *L) {
 		luaL_error(L, "super: the object does not exist anymore, or has another script");
 	}
 
-	// An error leaves this function without calling destructors, so nothing that has one may be alive then.
+	// Nothing with a destructor is alive when an error leaves this function.
 	bool called = false;
 	{
 		const int arg_count = lua_gettop(L);

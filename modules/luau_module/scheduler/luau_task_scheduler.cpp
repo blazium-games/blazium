@@ -244,7 +244,7 @@ static int luau_wait(lua_State *p_L) {
 }
 
 static int luau_wait_signal(lua_State *p_L) {
-	// An error leaves this function without calling destructors, so nothing that has one may be alive then.
+	// Nothing with a destructor is alive when an error leaves this function.
 	check_can_wait(p_L, "await");
 
 	// Either a signal, or an object and the name of its signal, because `button.pressed` is only the name.
