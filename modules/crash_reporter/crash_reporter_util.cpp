@@ -45,6 +45,10 @@ String report_id_from_dump_path(const String &p_dump_path) {
 	return p_dump_path.get_file().get_basename();
 }
 
+bool is_exit_marker(const String &p_file) {
+	return p_file.begins_with("exit-") && p_file.get_extension() == "exit";
+}
+
 String sidecar_path_for_dump(const String &p_dump_path) {
 	return p_dump_path.get_basename() + ".json";
 }
@@ -224,7 +228,7 @@ Vector<LocalReport> list_local_reports(const String &p_crash_dir) {
 		}
 		LocalReport report;
 		report.is_script = fname.begins_with("script-") && fname.get_extension() == "script";
-		if (!report.is_script && fname.get_extension().to_lower() != "dmp") {
+		if (!report.is_script && !is_exit_marker(fname) && fname.get_extension().to_lower() != "dmp") {
 			continue;
 		}
 		report.path = p_crash_dir.path_join(fname);

@@ -113,6 +113,8 @@ TEST_CASE("[Portals] off-host fallbacks") {
 	REQUIRE(distribution != nullptr);
 	distribution->show_ad();
 	CHECK(distribution->get_last_error() == expected);
+	distribution->show_rewarded();
+	CHECK(distribution->get_last_error() == expected);
 
 	WeChat *wechat = singleton_of<WeChat>("WeChat");
 	REQUIRE(wechat != nullptr);
@@ -127,6 +129,8 @@ TEST_CASE("[Portals] off-host fallbacks") {
 	TikTok *tiktok = singleton_of<TikTok>("TikTok");
 	REQUIRE(tiktok != nullptr);
 	tiktok->check_session();
+	CHECK(tiktok->get_last_error() == expected);
+	tiktok->check_revisit_reward();
 	CHECK(tiktok->get_last_error() == expected);
 
 	Betacade *betacade = singleton_of<Betacade>("Betacade");

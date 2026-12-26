@@ -57,6 +57,8 @@ struct MultipartBody {
 };
 
 String report_id_from_dump_path(const String &p_dump_path);
+// A crash or freeze that Android recorded. It has no dump, so an empty file stands for it.
+bool is_exit_marker(const String &p_file);
 String sidecar_path_for_dump(const String &p_dump_path);
 String state_path_for_dump(const String &p_dump_path);
 String state_to_string(ReportState p_state);

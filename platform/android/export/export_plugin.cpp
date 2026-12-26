@@ -245,6 +245,7 @@ static const String THEMED_ICON_XML_PATH = "res/mipmap-anydpi-v26/themed_icon.xm
 
 static const String ANDROID_SPLASH_ICON_PATH = "res/drawable/splash_icon.webp";
 static const String ANDROID_SPLASH_BRANDING_IMAGE_PATH = "res/drawable/splash_branding_image.webp";
+static const String ANDROID_TV_BANNER_PATH = "res/drawable-xhdpi/tv_banner.webp";
 
 static const char *DISABLE_GODOT_SPLASH_OPTION = PNAME("splash_screen/disable_godot_boot_splash");
 static const char *ANDROID_SPLASH_ICON_OPTION = PNAME("splash_screen/icon");
@@ -256,6 +257,7 @@ static const char *LAUNCHER_ICON_OPTION = PNAME("launcher_icons/main_192x192");
 static const char *LAUNCHER_ADAPTIVE_ICON_FOREGROUND_OPTION = PNAME("launcher_icons/adaptive_foreground_432x432");
 static const char *LAUNCHER_ADAPTIVE_ICON_BACKGROUND_OPTION = PNAME("launcher_icons/adaptive_background_432x432");
 static const char *LAUNCHER_ADAPTIVE_ICON_MONOCHROME_OPTION = PNAME("launcher_icons/adaptive_monochrome_432x432");
+static const char *LAUNCHER_TV_BANNER_OPTION = PNAME("launcher_icons/tv_banner_320x180");
 
 static const LauncherIcon LAUNCHER_ICONS[ICON_DENSITIES_COUNT] = {
 	{ "res/mipmap-xxxhdpi-v4/icon.webp", 192 },
@@ -983,6 +985,11 @@ void EditorExportPlatformAndroid::_write_tmp_manifest(const Ref<EditorExportPres
 
 	manifest_text += _get_screen_sizes_tag(p_preset);
 	manifest_text += _get_gles_tag();
+	if (p_export_format != EXPORT_FORMAT_AAR && bool(p_preset->get("package/show_in_android_tv"))) {
+		// Android assumes that every app needs a touchscreen. Google Play then hides the app on TVs.
+		manifest_text += "    <uses-feature tools:node=\"replace\" android:name=\"android.software.leanback\" android:required=\"false\" />\n";
+		manifest_text += "    <uses-feature tools:node=\"replace\" android:name=\"android.hardware.touchscreen\" android:required=\"false\" />\n";
+	}
 
 	Vector<String> perms;
 	Vector<FeatureInfo> features;
@@ -2110,6 +2117,14 @@ String EditorExportPlatformAndroid::get_export_option_warning(const EditorExport
 			if (bool(p_preset->get("package/show_in_android_tv")) && !gradle_build_enabled) {
 				return TTR("\"Use Gradle Build\" must be enabled to enable \"Show In Android Tv\".");
 			}
+			if (bool(p_preset->get("package/show_in_android_tv")) && int(p_preset->get("gradle_build/export_format")) == EXPORT_FORMAT_AAB &&
+					!(bool(p_preset->get("architectures/armeabi-v7a")) && bool(p_preset->get("architectures/arm64-v8a")))) {
+				return TTR("Google Play needs both \"armeabi-v7a\" and \"arm64-v8a\" for apps on Android TV.");
+			}
+		} else if (p_name == LAUNCHER_TV_BANNER_OPTION) {
+			if (bool(p_preset->get("package/show_in_android_tv")) && String(p_preset->get(LAUNCHER_TV_BANNER_OPTION)).strip_edges().is_empty()) {
+				return TTR("Google Play needs a TV banner for apps on Android TV.");
+			}
 		} else if (p_name == "package/show_as_launcher_app") {
 			bool gradle_build_enabled = p_preset->get("gradle_build/use_gradle_build");
 			if (bool(p_preset->get("package/show_as_launcher_app")) && !gradle_build_enabled) {
@@ -2186,7 +2201,7 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "package/app_category", PROPERTY_HINT_ENUM, "Accessibility,Audio,Game,Image,Maps,News,Productivity,Social,Video,Undefined"), APP_CATEGORY_GAME));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/retain_data_on_uninstall"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/exclude_from_recents"), false));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_in_android_tv"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_in_android_tv"), false, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_in_app_library"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_as_launcher_app"), false));
 
@@ -2194,6 +2209,7 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_ADAPTIVE_ICON_FOREGROUND_OPTION, PROPERTY_HINT_FILE, "*.png,*.webp,*.svg"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_ADAPTIVE_ICON_BACKGROUND_OPTION, PROPERTY_HINT_FILE, "*.png,*.webp,*.svg"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_ADAPTIVE_ICON_MONOCHROME_OPTION, PROPERTY_HINT_FILE, "*.png,*.webp,*.svg"), ""));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_TV_BANNER_OPTION, PROPERTY_HINT_FILE, "*.png,*.webp,*.svg"), ""));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "graphics/opengl_debug"), false));
 
@@ -2254,6 +2270,9 @@ bool EditorExportPlatformAndroid::get_export_option_visibility(const EditorExpor
 			p_option == ANDROID_SPLASH_BACKGROUND_COLOR_OPTION ||
 			p_option == ANDROID_SPLASH_BRANDING_IMAGE_OPTION) {
 		return advanced_options_enabled;
+	}
+	if (p_option == LAUNCHER_TV_BANNER_OPTION) {
+		return bool(p_preset->get("package/show_in_android_tv"));
 	}
 	if (p_option == "gradle_build/gradle_build_directory" || p_option == "gradle_build/android_source_template") {
 		return advanced_options_enabled && bool(p_preset->get("gradle_build/use_gradle_build"));
@@ -3624,6 +3643,20 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		}
 		// Copies the project icon files into the appropriate Gradle project directory.
 		_copy_icons_to_gradle_project(export_src_dir, main_image, foreground, background, monochrome, splash_icon, splash_branding_image);
+		// The manifest names the TV banner when one is set, see _get_application_tag().
+		const String tv_banner_path = String(p_preset->get(LAUNCHER_TV_BANNER_OPTION)).strip_edges();
+		if (export_format != EXPORT_FORMAT_AAR && bool(p_preset->get("package/show_in_android_tv")) && !tv_banner_path.is_empty()) {
+			Ref<Image> tv_banner = _load_icon_or_splash_image(tv_banner_path, &err);
+			if (err != OK || tv_banner.is_null() || tv_banner->is_empty()) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Unable to load the TV banner \"%s\"."), tv_banner_path));
+				return ERR_FILE_CANT_READ;
+			}
+			if (tv_banner->get_size() != Size2i(320, 180)) {
+				tv_banner = tv_banner->duplicate();
+				tv_banner->resize(320, 180, Image::INTERPOLATE_LANCZOS);
+			}
+			store_file_at_path(export_src_dir.path_join(ANDROID_TV_BANNER_PATH), tv_banner->save_webp_to_buffer());
+		}
 		// Write an AndroidManifest.xml file into the Gradle project directory.
 		_write_tmp_manifest(p_preset, export_src_dir, p_give_internet, export_format, p_debug);
 		// Modify res/values/themes.xml file.

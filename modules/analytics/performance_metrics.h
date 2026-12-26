@@ -32,18 +32,21 @@
 #include "performance_stats.h"
 
 #include "core/object/object_id.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/array.h"
 #include "core/variant/callable.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/typed_array.h"
 
 class Analytics;
 class AnalyticsHTTP;
 
 // Measures every frame, sums it up in windows and sends them apart from the
-// events. Everything runs on the main thread, except the upload itself.
+// events. Everything runs on the main thread, except the upload itself and
+// writing a closed window to disk, which can take longer than a frame.
 class PerformanceMetrics {
 public:
 	enum Group {
@@ -120,6 +123,13 @@ private:
 	String quality;
 	Callable filter;
 
+	// The rows of a closed window, and where they go. The main thread does not
+	// touch "writing" and "writing_dir" while the task runs.
+	TypedArray<Dictionary> closed_rows;
+	TypedArray<Dictionary> writing;
+	String writing_dir;
+	WorkerThreadPool::TaskID write_task = WorkerThreadPool::INVALID_TASK_ID;
+
 	AnalyticsHTTP *request = nullptr;
 	Dictionary sending_ids;
 	uint64_t next_send = 0;
@@ -136,6 +146,9 @@ private:
 	bool _custom_problem(const String &p_text);
 	static String _attribute_problem(const Dictionary &p_attributes);
 	void _store(const Dictionary &p_batch, const String &p_windows, int p_count);
+	void _write_closed(bool p_wait);
+	bool _is_writing() const;
+	static void _write_rows(void *p_self);
 	void _poll_request(uint64_t p_now);
 	void _retry(uint64_t p_now);
 	void _forget();
@@ -153,7 +166,9 @@ public:
 	void refresh(uint64_t p_now);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
-	void close_window(uint64_t p_now, bool p_all);
+	// With p_wait, the window is on disk when this returns.
+	void close_window(uint64_t p_now, bool p_all, bool p_wait = false);
+	void wait_for_write();
 	void send(uint64_t p_now);
 	void cancel_send();
 	void shutdown(uint64_t p_now);

@@ -1061,7 +1061,9 @@ int Main::test_entrypoint(int argc, char *argv[], bool &tests_need_run) {
 #ifdef TESTS_ENABLED
 			// TODO: need to come up with different test contexts.
 			// Not every test requires high-level functionality like `ClassDB`.
-			test_setup();
+			if (test_setup() != OK) {
+				return EXIT_FAILURE; // No test ran, so this is not a success.
+			}
 			int status = test_main(argc, argv);
 			test_cleanup();
 			return status;

@@ -1,5 +1,6 @@
 def can_build(env, platform):
-    return platform in ["windows", "linuxbsd"]
+    # On the Web, the class talks to Discord through the export target "Discord".
+    return platform in ["windows", "linuxbsd", "web"]
 
 
 def configure(env):

@@ -175,4 +175,6 @@ protected:
 public:
 	MINIGAME_HOST_PUBLIC(TikTok)
 	TikTok();
+	void check_revisit_reward();
+	void report_revisit_reward();
 };

@@ -23,7 +23,7 @@
 		<method name="get_safe_area">
 			<return type="Dictionary" />
 			<description>
-				Returns the Telegram safe area insets.
+				Returns the space in pixels to keep free at the [code]top[/code], [code]bottom[/code], [code]left[/code] and [code]right[/code], for the device and for the buttons of Telegram.
 			</description>
 		</method>
 		<method name="get_theme">
@@ -46,14 +46,14 @@
 		<method name="request_fullscreen">
 			<return type="void" />
 			<description>
-				Asks Telegram to expand the mini app.
+				Asks Telegram to show the mini app in fullscreen. Older Telegram apps only expand it.
 			</description>
 		</method>
 		<method name="send_data">
 			<return type="void" />
 			<param index="0" name="data" type="String" />
 			<description>
-				Sends a string back to the Telegram bot.
+				Sends a string of 1 to 4096 bytes back to the Telegram bot, and closes the mini app. This works only when the mini app was opened from a keyboard button.
 			</description>
 		</method>
 	</methods>

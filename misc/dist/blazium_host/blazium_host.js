@@ -34,6 +34,7 @@
 		api: null,
 		engine: null,
 		_slots: {},
+		_ads: {},
 		_attached: false,
 		handshake: function () {
 			return { abi: bridge.abi, brand: bridge.brand, provider: bridge.provider };
@@ -120,6 +121,19 @@
 			const payload = typeof data === "string" ? base64ToBytes(data) : data;
 			fs.writeFileSync(path, payload);
 		},
+		canUse: function (method) {
+			return typeof bridge.api[method] === "function" && (typeof bridge.api.canIUse !== "function" || bridge.api.canIUse(method));
+		},
+		pay: function (method, args) {
+			bridge.api[method](Object.assign({}, args, {
+				success: function () {
+					bridge.emitResult("payment", { ok: true });
+				},
+				fail: function (err) {
+					bridge.emitResult("payment", { ok: false, error: failMessage(err), code: err && err.errCode !== undefined ? err.errCode : 0 });
+				},
+			}));
+		},
 		call: function (host, method, arg) {
 			if (bridge.provider !== host || !bridge.api || typeof bridge.methods[method] !== "function") {
 				return "";
@@ -192,13 +206,34 @@
 				return "";
 			},
 			showRewardedAd: function (args) {
-				const ad = bridge.api.createRewardedVideoAd({ adUnitId: args.adUnitId || "" });
-				if (ad.onClose) {
-					ad.onClose(function (res) {
-						bridge.emitResult("rewarded", { isEnded: !res || res.isEnded !== false });
-					});
+				const adUnitId = args.adUnitId || "";
+				// WeChat and Douyin return the same ad again, so a second listener would reward twice.
+				// TikTok needs a new ad each time.
+				let ad = bridge._ads[adUnitId];
+				if (!ad || bridge.provider === "tiktok") {
+					ad = bridge.api.createRewardedVideoAd({ adUnitId: adUnitId });
+					bridge._ads[adUnitId] = ad;
+					if (ad.onClose) {
+						ad.onClose(function (res) {
+							bridge.emitResult("rewarded", { isEnded: !res || res.isEnded !== false });
+						});
+					}
+					if (ad.onError) {
+						// The failed show() below tells the game. Without a listener, some hosts report an error.
+						ad.onError(function () {});
+					}
 				}
-				ad.show();
+				const show = function () {
+					return Promise.resolve(ad.show());
+				};
+				show().catch(function (err) {
+					if (typeof ad.load !== "function") {
+						throw err;
+					}
+					return Promise.resolve(ad.load()).then(show);
+				}).catch(function (err) {
+					bridge.emitResult("rewarded", { isEnded: false, error: failMessage(err) });
+				});
 				return "";
 			},
 			share: function (args) {
@@ -275,14 +310,41 @@
 				if (bridge.provider !== "wechat" || typeof bridge.api.requestMidasPayment !== "function") {
 					return JSON.stringify({ ok: false, error: "Not on this host" });
 				}
-				bridge.api.requestMidasPayment(args || {});
+				bridge.pay("requestMidasPayment", args);
 				return "";
 			},
 			requestGamePayment: function (args) {
-				if (bridge.provider !== "douyin" || typeof bridge.api.pay !== "function") {
+				// Douyin has one call for Android and another one for iOS.
+				const info = typeof bridge.api.getSystemInfoSync === "function" ? bridge.api.getSystemInfoSync() : {};
+				const method = info && info.platform === "ios" ? "openAwemeCustomerService" : "requestGamePayment";
+				if (bridge.provider !== "douyin" || typeof bridge.api[method] !== "function") {
 					return JSON.stringify({ ok: false, error: "Not on this host" });
 				}
-				bridge.api.pay(args || {});
+				bridge.pay(method, args);
+				return "";
+			},
+			checkRevisitReward: function () {
+				if (!bridge.canUse("getRevisitMissionReward")) {
+					bridge.emitResult("revisitReward", { canReceiveReward: false, rewardScene: "" });
+					return "";
+				}
+				bridge.api.getRevisitMissionReward({
+					success: function (res) {
+						bridge.emitResult("revisitReward", {
+							canReceiveReward: !!res && res.canReceiveReward === true,
+							rewardScene: res && res.rewardScene ? res.rewardScene : "",
+						});
+					},
+					fail: function (err) {
+						bridge.emitResult("revisitReward", { canReceiveReward: false, rewardScene: "", error: failMessage(err) });
+					},
+				});
+				return "";
+			},
+			reportRevisitReward: function () {
+				if (bridge.canUse("reportMissionRewardGranted")) {
+					bridge.api.reportMissionRewardGranted();
+				}
 				return "";
 			},
 		},

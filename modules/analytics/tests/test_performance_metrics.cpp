@@ -168,7 +168,10 @@ struct PerformanceFixture {
 		}
 	}
 
-	TypedArray<Dictionary> rows() const { return AnalyticsQueue::load(metrics.get_directory()); }
+	TypedArray<Dictionary> rows() {
+		metrics.wait_for_write();
+		return AnalyticsQueue::load(metrics.get_directory());
+	}
 
 	static Dictionary find(const Dictionary &p_row, const String &p_name) {
 		const Array windows = JSON::parse_string("[" + String(p_row["windows"]) + "]");
@@ -560,5 +563,28 @@ void test_performance_custom() {
 	CHECK(!add(PerformanceMetrics::CUSTOM_COUNTER, "shots", 1.0));
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_write() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_write", true);
+	// The player says no while a closed window may still be on its way to the disk.
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_DECLINED);
+	test.metrics.refresh(test.now);
+	CHECK(!DirAccess::dir_exists_absolute(test.metrics.get_directory()));
+
+	// Two windows close right after each other and the game quits. Nothing is lost.
+	TelemetryConsent::set_category(TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::STATE_ACCEPTED);
+	test.metrics.refresh(test.now);
+	test.frames(100, 1);
+	test.metrics.close_window(test.now, true);
+	test.frames(100, 1);
+	test.metrics.shutdown(test.now);
+	// Read without waiting: shutdown() returns when everything is on disk.
+	CHECK(AnalyticsQueue::load(test.metrics.get_directory()).size() == 2);
+	AnalyticsQueue::clear(test.metrics.get_directory());
 #endif
 }

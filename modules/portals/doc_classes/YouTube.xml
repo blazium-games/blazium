@@ -12,7 +12,7 @@
 		<method name="game_ready">
 			<return type="void" />
 			<description>
-				Reports that the game is ready to play.
+				Reports that the player can play. The export does this on its own as soon as the game has started, and YouTube gets only the first report.
 			</description>
 		</method>
 		<method name="get_language">
@@ -40,20 +40,20 @@
 		<method name="load_data">
 			<return type="void" />
 			<description>
-				Loads the saved string. The value arrives through [signal result].
+				Loads the saved string. The value arrives through [signal result]. It is empty for a new player. When the load failed, the payload has an [code]error[/code] text instead: do not save then, or the old save is lost. YouTube refuses [method save_data] until this has finished.
 			</description>
 		</method>
 		<method name="save_data">
 			<return type="void" />
 			<param index="0" name="data" type="String" />
 			<description>
-				Saves a string with the YouTube host.
+				Saves a string of at most 3 MiB with the YouTube host. [signal result] is emitted only when it failed, with an [code]error[/code] text.
 			</description>
 		</method>
 		<method name="send_first_frame">
 			<return type="void" />
 			<description>
-				Reports that the first frame has been presented.
+				Reports that the first frame has been presented. The export does this on its own as soon as the game has started, and YouTube gets only the first report.
 			</description>
 		</method>
 		<method name="send_score">

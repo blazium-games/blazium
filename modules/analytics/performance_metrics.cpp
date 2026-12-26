@@ -135,6 +135,7 @@ static bool _is_headless() {
 }
 
 PerformanceMetrics::~PerformanceMetrics() {
+	wait_for_write();
 	cancel_send();
 }
 
@@ -211,6 +212,9 @@ String PerformanceMetrics::gpu_family(const String &p_adapter) {
 }
 
 void PerformanceMetrics::_forget() {
+	// A write that is still running would bring the file back.
+	wait_for_write();
+	closed_rows.clear();
 	cancel_send();
 	_measure_viewport(false);
 	_restart(0, true);
@@ -363,7 +367,7 @@ void PerformanceMetrics::process(uint64_t p_now, uint64_t p_scene) {
 	} else if (p_now - frame_start >= frame_window) {
 		close_window(p_now, false);
 	}
-	if (!request && p_now >= next_send) {
+	if (!request && p_now >= next_send && !_is_writing()) {
 		send(p_now);
 	}
 }
@@ -643,7 +647,7 @@ bool PerformanceMetrics::add_custom(uint64_t p_now, CustomType p_type, const Str
 	return true;
 }
 
-void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
+void PerformanceMetrics::close_window(uint64_t p_now, bool p_all, bool p_wait) {
 	Array windows = loading;
 	loading = Array();
 	if (frames.value.count) {
@@ -763,6 +767,7 @@ void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
 		count++;
 	}
 	_store(batch, rows, count);
+	_write_closed(p_wait);
 }
 
 void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windows, int p_count) {
@@ -778,9 +783,47 @@ void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windo
 	if (String(row["event_id"]).is_empty() || String(row["windows"]).utf8().length() + String(row["batch"]).utf8().length() > MAX_BATCH_BYTES / 2) {
 		return;
 	}
-	if (AnalyticsQueue::append(get_directory(), row, MAX_QUEUE_BYTES) != OK) {
-		WARN_PRINT_ONCE("Analytics: could not store performance metrics.");
+	closed_rows.push_back(row);
+}
+
+void PerformanceMetrics::_write_rows(void *p_self) {
+	PerformanceMetrics *self = static_cast<PerformanceMetrics *>(p_self);
+	for (int i = 0; i < self->writing.size(); i++) {
+		if (AnalyticsQueue::append(self->writing_dir, self->writing[i], MAX_QUEUE_BYTES) != OK) {
+			WARN_PRINT_ONCE("Analytics: could not store performance metrics.");
+		}
 	}
+}
+
+void PerformanceMetrics::_write_closed(bool p_wait) {
+	// Windows close at least 10 seconds apart, or when the scene changes, so the
+	// last write is nearly always done.
+	wait_for_write();
+	if (closed_rows.is_empty()) {
+		return;
+	}
+	writing = closed_rows;
+	closed_rows = TypedArray<Dictionary>();
+	writing_dir = get_directory();
+	if (p_wait || !WorkerThreadPool::get_singleton()) {
+		_write_rows(this);
+		writing = TypedArray<Dictionary>();
+		return;
+	}
+	write_task = WorkerThreadPool::get_singleton()->add_native_task(&PerformanceMetrics::_write_rows, this, false, "Analytics performance metrics");
+}
+
+bool PerformanceMetrics::_is_writing() const {
+	return write_task != WorkerThreadPool::INVALID_TASK_ID && !WorkerThreadPool::get_singleton()->is_task_completed(write_task);
+}
+
+void PerformanceMetrics::wait_for_write() {
+	if (write_task == WorkerThreadPool::INVALID_TASK_ID) {
+		return;
+	}
+	WorkerThreadPool::get_singleton()->wait_for_task_completion(write_task);
+	write_task = WorkerThreadPool::INVALID_TASK_ID;
+	writing = TypedArray<Dictionary>();
 }
 
 void PerformanceMetrics::set_background(bool p_background, uint64_t p_now) {
@@ -789,7 +832,7 @@ void PerformanceMetrics::set_background(bool p_background, uint64_t p_now) {
 	}
 	// A phone may end the game at any moment from here on.
 	if (p_background && groups) {
-		close_window(p_now, true);
+		close_window(p_now, true, true);
 	}
 	gate.set_background(p_background);
 	last_sample = 0;
@@ -827,6 +870,7 @@ void PerformanceMetrics::_poll_request(uint64_t p_now) {
 		_retry(p_now);
 		return;
 	}
+	wait_for_write(); // Both change the same file.
 	if (AnalyticsQueue::acknowledge(get_directory(), sending_ids) != OK) {
 		_retry(p_now);
 		return;
@@ -841,6 +885,7 @@ void PerformanceMetrics::send(uint64_t p_now) {
 		return;
 	}
 	next_send = p_now + SEND_INTERVAL;
+	wait_for_write();
 	const String endpoint = metrics_endpoint(analytics->get_endpoint());
 	const TypedArray<Dictionary> rows = AnalyticsQueue::load(get_directory(), 50);
 	if (analytics->get_endpoint().strip_edges().is_empty() || endpoint.is_empty() || rows.is_empty()) {
@@ -903,8 +948,9 @@ void PerformanceMetrics::shutdown(uint64_t p_now) {
 	}
 	cancel_send();
 	if (groups) {
-		close_window(p_now, true);
+		close_window(p_now, true, true);
 	}
+	wait_for_write();
 	stopped = true;
 	filter = Callable();
 }

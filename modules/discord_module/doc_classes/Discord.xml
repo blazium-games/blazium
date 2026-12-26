@@ -188,13 +188,13 @@
 		<method name="get_user_id" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the connected Discord user snowflake ID after [constant AUTH_READY], or [code]0[/code].
+				Returns the connected Discord user snowflake ID after [constant AUTH_READY], or [code]0[/code]. In an embedded app, it is known after [method DiscordEmbeddedAppClient.authenticate].
 			</description>
 		</method>
 		<method name="get_username" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the connected Discord display or username after [constant AUTH_READY].
+				Returns the connected Discord display or username after [constant AUTH_READY]. In an embedded app, it is known after [method DiscordEmbeddedAppClient.authenticate].
 			</description>
 		</method>
 		<method name="get_version" qualifiers="const">
@@ -388,7 +388,7 @@
 			<param index="0" name="details" type="String" />
 			<param index="1" name="state" type="String" />
 			<description>
-				Sets the embedded app activity text.
+				Sets the embedded app activity text. The player must have allowed the scope [code]rpc.activities.write[/code]. [signal result] is emitted only when it failed, with an [code]error[/code] text.
 			</description>
 		</method>
 		<method name="set_debug_logging">

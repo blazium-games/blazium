@@ -400,10 +400,15 @@ GameDistribution::GameDistribution() {
 void GameDistribution::_bind_methods() {
 	PortalApi<GameDistribution>::bind_common();
 	ClassDB::bind_method(D_METHOD("show_ad"), &GameDistribution::show_ad);
+	ClassDB::bind_method(D_METHOD("show_rewarded"), &GameDistribution::show_rewarded);
 }
 
 void GameDistribution::show_ad() {
 	(void)host_call("showAd");
+}
+
+void GameDistribution::show_rewarded() {
+	(void)host_call("showRewarded");
 }
 
 Betacade::Betacade() {
@@ -472,7 +477,8 @@ Ref<ConfigFile> Betacade::_get_store() {
 #endif
 
 void Betacade::ensure_bound() {
-	if (callbacks_bound) {
+	// All portals share the slots paused and resumed, so another portal's page keeps its own.
+	if (callbacks_bound || !is_on_host()) {
 		return;
 	}
 	pause_callback = PortalRuntime::make_callback(callable_mp(this, &Betacade::_portal_paused));

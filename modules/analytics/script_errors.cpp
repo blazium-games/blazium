@@ -63,23 +63,37 @@ void ScriptErrorLog::log_error(const char *p_function, const char *p_file, int p
 	if (!enabled.is_set() || (p_type != ERR_SCRIPT && p_type != ERR_ERROR)) {
 		return;
 	}
+	Frame place;
+	const bool placed = p_type == ERR_SCRIPT && p_file && _in_project(String::utf8(p_file));
+	if (placed) {
+		place = { String::utf8(p_file).left(255), String::utf8(p_function).left(128), p_line };
+	}
+	// Each language has its own stack. When a script calls one in another
+	// language, only one of them belongs to the place that failed.
 	Vector<Frame> stack;
 	for (const Ref<ScriptBacktrace> &trace : p_script_backtraces) {
 		if (trace.is_null() || trace->is_empty()) {
 			continue;
 		}
-		for (int i = 0; i < trace->get_frame_count() && stack.size() < MAX_FRAMES; i++) {
+		Vector<Frame> frames;
+		for (int i = 0; i < trace->get_frame_count() && frames.size() < MAX_FRAMES; i++) {
 			if (_in_project(trace->get_frame_file(i))) {
-				stack.push_back({ trace->get_frame_file(i).left(255), trace->get_frame_function(i).left(128), trace->get_frame_line(i) });
+				frames.push_back({ trace->get_frame_file(i).left(255), trace->get_frame_function(i).left(128), trace->get_frame_line(i) });
 			}
 		}
-		if (!stack.is_empty()) {
+		if (frames.is_empty()) {
+			continue;
+		}
+		const bool belongs = !placed || frames[0].file == place.file;
+		if (belongs || stack.is_empty()) {
+			stack = frames;
+		}
+		if (belongs) {
 			break;
 		}
 	}
-	Frame place;
-	if (p_type == ERR_SCRIPT && p_file && _in_project(String::utf8(p_file))) {
-		place = { String::utf8(p_file).left(255), String::utf8(p_function).left(128), p_line };
+	if (placed) {
+		// The error names its own place.
 	} else if (!stack.is_empty()) {
 		place = stack[0]; // The script that called the engine function.
 	} else {
@@ -327,6 +341,7 @@ bool ScriptErrors::_store_batch(const Array &p_errors) {
 	batch["arch"] = Engine::get_singleton()->get_architecture_name();
 	batch["channel"] = analytics->get_release_channel();
 	batch["engine_version"] = String(GODOT_VERSION_FULL_CONFIG);
+	batch["engine_hash"] = String(GODOT_VERSION_HASH);
 	batch["editor"] = EngineDebugger::is_active() || os->has_feature("editor");
 	batch["debug_build"] = os->has_feature("debug");
 	if (!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {

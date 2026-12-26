@@ -1,6 +1,9 @@
 def can_build(env, platform):
-    # Breakpad client is Windows/Linux only. Never build this module for web
-    # (editor or templates), Android, iOS, or other platforms.
+    # Breakpad client is Windows/Linux only. Android templates use the system's
+    # record of past exits instead. Never build this module for web (editor or
+    # templates), the Android editor, iOS, or other platforms.
+    if platform == "android":
+        return not env.editor_build and bool(env.get("crash_reporter", False))
     if platform not in ("windows", "linuxbsd"):
         return False
     if env.editor_build:

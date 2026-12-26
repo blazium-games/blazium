@@ -29,6 +29,7 @@
 
 #include "crash_reporter.h"
 
+#include "android_exit_record.h"
 #include "breakpad_linuxbsd_windows.h"
 #include "crash_reporter_http.h"
 #include "crash_reporter_project_settings.h"
@@ -52,6 +53,7 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/string/print_string.h"
+#include "core/string/translation_server.h"
 #include "core/version.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/multiplayer_peer.h"
@@ -69,6 +71,17 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/file_system/editor_paths.h"
+#endif
+
+#ifdef ANDROID_ENABLED
+#include "platform/android/os_android.h"
+
+#include <android/api-level.h>
+#endif
+
+// Where a report can carry what the game was doing.
+#if defined(USE_BREAKPAD) || defined(ANDROID_ENABLED)
+#define CRASH_CONTEXT_ENABLED
 #endif
 
 CrashReporter *CrashReporter::singleton = nullptr;
@@ -107,6 +120,7 @@ void CrashReporter::shutdown() {
 	}
 	watch_stop.set();
 	_stop_watchdog();
+	_sync_exit_record(); // The run ends in the normal way.
 	if (problem_handler_added) {
 		remove_error_handler(&problem_handler);
 		problem_handler_added = false;
@@ -128,6 +142,7 @@ void CrashReporter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_crash_directory"), &CrashReporter::get_crash_directory);
 	ClassDB::bind_method(D_METHOD("get_pending_reports"), &CrashReporter::get_pending_reports);
 	ClassDB::bind_method(D_METHOD("has_pending_reports"), &CrashReporter::has_pending_reports);
+	ClassDB::bind_method(D_METHOD("get_freeze_reports"), &CrashReporter::get_freeze_reports);
 	ClassDB::bind_method(D_METHOD("launch_reporter", "report_id"), &CrashReporter::launch_reporter, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("upload_report", "id"), &CrashReporter::upload_report);
 	ClassDB::bind_method(D_METHOD("upload_pending"), &CrashReporter::upload_pending);
@@ -157,6 +172,7 @@ void CrashReporter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_last_dump_path"), &CrashReporter::get_last_dump_path);
 	ClassDB::bind_method(D_METHOD("induce_crash"), &CrashReporter::induce_crash);
 
+	ADD_SIGNAL(MethodInfo("freeze_report_ready", PropertyInfo(Variant::STRING, "id")));
 	ADD_SIGNAL(MethodInfo("upload_started", PropertyInfo(Variant::STRING, "id")));
 	ADD_SIGNAL(MethodInfo("upload_progress", PropertyInfo(Variant::STRING, "id"), PropertyInfo(Variant::INT, "sent"), PropertyInfo(Variant::INT, "total")));
 	ADD_SIGNAL(MethodInfo("upload_succeeded", PropertyInfo(Variant::STRING, "id"), PropertyInfo(Variant::INT, "response_code")));
@@ -361,7 +377,7 @@ Error CrashReporter::clear_pending_reports(bool p_include_crashes, bool p_includ
 		if (!dir->current_is_dir()) {
 			const bool is_script_marker = fname.begins_with("script-") && fname.get_extension().to_lower() == "script";
 			const bool is_crash_dump = fname.get_extension().to_lower() == "dmp";
-			if ((p_include_crashes && is_crash_dump) || (p_include_errors && is_script_marker)) {
+			if ((p_include_crashes && (is_crash_dump || CrashReporterUtil::is_exit_marker(fname))) || (p_include_errors && is_script_marker)) {
 				to_remove.push_back(crash_dir.path_join(fname));
 			}
 		}
@@ -437,11 +453,18 @@ void CrashReporter::apply_telemetry_consent() {
 	if (!perf_ok) {
 		context_data.erase("metrics");
 		_publish_context();
+		// The file about this run must lose the numbers now, and not with the next step.
+		// Without a yes to crash reports the file goes as a whole, further down.
+		if (crashes_ok) {
+			run_hash = 0;
+			_save_run_record();
+		}
 	}
 	_sync_breakpad_handler();
 	if (crashes_ok || errors_ok) {
 		_begin_context();
 	}
+	_sync_exit_record();
 	_use_log();
 }
 
@@ -731,6 +754,10 @@ Error CrashReporter::_launch_reporter_internal(const String &p_report_id) {
 		args.push_back("--privacy-url");
 		args.push_back(get_privacy_policy_url());
 	}
+	if (TranslationServer::get_singleton()) {
+		args.push_back("--language");
+		args.push_back(TranslationServer::get_singleton()->get_locale());
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/crash_reporter/reporter_args")) {
 		const PackedStringArray extra = ProjectSettings::get_singleton()->get_setting_with_override("application/crash_reporter/reporter_args");
 		for (int i = 0; i < extra.size(); i++) {
@@ -823,6 +850,30 @@ void CrashReporter::_capture_preview() {
 	}
 }
 
+Dictionary CrashReporter::_describe_build() const {
+	Dictionary details;
+	if (_uses_project_settings()) {
+#ifdef DEBUG_ENABLED
+		details["debug_build"] = true;
+#endif
+		if (AppIdentity::is_own_computer(get_app_id())) {
+			details["own_computer"] = true;
+		}
+	}
+	Dictionary data;
+	data["metadata"] = details;
+	data["app_id"] = get_app_id();
+	data["app_name"] = get_app_name();
+	data["app_version"] = get_app_version();
+	data["build_id"] = get_build_id();
+	data["build_channel"] = get_build_channel();
+	data["os"] = OS::get_singleton()->get_name();
+	data["arch"] = Engine::get_singleton()->get_architecture_name();
+	data["engine_version"] = String(GODOT_VERSION_FULL_NAME);
+	data["engine_hash"] = String(GODOT_VERSION_HASH);
+	return data;
+}
+
 void CrashReporter::_save_script_report() {
 	if (!is_enabled() || !is_errors_allowed()) {
 		return;
@@ -837,29 +888,12 @@ void CrashReporter::_save_script_report() {
 	if (da.is_valid()) {
 		da->make_dir_recursive(get_crash_directory());
 	}
-	Dictionary details = extra_context.duplicate(true);
+	Dictionary data = _describe_build();
+	Dictionary details = data["metadata"];
+	details.merge(extra_context.duplicate(true));
 	details["kind"] = "script_error";
-	if (_uses_project_settings()) {
-#ifdef DEBUG_ENABLED
-		details["debug_build"] = true;
-#endif
-		if (AppIdentity::is_own_computer(get_app_id())) {
-			details["own_computer"] = true;
-		}
-	}
 	details["context"] = context_data;
-	Dictionary data;
 	data["id"] = id;
-	data["metadata"] = details;
-	data["app_id"] = get_app_id();
-	data["app_name"] = get_app_name();
-	data["app_version"] = get_app_version();
-	data["build_id"] = get_build_id();
-	data["build_channel"] = get_build_channel();
-	data["os"] = OS::get_singleton()->get_name();
-	data["arch"] = Engine::get_singleton()->get_architecture_name();
-	data["engine_version"] = String(GODOT_VERSION_FULL_NAME);
-	data["engine_hash"] = String(GODOT_VERSION_HASH);
 	data["crashed_at"] = Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
 	const String base = get_crash_directory().path_join(id);
 	if (CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK) {
@@ -874,6 +908,9 @@ static String _report_path(const String &p_dir, const String &p_id) {
 	const String path = p_dir.path_join(p_id);
 	if (p_id.begins_with("script-") && FileAccess::exists(path + ".script")) {
 		return path + ".script";
+	}
+	if (p_id.begins_with("exit-") && FileAccess::exists(path + ".exit")) {
+		return path + ".exit";
 	}
 	return path + ".dmp";
 }
@@ -930,7 +967,8 @@ Error CrashReporter::upload_report(const String &p_id) {
 	job.build = get_build_id();
 	job.endpoint = get_endpoint();
 	job.max_bytes = int64_t(_setting_int("application/crash_reporter/max_upload_mb", 32)) * 1024 * 1024;
-	job.log_kb = _setting_bool("application/crash_reporter/include_logs", true) ? _setting_int("application/crash_reporter/log_tail_kb", 64) : 0;
+	// The text of an Android report is its call stack and not the game's log.
+	job.log_kb = CrashReporterUtil::is_exit_marker(dump.get_file()) || _setting_bool("application/crash_reporter/include_logs", true) ? _setting_int("application/crash_reporter/log_tail_kb", 64) : 0;
 	job.timeout = _setting_int("application/crash_reporter/timeout_sec", 30);
 	job.verify_tls = _setting_bool("application/crash_reporter/verify_tls", true);
 	job.retries = _setting_int("application/crash_reporter/retry_count", 3);
@@ -1170,11 +1208,16 @@ void CrashReporter::set_tag(const String &p_name, const String &p_value) {
 }
 
 void CrashReporter::_publish_context() {
-#ifdef USE_BREAKPAD
+#ifdef CRASH_CONTEXT_ENABLED
 	if (capture_context) {
 		context_data["breadcrumbs"] = breadcrumbs;
 		context_data["tags"] = tags;
 	}
+#endif
+#ifdef ANDROID_ENABLED
+	run_changed = true; // process_frame() saves it.
+#endif
+#ifdef USE_BREAKPAD
 	const String json = JSON::stringify(context_data);
 	const String extra = extra_context.is_empty() ? String() : JSON::stringify(extra_context);
 	const String fields = extra.is_empty() ? String() : extra.substr(1, extra.length() - 2);
@@ -1183,7 +1226,7 @@ void CrashReporter::_publish_context() {
 }
 
 void CrashReporter::_begin_context() {
-#ifdef USE_BREAKPAD
+#ifdef CRASH_CONTEXT_ENABLED
 	if (!is_enabled() || (!is_crashes_allowed() && !is_errors_allowed())) {
 		return;
 	}
@@ -1194,6 +1237,10 @@ void CrashReporter::_begin_context() {
 	// With the analytics setting on, script errors are counted and sent in batches
 	// without a report the player has to look at.
 	capture_script_errors = is_errors_allowed() && !_setting_bool("application/analytics/script_errors", false) && capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
+#ifndef USE_BREAKPAD
+	watch_hangs = false; // Android notices a freeze by itself.
+	capture_script_errors = false;
+#endif
 	if (include_system) {
 		context_data["locale"] = OS::get_singleton()->get_locale();
 		context_data["cpu"] = OS::get_singleton()->get_processor_name();
@@ -1254,6 +1301,14 @@ void CrashReporter::_watchdog(void *p_data) {
 
 void CrashReporter::_sample_context(uint64_t p_now) {
 #ifdef USE_BREAKPAD
+	// The player can change the language at any time.
+	const String locale = TranslationServer::get_singleton() ? TranslationServer::get_singleton()->get_locale() : String();
+	if (locale != reporter_language) {
+		reporter_language = locale;
+		breakpad_cache_language(locale.utf8().get_data());
+	}
+#endif
+#ifdef CRASH_CONTEXT_ENABLED
 	DisplayServer *display = DisplayServer::get_singleton();
 	if (include_system && !context_data.has("gpu") && RenderingServer::get_singleton()) {
 		context_data["gpu"] = RenderingServer::get_singleton()->get_video_adapter_name();
@@ -1341,11 +1396,32 @@ void CrashReporter::process_frame() {
 	if (startup_frames > 0 && --startup_frames == 0 && !uploading) {
 		_queue_pending(true);
 	}
-#ifdef USE_BREAKPAD
+	if (freeze_frames > 0 && --freeze_frames == 0) {
+		const TypedArray<Dictionary> freezes = get_freeze_reports();
+		for (int i = 0; i < freezes.size(); i++) {
+			const Dictionary row = freezes[i];
+			// Once for each report, like the reporter window on desktop. Without a
+			// listener nobody was asked, so it is told again at the next start.
+			const String state_path = CrashReporterUtil::state_path_for_dump(row["dump_path"]);
+			List<Connection> listeners;
+			get_signal_connection_list(SNAME("freeze_report_ready"), &listeners);
+			if (listeners.is_empty() || (FileAccess::exists(state_path) && CrashReporterUtil::read_text_file(state_path).strip_edges() == "shown")) {
+				continue;
+			}
+			CrashReporterUtil::write_text_file(state_path, "shown");
+			emit_signal(SNAME("freeze_report_ready"), String(row["id"]));
+		}
+	}
+#ifdef CRASH_CONTEXT_ENABLED
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	// Not in every frame: a step before a crash can be missing, but the game stays smooth.
+	if (run_changed && now - run_saved_ms >= 2000) {
+		_save_run_record();
+	}
 	if (!capture_context && !watch_hangs && !include_system) {
 		return;
 	}
-	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+#ifdef USE_BREAKPAD
 	if (watch_hangs) {
 		DisplayServer *display = DisplayServer::get_singleton();
 		const bool background = display && display->get_name() != "headless" && display->window_get_mode() == DisplayServerEnums::WINDOW_MODE_MINIMIZED;
@@ -1357,6 +1433,7 @@ void CrashReporter::process_frame() {
 			watchdog.start(_watchdog, this);
 		}
 	}
+#endif
 	sample_frames++;
 	if (last_sample_ms == 0 || (capture_context && now - last_sample_ms >= 500)) {
 		_sample_context(now);
@@ -1399,6 +1476,7 @@ void CrashReporter::_startup_actions() {
 	if (TelemetryConsent::is_restricted_session()) {
 		clear_pending_reports(true, true);
 		_sync_breakpad_handler();
+		_sync_exit_record();
 		return;
 	}
 	if (TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) == TelemetryConsent::STATE_DECLINED) {
@@ -1409,9 +1487,11 @@ void CrashReporter::_startup_actions() {
 	}
 	if (!is_enabled() || !is_crashes_allowed()) {
 		_sync_breakpad_handler();
+		_sync_exit_record();
 		return;
 	}
 	_sync_breakpad_handler();
+	_sync_exit_record();
 	_use_log(); // The project setting for the log is applied after set_log_path().
 	CrashReporterUtil::prune_old_reports(get_crash_directory(), _setting_int("application/crash_reporter/max_pending", 10), _setting_int("application/crash_reporter/retain_days", 30));
 
@@ -1444,7 +1524,110 @@ void CrashReporter::_startup_actions() {
 void CrashReporter::report_user_data_dir_ready() {
 	TelemetryConsent::reload();
 	_begin_context();
+	user_data_ready = true;
 	_startup_actions();
+}
+
+// Freezes that wait for the player's answer. On desktop the reporter program asks.
+TypedArray<Dictionary> CrashReporter::get_freeze_reports() const {
+	TypedArray<Dictionary> freezes;
+	if (!is_enabled() || !is_crashes_allowed()) {
+		return freezes;
+	}
+	const TypedArray<Dictionary> pending = get_pending_reports();
+	for (int i = 0; i < pending.size(); i++) {
+		const Dictionary row = pending[i];
+		const Dictionary meta = row.get("metadata", Dictionary());
+		const Dictionary details = meta.get("metadata", Dictionary());
+		if (String(row["id"]).begins_with("exit-") && String(details.get("kind", String())) == "hang" && String(row["state"]) != "refused") {
+			freezes.push_back(row);
+		}
+	}
+	return freezes;
+}
+
+// Starts, or ends, the file about this run. It exists only while the player
+// agrees and the setting is on, so an earlier run without both is never looked up.
+void CrashReporter::_sync_exit_record() {
+#ifdef ANDROID_ENABLED
+	if (!user_data_ready) {
+		return;
+	}
+	// Android 10 and older keep no record, so there is nothing to look up later.
+	const bool allowed = !watch_stop.is_set() && android_get_device_api_level() >= 30 && !OS::get_singleton()->is_disable_crash_handler() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/android_exit_record", false);
+	const String path = get_crash_directory().path_join(AndroidExitRecord::RUN_FILE);
+	if (!allowed) {
+		run_id = String();
+		run_record.clear();
+		run_changed = false;
+		freeze_frames = 0;
+		if (FileAccess::exists(path)) {
+			DirAccess::remove_absolute(path);
+		}
+		return;
+	}
+	if (!run_id.is_empty()) {
+		return;
+	}
+	_read_last_exit();
+	uint8_t random[16];
+	if (CryptoCore::generate_random(random, sizeof(random)) != OK) {
+		return;
+	}
+	run_id = String::hex_encode_buffer(random, sizeof(random));
+	run_record["id"] = run_id;
+	run_record["pid"] = OS::get_singleton()->get_process_id();
+	run_record["started_ms"] = String::num_int64(int64_t(Time::get_singleton()->get_unix_time_from_system() * 1000.0));
+	run_record["report"] = _describe_build();
+	run_hash = 0;
+	_save_run_record();
+#endif
+}
+
+void CrashReporter::_save_run_record() {
+#ifdef ANDROID_ENABLED
+	run_changed = false;
+	if (run_id.is_empty()) {
+		return;
+	}
+	run_saved_ms = OS::get_singleton()->get_ticks_msec();
+	// These two change all the time. They alone are no reason to write.
+	Dictionary steady = context_data.duplicate();
+	steady.erase("uptime_ms");
+	steady.erase("metrics");
+	const uint32_t hash = steady.recursive_hash(0);
+	if (hash == run_hash) {
+		return;
+	}
+	run_hash = hash;
+	run_record["context"] = context_data;
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	if (da.is_valid()) {
+		da->make_dir_recursive(get_crash_directory());
+	}
+	CrashReporterUtil::write_text_file(get_crash_directory().path_join(AndroidExitRecord::RUN_FILE), CrashReporterUtil::metadata_to_json(run_record));
+#endif
+}
+
+void CrashReporter::_read_last_exit() {
+#ifdef ANDROID_ENABLED
+	const String dir = get_crash_directory();
+	const String path = dir.path_join(AndroidExitRecord::RUN_FILE);
+	if (FileAccess::exists(path)) {
+		const Dictionary run = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(path));
+		AndroidExitRecord::Exit last;
+		if (OS_Android::get_singleton()->get_past_exit(int(run.get("pid", 0)), String(run.get("started_ms", "0")).to_int(), last.reason, last.importance, last.time_ms)) {
+			// The trace is only read for an end that is reported.
+			if (AndroidExitRecord::has_trace(AndroidExitRecord::kind_from_reason(last.reason, last.importance))) {
+				last.trace = OS_Android::get_singleton()->get_past_exit_trace(int(run.get("pid", 0)), last.time_ms);
+			}
+			AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
+		}
+		// After saving: a report has the name of its run, so a second try cannot double it.
+		DirAccess::remove_absolute(path);
+	}
+	freeze_frames = 2;
+#endif
 }
 
 String CrashReporter::write_minidump() {
@@ -1483,7 +1666,7 @@ String CrashReporter::get_last_dump_path() const {
 }
 
 void CrashReporter::induce_crash() {
-#ifdef USE_BREAKPAD
+#ifdef CRASH_CONTEXT_ENABLED
 	if (capture_context && Thread::is_main_thread()) {
 		_sample_context(OS::get_singleton()->get_ticks_msec());
 	}

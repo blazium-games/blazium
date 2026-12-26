@@ -444,7 +444,7 @@ Ref<SpriteFrames> GIFTexture::to_sprite_frames(const StringName &p_animation_nam
 	} else {
 		frames->clear(p_animation_name);
 	}
-	frames->set_animation_loop(p_animation_name, netscape_loop_count == 0);
+	frames->set_animation_loop_mode(p_animation_name, netscape_loop_count == 0 ? SpriteFrames::LOOP_LINEAR : SpriteFrames::LOOP_NONE);
 	frames->set_animation_speed(p_animation_name, 1.0);
 	const int count = source_frames.size();
 	for (int i = 0; i < count; i++) {
@@ -464,7 +464,7 @@ Ref<GIFTexture> GIFTexture::from_sprite_frames(const Ref<SpriteFrames> &p_frames
 	tex.instantiate();
 	ERR_FAIL_COND_V(p_frames.is_null() || !p_frames->has_animation(p_animation_name), tex);
 	const int count = p_frames->get_frame_count(p_animation_name);
-	tex->set_netscape_loop_count(p_frames->get_animation_loop(p_animation_name) ? 0 : 1);
+	tex->set_netscape_loop_count(p_frames->get_animation_loop_mode(p_animation_name) == SpriteFrames::LOOP_LINEAR ? 0 : 1);
 	for (int i = 0; i < count; i++) {
 		Ref<Texture2D> frame_tex = p_frames->get_frame_texture(p_animation_name, i);
 		ERR_CONTINUE(frame_tex.is_null());

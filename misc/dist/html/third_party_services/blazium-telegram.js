@@ -21,7 +21,7 @@
 			return {
 				height: current.viewportHeight || 0,
 				stableHeight: current.viewportStableHeight || 0,
-				width: current.viewportWidth || 0,
+				width: root.innerWidth || 0,
 			};
 		},
 		getSafeArea: function () {
@@ -29,11 +29,19 @@
 			if (!current) {
 				return {};
 			}
-			return current.safeAreaInset || current.contentSafeAreaInset || {};
+			// The first keeps clear of the device, the second also of Telegram's own buttons.
+			const device = current.safeAreaInset || {};
+			const content = current.contentSafeAreaInset || {};
+			const inset = {};
+			['top', 'bottom', 'left', 'right'].forEach(function (side) {
+				inset[side] = (device[side] || 0) + (content[side] || 0);
+			});
+			return inset;
 		},
 		requestFullscreen: function () {
 			const current = app();
-			if (current && typeof current.requestFullscreen === 'function') {
+			// Older Telegram apps have the function, but it throws there.
+			if (current && typeof current.requestFullscreen === 'function' && current.isVersionAtLeast('8.0')) {
 				current.requestFullscreen();
 			} else if (current && typeof current.expand === 'function') {
 				current.expand();
@@ -43,7 +51,11 @@
 		sendData: function (args) {
 			const current = app();
 			if (current && typeof current.sendData === 'function') {
-				current.sendData(String(args.data || ''));
+				try {
+					current.sendData(String(args.data || ''));
+				} catch (err) {
+					P.emitResult('sendData', { error: err && err.message ? err.message : String(err) });
+				}
 			}
 			return '';
 		},
@@ -59,6 +71,14 @@
 		}
 		if (typeof current.expand === 'function') {
 			current.expand();
+		}
+		if (typeof current.disableVerticalSwipes === 'function') {
+			// A swipe down in the game would close it.
+			current.disableVerticalSwipes();
+		}
+		if (typeof current.onEvent === 'function') {
+			current.onEvent('deactivated', P.emitPaused);
+			current.onEvent('activated', P.emitResumed);
 		}
 		P._ready = true;
 		return Promise.resolve();

@@ -29,6 +29,7 @@
 
 #include "test_crash_reporter.h"
 
+#include "modules/crash_reporter/android_exit_record.h"
 #include "modules/crash_reporter/breakpad_linuxbsd_windows.h"
 #include "modules/crash_reporter/crash_reporter.h"
 #include "modules/crash_reporter/crash_reporter_http.h"
@@ -51,6 +52,7 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/os/time.h"
+#include "tests/test_utils.h"
 
 void test_crash_reporter_multipart() {
 	Vector<uint8_t> dump;
@@ -518,6 +520,273 @@ void test_crash_reporter_consent_and_cleanup() {
 #ifdef TOOLS_ENABLED
 	cr->set_enabled(true);
 #endif
+}
+
+// Android writes a native crash as a protocol buffer. These helpers build one.
+static void _proto_varint(Vector<uint8_t> &r_out, uint64_t p_value) {
+	while (p_value > 0x7f) {
+		r_out.push_back(uint8_t(p_value & 0x7f) | 0x80);
+		p_value >>= 7;
+	}
+	r_out.push_back(uint8_t(p_value));
+}
+
+static void _proto_number(Vector<uint8_t> &r_out, int p_field, uint64_t p_value) {
+	_proto_varint(r_out, uint64_t(p_field) << 3);
+	_proto_varint(r_out, p_value);
+}
+
+static void _proto_bytes(Vector<uint8_t> &r_out, int p_field, const Vector<uint8_t> &p_value) {
+	_proto_varint(r_out, (uint64_t(p_field) << 3) | 2);
+	_proto_varint(r_out, p_value.size());
+	r_out.append_array(p_value);
+}
+
+static void _proto_text(Vector<uint8_t> &r_out, int p_field, const String &p_value) {
+	_proto_bytes(r_out, p_field, p_value.to_utf8_buffer());
+}
+
+static Vector<uint8_t> _proto_thread_entry(int p_id, const String &p_name, const String &p_function, int p_frames = 1) {
+	Vector<uint8_t> thread;
+	_proto_number(thread, 1, p_id);
+	_proto_text(thread, 2, p_name);
+	Vector<uint8_t> reg;
+	_proto_text(reg, 1, "REGISTER");
+	_proto_number(reg, 2, 0xabcdef);
+	_proto_bytes(thread, 3, reg);
+	for (int i = 0; i < p_frames; i++) {
+		Vector<uint8_t> frame;
+		_proto_number(frame, 1, 0x1234 + i);
+		_proto_number(frame, 2, 0x7fff00001234);
+		_proto_text(frame, 4, p_function);
+		_proto_number(frame, 5, 16);
+		_proto_text(frame, 6, "/data/app/~~secretpath==/com.example.game-abc==/base.apk!/lib/arm64-v8a/libgodot_android.so");
+		_proto_text(frame, 8, "0011aabb");
+		_proto_bytes(thread, 4, frame);
+	}
+	Vector<uint8_t> memory;
+	_proto_text(memory, 4, "MEMORY CONTENT");
+	_proto_bytes(thread, 5, memory);
+	Vector<uint8_t> entry;
+	_proto_number(entry, 1, p_id);
+	_proto_bytes(entry, 2, thread);
+	return entry;
+}
+
+static Vector<uint8_t> _android_tombstone(int p_frames = 1) {
+	Vector<uint8_t> record;
+	_proto_text(record, 2, "FINGERPRINT");
+	_proto_number(record, 5, 100);
+	_proto_number(record, 6, 102);
+	_proto_text(record, 9, "COMMAND LINE");
+	Vector<uint8_t> signal;
+	_proto_number(signal, 1, 11);
+	_proto_text(signal, 2, "SIGSEGV");
+	_proto_text(signal, 4, "SEGV_MAPERR");
+	_proto_bytes(record, 10, signal);
+	_proto_text(record, 14, "ABORT MESSAGE");
+	_proto_bytes(record, 16, _proto_thread_entry(100, "main", "looper"));
+	_proto_bytes(record, 16, _proto_thread_entry(102, "GLThread 12", "CrashReporter::induce_crash()", p_frames));
+	Vector<uint8_t> fd;
+	_proto_text(fd, 2, "OPEN FILE");
+	_proto_bytes(record, 19, fd);
+	Vector<uint8_t> log;
+	_proto_text(log, 1, "SYSTEM LOG");
+	_proto_bytes(record, 18, log);
+	return record;
+}
+
+static const char *_android_freeze = R"(----- pid 100 at 2026-12-26 10:00:00.000 -----
+Cmd line: com.example.game
+Build fingerprint: 'FINGERPRINT'
+Heap: 5% free, 10MB/11MB; 1000 objects
+
+DALVIK THREADS (3):
+"Signal Catcher" daemon prio=10 tid=6 Runnable
+  | group="system" sCount=0 ucsCount=0 flags=0 obj=0x1 self=0x2
+  | stack=0x70-0x71 stackSize=991KB
+  native: #00 pc 0000000000539b1c  /apex/com.android.art/lib64/libart.so (art::DumpNativeStack+120)
+  (no managed stack frames)
+
+"main" prio=5 tid=1 Blocked
+  | sysTid=100 nice=-10 cgrp=top-app sched=0/0 handle=0x3
+  at com.example.game.Main.wait(Main.kt:10)
+  - waiting to lock <0x0abc> (a java.lang.Object) held by thread 12
+  at android.os.Looper.loop(Looper.java:288)
+
+"GLThread 12" prio=5 tid=12 Sleeping
+  native: #00 pc 00000000000d1234  /data/app/~~secretpath==/com.example.game-abc==/lib/arm64/libgodot_android.so (OS::delay_usec(unsigned int)+20) (BuildId: 0011aabb)
+  at app.blazium.godot.GodotLib.step(Native method)
+
+"player@example.com" prio=5 tid=13 Waiting
+  at java.lang.Object.wait(Native method)
+
+----- end 100 -----
+)";
+
+void test_crash_reporter_android_exit_kinds() {
+	using namespace AndroidExitRecord;
+	// The number of the reason, the importance, what it is, and the kind of the report.
+	const struct {
+		int reason;
+		int importance;
+		Kind kind;
+		const char *report;
+	} cases[] = {
+		{ 0, 100, KIND_NONE, "" }, // Unknown.
+		{ 1, 100, KIND_NONE, "" }, // The game closed itself.
+		{ 2, 100, KIND_NONE, "" }, // A signal from outside.
+		{ 3, 100, KIND_LOW_MEMORY, "" }, // Known, but not sent until the service knows it.
+		{ 3, 400, KIND_NONE, "" }, // Closed in the background to make room.
+		{ 3, 0, KIND_NONE, "" },
+		{ 4, 100, KIND_JAVA_CRASH, "crash" },
+		{ 5, 100, KIND_NATIVE_CRASH, "crash" },
+		{ 5, 400, KIND_NATIVE_CRASH, "crash" },
+		{ 6, 100, KIND_FREEZE, "hang" },
+		{ 7, 100, KIND_NONE, "" },
+		{ 10, 100, KIND_NONE, "" }, // The player closed it.
+		{ 11, 100, KIND_NONE, "" },
+		{ 99, 100, KIND_NONE, "" },
+	};
+	for (const auto &c : cases) {
+		CAPTURE(c.reason);
+		CHECK(kind_from_reason(c.reason, c.importance) == c.kind);
+		CHECK(report_kind(c.kind) == c.report);
+	}
+}
+
+void test_crash_reporter_android_native_trace() {
+	const Vector<uint8_t> record = _android_tombstone();
+	String title;
+	const String text = AndroidExitRecord::native_trace_to_text(record, 65536, &title);
+	CHECK(title == "SIGSEGV in CrashReporter::induce_crash() (libgodot_android.so)");
+	CHECK(text.begins_with("Native crash: SIGSEGV (SEGV_MAPERR)\n\nThread \"GLThread 12\" (crashed)\n  #00 pc 0000000000001234  libgodot_android.so (CrashReporter::induce_crash()+16) (BuildId: 0011aabb)\n"));
+	CHECK(text.contains("Thread \"main\"\n  #00"));
+	for (const char *secret : { "secretpath", "com.example", "REGISTER", "abcdef", "MEMORY", "ABORT", "OPEN FILE", "SYSTEM LOG", "COMMAND", "FINGERPRINT" }) {
+		CAPTURE(secret);
+		CHECK(!text.contains(secret));
+	}
+
+	// A record can end anywhere. It must never be read past its end.
+	for (int i = 0; i < record.size(); i++) {
+		(void)AndroidExitRecord::native_trace_to_text(record.slice(0, i), 65536);
+	}
+	CHECK(AndroidExitRecord::native_trace_to_text(Vector<uint8_t>(), 65536).is_empty());
+	CHECK(AndroidExitRecord::native_trace_to_text(String("this is no protocol buffer").to_utf8_buffer(), 65536).is_empty());
+
+	// A long trace keeps the thread that crashed.
+	const String cut = AndroidExitRecord::native_trace_to_text(_android_tombstone(500), 1000);
+	CHECK(cut.utf8().length() <= 1000);
+	CHECK(cut.contains("(crashed)\n  #00 pc"));
+	CHECK(!cut.contains("\"main\""));
+	CHECK(AndroidExitRecord::native_trace_to_text(_android_tombstone(500), 1 << 20).contains("#127"));
+	CHECK(!AndroidExitRecord::native_trace_to_text(_android_tombstone(500), 1 << 20).contains("#128"));
+}
+
+void test_crash_reporter_android_freeze_trace() {
+	String title;
+	const String text = AndroidExitRecord::freeze_trace_to_text(_android_freeze, 65536, &title);
+	CHECK(title == "Not responding in com.example.game.Main.wait");
+	CHECK(text.begins_with("Not responding\n\nThread \"main\" Blocked\n  at com.example.game.Main.wait(Main.kt:10)\n  - waiting to lock"));
+	CHECK(text.contains("  #00 pc 00000000000d1234  libgodot_android.so (OS::delay_usec(unsigned int)+20) (BuildId: 0011aabb)\n"));
+	CHECK(text.find("\"main\"") < text.find("\"GLThread 12\""));
+	CHECK(text.find("\"GLThread 12\"") < text.find("\"Signal Catcher\""));
+	for (const char *left_out : { "secretpath", "Cmd line", "FINGERPRINT", "sysTid", "stackSize", "Heap" }) {
+		CAPTURE(left_out);
+		CHECK(!text.contains(left_out));
+	}
+	CHECK(AndroidExitRecord::freeze_trace_to_text("", 65536).is_empty());
+	CHECK(AndroidExitRecord::freeze_trace_to_text("\"main", 65536).is_empty());
+	CHECK(AndroidExitRecord::freeze_trace_to_text(_android_freeze, 200).utf8().length() <= 200);
+}
+
+void test_crash_reporter_android_reports() {
+	const String dir = TestUtils::get_temp_path("crash_reporter_android");
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	da->make_dir_recursive(dir);
+
+	Dictionary build;
+	build["app_id"] = "the-app";
+	build["build_id"] = "build-of-the-crash";
+	build["os"] = "Android";
+	Dictionary context;
+	context["scene"] = "Level2";
+	Dictionary run;
+	run["id"] = String("0123456789abcdef").repeat(2);
+	run["report"] = build;
+	run["context"] = context;
+
+	AndroidExitRecord::Exit end;
+	end.importance = 100;
+	end.time_ms = int64_t(1798279200) * 1000;
+
+	// The player closed it, Android made room, or the file about the run is damaged.
+	end.reason = 10;
+	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
+	end.reason = 3;
+	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
+	end.reason = 5;
+	CHECK(AndroidExitRecord::save_report(dir, Dictionary(), end, 65536).is_empty());
+	Dictionary bad = run.duplicate();
+	bad["id"] = "../../0123456789abcdef0123456789";
+	CHECK(AndroidExitRecord::save_report(dir, bad, end, 65536).is_empty());
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).is_empty());
+
+	// A save that fails half way leaves nothing behind: a folder stands where a file has to go.
+	end.trace = _android_tombstone();
+	da->make_dir_recursive(dir.path_join("exit-0123456789abcdef0123456789abcdef.json"));
+	ERR_PRINT_OFF;
+	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
+	ERR_PRINT_ON;
+	CHECK(!FileAccess::exists(dir.path_join("exit-0123456789abcdef0123456789abcdef.log")));
+	CHECK(!FileAccess::exists(dir.path_join("exit-0123456789abcdef0123456789abcdef.exit")));
+	da->remove(dir.path_join("exit-0123456789abcdef0123456789abcdef.json"));
+
+	// A native crash keeps the build and the scene of the run that crashed.
+	const String id = AndroidExitRecord::save_report(dir, run, end, 65536);
+	CHECK(id == "exit-0123456789abcdef0123456789abcdef");
+	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536) == id); // Again: still one report.
+	TypedArray<Dictionary> pending = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
+	REQUIRE(pending.size() == 1);
+	Dictionary meta = Dictionary(pending[0])["metadata"];
+	Dictionary details = meta["metadata"];
+	CHECK(String(details["kind"]) == "crash");
+	CHECK(String(details["exit_reason"]) == "native_crash");
+	CHECK(String(details["message"]).begins_with("SIGSEGV in ")); // The service groups by it.
+	CHECK(String(Dictionary(details["context"])["scene"]) == "Level2");
+	CHECK(String(meta["build_id"]) == "build-of-the-crash");
+	CHECK(String(meta["crashed_at"]).begins_with("2026-12-26T"));
+	CHECK(CrashReporterUtil::read_text_file(dir.path_join(id + ".log")).contains("induce_crash"));
+	CHECK(!build.has("id")); // The caller's data stays as it was.
+
+	// A freeze, with a name in a thread name that must not stay.
+	run["id"] = String("fedcba9876543210").repeat(2);
+	end.reason = 6;
+	end.trace = String(_android_freeze).to_utf8_buffer();
+	const String freeze = AndroidExitRecord::save_report(dir, run, end, 65536);
+	const String log = CrashReporterUtil::read_text_file(dir.path_join(freeze + ".log"));
+	CHECK(log.contains("Thread \"main\" Blocked"));
+	CHECK(!log.contains("player@example.com"));
+
+	// Android keeps no trace for a Java crash. The report says what it is.
+	run["id"] = String("00112233aabbccdd").repeat(2);
+	end.reason = 4;
+	end.trace.clear();
+	const String java = AndroidExitRecord::save_report(dir, run, end, 65536);
+	CHECK(!java.is_empty());
+	CHECK(!FileAccess::exists(dir.path_join(java + ".log")));
+
+	// The same limit and the same clearing as for the other reports.
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::prune_old_reports(dir, 1, 0);
+	pending = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
+	CHECK(pending.size() == 1);
+	CHECK(!CrashReporterUtil::has_unseen_crash(pending)); // No reporter program for these.
+	for (int i = 0; i < pending.size(); i++) {
+		CrashReporterUtil::discard_report_files(Dictionary(pending[i])["dump_path"]);
+	}
+	da->change_dir(dir);
+	CHECK(da->get_files().is_empty());
 }
 
 // Plays the crash service on a local port. Each connection gets the next answer.
