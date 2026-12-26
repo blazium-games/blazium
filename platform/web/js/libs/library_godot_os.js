@@ -119,6 +119,7 @@ const GodotFS = {
 		// ERRNO_CODES works every odd version of emscripten, but this will break too eventually.
 		ENOENT: 44,
 		_idbfs: false,
+		_host_storage: null,
 		_syncing: false,
 		_mount_points: [],
 
@@ -152,6 +153,21 @@ const GodotFS = {
 				}
 			}
 
+			// Mini-game platforms have their own storage, see misc/dist/blazium_host/blazium_storage.js.
+			const storage = globalThis['BlaziumHostStorage'];
+			if (storage && storage['ready']) {
+				GodotFS._mount_points.forEach(createRecursive);
+				try {
+					GodotFS.restore_from_host(storage);
+				} catch (err) {
+					GodotFS._mount_points = [];
+					GodotRuntime.error('The saved files could not be read. Nothing is saved in this run.', err);
+					return Promise.resolve(err);
+				}
+				GodotFS._idbfs = true;
+				return Promise.resolve();
+			}
+
 			// Mini-game platforms have no IndexedDB. Emscripten's own check aborts the whole game when assertions are on.
 			if (typeof indexedDB === 'undefined') {
 				GodotFS._mount_points.forEach(createRecursive);
@@ -178,8 +194,58 @@ const GodotFS = {
 			});
 		},
 
+		restore_from_host: function (storage) {
+			const root = GodotFS._mount_points[0];
+			const tree = storage['load']();
+			tree['folders'].forEach(function (path) {
+				FS.mkdirTree(`${root}/${path}`);
+			});
+			tree['files'].forEach(function (file) {
+				const path = `${root}/${file['path']}`;
+				FS.writeFile(path, file['data']);
+				FS.utime(path, file['time'], file['time']);
+			});
+			storage['connect'](function () {
+				GodotFS.sync();
+			});
+			GodotFS._host_storage = storage;
+		},
+
+		save_to_host: function () {
+			const root = GodotFS._mount_points[0];
+			const folders = [];
+			const files = [];
+			function walk(folder) {
+				FS.readdir(`${root}/${folder}`).sort().forEach(function (name) {
+					if (name === '.' || name === '..') {
+						return;
+					}
+					const path = folder + name;
+					const stat = FS.stat(`${root}/${path}`);
+					if (FS.isDir(stat.mode)) {
+						folders.push(path);
+						walk(`${path}/`);
+					} else if (FS.isFile(stat.mode)) {
+						files.push({
+							'path': path,
+							'size': stat.size,
+							'time': stat.mtime.getTime(),
+							'read': () => FS.readFile(`${root}/${path}`),
+						});
+					}
+				});
+			}
+			walk('');
+			GodotFS._host_storage['save']({ 'folders': folders, 'files': files });
+		},
+
 		// Deinit godot file system, making sure to unmount file systems, and close IDBFS(s).
 		deinit: function () {
+			if (GodotFS._host_storage) {
+				GodotFS._host_storage['connect'](null);
+				GodotFS._host_storage = null;
+				GodotFS._mount_points = [];
+			}
 			GodotFS._mount_points.forEach(function (path) {
 				try {
 					FS.unmount(path);
@@ -197,6 +263,15 @@ const GodotFS = {
 		},
 
 		sync: function () {
+			if (GodotFS._host_storage) {
+				try {
+					GodotFS.save_to_host();
+				} catch (err) {
+					GodotRuntime.error('Failed to save the files of user://.', err);
+					return Promise.resolve(err);
+				}
+				return Promise.resolve();
+			}
 			if (GodotFS._syncing) {
 				GodotRuntime.error('Already syncing!');
 				return Promise.resolve();

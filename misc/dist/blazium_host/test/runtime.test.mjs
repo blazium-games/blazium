@@ -26,6 +26,7 @@ function loadRuntime() {
 	const files = [
 		"blazium_adapter.js",
 		"blazium_fetch.js",
+		"blazium_storage.js",
 		"blazium_runtime.js",
 		"blazium_host.js",
 		"blazium_loader.js",
@@ -40,6 +41,7 @@ function loadRuntime() {
 const runtimeFiles = [
 	"blazium_adapter.js",
 	"blazium_fetch.js",
+	"blazium_storage.js",
 	"blazium_runtime.js",
 	"blazium_host.js",
 	"blazium_loader.js",
@@ -141,7 +143,6 @@ ctx.wx = {
 };
 ctx.tt = null;
 ctx.TTMinis = null;
-const dirs = [];
 const preloaded = [];
 let startOptions = null;
 ctx.BlaziumEngine = function BlaziumEngine(config) {
@@ -153,15 +154,10 @@ ctx.BlaziumEngine = function BlaziumEngine(config) {
 	this.start = async (options) => {
 		startOptions = options;
 	};
-	this.ensureFSDirectory = (dir) => {
-		dirs.push(dir);
-	};
-	this.copyToFS = () => {};
 };
 await ctx.BlaziumHostLoader.start({ provider: "wechat" });
 assert.equal(ctx.blaziumHostBridge.engine.config.executable, "engine/blazium");
 assert.equal(ctx.blaziumHostBridge.engine.config.mainPack, "engine/blazium.zip");
-assert.deepEqual(dirs, ["/userfs"]);
 assert.equal(ctx.BlaziumHostFetch.installed, true);
 // The engine gets the game, and the canvas of the platform.
 assert.deepEqual(preloaded, [["engine/blazium.zip", "engine/blazium.zip"]]);
@@ -320,5 +316,174 @@ vm.runInContext(fs.readFileSync(path.resolve(rootDir, "../html/third_party_servi
 assert.equal(reddit.BlaziumPortals.handlers.reddit.getUsername(), "tester");
 reddit.devvit = undefined;
 assert.equal(reddit.BlaziumPortals.handlers.reddit.getUsername(), "");
+
+// The storage of a platform. WeChat refuses to write an empty file. "limit" counts bytes.
+function makeDisk({ limit = Infinity, unlink = true } = {}) {
+	const disk = { files: new Map(), writes: [], limit };
+	const missing = (file) => new Error(`no such file or directory ${file}`);
+	disk.fs = {
+		accessSync: (file) => {
+			if (!disk.files.has(file)) {
+				throw missing(file);
+			}
+		},
+		readFileSync: (file, encoding) => {
+			if (!disk.files.has(file)) {
+				throw missing(file);
+			}
+			const data = disk.files.get(file);
+			return encoding ? data.toString("utf8") : new Uint8Array(data).buffer;
+		},
+		writeFileSync: (file, data) => {
+			assert.ok(file.startsWith("disk://user/"), `${file} is outside of the folder of the game`);
+			const bytes = Buffer.from(data);
+			assert.ok(bytes.length > 0, "data to write is empty");
+			disk.writes.push(file);
+			let size = bytes.length;
+			disk.files.forEach((other, name) => {
+				size += name === file ? 0 : other.length;
+			});
+			if (size > disk.limit) {
+				throw new Error("the maximum size of the file storage limit is exceeded");
+			}
+			disk.files.set(file, bytes);
+		},
+	};
+	if (unlink) {
+		disk.fs.unlinkSync = (file) => disk.files.delete(file);
+	}
+	return disk;
+}
+function openDisk(disk, env = { env: { USER_DATA_PATH: "disk://user" } }) {
+	const storage = loadRuntime().BlaziumHostStorage;
+	assert.equal(storage.open({ getFileSystemManager: () => disk.fs, ...env }), true);
+	return storage;
+}
+let clock = 0;
+const makeTree = (files, folders = []) => ({
+	folders,
+	files: Object.entries(files).map(([name, text]) => ({ path: name, size: Buffer.byteLength(text), time: ++clock, read: () => new Uint8Array(Buffer.from(text)) })),
+});
+const loadAll = (storage) => {
+	const tree = storage.load();
+	return { folders: Array.from(tree.folders), files: Object.fromEntries(Array.from(tree.files, (file) => [file.path, Buffer.from(file.data).toString()])) };
+};
+
+for (const unlink of [true, false]) {
+	const disk = makeDisk({ unlink });
+	let storage = openDisk(disk);
+	assert.deepEqual(loadAll(storage), { folders: [], files: {} });
+	const tree = makeTree({ "a/save.cfg": "one", "empty.txt": "", "big.bin": "x".repeat(1000) }, ["a", "b"]);
+	storage.save(tree);
+	assert.deepEqual(loadAll(openDisk(disk)), { folders: ["a", "b"], files: { "a/save.cfg": "one", "empty.txt": "", "big.bin": "x".repeat(1000) } });
+
+	// Nothing is written if nothing changed, also after a restart.
+	storage = openDisk(disk);
+	storage.load();
+	disk.writes.length = 0;
+	storage.save(tree);
+	assert.deepEqual(disk.writes, []);
+
+	// A changed file is written alone, and a deleted file is gone.
+	const [, , big] = tree.files;
+	storage.save({ folders: ["a"], files: [makeTree({ "a/save.cfg": "two" }).files[0], big] });
+	assert.equal(disk.writes.length, 2, "one file and the index");
+	assert.deepEqual(loadAll(openDisk(disk)), { folders: ["a"], files: { "a/save.cfg": "two", "big.bin": "x".repeat(1000) } });
+
+	// Many saves do not fill the storage.
+	for (let i = 0; i < 50; i++) {
+		storage.save({ folders: [], files: [makeTree({ "a/save.cfg": `number ${i}` }).files[0], big] });
+	}
+	assert.ok(disk.files.size <= 6, `${disk.files.size} files are left`);
+	assert.equal(loadAll(openDisk(disk)).files["a/save.cfg"], "number 49");
+}
+
+// The app can be closed at each point of a save. The state before or after it has to be readable.
+for (const cut of [0, 1, 2]) {
+	for (const unlink of [true, false]) {
+		const disk = makeDisk({ unlink });
+		const storage = openDisk(disk);
+		storage.save(makeTree({ one: "1", two: "1" }));
+		storage.save(makeTree({ one: "22", two: "22" }));
+		const write = disk.fs.writeFileSync;
+		let count = 0;
+		disk.fs.writeFileSync = (file, data) => {
+			if (count++ === cut) {
+				disk.files.set(file, Buffer.from(data).subarray(0, 1));
+				throw new Error("closed");
+			}
+			write(file, data);
+		};
+		assert.throws(() => storage.save(makeTree({ one: "333", two: "333" })), /closed/);
+		disk.fs.writeFileSync = write;
+		assert.deepEqual(loadAll(openDisk(disk)).files, { one: "22", two: "22" });
+		// The next save of the same run works.
+		storage.save(makeTree({ one: "4444", two: "4444" }));
+		assert.deepEqual(loadAll(openDisk(disk)).files, { one: "4444", two: "4444" });
+	}
+}
+
+// A full storage keeps the last save.
+{
+	const disk = makeDisk({ limit: 2000 });
+	const storage = openDisk(disk);
+	storage.save(makeTree({ save: "good" }));
+	assert.throws(() => storage.save(makeTree({ save: "x".repeat(3000) })), /limit is exceeded/);
+	assert.deepEqual(loadAll(openDisk(disk)).files, { save: "good" });
+}
+
+// A file that cannot be read once is not forgotten by the next save.
+{
+	const disk = makeDisk();
+	openDisk(disk).save(makeTree({ first: "1", second: "2" }));
+	const read = disk.fs.readFileSync;
+	disk.fs.readFileSync = (file, encoding) => {
+		if (file.endsWith("0.bin")) {
+			throw new Error("busy");
+		}
+		return read(file, encoding);
+	};
+	const storage = openDisk(disk);
+	const error = console.error;
+	console.error = () => {};
+	assert.deepEqual(loadAll(storage).files, { second: "2" });
+	console.error = error;
+	storage.save(makeTree({ second: "3" }));
+	disk.fs.readFileSync = read;
+	assert.deepEqual(loadAll(openDisk(disk)).files, { first: "1", second: "3" });
+
+	// If the index exists and cannot be read, nothing may be overwritten.
+	disk.fs.readFileSync = () => {
+		throw new Error("busy");
+	};
+	assert.throws(() => openDisk(disk).load(), /busy/);
+}
+
+// Douyin replaces "env" with a call. A platform without a folder has no saves.
+assert.equal(openDisk(makeDisk(), { getEnvInfoSync: () => ({ common: { USER_DATA_PATH: "disk://user/" } }) }).ready, true);
+assert.equal(loadRuntime().BlaziumHostStorage.open({ getFileSystemManager: () => makeDisk().fs }), false);
+assert.equal(loadRuntime().BlaziumHostStorage.open({}), false);
+
+// Going to the background saves, after the game had its chance to write.
+{
+	const page = loadRuntime();
+	const order = [];
+	let hide = null;
+	page.wx = {
+		env: { USER_DATA_PATH: "disk://user" },
+		getFileSystemManager: () => makeDisk().fs,
+		onHide: (callback) => {
+			hide = callback;
+		},
+	};
+	page.blaziumHostBridge.useProvider("wechat");
+	page.blaziumHostBridge.bind("hidden", () => order.push("game"));
+	page.BlaziumHostStorage.open(page.wx);
+	page.BlaziumHostStorage.connect(() => order.push("save"));
+	hide();
+	assert.deepEqual(order, ["game", "save"]);
+	await settle();
+	assert.deepEqual(order, ["game", "save", "save"]);
+}
 
 console.log("blazium host runtime tests passed");
