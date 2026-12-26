@@ -1300,14 +1300,6 @@ void CrashReporter::_watchdog(void *p_data) {
 }
 
 void CrashReporter::_sample_context(uint64_t p_now) {
-#ifdef USE_BREAKPAD
-	// The player can change the language at any time.
-	const String locale = TranslationServer::get_singleton() ? TranslationServer::get_singleton()->get_locale() : String();
-	if (locale != reporter_language) {
-		reporter_language = locale;
-		breakpad_cache_language(locale.utf8().get_data());
-	}
-#endif
 #ifdef CRASH_CONTEXT_ENABLED
 	DisplayServer *display = DisplayServer::get_singleton();
 	if (include_system && !context_data.has("gpu") && RenderingServer::get_singleton()) {
@@ -1387,11 +1379,22 @@ void CrashReporter::_sample_context(uint64_t p_now) {
 #endif
 }
 
+void CrashReporter::update_reporter_language() {
+#ifdef USE_BREAKPAD
+	const String locale = TranslationServer::get_singleton() ? TranslationServer::get_singleton()->get_locale() : String();
+	if (locale != reporter_language) {
+		reporter_language = locale;
+		breakpad_cache_language(locale.utf8().get_data());
+	}
+#endif
+}
+
 void CrashReporter::process_frame() {
 	if (watch_stop.is_set()) {
 		return;
 	}
 	_poll_upload();
+	update_reporter_language(); // The player can change it at any time.
 	// Let the game finish its first frame before touching a pending queue.
 	if (startup_frames > 0 && --startup_frames == 0 && !uploading) {
 		_queue_pending(true);

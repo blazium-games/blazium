@@ -603,6 +603,10 @@ void breakpad_cache_language(const char *p_locale) {
 	_copy_cstr(g_language, sizeof(g_language), p_locale);
 }
 
+const char *breakpad_cached_language() {
+	return g_language;
+}
+
 #ifndef WINDOWS_ENABLED
 void breakpad_handle_signal(int p_sig, siginfo_t *p_info, void *p_context) {
 	if (g_handler) {

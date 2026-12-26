@@ -158,6 +158,7 @@ public:
 	void set_log_path(const String &p_path);
 	void set_session_id(const String &p_session);
 	void process_frame();
+	void update_reporter_language();
 	void shutdown();
 	void add_breadcrumb(const String &p_message);
 	void set_preview_consent(bool p_accepted);
