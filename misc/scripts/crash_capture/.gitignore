@@ -1,0 +1,4 @@
+.godot/
+.blazium/
+*.pck
+.multiuser_access_list.json
