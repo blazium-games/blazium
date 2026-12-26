@@ -302,6 +302,11 @@ jobs:
         with:
           bin: ${{ matrix.bin }}
 
+      - name: Test failed .NET export
+        if: matrix.build-mono
+        run: |
+          ./misc/scripts/check_dotnet_export.py ${{ matrix.bin }}
+
       # Test the project converter
       - name: Test project converter
         uses: ./.github/actions/godot-converter-test
