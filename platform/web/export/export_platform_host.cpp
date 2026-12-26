@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/shared_object.h"
+#include "core/string/char_utils.h"
 
 #include "modules/modules_enabled.gen.h"
 
@@ -144,6 +145,16 @@ void measure_tree(const String &p_dir, int64_t &r_total, int64_t &r_main) {
 	dir->list_dir_end();
 }
 
+// A longer name that ends in "eval", such as "_godot_js_eval(", is not a call of eval().
+bool has_eval_call(const String &p_text) {
+	for (int at = p_text.find("eval("); at != -1; at = p_text.find("eval(", at + 1)) {
+		if (at == 0 || (!is_ascii_identifier_char(p_text[at - 1]) && p_text[at - 1] != '$')) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool tree_contains_eval(const String &p_dir) {
 	Ref<DirAccess> dir = DirAccess::open(p_dir);
 	if (dir.is_null()) {
@@ -166,7 +177,7 @@ bool tree_contains_eval(const String &p_dir) {
 			continue;
 		}
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
-		if (file.is_valid() && file->get_as_text().contains("eval(")) {
+		if (file.is_valid() && has_eval_call(file->get_as_text())) {
 			dir->list_dir_end();
 			return true;
 		}
@@ -747,7 +758,7 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 	}
 
 	if (tree_contains_eval(root)) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("The host package contains the eval( token."));
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("A script of the package calls eval(), which the mini-game platforms forbid."));
 		return FAILED;
 	}
 	add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("Mini-game hosts draw fonts that are packed in the game. System fonts are not available."));
