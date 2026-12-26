@@ -259,7 +259,7 @@ jobs:
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
-          ${{ matrix.bin }} --headless --test --force-colors
+          python misc/scripts/run_unit_tests.py ${{ matrix.bin }} --headless --test --force-colors
 
       - name: .NET source generators tests
         if: matrix.build-mono
@@ -301,6 +301,11 @@ jobs:
         if: matrix.proj-export
         with:
           bin: ${{ matrix.bin }}
+
+      - name: Test failed .NET export
+        if: matrix.build-mono
+        run: |
+          ./misc/scripts/check_dotnet_export.py ${{ matrix.bin }}
 
       # Test the project converter
       - name: Test project converter

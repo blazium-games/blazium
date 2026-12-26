@@ -824,7 +824,12 @@ uint64_t Discord::get_user_id() const {
 }
 
 bool Discord::is_on_host() const {
-	return PortalRuntime::is_available("BlaziumPortals", "discord");
+	if (!PortalRuntime::is_available("BlaziumPortals", "discord")) {
+		return false;
+	}
+	// A game asks this first, so its signals arrive from here on, even when it makes no other call.
+	const_cast<Discord *>(this)->_bind_embed_lifecycle();
+	return true;
 }
 
 String Discord::_call_embed(const String &p_method, const Dictionary &p_args) {
@@ -834,7 +839,6 @@ String Discord::_call_embed(const String &p_method, const Dictionary &p_args) {
 		return String();
 	}
 	last_error = String();
-	_bind_embed_lifecycle();
 	Variant result = PortalRuntime::invoke("BlaziumPortals", "discord", p_method, JSON::stringify(p_args));
 	return result.get_type() == Variant::NIL ? String() : String(result);
 }

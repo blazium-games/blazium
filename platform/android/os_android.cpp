@@ -803,6 +803,21 @@ String OS_Android::get_unique_id() const {
 	return OS::get_unique_id();
 }
 
+bool OS_Android::get_past_exit(int p_pid, int64_t p_since_ms, int &r_reason, int &r_importance, int64_t &r_time_ms) const {
+	const Vector<int64_t> values = godot_io_java->get_past_exit(p_pid, p_since_ms);
+	if (values.size() != 3) {
+		return false;
+	}
+	r_reason = int(values[0]);
+	r_importance = int(values[1]);
+	r_time_ms = values[2];
+	return true;
+}
+
+Vector<uint8_t> OS_Android::get_past_exit_trace(int p_pid, int64_t p_time_ms) const {
+	return godot_io_java->get_past_exit_trace(p_pid, p_time_ms);
+}
+
 String OS_Android::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {
 	return godot_io_java->get_system_dir(p_dir, p_shared_storage);
 }

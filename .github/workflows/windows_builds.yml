@@ -256,6 +256,10 @@ jobs:
         with:
           arch: x64
 
+      - name: Check Windows abort and stack overflow capture
+        if: matrix.cache-name == 'windows-template'
+        run: python misc/scripts/crash_capture/windows_fault.py
+
       # OpenSSL's VC-WIN32 and VC-WIN64A targets assemble with NASM. MinGW uses gas.
       - name: Install NASM
         if: matrix.compiler != 'gcc'
@@ -358,7 +362,7 @@ jobs:
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
-          ${{ matrix.bin }} --headless --test --force-colors --abort-after=1 --log-file=test.log
+          python misc/scripts/run_unit_tests.py ${{ matrix.bin }} --headless --test --force-colors --abort-after=1 --log-file=test.log
 
       - name: Upload unit test log
         if: failure() && matrix.tests && !matrix.xbox_module_test
@@ -373,4 +377,4 @@ jobs:
         timeout-minutes: 15
         run: |
           ${{ matrix.bin }} --version
-          ${{ matrix.bin }} --headless --test --force-colors --test-case="*[XboxModule]*"
+          python misc/scripts/run_unit_tests.py ${{ matrix.bin }} --headless --test --force-colors --test-case="*[XboxModule]*"

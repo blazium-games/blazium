@@ -442,6 +442,8 @@
 /modules/dddbrowser/tests/                    @blazium-games @godotengine/tests
 /modules/device_autorun/                      @blazium-games
 /modules/discord_module/                      @blazium-games
+/modules/discord_module/**/*.py               @blazium-games @godotengine/buildsystem
+/modules/discord_module/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/discord_module/doc_classes/          @blazium-games @godotengine/documentation
 /modules/dotcsv/                              @blazium-games
 /modules/dotenv/                              @blazium-games
@@ -486,6 +488,7 @@
 /modules/llama_cpp/editor/                    @blazium-games @godotengine/editor
 /modules/llama_cpp/tests/                     @blazium-games @godotengine/tests
 /modules/luau_module/                         @blazium-games
+/modules/luau_module/doc_classes/             @blazium-games @godotengine/documentation
 /modules/luau_module/**/*.py                  @blazium-games @godotengine/buildsystem
 /modules/luau_module/**/SCsub                 @blazium-games @godotengine/buildsystem
 /modules/luau_module/doc_classes/             @blazium-games @godotengine/documentation

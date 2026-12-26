@@ -32,7 +32,9 @@
 #include "bindings/variant.h"
 #include "helpers.h"
 #include "lua_state.h"
+#include "luau_errors.h"
 #include "luau_script_language.h"
+#include "scheduler/luau_task_scheduler.h"
 
 #include "core/error/error_macros.h"
 #include "core/object/class_db.h"
@@ -241,7 +243,7 @@ Callable luau_module::to_callable(lua_State *L, int p_index) {
 
 	int value_ref = lua_ref(L, p_index);
 
-	LuaState *state = LuaState::find_lua_state(L);
+	LuaState *state = LuaState::find_main_lua_state(L); // A coroutine can end before the Callable is used.
 	ERR_FAIL_COND_V_MSG(!state, Callable(), "to_callable(): Could not find existing LuaState for the given lua_State.");
 
 	LuaCallable *lc = memnew(LuaCallable(state, value_ref));
@@ -403,7 +405,7 @@ void LuaCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_r
 		return;
 	}
 
-	lua_State *L = state->get_lua_state();
+	lua_State *L = state->get_main_thread()->get_lua_state();
 	if (!L) {
 		ERR_PRINT("LuaCallable.call(): lua_State is null");
 		r_call_error.error = Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL;
@@ -448,17 +450,12 @@ void LuaCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_r
 		push_variant(L, *(p_arguments[i]));
 	}
 
-	int status = lua_pcall(L, self_arg + p_argcount, 1, 0);
-	if (status != LUA_OK) {
-		const char *error_msg = lua_tostring(L, -1);
-		ERR_PRINT(vformat("LuaCallable.call(): error during call to %s: %s", get_as_text(), error_msg));
-		lua_pop(L, 1);
-
-		return;
+	LuauStack error_stack;
+	String error;
+	const int status = call_in_coroutine(state->get_main_thread(), self_arg + p_argcount, nullptr, r_return_value, error, error_stack);
+	if (status != LUA_OK && status != LUA_YIELD) {
+		report_script_error(error, error_stack);
 	}
-
-	r_return_value = to_variant(L, -1);
-	lua_pop(L, 1);
 }
 
 bool LuaCallable::compare_equal(const CallableCustom *p_a, const CallableCustom *p_b) {

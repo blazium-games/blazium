@@ -10,6 +10,7 @@
 		<method name="await">
 			<return type="void" />
 			<description>
+				The same as [method wait_signal].
 			</description>
 		</method>
 		<method name="class">
@@ -40,11 +41,27 @@
 		<method name="wait">
 			<return type="void" />
 			<description>
+				Stops the function for the given number of seconds while the game goes on, and returns the seconds that really passed. [member Engine.time_scale] changes the speed.
+				[codeblock lang=text]
+				_ready = function(self)
+					print("now")
+					wait(2)
+					print("two seconds later")
+				end,
+				[/codeblock]
+				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] waits too and gets the value.
+				Nothing can wait in property getters and setters, in [code]_get[/code] and [code]_set[/code], in metamethods, in methods called with [code]self.super[/code], or while the script loads. An error says so. When the object is freed or its script is reloaded, a waiting method ends without an error.
 			</description>
 		</method>
 		<method name="wait_signal">
 			<return type="void" />
 			<description>
+				Stops the function until the signal is emitted, and returns [code]true[/code] and the values of the signal. The arguments are an object and the name of its signal, or a [Signal]. An optional last argument is a limit in seconds. It returns [code]false[/code] when the time is over or the object with the signal is gone.
+				[codeblock lang=text]
+				local pressed = wait_signal(button, "pressed", 5)
+				[/codeblock]
+				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] waits too and gets the value.
+				Nothing can wait in property getters and setters, in [code]_get[/code] and [code]_set[/code], in metamethods, in methods called with [code]self.super[/code], or while the script loads. An error says so. When the object is freed or its script is reloaded, a waiting method ends without an error.
 			</description>
 		</method>
 	</methods>

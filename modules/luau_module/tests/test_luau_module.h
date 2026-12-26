@@ -31,7 +31,9 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
+#include "core/object/script_backtrace.h"
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
 #include "scene/2d/node_2d.h"
@@ -50,6 +52,15 @@
 #include "modules/luau_module/luau_script.h"
 #include "modules/luau_module/luau_script_language.h"
 #include "modules/luau_module/resource_loader_luau.h"
+#include "modules/modules_enabled.gen.h"
+
+#include <lua.h>
+#ifdef MODULE_ANALYTICS_ENABLED
+#include "modules/analytics/script_errors.h"
+#endif
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif
 
 namespace TestLuauModule {
 
@@ -451,6 +462,492 @@ return gdclass(Probe)
 
 	root->remove_child(node);
 	memdelete(node);
+}
+
+// Collects what a logger gets for each error.
+struct ErrorCollector {
+	struct Entry {
+		String place;
+		ErrorHandlerType type = ERR_HANDLER_ERROR;
+		PackedStringArray stack;
+	};
+	Vector<Entry> entries;
+#ifdef MODULE_ANALYTICS_ENABLED
+	ScriptErrorLog log;
+#endif
+	ErrorHandlerList handler;
+
+	static void on_error(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		ErrorCollector *self = static_cast<ErrorCollector *>(p_self);
+		Entry entry;
+		entry.place = vformat("%s:%d %s", String::utf8(p_file), p_line, String::utf8(p_function));
+		entry.type = p_type;
+		for (const ScriptLanguage::StackInfo &frame : LuauScriptLanguage::get_singleton()->debug_get_current_stack_info()) {
+			entry.stack.push_back(vformat("%s:%d %s", frame.file, frame.line, frame.func));
+		}
+		self->entries.push_back(entry);
+#ifdef MODULE_ANALYTICS_ENABLED
+		// The tests start no script server, so nothing collects the stacks of all languages.
+		Vector<Ref<ScriptBacktrace>> backtraces;
+#ifdef MODULE_GDSCRIPT_ENABLED
+		backtraces.push_back(Ref<ScriptBacktrace>(memnew(ScriptBacktrace(GDScriptLanguage::get_singleton()))));
+#endif
+		backtraces.push_back(Ref<ScriptBacktrace>(memnew(ScriptBacktrace(LuauScriptLanguage::get_singleton()))));
+		self->log.log_error(p_function, p_file, p_line, p_error, p_message, p_editor_notify, (Logger::ErrorType)p_type, backtraces);
+#endif
+	}
+
+	ErrorCollector() {
+#ifdef MODULE_ANALYTICS_ENABLED
+		log.set_enabled(true);
+#endif
+		handler.errfunc = on_error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorCollector() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+static const char *FAILING_SCRIPT = R"(local Bad = { extends = "Node" }
+function Bad:fail()
+	local x = nil
+	return x.marigold
+end
+function Bad:outer()
+	self:fail()
+end
+function Bad:get_callback()
+	return function()
+		error("marigold@example.com")
+	end
+end
+function Bad:engine_error()
+	self.self:get_child(99)
+end
+function Bad:forever()
+	return 1 + self:forever()
+end
+function Bad:fine()
+	return 5
+end
+return gdclass(Bad)
+)";
+
+TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+
+	Ref<LuauScript> script;
+	script.instantiate();
+	script->set_path("res://luau_errors_test.luau", true);
+	script->set_source_code(FAILING_SCRIPT);
+	REQUIRE(script->reload() == OK);
+	Node *node = memnew(Node);
+	node->set_script(script);
+
+	SUBCASE("In a method") {
+		ErrorCollector errors;
+		Callable::CallError status;
+		node->callp("outer", nullptr, 0, status);
+		CHECK(status.error == Callable::CallError::CALL_OK);
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+		CHECK(errors.entries[0].place == "res://luau_errors_test.luau:4 fail");
+		REQUIRE(errors.entries[0].stack.size() == 2);
+		CHECK(errors.entries[0].stack[0] == "res://luau_errors_test.luau:4 fail");
+		CHECK(errors.entries[0].stack[1] == "res://luau_errors_test.luau:7 outer");
+#ifdef MODULE_ANALYTICS_ENABLED
+		const Array sent = errors.log.take(10);
+		REQUIRE(sent.size() == 1);
+		const Dictionary entry = sent[0];
+		CHECK(entry["type"] == "SCRIPT_ERROR");
+		CHECK(entry["file"] == "res://luau_errors_test.luau");
+		CHECK(int(entry["line"]) == 4);
+		CHECK(entry["function"] == "fail");
+		CHECK(Array(entry["stack"]).size() == 2);
+		CHECK(!JSON::stringify(sent).contains("marigold"));
+#endif
+		// Nothing is left behind for the next error or the next call.
+		CHECK(lang->debug_get_current_stack_info().is_empty());
+		CHECK(int(node->call("fine")) == 5);
+	}
+
+	SUBCASE("In a function that the engine calls") {
+		const Callable callback = node->call("get_callback");
+		ErrorCollector errors;
+		callback.call();
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+		CHECK(errors.entries[0].place.begins_with("res://luau_errors_test.luau:11 "));
+#ifdef MODULE_ANALYTICS_ENABLED
+		const Array sent = errors.log.take(10);
+		CHECK(sent.size() == 1);
+		CHECK(!JSON::stringify(sent).contains("marigold"));
+#endif
+	}
+
+	SUBCASE("In an engine function that the script calls") {
+		ErrorCollector errors;
+		node->call("engine_error");
+		REQUIRE(errors.entries.size() >= 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_ERROR);
+		REQUIRE(errors.entries[0].stack.size() == 1);
+		CHECK(errors.entries[0].stack[0] == "res://luau_errors_test.luau:15 engine_error");
+	}
+
+	SUBCASE("After an endless recursion") {
+		ErrorCollector errors;
+		node->call("forever");
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].place == "res://luau_errors_test.luau:18 forever");
+		CHECK(errors.entries[0].stack.size() == 64);
+		CHECK(int(node->call("fine")) == 5);
+	}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+	SUBCASE("When GDScript calls it") {
+		if (!GDScriptLanguage::get_singleton()->get_global_map().has("Node")) {
+			GDScriptLanguage::get_singleton()->init(); // No GDScript test ran before.
+		}
+		Ref<GDScript> caller_script;
+		caller_script.instantiate();
+		caller_script->set_path("res://luau_errors_caller.gd", true);
+		caller_script->set_source_code("extends RefCounted\n\nfunc go(node):\n\tnode.outer()\n\treturn 3\n");
+		REQUIRE(caller_script->reload() == OK);
+		Ref<RefCounted> caller;
+		caller.instantiate();
+		caller->set_script(caller_script);
+		ErrorCollector errors;
+		CHECK(int(caller->call("go", node)) == 3);
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].place == "res://luau_errors_test.luau:4 fail");
+#ifdef MODULE_ANALYTICS_ENABLED
+		const Array sent = errors.log.take(10);
+		REQUIRE(sent.size() == 1);
+		const Array stack = Dictionary(sent[0])["stack"];
+		REQUIRE(stack.size() == 2);
+		CHECK(Dictionary(stack[0])["file"] == "res://luau_errors_test.luau");
+#endif
+	}
+#endif
+
+	memdelete(node);
+}
+
+TEST_CASE("[Modules][LuauModule] an error in a coroutine after a wait names its line") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	Ref<luau_module::LuaState> vm;
+	vm.instantiate();
+	lua_State *L = vm->get_lua_state();
+	luau_module::install_scheduler_libs(L, &lang->get_task_scheduler());
+	lua_State *thread = lua_newthread(L);
+	REQUIRE(vm->load_string("wait(0.01)\nlocal x = nil\nprint(x.y)\n", "@res://luau_late_test.luau"));
+	lua_xmove(L, thread, 1);
+	REQUIRE(lua_resume(thread, nullptr, 0) == LUA_YIELD);
+	ErrorCollector errors;
+	lang->get_task_scheduler().frame(1.0);
+	REQUIRE(errors.entries.size() == 1);
+	CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+	CHECK(errors.entries[0].place.begins_with("res://luau_late_test.luau:3 "));
+}
+
+TEST_CASE("[Modules][LuauModule] an error while a script loads names its line") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	Ref<LuauScript> script;
+	script.instantiate();
+	script->set_path("res://luau_load_error_test.luau", true);
+	script->set_source_code("local x = nil\nprint(x.y)\nreturn {}\n");
+	ErrorCollector errors;
+	CHECK(script->reload() != OK);
+	REQUIRE(errors.entries.size() >= 1);
+	CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+	CHECK(errors.entries[0].place.begins_with("res://luau_load_error_test.luau:2 "));
+}
+
+// Classes that extend each other, each in its own file.
+struct LuauClassChain {
+	Vector<String> paths;
+	Vector<StringName> classes;
+
+	void add(const String &p_class, const String &p_source) {
+		const String path = TestUtils::get_temp_path(p_class.to_snake_case() + ".luau");
+		DirAccess::make_dir_recursive_absolute(path.get_base_dir());
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_source);
+		file.unref();
+		paths.push_back(path);
+		classes.push_back(p_class);
+		REQUIRE(ResourceLoader::load(path).is_valid());
+	}
+
+	~LuauClassChain() {
+		for (int i = paths.size() - 1; i >= 0; i--) {
+			ScriptServer::remove_global_class(classes[i]);
+			DirAccess::remove_absolute(paths[i]);
+		}
+	}
+};
+
+TEST_CASE("[SceneTree][Modules][LuauModule] a script method can wait") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	luau_module::LuauTaskScheduler &scheduler = lang->get_task_scheduler();
+
+	LuauClassChain chain;
+	chain.add("TestLuauWaitBase", R"(
+local Base = {
+	extends = "Node",
+	class_name = "TestLuauWaitBase",
+	slow = function(self, log)
+		wait(0.5)
+		log.set_meta("base", true)
+		return 5
+	end,
+	touch = function(self)
+		return self.self.get_name()
+	end,
+}
+return gdclass(Base)
+)");
+	chain.add("TestLuauWaitLeaf", R"(
+local Leaf = {
+	extends = "TestLuauWaitBase",
+	class_name = "TestLuauWaitLeaf",
+	direct = function(self, a, b)
+		return a + b
+	end,
+	twice = function(self, log)
+		log.set_meta("step", 1)
+		wait(0.5)
+		log.set_meta("step", 2)
+		wait(0.5)
+		log.set_meta("step", 3)
+		return "late"
+	end,
+	breaks = function(self)
+		wait(0.5)
+		local x = nil
+		print(x.y)
+	end,
+	through_super = function(self, log)
+		self.super.slow(log)
+		log.set_meta("after_super", true)
+	end,
+	own_slow = function(self)
+		wait(0.5)
+		return 5
+	end,
+	through_self = function(self, log)
+		log.set_meta("sum", self:own_slow() + 2)
+	end,
+	listen = function(self, log, sig, timeout)
+		local got, value = wait_signal(sig, timeout)
+		log.set_meta("got", got)
+		log.set_meta("value", value)
+	end,
+	listen_by_name = function(self, log, object, name)
+		local got, value = await(object, name, 5)
+		log.set_meta("got", got)
+		log.set_meta("value", value)
+	end,
+	super_callback = function(self, log)
+		return function()
+			wait(0.5)
+			log.set_meta("called", true)
+			self.super.touch()
+		end
+	end,
+	callback = function(self, log)
+		return function()
+			wait(0.5)
+			log.set_meta("called", true)
+			self.emit_signal("renamed")
+		end
+	end,
+	_get = function(self, name)
+		if name == "late" then
+			wait(0.5)
+			return 1
+		end
+		return nil
+	end,
+}
+return gdclass(Leaf)
+)");
+	Ref<LuauScript> leaf = ResourceLoader::load(chain.paths[1]);
+	REQUIRE(leaf.is_valid());
+	Node *node = memnew(Node);
+	node->set_script(leaf);
+	Node *log = memnew(Node);
+	ErrorCollector errors;
+
+	SUBCASE("A method that does not wait returns its value, one that waits returns null and goes on later") {
+		CHECK(int(node->call("direct", 2, 3)) == 5);
+		CHECK(node->call("twice", log).get_type() == Variant::NIL);
+		CHECK(int(log->get_meta("step", 0)) == 1);
+		CHECK(int(node->call("direct", 4, 5)) == 9);
+		scheduler.frame(0.1);
+		CHECK(int(log->get_meta("step", 0)) == 1);
+		scheduler.frame(0.5);
+		CHECK(int(log->get_meta("step", 0)) == 2);
+		scheduler.frame(0.6);
+		CHECK(int(log->get_meta("step", 0)) == 3);
+		scheduler.frame(1.0);
+		CHECK(errors.entries.is_empty());
+	}
+
+	SUBCASE("Many methods wait at the same time") {
+		for (int i = 0; i < 100; i++) {
+			node->call("twice", log);
+			CHECK(int(node->call("direct", i, 1)) == i + 1);
+		}
+		scheduler.frame(1.0);
+		scheduler.frame(1.0);
+		CHECK(int(log->get_meta("step", 0)) == 3);
+		CHECK(errors.entries.is_empty());
+	}
+
+	SUBCASE("An error after a wait names its line") {
+		node->call("breaks");
+		CHECK(errors.entries.is_empty());
+		scheduler.frame(1.0);
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+		CHECK(errors.entries[0].place.begins_with(chain.paths[1] + ":19 "));
+		CHECK(int(node->call("direct", 2, 3)) == 5);
+	}
+
+	SUBCASE("A caller in the same script waits too and gets the value") {
+		node->call("through_self", log);
+		CHECK_FALSE(log->has_meta("sum"));
+		scheduler.frame(1.0);
+		CHECK(int(log->get_meta("sum", 0)) == 7);
+		CHECK(errors.entries.is_empty());
+	}
+
+	SUBCASE("A method called with super cannot wait and says so") {
+		node->call("through_super", log);
+		CHECK(errors.entries.size() >= 1);
+		const int before = errors.entries.size();
+		scheduler.frame(1.0);
+		CHECK_FALSE(log->has_meta("base"));
+		CHECK_FALSE(log->has_meta("after_super"));
+		CHECK(errors.entries.size() == before);
+	}
+
+	SUBCASE("super after a wait does not touch an object that is gone") {
+		Callable callback = node->call("super_callback", log);
+		REQUIRE(callback.is_valid());
+		callback.call();
+		memdelete(node);
+		node = nullptr;
+		scheduler.frame(1.0);
+		CHECK(log->has_meta("called"));
+	}
+
+	SUBCASE("Waiting for a signal gives its values, and false after the timeout") {
+		Node *source = memnew(Node);
+		source->add_user_signal(MethodInfo("ping"));
+		node->call("listen", log, Signal(source, "ping"));
+		scheduler.frame(100.0);
+		CHECK_FALSE(log->has_meta("got"));
+		source->emit_signal("ping", 42);
+		scheduler.frame(0.1);
+		CHECK(bool(log->get_meta("got", false)));
+		CHECK(int(log->get_meta("value", 0)) == 42);
+
+		log->remove_meta("got");
+		node->call("listen_by_name", log, source, "ping");
+		CHECK_FALSE(log->has_meta("got"));
+		source->emit_signal("ping", 43);
+		scheduler.frame(0.1);
+		CHECK(bool(log->get_meta("got", false)));
+		CHECK(int(log->get_meta("value", 0)) == 43);
+
+		node->call("listen", log, Signal(source, "ping"), 0.5);
+		scheduler.frame(1.0);
+		CHECK_FALSE(bool(log->get_meta("got", true)));
+
+		log->set_meta("got", true);
+		node->call("listen", log, Signal(source, "ping"));
+		memdelete(source);
+		scheduler.frame(0.1);
+		CHECK_FALSE(bool(log->get_meta("got", true)));
+		CHECK(errors.entries.is_empty());
+	}
+
+	SUBCASE("Waiting for a signal that does not exist is an error at once") {
+		node->call("listen_by_name", log, node, "missing");
+		CHECK(errors.entries.size() == 1);
+		scheduler.frame(10.0);
+		CHECK_FALSE(log->has_meta("got"));
+	}
+
+	SUBCASE("A waiting method ends with its object") {
+		Node *source = memnew(Node);
+		source->add_user_signal(MethodInfo("ping"));
+		node->call("twice", log);
+		node->call("listen", log, Signal(source, "ping"));
+		memdelete(node);
+		node = nullptr;
+		source->emit_signal("ping", 1);
+		scheduler.frame(1.0);
+		CHECK(int(log->get_meta("step", 0)) == 1);
+		CHECK_FALSE(log->has_meta("got"));
+		CHECK(errors.entries.is_empty());
+		memdelete(source);
+	}
+
+	SUBCASE("A waiting method ends when its script is reloaded") {
+		node->call("twice", log);
+		CHECK(leaf->reload(true) == OK);
+		scheduler.frame(1.0);
+		CHECK(int(log->get_meta("step", 0)) == 1);
+		CHECK(int(node->call("direct", 2, 3)) == 5);
+		CHECK(errors.entries.is_empty());
+	}
+
+	SUBCASE("A function that a signal calls can wait, also longer than its object lives") {
+		Callable callback = node->call("callback", log);
+		REQUIRE(callback.is_valid());
+		callback.call();
+		CHECK_FALSE(log->has_meta("called"));
+		scheduler.frame(1.0);
+		CHECK(bool(log->get_meta("called", false)));
+		CHECK(errors.entries.is_empty());
+
+		callback.call();
+		memdelete(node);
+		node = nullptr;
+		scheduler.frame(1.0);
+		CHECK(errors.entries.size() == 1);
+	}
+
+	SUBCASE("A property getter cannot wait and says so") {
+		node->get("late");
+		REQUIRE(errors.entries.size() >= 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_SCRIPT);
+		const int before = errors.entries.size();
+		scheduler.frame(1.0);
+		CHECK(errors.entries.size() == before);
+		CHECK(int(node->call("direct", 2, 3)) == 5);
+	}
+
+	if (node) {
+		memdelete(node);
+	}
+	memdelete(log);
 }
 
 } //namespace TestLuauModule

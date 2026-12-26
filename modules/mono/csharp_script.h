@@ -603,6 +603,8 @@ public:
 		return "";
 	}
 	Vector<StackInfo> debug_get_current_stack_info() override;
+	// Prints an exception with the stack it had when it was thrown.
+	static void report_exception(const String &p_function, const String &p_file, int p_line, const String &p_text, const Vector<StackInfo> &p_stack);
 
 	/* PROFILING FUNCTIONS */
 	/* TODO */ void profiling_start() override {}

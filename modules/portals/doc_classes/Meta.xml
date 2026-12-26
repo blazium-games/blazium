@@ -12,7 +12,7 @@
 		<method name="get_context_id">
 			<return type="String" />
 			<description>
-				Returns the instant-game context id.
+				Returns the instant-game context id. It is empty when the player is alone, and until Facebook has started the game.
 			</description>
 		</method>
 		<method name="get_entry_point_data">

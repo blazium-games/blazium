@@ -29,6 +29,12 @@ class DumpTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             exception_thread(sample(), abort=True)
 
+    def test_windows_exception_codes(self) -> None:
+        for code in (0x40000015, 0xC00000FD):
+            self.assertEqual(exception_thread(sample(code), windows_code=code), 24)
+            with self.assertRaises(ValueError):
+                exception_thread(sample(0xC0000005), windows_code=code)
+
     def test_bad_capture(self) -> None:
         for data in (b"", sample()[:-1], sample(thread=25), sample(code=0)):
             with self.assertRaises(ValueError):

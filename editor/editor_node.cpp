@@ -1495,6 +1495,10 @@ void EditorNode::_fs_changed() {
 						err = platform->export_project(export_preset, export_defer.debug, export_path);
 					}
 				}
+				if (err == OK && platform->get_worst_message_type() >= EditorExportPlatform::EXPORT_MESSAGE_ERROR) {
+					// Export plugins can report a failure only as a message, for example when a C# project does not build.
+					err = FAILED;
+				}
 				if (err != OK) {
 					export_error = vformat("Project export for preset \"%s\" failed.", preset_name);
 				} else if (platform->get_worst_message_type() >= EditorExportPlatform::EXPORT_MESSAGE_WARNING) {

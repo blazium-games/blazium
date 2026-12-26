@@ -488,7 +488,20 @@ String CSharpLanguage::debug_get_stack_level_source(int p_level) const {
 	return String();
 }
 
+static thread_local const Vector<ScriptLanguage::StackInfo> *reported_stack = nullptr;
+
+void CSharpLanguage::report_exception(const String &p_function, const String &p_file, int p_line, const String &p_text, const Vector<StackInfo> &p_stack) {
+	const Vector<StackInfo> *outer = reported_stack;
+	reported_stack = &p_stack;
+	_err_print_error(p_function.utf8().get_data(), p_file.utf8().get_data(), p_line, p_text, false, ERR_HANDLER_SCRIPT);
+	reported_stack = outer;
+}
+
 Vector<ScriptLanguage::StackInfo> CSharpLanguage::debug_get_current_stack_info() {
+	if (reported_stack) {
+		return *reported_stack; // The code that failed has already been left.
+	}
+
 	// Printing an error here will result in endless recursion, so we must be careful
 	static thread_local bool _recursion_flag_ = false;
 	if (_recursion_flag_) {

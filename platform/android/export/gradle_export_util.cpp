@@ -210,6 +210,22 @@ String _android_xml_escape(const String &p_string) {
 			.xml_escape(false);
 }
 
+String _get_app_name_for_locale(const Dictionary &p_appnames, const String &p_locale, const String &p_default) {
+	// A phone set to Spanish (Spain) reads "es_ES" and never falls back to "es", so a name for "es" has to go into both.
+	// This also matches the old codes that Android uses for Hebrew ("iw") and Indonesian ("in").
+	// The same language scores 5. Another country or script lowers that, and then the default name is the better one.
+	int best_score = 4;
+	String best_name = p_default;
+	for (const KeyValue<Variant, Variant> &kv : p_appnames) {
+		const int score = TranslationServer::get_singleton()->compare_locales(p_locale, kv.key);
+		if (score > best_score) {
+			best_score = score;
+			best_name = kv.value;
+		}
+	}
+	return best_name;
+}
+
 // Creates strings.xml files inside the gradle project for different locales.
 Error _create_project_name_strings_files(const Ref<EditorExportPreset> &p_preset, const String &p_project_name, const String &p_export_src_dir, const Dictionary &p_appnames) {
 	print_verbose("Creating strings resources for supported locales for project " + p_project_name);
@@ -250,7 +266,7 @@ Error _create_project_name_strings_files(const Ref<EditorExportPreset> &p_preset
 			domain->set_locale_override(locale);
 			locale_project_name = domain->translate(p_project_name, String());
 		} else {
-			locale_project_name = p_appnames.get(locale, p_project_name);
+			locale_project_name = _get_app_name_for_locale(p_appnames, locale, p_project_name);
 		}
 		if (locale_project_name != p_project_name) {
 			String processed_xml_string = vformat(GODOT_PROJECT_NAME_XML_STRING, _android_xml_escape(locale_project_name));
@@ -379,12 +395,17 @@ String _get_application_tag(const Ref<EditorExportPlatform> &p_export_platform, 
 				bool_to_string(is_game),
 				bool_to_string(p_preset->get("package/retain_data_on_uninstall")),
 				bool_to_string(p_has_read_write_storage_permission));
+		String replaced_banner;
+		if (bool(p_preset->get("package/show_in_android_tv")) && !String(p_preset->get("launcher_icons/tv_banner_320x180")).strip_edges().is_empty()) {
+			manifest_application_text += "        android:banner=\"@drawable/tv_banner\"\n";
+			replaced_banner = ",android:banner";
+		}
 		if (app_category_index != APP_CATEGORY_UNDEFINED) {
 			manifest_application_text += vformat("        android:appCategory=\"%s\"\n", _get_app_category_label(app_category_index));
-			manifest_application_text += "        tools:replace=\"android:allowBackup,android:appCategory,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage\"\n";
+			manifest_application_text += vformat("        tools:replace=\"android:allowBackup,android:appCategory,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage%s\"\n", replaced_banner);
 		} else {
 			manifest_application_text += "        tools:remove=\"android:appCategory\"\n";
-			manifest_application_text += "        tools:replace=\"android:allowBackup,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage\"\n";
+			manifest_application_text += vformat("        tools:replace=\"android:allowBackup,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage%s\"\n", replaced_banner);
 		}
 		manifest_application_text += "        tools:ignore=\"UnusedAttribute\"";
 	}

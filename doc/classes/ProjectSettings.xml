@@ -505,6 +505,12 @@
 		<member name="application/config/windows_native_icon" type="String" setter="" getter="" default="&quot;&quot;">
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
 		</member>
+		<member name="application/crash_reporter/android_exit_record" type="bool" setter="" getter="" default="false">
+			On Android 11 and newer, reads Android's own record of how the last run of the game ended, at the next start. Nothing is read while this is off, or before the player agrees to crash reports.
+			A native crash and a Java crash become a crash report. A freeze ("not responding") is saved as well, but it is not sent until the game asks the player, see [method CrashReporter.get_freeze_reports]. Closing the game, or Android closing it in the background, gives no report. Too little memory is not reported yet.
+			Read are the reason, the time, and Android's trace of a native crash or a freeze. From the trace only the signal, the names of the threads and the calls are kept. A Java crash has no trace. While the game runs, it keeps a small file with its version and, with [member application/crash_reporter/capture_context], the scene and the last actions. That file is removed when the game ends normally.
+			[b]Note:[/b] Tell your players about it in your privacy policy. To send crash reports by themselves, set [member application/crash_reporter/upload_mode] to [code]InEngine[/code]. There is no reporter program on Android.
+		</member>
 		<member name="application/crash_reporter/app_id" type="String" setter="" getter="" default="&quot;&quot;">
 			Stable product id sent with crash metadata and [code]X-App-Id[/code] from exported games. Shared with [member application/analytics/app_id]. Falls back to [member application/config/name] if empty. Read-only when the export template was built with a non-empty [code]template_app_id[/code]. The editor App ID is baked at compile time and is not this setting.
 		</member>
@@ -551,7 +557,7 @@
 			POST URL for crash ingest, e.g. [code]https://crashes.example.com/v1/reports[/code]. Empty disables HTTP upload. Read-only when the export template was built with a non-empty [code]template_crash_reporter_endpoint[/code].
 		</member>
 		<member name="application/crash_reporter/include_logs" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], a tail of the original session log is saved locally with its report. The in-engine uploader redacts the tail before sending and omits it when redaction is unavailable.
+			If [code]true[/code], a tail of the original session log is saved locally with its report. The in-engine uploader redacts the tail before sending and omits it when redaction is unavailable. The call stack that [member application/crash_reporter/android_exit_record] sends is not a log, so this setting does not change it.
 		</member>
 		<member name="application/crash_reporter/include_project_settings_dump" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], a sanitized subset of project settings (name, version) is added to metadata. Tokens and secrets are never included.

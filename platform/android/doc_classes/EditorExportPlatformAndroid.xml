@@ -115,6 +115,10 @@
 		<member name="launcher_icons/main_192x192" type="String" setter="" getter="">
 			Application icon file. If left empty, it will fallback to [member ProjectSettings.application/config/icon].
 		</member>
+		<member name="launcher_icons/tv_banner_320x180" type="String" setter="" getter="">
+			Banner that Android TV shows in place of the icon. It should contain the name of the app. An image of another size is resized to 320x180 pixels.
+			[b]Note:[/b] This is only used if [member package/show_in_android_tv] is [code]true[/code].
+		</member>
 		<member name="package/app_category" type="int" setter="" getter="">
 			Application category for the Google Play Store. Only define this if your application fits one of the categories well. See [url=https://developer.android.com/guide/topics/manifest/application-element#appCategory]android:appCategory[/url].
 		</member>
@@ -131,7 +135,7 @@
 			If [code]true[/code], the user will be able to set this app as the system launcher in Android preferences.
 		</member>
 		<member name="package/show_in_android_tv" type="bool" setter="" getter="">
-			If [code]true[/code], this app will show in Android TV launcher UI.
+			If [code]true[/code], this app will show in Android TV launcher UI, and the export states that it works without a touchscreen. Set [member launcher_icons/tv_banner_320x180] too.
 		</member>
 		<member name="package/show_in_app_library" type="bool" setter="" getter="">
 			If [code]true[/code], this app will show in the device's app library.
