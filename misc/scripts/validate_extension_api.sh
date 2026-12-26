@@ -60,16 +60,40 @@ get_expected_output()
   fi
 }
 
+download_reference()
+{
+  local tag="godot-$1"
+  local destination="$2"
+  local url
+  for url in "https://raw.githubusercontent.com/godotengine/godot-headers/$tag/extension_api.json" \
+             "https://api.github.com/repos/godotengine/godot-headers/contents/extension_api.json?ref=$tag"; do
+    # Start fresh on every endpoint. Never pass a partial download or an API
+    # error response to the engine as a compatibility baseline.
+    if wget -nv --header="Accept: application/vnd.github.raw+json" --retry-on-http-error=503 --tries=3 --timeout=60 -O "$destination" "$url" &&
+       jq -se --arg version "$1" '
+         length == 1 and (.[0] |
+           (.header | "\(.version_major).\(.version_minor)-\(.version_status)") == $version and
+           (.classes | type == "array" and length > 0))' "$destination" >/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 while read -r dir; do
+    expected_errors="$(mktemp)"
+    get_expected_output "$dir"
     reference_file="$(mktemp)"
+    if ! download_reference "$reference_tag" "$reference_file"; then
+        make_annotation "Reference download failed" "Could not load a valid extension_api.json for $reference_tag." error "$dir"
+        rm -f "$reference_file" "$expected_errors"
+        has_problems=1
+        continue
+    fi
+
     validate="$(mktemp)"
     validation_output="$(mktemp)"
     allowed_errors="$(mktemp)"
-    expected_errors="$(mktemp)"
-    get_expected_output "$dir"
-
-    # Download the reference extension_api.json
-    wget -nv --retry-on-http-error=503 --tries=5 --timeout=60 -cO "$reference_file" "https://raw.githubusercontent.com/godotengine/godot-headers/godot-$reference_tag/extension_api.json" || has_problems=1
     # Validate the current API against the reference
     "$1" --headless --validate-extension-api "$reference_file" 2>&1 | tee "$validate" | awk '!/^Validate extension JSON:/' - || true
     # Collect the expected and actual validation errors
