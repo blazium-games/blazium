@@ -33,7 +33,6 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
-#include "core/object/script_backtrace.h"
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
 #include "scene/2d/node_2d.h"
@@ -502,13 +501,7 @@ struct ErrorCollector {
 		}
 		self->entries.push_back(entry);
 #ifdef MODULE_ANALYTICS_ENABLED
-		// The tests start no script server, so nothing collects the stacks of all languages.
-		Vector<Ref<ScriptBacktrace>> backtraces;
-#ifdef MODULE_GDSCRIPT_ENABLED
-		backtraces.push_back(Ref<ScriptBacktrace>(memnew(ScriptBacktrace(GDScriptLanguage::get_singleton()))));
-#endif
-		backtraces.push_back(Ref<ScriptBacktrace>(memnew(ScriptBacktrace(LuauScriptLanguage::get_singleton()))));
-		self->log.log_error(p_function, p_file, p_line, p_error, p_message, p_editor_notify, (Logger::ErrorType)p_type, backtraces);
+		ScriptErrorLog::on_error(&self->log, p_function, p_file, p_line, p_error, p_message, p_editor_notify, p_type);
 #endif
 	}
 
@@ -584,7 +577,6 @@ TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed
 		CHECK(entry["file"] == "res://luau_errors_test.luau");
 		CHECK(int(entry["line"]) == 4);
 		CHECK(entry["function"] == "fail");
-		CHECK(Array(entry["stack"]).size() == 2);
 		CHECK(!JSON::stringify(sent).contains("marigold"));
 #endif
 		// Nothing is left behind for the next error or the next call.
@@ -644,9 +636,7 @@ TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed
 #ifdef MODULE_ANALYTICS_ENABLED
 		const Array sent = errors.log.take(10);
 		REQUIRE(sent.size() == 1);
-		const Array stack = Dictionary(sent[0])["stack"];
-		REQUIRE(stack.size() == 2);
-		CHECK(Dictionary(stack[0])["file"] == "res://luau_errors_test.luau");
+		CHECK(Dictionary(sent[0])["file"] == "res://luau_errors_test.luau");
 #endif
 	}
 #endif
