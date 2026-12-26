@@ -40,6 +40,7 @@
 #include "luau_codegen.h"
 #include "luau_script_language.h"
 #include "require/luau_package_path.h"
+#include "scheduler/luau_task_scheduler.h"
 #include "static_strings.h"
 #include "string_cache.h"
 
@@ -63,6 +64,9 @@ using namespace luau_module;
 
 static void callback_interrupt(lua_State *L, int gc) {
 	LuaState *state = LuaState::find_lua_state(L);
+	if (!state) {
+		state = LuaState::find_main_lua_state(L); // A script method runs in a coroutine without a LuaState.
+	}
 	if (!state) {
 		return;
 	}
@@ -97,6 +101,9 @@ static void callback_userthread(lua_State *parent, lua_State *L) {
 static void callback_debugbreak(lua_State *L, lua_Debug *ar) {
 	LuaState *state = LuaState::find_lua_state(L);
 	if (!state) {
+		state = LuaState::find_main_lua_state(L); // A script method runs in a coroutine without a LuaState.
+	}
+	if (!state) {
 		return;
 	}
 
@@ -110,6 +117,9 @@ static void callback_debugbreak(lua_State *L, lua_Debug *ar) {
 
 static void callback_debugstep(lua_State *L, lua_Debug *ar) {
 	LuaState *state = LuaState::find_lua_state(L);
+	if (!state) {
+		state = LuaState::find_main_lua_state(L); // A script method runs in a coroutine without a LuaState.
+	}
 	if (!state) {
 		return;
 	}
@@ -479,10 +489,38 @@ void LuaState::close() {
 	lua_setthreaddata(L, nullptr);
 
 	if (is_main_thread()) {
+		LuauTaskScheduler::cancel_vm(L);
+		idle_coroutines.clear();
 		lua_close(L);
 	}
 
 	L = nullptr;
+}
+
+lua_State *LuaState::take_coroutine(int &r_ref) {
+	ERR_FAIL_COND_V(!is_valid() || !is_main_thread(), nullptr);
+	if (!idle_coroutines.is_empty()) {
+		const IdleCoroutine idle = idle_coroutines[idle_coroutines.size() - 1];
+		idle_coroutines.remove_at(idle_coroutines.size() - 1);
+		r_ref = idle.ref;
+		return idle.thread;
+	}
+	ERR_FAIL_COND_V(!lua_checkstack(L, 1), nullptr);
+	lua_State *thread = lua_newthread(L);
+	r_ref = lua_ref(L, -1);
+	lua_pop(L, 1);
+	return thread;
+}
+
+void LuaState::give_back_coroutine(lua_State *p_thread, int p_ref) {
+	if (!is_valid()) {
+		return;
+	}
+	if (idle_coroutines.size() >= 32) {
+		lua_unref(L, p_ref);
+		return;
+	}
+	idle_coroutines.push_back({ p_thread, p_ref });
 }
 
 Ref<LuaState> LuaState::new_thread() {

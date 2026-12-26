@@ -7,8 +7,8 @@
 	<tutorials>
 	</tutorials>
 	<methods>
-		<method name="on_signal">
-			<return type="void" />
+		<method name="on_signal" qualifiers="vararg">
+			<return type="Variant" />
 			<description>
 			</description>
 		</method>

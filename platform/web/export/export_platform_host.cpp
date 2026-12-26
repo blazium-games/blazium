@@ -35,6 +35,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/string/char_utils.h"
 
 #include "modules/modules_enabled.gen.h"
 
@@ -73,6 +74,26 @@ Error write_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
 	}
 	file->store_buffer(p_bytes.ptr(), p_bytes.size());
 	return OK;
+}
+
+// Replaces a file with its gzip version, named .bin so that no server unpacks it on its own.
+Error pack_file(const String &p_path) {
+	const Vector<uint8_t> source = FileAccess::get_file_as_bytes(p_path);
+	if (source.is_empty()) {
+		return ERR_FILE_CANT_READ;
+	}
+	Vector<uint8_t> packed;
+	packed.resize(Compression::get_max_compressed_buffer_size(source.size(), Compression::MODE_GZIP));
+	const int64_t size = Compression::compress(packed.ptrw(), source.ptr(), source.size(), Compression::MODE_GZIP);
+	if (size <= 0) {
+		return FAILED;
+	}
+	packed.resize(size);
+	const Error err = write_bytes(p_path + ".bin", packed);
+	if (err != OK) {
+		return err;
+	}
+	return DirAccess::remove_absolute(p_path);
 }
 
 Error ensure_dir(const String &p_path) {
@@ -123,6 +144,16 @@ void measure_tree(const String &p_dir, int64_t &r_total, int64_t &r_main) {
 	dir->list_dir_end();
 }
 
+// A longer name that ends in "eval", such as "_godot_js_eval(", is not a call of eval().
+bool has_eval_call(const String &p_text) {
+	for (int at = p_text.find("eval("); at != -1; at = p_text.find("eval(", at + 1)) {
+		if (at == 0 || (!is_ascii_identifier_char(p_text[at - 1]) && p_text[at - 1] != '$')) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool tree_contains_eval(const String &p_dir) {
 	Ref<DirAccess> dir = DirAccess::open(p_dir);
 	if (dir.is_null()) {
@@ -145,7 +176,7 @@ bool tree_contains_eval(const String &p_dir) {
 			continue;
 		}
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
-		if (file.is_valid() && file->get_as_text().contains("eval(")) {
+		if (file.is_valid() && has_eval_call(file->get_as_text())) {
 			dir->list_dir_end();
 			return true;
 		}
@@ -421,6 +452,14 @@ Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_
 			return err;
 		}
 	}
+	if (!preview && host_id == "youtube") {
+		// YouTube takes no file over 30 MiB. blazium-youtube.js unpacks this one.
+		err = pack_file(html_path.get_basename() + ".wasm");
+		if (err != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not pack the WebAssembly file for YouTube."));
+			return err;
+		}
+	}
 	if (host_id == "meta") {
 		Dictionary instant;
 		instant["platform_version"] = "RICH_GAMEPLAY";
@@ -521,7 +560,8 @@ Error EditorExportPlatformHost::patch_starter(const String &p_html_path) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("The engine starter is missing its start hook."));
 		return ERR_FILE_CORRUPT;
 	}
-	text = text.replace_first("engine.startGame({", "BlaziumPortals.boot().then(function () {\n\t\treturn engine.startGame({");
+	// Without the portal, for example with an ad blocker, the game still starts and is_on_host() is false.
+	text = text.replace_first("engine.startGame({", "BlaziumPortals.boot().catch(function (err) {\n\t\tconsole.error(err);\n\t}).then(function () {\n\t\treturn engine.startGame({");
 	text = text.replace_first("'onProgress': function (current, total) {", "'onProgress': function (current, total) {\n\t\t\t\tif (window.BlaziumPortals) { BlaziumPortals.reportProgress(current, total); }");
 	text = text.replace_first("}, displayFailureNotice);", "}, displayFailureNotice);\n\t\t});");
 	return write_text(starter_path, text);
@@ -717,7 +757,7 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 	}
 
 	if (tree_contains_eval(root)) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("The host package contains the eval( token."));
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("A script of the package calls eval(), which the mini-game platforms forbid."));
 		return FAILED;
 	}
 	add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("Mini-game hosts draw fonts that are packed in the game. System fonts are not available."));

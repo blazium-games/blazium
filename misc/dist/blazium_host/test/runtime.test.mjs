@@ -56,8 +56,10 @@ assert.ok(tiktokEntry.includes("/*"));
 
 const ctx = loadRuntime();
 assert.equal(ctx.BlaziumHostAdapter.installed, true);
-assert.ok(ctx.document.getElementById("canvas"));
-assert.equal(typeof ctx.AudioContext, "function");
+// There is no pretend canvas. The real one comes from the platform.
+assert.equal(ctx.document.getElementById("canvas"), null);
+// Without a sound context the engine uses its silent driver.
+assert.equal(typeof ctx.AudioContext, "undefined");
 
 const handshake = ctx.blaziumHostBridge.handshake();
 assert.equal(handshake.abi, 1);
@@ -108,8 +110,19 @@ assert.equal(ctx.BlaziumHostLoader.compilerFor("tiktok"), ctx.TTWebAssembly);
 assert.equal(ctx.BlaziumHostLoader.compilerFor("wechat"), ctx.WXWebAssembly);
 
 const reads = [];
+const screen = { width: 1, height: 1, getContext: (type, options) => ({ type, options }) };
+let touch = null;
 ctx.wx = {
 	name: "wx",
+	createCanvas() {
+		return screen;
+	},
+	getSystemInfoSync() {
+		return { windowWidth: 400, windowHeight: 200, pixelRatio: 2 };
+	},
+	onTouchStart(callback) {
+		touch = callback;
+	},
 	getFileSystemManager() {
 		return {
 			readFile(options) {
@@ -129,10 +142,17 @@ ctx.wx = {
 ctx.tt = null;
 ctx.TTMinis = null;
 const dirs = [];
+const preloaded = [];
+let startOptions = null;
 ctx.BlaziumEngine = function BlaziumEngine(config) {
 	this.config = config;
 	this.init = async () => {};
-	this.start = async () => {};
+	this.preloadFile = async (file, target) => {
+		preloaded.push([file, target]);
+	};
+	this.start = async (options) => {
+		startOptions = options;
+	};
 	this.ensureFSDirectory = (dir) => {
 		dirs.push(dir);
 	};
@@ -143,10 +163,125 @@ assert.equal(ctx.blaziumHostBridge.engine.config.executable, "engine/blazium");
 assert.equal(ctx.blaziumHostBridge.engine.config.mainPack, "engine/blazium.zip");
 assert.deepEqual(dirs, ["/userfs"]);
 assert.equal(ctx.BlaziumHostFetch.installed, true);
-const response = await ctx.fetch("engine/blazium.wasm");
-assert.deepEqual(reads, ["engine/blazium.wasm.br"]);
+// The engine gets the game, and the canvas of the platform.
+assert.deepEqual(preloaded, [["engine/blazium.zip", "engine/blazium.zip"]]);
+assert.deepEqual(Array.from(startOptions.args), ["--main-pack", "engine/blazium.zip"]);
+assert.equal(ctx.document.getElementById("canvas"), screen);
+assert.equal(ctx.document.getElementsByTagName("canvas")[0], screen);
+assert.equal(vm.runInContext("document.querySelector('#canvas') instanceof HTMLCanvasElement", ctx), true);
+assert.equal(vm.runInContext("({}) instanceof HTMLCanvasElement", ctx), false);
+assert.deepEqual([ctx.innerWidth, ctx.innerHeight, ctx.devicePixelRatio], [400, 200, 2]);
+assert.equal(screen.getContext("webgl2").options.antialias, false);
+const touched = [];
+screen.addEventListener("touchstart", (event) => touched.push(event.changedTouches[0].clientX));
+touch({ touches: [], changedTouches: [{ identifier: 0, clientX: 12, clientY: 3 }] });
+assert.deepEqual(touched, [12]);
+const random = ctx.crypto.getRandomValues(new Uint8Array(32));
+assert.ok(random.some((value) => value !== 0));
+
+// The platform reads the WebAssembly file itself. Other files come from the package.
+assert.equal((await (await ctx.fetch("engine/blazium.wasm")).arrayBuffer()).byteLength, 0);
+assert.deepEqual(reads, []);
+const response = await ctx.fetch("engine/blazium.zip");
+assert.deepEqual(reads, ["engine/blazium.zip"]);
 const bytes = new Uint8Array(await response.arrayBuffer());
 assert.deepEqual(Array.from(bytes), [1, 2, 3]);
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+// A rewarded ad. WeChat and Douyin return the same object for the same ad unit.
+function makeAd(shows) {
+	const close = [];
+	return {
+		close,
+		loads: 0,
+		show() {
+			return shows.shift() ? Promise.resolve() : Promise.reject(new Error("no ad"));
+		},
+		load() {
+			this.loads++;
+			return Promise.resolve();
+		},
+		onClose(callback) {
+			close.push(callback);
+		},
+		onError() {},
+	};
+}
+async function playAd(provider, ads) {
+	const page = loadRuntime();
+	const results = [];
+	const api = { createRewardedVideoAd: () => ads.length > 1 ? ads.shift() : ads[0] };
+	page.wx = provider === "wechat" ? api : null;
+	page.TTMinis = provider === "tiktok" ? { game: api } : null;
+	page.blaziumHostBridge.useProvider(provider);
+	page.blaziumHostBridge.bind("result", (json) => results.push(JSON.parse(json)));
+	return { results, show: () => page.blaziumHostBridge.call(provider, "showRewardedAd", '{"adUnitId":"a"}') };
+}
+
+const shared = makeAd([true, true]);
+const twice = await playAd("wechat", [shared]);
+twice.show();
+await settle();
+twice.show();
+await settle();
+shared.close.forEach((callback) => callback({ isEnded: true }));
+assert.equal(twice.results.length, 1, "one watched ad gives one reward");
+
+const retried = makeAd([false, true]);
+const retry = await playAd("wechat", [retried]);
+retry.show();
+await settle();
+assert.equal(retried.loads, 1);
+assert.deepEqual(retry.results, []);
+
+const empty = await playAd("wechat", [makeAd([false, false])]);
+empty.show();
+await settle();
+assert.deepEqual(empty.results, [{ method: "rewarded", payload: { isEnded: false, error: "no ad" } }]);
+
+const first = makeAd([true]);
+const second = makeAd([true]);
+const tiktokAds = await playAd("tiktok", [first, second]);
+tiktokAds.show();
+tiktokAds.show();
+await settle();
+assert.equal(first.close.length + second.close.length, 2, "TikTok gets a new ad each time");
+
+for (const [platform, method] of [["android", "requestGamePayment"], ["ios", "openAwemeCustomerService"]]) {
+	const page = loadRuntime();
+	const results = [];
+	const paid = [];
+	page.tt = { getSystemInfoSync: () => ({ platform }) };
+	page.tt[method] = (options) => {
+		paid.push(options.orderAmount);
+		options.success();
+		options.fail({ errMsg: "cancelled", errCode: -2 });
+	};
+	page.blaziumHostBridge.useProvider("douyin");
+	page.blaziumHostBridge.bind("result", (json) => results.push(JSON.parse(json).payload));
+	page.blaziumHostBridge.call("douyin", "requestGamePayment", '{"orderAmount":10}');
+	assert.deepEqual(paid, [10]);
+	assert.deepEqual(results, [{ ok: true }, { ok: false, error: "cancelled", code: -2 }]);
+}
+
+for (const supported of [true, false]) {
+	const page = loadRuntime();
+	const results = [];
+	let reported = 0;
+	page.TTMinis = {
+		game: {
+			canIUse: () => supported,
+			getRevisitMissionReward: (options) => options.success({ canReceiveReward: true, rewardScene: "ADD_TO_DESKTOP" }),
+			reportMissionRewardGranted: () => reported++,
+		},
+	};
+	page.blaziumHostBridge.useProvider("tiktok");
+	page.blaziumHostBridge.bind("result", (json) => results.push(JSON.parse(json).payload));
+	page.blaziumHostBridge.call("tiktok", "checkRevisitReward", "");
+	page.blaziumHostBridge.call("tiktok", "reportRevisitReward", "");
+	assert.deepEqual(results, [{ canReceiveReward: supported, rewardScene: supported ? "ADD_TO_DESKTOP" : "" }]);
+	assert.equal(reported, supported ? 1 : 0);
+}
 
 // A host runs game.js of the package folder. The exported folder must reach the engine that way,
 // so this part uses the file that the exporter writes and no engine from the test itself.
@@ -156,7 +291,7 @@ assert.ok(entryMatch, "the exporter writes no engine/game.js");
 const packageFiles = {
 	"engine/game.js": JSON.parse(`"${entryMatch[1]}"`),
 	"engine/blazium.js": `const Engine = function (config) { this.config = config; };
-Engine.prototype = { init: async () => {}, start: async () => {}, ensureFSDirectory: () => {}, copyToFS: () => {} };
+Engine.prototype = { init: async () => {}, preloadFile: async () => {}, start: async () => {}, ensureFSDirectory: () => {}, copyToFS: () => {} };
 if (typeof window !== "undefined") { window["BlaziumEngine"] = Engine; }`,
 };
 const host = loadRuntime();
@@ -167,6 +302,7 @@ function runPackageFile(name) {
 	wrapped((target) => runPackageFile(path.posix.join(path.posix.dirname(name), target)));
 }
 host.wx = {
+	createCanvas: () => ({ getContext: () => null }),
 	getFileSystemManager: ctx.wx.getFileSystemManager,
 	loadSubpackage(options) {
 		runPackageFile(`${options.name}/game.js`);

@@ -238,6 +238,16 @@ TikTok::TikTok() {
 
 void TikTok::_bind_methods() {
 	MiniGameApi<TikTok>::bind_shared();
+	ClassDB::bind_method(D_METHOD("check_revisit_reward"), &TikTok::check_revisit_reward);
+	ClassDB::bind_method(D_METHOD("report_revisit_reward"), &TikTok::report_revisit_reward);
+}
+
+void TikTok::check_revisit_reward() {
+	(void)host_call("checkRevisitReward");
+}
+
+void TikTok::report_revisit_reward() {
+	(void)host_call("reportRevisitReward");
 }
 
 template class MiniGameApi<WeChat>;

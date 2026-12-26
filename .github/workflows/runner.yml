@@ -49,3 +49,42 @@ jobs:
     name: 🌐 Web
     needs: static-checks
     uses: ./.github/workflows/web_builds.yml
+
+  # Third stage: Tests that need the results of more than one build.
+
+  mini-games:
+    name: 🎮 Mini games / Export, start, draw and touch
+    needs: [linux-build, web-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/actions
+            misc/dist
+            platform/web/export
+
+      - name: Download the editor
+        uses: ./.github/actions/download-artifact
+        with:
+          name: linux-editor
+          path: ./editor
+
+      - name: Download the template
+        uses: ./.github/actions/download-artifact
+        with:
+          name: web-blazium-host-template
+          path: ./template
+
+      - name: Test the scripts
+        run: node misc/dist/blazium_host/test/runtime.test.mjs
+
+      - name: Start a game exported for WeChat, Douyin and TikTok
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          template=$(find template -maxdepth 1 -name '*.zip' | head -n 1)
+          chmod +x "$editor"
+          npm install --no-save --prefix misc/dist/blazium_host/test playwright-core@1.49.1
+          node misc/dist/blazium_host/test/start.test.mjs "$editor" "$template"

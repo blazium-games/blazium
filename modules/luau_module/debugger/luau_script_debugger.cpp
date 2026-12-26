@@ -131,27 +131,20 @@ bool LuauScriptDebugger::should_break_at(const String &p_source, int p_line) con
 	return lines[p_line];
 }
 
-bool LuauScriptDebugger::begin_traced_execution(const Ref<LuaState> &p_state) {
-	if (p_state.is_null() || !p_state->is_valid() || !EngineDebugger::is_active()) {
+bool LuauScriptDebugger::wants_trace() const {
+	if (!EngineDebugger::is_active()) {
 		return false;
 	}
-
 	ScriptDebugger *script_debugger = EngineDebugger::get_script_debugger();
-	if (!script_debugger) {
+	return script_debugger && (script_debugger->get_lines_left() > 0 || !script_debugger->get_breakpoints().is_empty());
+}
+
+bool LuauScriptDebugger::begin_traced_execution(const Ref<LuaState> &p_state) {
+	if (p_state.is_null() || !p_state->is_valid() || !wants_trace()) {
 		return false;
 	}
-
-	if (script_debugger->get_lines_left() > 0) {
-		p_state->set_single_step(true);
-		return true;
-	}
-
-	if (!script_debugger->get_breakpoints().is_empty()) {
-		p_state->set_single_step(true);
-		return true;
-	}
-
-	return false;
+	p_state->set_single_step(true);
+	return true;
 }
 
 void LuauScriptDebugger::end_traced_execution(const Ref<LuaState> &p_state) {

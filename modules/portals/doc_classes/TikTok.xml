@@ -9,6 +9,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="check_revisit_reward">
+			<return type="void" />
+			<description>
+				Asks TikTok if the player came back and can get a revisit reward. [signal result] then has the method [code]revisitReward[/code] with [code]canReceiveReward[/code] and [code]rewardScene[/code]. TikTok requires this feature in every mini game: call it at the start and each time [signal shown] is emitted.
+			</description>
+		</method>
 		<method name="check_session">
 			<return type="void" />
 			<description>
@@ -84,6 +90,12 @@
 			<description>
 			</description>
 		</method>
+		<method name="report_revisit_reward">
+			<return type="void" />
+			<description>
+				Tells TikTok that the player got the revisit reward, so that TikTok shows its message. Call it only when the reward is new, not when the player already has it.
+			</description>
+		</method>
 		<method name="set_clipboard">
 			<return type="void" />
 			<param index="0" name="text" type="String" />
@@ -114,6 +126,7 @@
 			<return type="void" />
 			<param index="0" name="ad_unit_id" type="String" />
 			<description>
+				Shows a rewarded ad. [signal result] then has the method [code]rewarded[/code] and [code]isEnded[/code]. Give the reward only when it is [code]true[/code]. When no ad could be shown, there is also an [code]error[/code] text.
 			</description>
 		</method>
 		<method name="show_toast">

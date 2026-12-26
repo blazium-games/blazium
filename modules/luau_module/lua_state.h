@@ -31,6 +31,10 @@
 
 #include "core/object/object.h"
 #include "core/object/ref_counted.h"
+#include "core/string/string_name.h"
+#include "core/templates/local_vector.h"
+#include "core/variant/type_info.h"
+
 #include <lua.h>
 
 #include "helpers.h"
@@ -45,6 +49,12 @@ class LuaState : public RefCounted {
 private:
 	lua_State *L;
 	Ref<LuaState> main_thread;
+
+	struct IdleCoroutine {
+		lua_State *thread = nullptr;
+		int ref = -1;
+	};
+	LocalVector<IdleCoroutine> idle_coroutines; // Of the main thread. Finished ones are used again.
 
 	LuaState(lua_State *p_L);
 
@@ -348,6 +358,13 @@ public:
 
 	lua_State *get_lua_state() {
 		return L;
+	}
+
+	lua_State *take_coroutine(int &r_ref);
+	void give_back_coroutine(lua_State *p_thread, int p_ref);
+
+	static LuaState *find_main_lua_state(lua_State *p_L) {
+		return find_lua_state(lua_mainthread(p_L));
 	}
 
 	static LuaState *find_lua_state(lua_State *p_L) {

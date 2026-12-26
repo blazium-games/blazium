@@ -40,6 +40,7 @@
 #include "helpers.h"
 #include "lua_blazium_classes.h"
 #include "luau.h"
+#include "luau_errors.h"
 #include "require/luau_package_path.h"
 #include "string_cache.h"
 
@@ -536,10 +537,11 @@ Error LuauClassInfo::parse_from_source(const Ref<LuaState> &p_registry_state, co
 
 	LuauCodegen::compile_loaded(parser->get_lua_state(), -1, p_source);
 
-	LuaState::Status status = parser->pcall(0, LUA_MULTRET);
+	LuauStack error_stack;
+	LuaState::Status status = static_cast<LuaState::Status>(call_protected(parser->get_lua_state(), 0, LUA_MULTRET, error_stack));
 	if (status != luau_module::LuaState::STATUS_OK) {
 		if (parser->get_top() > 0) {
-			ERR_PRINT(String("LuauClassInfo: script load failed: ") + parser->to_string_inplace(-1));
+			report_script_error(String("LuauClassInfo: script load failed: ") + parser->to_string_inplace(-1), error_stack);
 		}
 		parser->set_top(0);
 		return ERR_COMPILATION_FAILED;
@@ -608,10 +610,11 @@ Error LuauClassInfo::parse_info_from_source(const Ref<LuaState> &p_registry_stat
 
 	LuauCodegen::compile_loaded(parser->get_lua_state(), -1, p_source);
 
-	LuaState::Status status = parser->pcall(0, LUA_MULTRET);
+	LuauStack error_stack;
+	LuaState::Status status = static_cast<LuaState::Status>(call_protected(parser->get_lua_state(), 0, LUA_MULTRET, error_stack));
 	if (status != luau_module::LuaState::STATUS_OK) {
 		if (parser->get_top() > 0) {
-			ERR_PRINT(String("LuauClassInfo: script load failed: ") + parser->to_string_inplace(-1));
+			report_script_error(String("LuauClassInfo: script load failed: ") + parser->to_string_inplace(-1), error_stack);
 		}
 		parser->set_top(0);
 		pool.release(parser);
