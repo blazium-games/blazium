@@ -150,6 +150,60 @@ static void _write_test_report(const String &p_path) {
 	f->store_buffer((const uint8_t *)"MDMP", 4);
 }
 
+void test_crash_reporter_cleans_game_texts() {
+	const char *const texts[][2] = {
+		{ "Authorization: Basic dXNlcjpwYXNz", "Authorization: Basic <redacted>" },
+		{ "refresh_token=abc123", "refresh_token=<redacted>" },
+		{ "access_token: abc123", "access_token: <redacted>" },
+		{ "{\"token\":\"abc 123\"}", "{\"token\":\"<redacted>\"}" },
+		{ "lobby_code=BCDFGHJK next", "lobby_code=<redacted> next" },
+		{ "typed bcdf-gh23", "typed <code>" },
+		{ "Mail sam@example.org", "Mail <redacted>" },
+		// These look alike and have to stay.
+		{ "Parse Error: Unexpected token: Identifier", "Parse Error: Unexpected token: Identifier" },
+		{ "adapter 6F9619FF-8B86-D22D-BC42-9F4B77CC4FC9", "adapter 6F9619FF-8B86-D22D-BC42-9F4B77CC4FC9" },
+		{ "saved 2023-2024", "saved 2023-2024" },
+		{ "Inventory opened", "Inventory opened" },
+		{ "", "" },
+	};
+	for (const char *const *text : texts) {
+		CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+	}
+
+	CHECK(CrashReporterUtil::redact_field("auth_token", "abc") == "<redacted>");
+	CHECK(CrashReporterUtil::redact_field("Api-Key", "abc") == "<redacted>");
+	CHECK(CrashReporterUtil::redact_field("level", "3") == "3");
+	CHECK(CrashReporterUtil::redact_field("game_version", "1.2.3.4") == "1.2.3.4");
+	CHECK(CrashReporterUtil::redact_field("server", "10.20.30.40") == "<ip>");
+	CHECK(CrashReporterUtil::redact_field("session", "abc") == "abc");
+
+	Dictionary inner;
+	inner["note"] = "peer 203.0.113.7";
+	inner["password"] = "letmein";
+	Array list;
+	list.push_back("/home/jane/save");
+	list.push_back(inner);
+	Dictionary custom;
+	custom["shard"] = "eu-1";
+	custom["players"] = 4;
+	custom["list"] = list;
+	custom["jane@example.org"] = true;
+	custom["tokens"] = list;
+	const Dictionary clean = CrashReporterUtil::redact_value(custom);
+	CHECK(clean["shard"] == Variant("eu-1"));
+	CHECK(clean["players"] == Variant(4));
+	CHECK(clean["tokens"] == Variant("<redacted>"));
+	CHECK(clean.has("<redacted>"));
+	CHECK(!clean.has("jane@example.org"));
+	const Array clean_list = clean["list"];
+	CHECK(clean_list[0] == Variant("/home/<user>/save"));
+	const Dictionary clean_inner = clean_list[1];
+	CHECK(clean_inner["note"] == Variant("peer <ip>"));
+	CHECK(clean_inner["password"] == Variant("<redacted>"));
+	// The game's own dictionary stays as it is.
+	CHECK(inner["password"] == Variant("letmein"));
+}
+
 void test_crash_reporter_keeps_the_newest() {
 	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_queue_test");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);

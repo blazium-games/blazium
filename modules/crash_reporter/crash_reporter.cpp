@@ -84,6 +84,7 @@ CrashReporter::CrashReporter() {
 
 CrashReporter::~CrashReporter() {
 	shutdown();
+	CrashReporterUtil::free_redact_rules();
 	if (singleton == this) {
 		singleton = nullptr;
 	}
@@ -995,6 +996,14 @@ CrashReporterHTTPResult CrashReporter::_send_report() {
 			info.erase("scene_tree");
 			info.erase("preview_jpeg");
 		}
+		// Also clean what an older version of the game left on the device. The
+		// values that the engine writes, such as the driver version, stay.
+		Dictionary context = info.get("context", Dictionary());
+		for (const char *key : { "breadcrumbs", "tags", "custom" }) {
+			if (context.has(key)) {
+				context[key] = CrashReporterUtil::redact_value(context[key]);
+			}
+		}
 	}
 	meta["id"] = job.id;
 	const String original_app = meta.get("app_id", String());
@@ -1138,7 +1147,8 @@ void CrashReporter::add_breadcrumb(const String &p_message) {
 	}
 	Dictionary entry;
 	entry["at_ms"] = OS::get_singleton()->get_ticks_msec();
-	entry["message"] = p_message.left(120);
+	// Cleaned before it is cut, so that no half of an address stays.
+	entry["message"] = CrashReporterUtil::redact_text(p_message.left(4096)).left(120);
 	if (breadcrumbs.size() == 50) {
 		breadcrumbs.pop_front();
 	}
@@ -1150,10 +1160,11 @@ void CrashReporter::set_tag(const String &p_name, const String &p_value) {
 	if (!capture_context || !Thread::is_main_thread() || p_name.is_empty() || p_name.length() > 48) {
 		return;
 	}
+	const String name = CrashReporterUtil::redact_text(p_name);
 	if (p_value.is_empty()) {
-		tags.erase(p_name);
-	} else if (tags.size() < 24 || tags.has(p_name)) {
-		tags[p_name] = p_value.left(128);
+		tags.erase(name);
+	} else if (tags.size() < 24 || tags.has(name)) {
+		tags[name] = CrashReporterUtil::redact_field(p_name, p_value.left(4096)).left(128);
 	}
 	_publish_context();
 }
@@ -1196,7 +1207,7 @@ void CrashReporter::_begin_context() {
 	if (include_system && ProjectSettings::get_singleton()) {
 		const Dictionary custom = GLOBAL_GET("application/crash_reporter/custom_metadata");
 		if (!custom.is_empty()) {
-			context_data["custom"] = custom;
+			context_data["custom"] = CrashReporterUtil::redact_value(custom);
 		}
 	}
 	if (capture_context) {

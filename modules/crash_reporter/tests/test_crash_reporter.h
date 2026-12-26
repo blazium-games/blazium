@@ -33,6 +33,7 @@
 
 void test_crash_reporter_multipart();
 void test_crash_reporter_state_and_scan();
+void test_crash_reporter_cleans_game_texts();
 void test_crash_reporter_keeps_the_newest();
 void test_crash_reporter_metadata_json();
 void test_crash_reporter_shared_identity();
@@ -52,6 +53,10 @@ TEST_CASE("[Modules][CrashReporter] multipart body") {
 TEST_CASE("[Modules][CrashReporter] state files and pending scan") {
 	test_crash_reporter_state_and_scan();
 	test_crash_reporter_keeps_the_newest();
+}
+
+TEST_CASE("[Modules][CrashReporter] tags, steps and custom data lose personal data") {
+	test_crash_reporter_cleans_game_texts();
 }
 
 TEST_CASE("[Modules][CrashReporter] metadata JSON") {
