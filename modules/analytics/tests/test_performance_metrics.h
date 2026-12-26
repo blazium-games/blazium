@@ -39,6 +39,7 @@ void test_performance_headless();
 void test_performance_consent();
 void test_performance_refused();
 void test_performance_cost();
+void test_performance_custom();
 
 TEST_CASE("[Modules][Analytics] performance buckets, frame gate and hourly limit") {
 	test_performance_statistics();
@@ -70,4 +71,8 @@ TEST_CASE("[SceneTree][Modules][Analytics] performance stops for this run when t
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance stays within its time and data limits") {
 	test_performance_cost();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] performance metrics of the game itself") {
+	test_performance_custom();
 }
