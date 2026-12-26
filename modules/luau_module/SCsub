@@ -98,10 +98,15 @@ env.modules_sources += thirdparty_obj
 module_obj = []
 
 env_luau_module.add_source_files(module_obj, "*.cpp")
-env_luau_module.add_source_files(module_obj, "bindings/*.cpp")
 env_luau_module.add_source_files(module_obj, "require/*.cpp")
 env_luau_module.add_source_files(module_obj, "debugger/*.cpp")
 env_luau_module.add_source_files(module_obj, "scheduler/*.cpp")
+
+# A binding can raise a Luau error through luaL_error. The VM must be able
+# to unwind through that callback to its protected call, including on macOS.
+env_bindings = env_luau_module.Clone()
+enable_luau_exceptions(env_bindings)
+env_bindings.add_source_files(module_obj, "bindings/*.cpp")
 
 env_analysis = env_luau_module.Clone()
 env_analysis.disable_warnings()
