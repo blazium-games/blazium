@@ -75,11 +75,19 @@ String metadata_to_json(const Dictionary &p_meta);
 MultipartBody build_multipart(const Vector<uint8_t> &p_dump, const String &p_dump_filename, const String &p_metadata_json, const Vector<uint8_t> &p_log, const String &p_log_filename, const String &p_boundary);
 
 TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days);
+bool has_unseen_crash(const TypedArray<Dictionary> &p_pending);
 void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days);
 Error discard_report_files(const String &p_dump_path);
 
 Vector<uint8_t> read_file_capped(const String &p_path, int64_t p_max_bytes, Error *r_err = nullptr);
 Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data);
+// Removes personal data and keys from text that the game wrote.
+String redact_text(const String &p_text);
+// The same for a named value. The value of a name such as "auth_token" goes as a whole.
+String redact_field(const String &p_name, const String &p_value);
+// A cleaned copy, with everything inside dictionaries and arrays.
+Variant redact_value(const Variant &p_value, int p_depth = 0);
+void free_redact_rules();
 Vector<uint8_t> read_log_tail(const String &p_path, int p_tail_kb);
 
 // Empty expected hash means no check. Expected is compared as lowercase hex.

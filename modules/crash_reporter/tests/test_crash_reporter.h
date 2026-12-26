@@ -33,12 +33,14 @@
 
 void test_crash_reporter_multipart();
 void test_crash_reporter_state_and_scan();
+void test_crash_reporter_cleans_game_texts();
 void test_crash_reporter_keeps_the_newest();
 void test_crash_reporter_metadata_json();
 void test_crash_reporter_shared_identity();
 void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
+void test_crash_reporter_crash_time();
 void test_crash_reporter_consent_and_cleanup();
 void test_crash_reporter_two_step_upload();
 void test_crash_reporter_two_step_incomplete_answer();
@@ -51,6 +53,10 @@ TEST_CASE("[Modules][CrashReporter] multipart body") {
 TEST_CASE("[Modules][CrashReporter] state files and pending scan") {
 	test_crash_reporter_state_and_scan();
 	test_crash_reporter_keeps_the_newest();
+}
+
+TEST_CASE("[Modules][CrashReporter] tags, steps and custom data lose personal data") {
+	test_crash_reporter_cleans_game_texts();
 }
 
 TEST_CASE("[Modules][CrashReporter] metadata JSON") {
@@ -68,6 +74,10 @@ TEST_CASE("[Modules][CrashReporter] sidecar SHA-256 match") {
 
 TEST_CASE("[Modules][CrashReporter] dump APIs") {
 	test_crash_reporter_dump_apis();
+}
+
+TEST_CASE("[Modules][CrashReporter] reports have the time of the crash, and no old path when none was written") {
+	test_crash_reporter_crash_time();
 }
 
 TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {

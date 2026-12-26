@@ -188,6 +188,17 @@ static String setting(const String &p_key, const String &p_default = String()) {
 	return String(ProjectSettings::get_singleton()->get_setting(p_key, p_default)).strip_edges();
 }
 
+String endpoint_warning() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (!ps || !bool(ps->get_setting("application/analytics/enabled", false)) || bool(ps->get_setting("application/analytics/school_project", false))) {
+		return String();
+	}
+	if (!AppIdentity::resolve_endpoint(String(), "application/analytics/endpoint").is_empty()) {
+		return String();
+	}
+	return TTR("Analytics is on, but application/analytics/endpoint is empty. The game keeps its events on the device and sends nothing. For Blazium Games, enter https://api.blazium.online/api/v1/public/events. Ignore this if your own export template contains an address.");
+}
+
 String reporter_dest_filename(const String &p_os) {
 	const String os = _normalize_os(p_os);
 	String name;
@@ -700,6 +711,10 @@ String AnalyticsEditorExportPlugin::_get_export_option_warning(const Ref<EditorE
 	if (!AnalyticsBuild::valid_field(target.build, 64) || !AnalyticsBuild::valid_field(target.version, 32)) {
 		warnings += TTR("Set a project version such as 1.0.0 for the registered build ID.") + "\n";
 	}
+	const String no_endpoint = AnalyticsBuild::endpoint_warning();
+	if (!no_endpoint.is_empty()) {
+		warnings += no_endpoint + "\n";
+	}
 	const bool web = target.os == "web";
 	const bool analytics_only_platform = web || target.os == "macos" || target.os == "android" || target.os == "ios";
 	Ref<EditorExportPlatformPC> pc = p_platform;
@@ -827,6 +842,10 @@ void AnalyticsEditorExportPlugin::_export_begin(const HashSet<String> &p_feature
 			bool(GLOBAL_GET("application/analytics/enabled")) &&
 			!bool(GLOBAL_GET("application/analytics/require_user_consent"))) {
 		WARN_PRINT("Analytics: application/analytics/require_user_consent is false in this project. Enable it before release so telemetry is not stored or sent before the player chooses.");
+	}
+	const String no_endpoint = AnalyticsBuild::endpoint_warning();
+	if (!no_endpoint.is_empty()) {
+		WARN_PRINT(no_endpoint);
 	}
 	if (!Analytics::get_singleton()) {
 		return;

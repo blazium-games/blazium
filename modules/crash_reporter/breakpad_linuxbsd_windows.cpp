@@ -33,6 +33,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include <atomic>
 #include <string>
@@ -65,6 +66,7 @@ static char g_run_flags[64] = { 0 };
 static char g_build_id[256] = { 0 };
 static char g_contact_url[512] = { 0 };
 static char g_reporter_path[1024] = { 0 };
+static char g_game_path[1024] = { 0 }; // Lets the reporter program start the game again.
 static bool g_spawn_on_crash = false;
 
 static void _copy_cstr(char *p_dst, size_t p_dst_size, const char *p_src) {
@@ -75,8 +77,10 @@ static void _copy_cstr(char *p_dst, size_t p_dst_size, const char *p_src) {
 		p_dst[0] = 0;
 		return;
 	}
-	strncpy(p_dst, p_src, p_dst_size - 1);
-	p_dst[p_dst_size - 1] = 0;
+	const char *end = static_cast<const char *>(memchr(p_src, 0, p_dst_size - 1));
+	const size_t length = end ? size_t(end - p_src) : p_dst_size - 1;
+	memcpy(p_dst, p_src, length);
+	p_dst[length] = 0;
 }
 
 // The main thread publishes complete JSON into one of three fixed slots.
@@ -310,6 +314,39 @@ static void _write_crash_marker() {
 	g_health_reading.store(-1);
 }
 
+void breakpad_utc_text(int64_t p_unix, char r_text[21]) {
+	const int64_t seconds = p_unix > 0 ? p_unix : 0;
+	const int rest = int(seconds % 86400);
+	// Days since 0000-03-01, so that a leap day is the last day of its year.
+	const int64_t days = seconds / 86400 + 719468;
+	const int64_t era = days / 146097;
+	const int era_day = int(days % 146097);
+	const int era_year = (era_day - era_day / 1460 + era_day / 36524 - era_day / 146096) / 365;
+	const int year_day = era_day - (365 * era_year + era_year / 4 - era_year / 100);
+	const int shifted_month = (5 * year_day + 2) / 153;
+	const int day = year_day - (153 * shifted_month + 2) / 5 + 1;
+	const int month = shifted_month < 10 ? shifted_month + 3 : shifted_month - 9;
+	const int year = int(era * 400) + era_year + (month <= 2 ? 1 : 0);
+	memcpy(r_text, "0000-00-00T00:00:00Z", 21);
+	const int values[] = { year / 100, year % 100, month, day, rest / 3600, rest / 60 % 60, rest % 60 };
+	const int places[] = { 0, 2, 5, 8, 11, 14, 17 };
+	for (int i = 0; i < 7; i++) {
+		r_text[places[i]] = char('0' + values[i] / 10 % 10);
+		r_text[places[i] + 1] = char('0' + values[i] % 10);
+	}
+}
+
+static int64_t _unix_now() {
+#ifdef WINDOWS_ENABLED
+	FILETIME now;
+	GetSystemTimeAsFileTime(&now);
+	const uint64_t ticks = (uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+	return int64_t(ticks / 10000000) - 11644473600LL;
+#else
+	return int64_t(time(nullptr));
+#endif
+}
+
 static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	if (!p_dump_path || !p_dump_path[0]) {
 		return;
@@ -318,9 +355,9 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	_copy_cstr(json_path, sizeof(json_path), p_dump_path);
 	size_t n = strlen(json_path);
 	if (n >= 4 && (strcmp(json_path + n - 4, ".dmp") == 0 || strcmp(json_path + n - 4, ".DMP") == 0)) {
-		json_path[n - 4] = 0;
+		n -= 4;
 	}
-	strncat(json_path, ".json", sizeof(json_path) - strlen(json_path) - 1);
+	_copy_cstr(json_path + n, sizeof(json_path) - n, ".json");
 
 	const char *slash = strrchr(p_dump_path, '/');
 #ifdef WINDOWS_ENABLED
@@ -357,6 +394,9 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	f.field("contact_url", g_contact_url);
 	f.field("os", g_os);
 	f.field("arch", g_arch);
+	char now[21];
+	breakpad_utc_text(_unix_now(), now);
+	f.field("crashed_at", now);
 	f.append("\t\"metadata\": {\"kind\": ");
 	f.append(p_hang ? "\"hang\"" : "\"crash\"");
 	f.append(g_run_flags);
@@ -398,8 +438,12 @@ static void _spawn_reporter_win(const char *p_dump_path) {
 		id[n - 4] = 0;
 	}
 	char cmd[4096];
-	snprintf(cmd, sizeof(cmd), "\"%s\" --crash-dir \"%s\" --report-id \"%s\" --app-id \"%s\" --build-id \"%s\"",
-			g_reporter_path, g_dump_dir, id, g_app_id, g_build_id);
+	const int length = snprintf(cmd, sizeof(cmd), "\"%s\" --crash-dir \"%s\" --report-id \"%s\" --app-id \"%s\" --build-id \"%s\"%s%s%s",
+			g_reporter_path, g_dump_dir, id, g_app_id, g_build_id,
+			g_game_path[0] ? " --restart \"" : "", g_game_path, g_game_path[0] ? "\"" : "");
+	if (length < 0 || length >= (int)sizeof(cmd)) {
+		return; // A shortened command would name a wrong file.
+	}
 	// The paths are UTF-8. The ANSI call would break a user folder with letters
 	// outside the system code page, and the window would not open.
 	wchar_t wide_cmd[4096];
@@ -547,8 +591,9 @@ void breakpad_cache_run_flags(const char *p_json) {
 	_copy_cstr(g_run_flags, sizeof(g_run_flags), p_json);
 }
 
-void breakpad_cache_spawn(const char *p_reporter_utf8, bool p_spawn_on_crash) {
+void breakpad_cache_spawn(const char *p_reporter_utf8, const char *p_game_utf8, bool p_spawn_on_crash) {
 	_copy_cstr(g_reporter_path, sizeof(g_reporter_path), p_reporter_utf8);
+	_copy_cstr(g_game_path, sizeof(g_game_path), p_game_utf8);
 	g_spawn_on_crash = p_spawn_on_crash;
 }
 

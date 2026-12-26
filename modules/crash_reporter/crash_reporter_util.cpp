@@ -32,8 +32,10 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/os/mutex.h"
 #include "core/os/time.h"
 #include "core/string/regex.h"
+#include "core/templates/local_vector.h"
 
 #include <cstring>
 
@@ -275,6 +277,25 @@ TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max
 	return out;
 }
 
+// The reporter program writes these two states for reports that the player has
+// seen. The states of the engine's own uploads do not count. A script error
+// alone does not open the window.
+bool has_unseen_crash(const TypedArray<Dictionary> &p_pending) {
+	for (int i = 0; i < p_pending.size(); i++) {
+		const Dictionary row = p_pending[i];
+		const String dump = row["dump_path"];
+		if (dump.get_extension().to_lower() != "dmp") {
+			continue;
+		}
+		Error err = OK;
+		const String state = read_text_file(state_path_for_dump(dump), &err).strip_edges();
+		if (state != "shown" && state != "files not sent") {
+			return true;
+		}
+	}
+	return false;
+}
+
 void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
 	int kept[2] = { 0, 0 };
 	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
@@ -317,44 +338,150 @@ Vector<uint8_t> read_file_capped(const String &p_path, int64_t p_max_bytes, Erro
 	return data;
 }
 
+struct RedactRule {
+	const char *pattern;
+	const char *replacement;
+};
+
+// The same rules as games_common CleanReportText, which cleans once more on arrival.
+// Each one keeps what is useful for finding the fault, such as the path below a home folder.
+static const RedactRule redact_rules[] = {
+	{ R"(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)?)", "<redacted>" },
+	{ R"(\b(?:bgames|bgs|upl)_[A-Za-z0-9_\-]{8,})", "<redacted>" },
+	// A name and password in an address, before the email rule sees the part after the colon.
+	{ R"((?i)([a-z][a-z0-9+.\-]*://)[^/\s:@]*:[^/\s@]+@)", "$1<redacted>@" },
+	{ R"re((?i)[?&](?:t|s|token|key|code)=[^&\s"'#]+)re", "<redacted>" },
+	{ R"(\b7656119\d{10}\b)", "<redacted>" },
+	{ R"re((?i)"?discord_id"?\s*[:=]\s*"?[^"\s,&]+)re", "<redacted>" },
+	{ R"((?i)(authorization\s*:\s*(?:basic|digest)\s+)\S+)", "$1<redacted>" },
+	{ R"((?i)bearer\s+[A-Za-z0-9._\-+/=]{8,})", "<redacted>" },
+	{ R"((?i)(?:api[_-]?key|x-api-key|x-server-key|x-crash-authorization|x-ingest-secret)\s*[:=]\s*\S+)", "<redacted>" },
+	{ R"((?i)(?:session|connect\.sid|auth_token|jwt)=[^;\s]+)", "<redacted>" },
+	{ R"re((?i)((?:password|passwd|secret)"?\s*[=:]\s*"?)[^\s"]+)re", "$1<redacted>" },
+	// "Unexpected token: X" is how a parser reports an error, so a bare "token:" stays.
+	{ R"re((?i)(token\s*=\s*"?)[^\s"&;]+)re", "$1<redacted>" },
+	{ R"re((?i)([a-z0-9]+[_-]token"?\s*:\s*"?)[^\s"]+)re", "$1<redacted>" },
+	{ R"re((?i)("token"\s*:\s*")[^"]*)re", "$1<redacted>" },
+	// Codes for signing in and joining, with or without their name.
+	{ R"re((?i)((?:user|lobby|join)[_-]?code"?\s*[=:]\s*"?)[a-z0-9]{4}(?:[-+ ]|%20|%2d)?[a-z0-9]{4}\b)re", "$1<redacted>" },
+	{ R"((?i)(?<![\w\-])[BCDFGHJKMNPQRSTVWXZ2-9]{4}-[BCDFGHJKMNPQRSTVWXZ2-9]{4}(?![\w\-]))", "<code>" },
+	{ R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", "<redacted>" },
+	{ R"re((?i)([a-z]:[\\/]+users[\\/]+)[^\\/\r\n"'<>|:*?]+)re", "$1<user>" },
+	{ R"re((/(?:home|Users)/)[^/\s"':]+)re", "$1<user>" },
+	// Numbers after "v", "version", "build", "driver" or "engine" are a version, not an address.
+	{ R"re((?i)(?:\bv|version|build|driver|engine)["']?\s*[:=]?\s*["']?v?\d+(?:\.\d+)+(*SKIP)(*FAIL)|(?<![\w.\-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w\-]|\.\w))re", "<ip>" },
+	// Needs a digit, and "::" or eight groups, so that class names and times stay.
+	{ R"((?i)(?<![\w:.])(?=[0-9a-f:]*\d)(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?=[23]|f[c-f])(?:(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}|(?:[0-9a-f]{1,4}:){1,7}:)|:(?::[0-9a-f]{1,4}){1,7})(?![\w:]))", "<ip>" },
+};
+
+// Compiled once: a game can add a breadcrumb in every frame. The upload thread
+// cleans the log at the same time as the main thread cleans tags.
+static Mutex redact_mutex;
+static LocalVector<Ref<RegEx>> redact_compiled;
+
+void free_redact_rules() {
+	MutexLock lock(redact_mutex);
+	redact_compiled.reset();
+}
+
+static bool _redact(String &r_text) {
+	LocalVector<Ref<RegEx>> compiled;
+	{
+		// Only the list is shared. A long log must not hold up the main thread.
+		MutexLock lock(redact_mutex);
+		if (redact_compiled.is_empty()) {
+			for (const RedactRule &rule : redact_rules) {
+				Ref<RegEx> regex = RegEx::create_from_string(rule.pattern);
+				if (regex.is_null() || !regex->is_valid()) {
+					redact_compiled.reset();
+					return false;
+				}
+				redact_compiled.push_back(regex);
+			}
+		}
+		compiled = redact_compiled;
+	}
+	for (uint32_t i = 0; i < compiled.size(); i++) {
+		r_text = compiled[i]->sub(r_text, redact_rules[i].replacement, true);
+	}
+	return true;
+}
+
+String redact_text(const String &p_text) {
+	String text = p_text;
+	// Never keep or send unfiltered content.
+	return p_text.is_empty() || _redact(text) ? text : String("<redacted>");
+}
+
+static bool _is_secret_key(const String &p_key) {
+	static const char *const secret_keys[] = { "password", "passwd", "secret", "token", "authorization", "cookie", "webhook", "apikey", "accesskey", "privatekey", "credential", "otp", "usercode", "lobbycode", "joincode" };
+	const String key = p_key.to_lower().remove_chars("_-");
+	for (const char *secret : secret_keys) {
+		if (key.contains(secret)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+String redact_field(const String &p_name, const String &p_value) {
+	if (p_value.is_empty()) {
+		return String();
+	}
+	if (_is_secret_key(p_name)) {
+		return "<redacted>";
+	}
+	// The rules see the name as well: the value of "driver_version" is no IP address.
+	const String prefix = p_name + "=";
+	const String text = redact_text(prefix + p_value);
+	return text.begins_with(prefix) ? text.substr(prefix.length()) : redact_text(p_value);
+}
+
+Variant redact_value(const Variant &p_value, int p_depth) {
+	if (p_depth > 32) {
+		return Variant();
+	}
+	switch (p_value.get_type()) {
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+		case Variant::NODE_PATH:
+			return redact_text(p_value.operator String());
+		case Variant::DICTIONARY: {
+			const Dictionary from = p_value;
+			Dictionary to;
+			for (const KeyValue<Variant, Variant> &kv : from) {
+				const String key = kv.key.operator String();
+				if (kv.value.is_string()) {
+					to[redact_text(key)] = redact_field(key, kv.value.operator String());
+				} else if (_is_secret_key(key) && (kv.value.is_array() || kv.value.get_type() == Variant::DICTIONARY)) {
+					to[redact_text(key)] = "<redacted>";
+				} else {
+					to[redact_text(key)] = redact_value(kv.value, p_depth + 1);
+				}
+			}
+			return to;
+		}
+		case Variant::ARRAY:
+		case Variant::PACKED_STRING_ARRAY: {
+			const Array from = p_value;
+			Array to;
+			for (const Variant &item : from) {
+				to.push_back(redact_value(item, p_depth + 1));
+			}
+			return to;
+		}
+		default:
+			return p_value;
+	}
+}
+
 Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data) {
 	if (p_data.is_empty()) {
 		return {};
 	}
 	String text = String::utf8(reinterpret_cast<const char *>(p_data.ptr()), p_data.size());
-	// The same rules as games_common CleanReportText, which cleans once more on arrival.
-	// Each one keeps what is useful for finding the fault, such as the path below a home folder.
-	struct Rule {
-		const char *pattern;
-		const char *replacement;
-	};
-	const Rule rules[] = {
-		{ R"(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)?)", "<redacted>" },
-		{ R"(\b(?:bgames|bgs|upl)_[A-Za-z0-9_\-]{8,})", "<redacted>" },
-		// A name and password in an address, before the email rule sees the part after the colon.
-		{ R"((?i)([a-z][a-z0-9+.\-]*://)[^/\s:@]*:[^/\s@]+@)", "$1<redacted>@" },
-		{ R"re((?i)[?&](?:t|s|token|key|code)=[^&\s"'#]+)re", "<redacted>" },
-		{ R"(\b7656119\d{10}\b)", "<redacted>" },
-		{ R"re((?i)"?discord_id"?\s*[:=]\s*"?[^"\s,&]+)re", "<redacted>" },
-		{ R"((?i)bearer\s+[A-Za-z0-9._\-+/=]{8,})", "<redacted>" },
-		{ R"((?i)(?:api[_-]?key|x-api-key|x-crash-authorization|x-ingest-secret)\s*[:=]\s*\S+)", "<redacted>" },
-		{ R"((?i)(?:session|connect\.sid|auth_token|jwt)=[^;\s]+)", "<redacted>" },
-		{ R"re((?i)((?:password|passwd|secret)"?\s*[=:]\s*"?)[^\s"]+)re", "$1<redacted>" },
-		{ R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", "<redacted>" },
-		{ R"re((?i)([a-z]:[\\/]+users[\\/]+)[^\\/\r\n"'<>|:*?]+)re", "$1<user>" },
-		{ R"re((/(?:home|Users)/)[^/\s"':]+)re", "$1<user>" },
-		// Numbers after "v", "version", "build", "driver" or "engine" are a version, not an address.
-		{ R"re((?i)(?:\bv|version|build|driver|engine)["']?\s*[:=]?\s*["']?v?\d+(?:\.\d+)+(*SKIP)(*FAIL)|(?<![\w.\-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w\-]|\.\w))re", "<ip>" },
-		// Needs a digit, and "::" or eight groups, so that class names and times stay.
-		{ R"((?i)(?<![\w:.])(?=[0-9a-f:]*\d)(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?=[23]|f[c-f])(?:(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}|(?:[0-9a-f]{1,4}:){1,7}:)|:(?::[0-9a-f]{1,4}){1,7})(?![\w:]))", "<ip>" },
-	};
-	for (const Rule &rule : rules) {
-		Ref<RegEx> regex = RegEx::create_from_string(rule.pattern);
-		if (regex.is_null() || !regex->is_valid()) {
-			// Never upload unfiltered content.
-			return {};
-		}
-		text = regex->sub(text, rule.replacement, true);
+	if (!_redact(text)) {
+		return {}; // Never upload unfiltered content.
 	}
 	return text.to_utf8_buffer();
 }

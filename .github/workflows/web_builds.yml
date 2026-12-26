@@ -33,7 +33,7 @@ jobs:
           - name: Template w/o threads (target=template_release, threads=no)
             cache-name: web-nothreads-template
             target: template_release
-            sconsflags: threads=no
+            sconsflags: threads=no analytics=yes
             tests: false
             artifact: true
 

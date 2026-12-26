@@ -29,6 +29,7 @@
 
 #include "test_crash_reporter.h"
 
+#include "modules/crash_reporter/breakpad_linuxbsd_windows.h"
 #include "modules/crash_reporter/crash_reporter.h"
 #include "modules/crash_reporter/crash_reporter_http.h"
 #include "modules/crash_reporter/crash_reporter_util.h"
@@ -49,6 +50,7 @@
 #include "core/io/tcp_server.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "core/os/time.h"
 
 void test_crash_reporter_multipart() {
 	Vector<uint8_t> dump;
@@ -127,6 +129,15 @@ void test_crash_reporter_state_and_scan() {
 	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_PENDING) == OK);
 	const TypedArray<Dictionary> again = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
 	CHECK(again.size() == 1);
+	CHECK(CrashReporterUtil::has_unseen_crash(again));
+	CHECK(CrashReporterUtil::write_state(dump, CrashReporterUtil::STATE_FAILED, "No network") == OK);
+	CHECK(CrashReporterUtil::has_unseen_crash(CrashReporterUtil::scan_pending_reports(dir, 10, 0)));
+	da->remove(CrashReporterUtil::state_path_for_dump(dump));
+	CHECK(CrashReporterUtil::has_unseen_crash(CrashReporterUtil::scan_pending_reports(dir, 10, 0)));
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::state_path_for_dump(dump), "shown") == OK);
+	const TypedArray<Dictionary> seen = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
+	CHECK(seen.size() == 1);
+	CHECK_FALSE(CrashReporterUtil::has_unseen_crash(seen));
 
 	CHECK(CrashReporterUtil::discard_report_files(dump) == OK);
 	CHECK(!FileAccess::exists(log));
@@ -137,6 +148,60 @@ static void _write_test_report(const String &p_path) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());
 	f->store_buffer((const uint8_t *)"MDMP", 4);
+}
+
+void test_crash_reporter_cleans_game_texts() {
+	const char *const texts[][2] = {
+		{ "Authorization: Basic dXNlcjpwYXNz", "Authorization: Basic <redacted>" },
+		{ "refresh_token=abc123", "refresh_token=<redacted>" },
+		{ "access_token: abc123", "access_token: <redacted>" },
+		{ "{\"token\":\"abc 123\"}", "{\"token\":\"<redacted>\"}" },
+		{ "lobby_code=BCDFGHJK next", "lobby_code=<redacted> next" },
+		{ "typed bcdf-gh23", "typed <code>" },
+		{ "Mail sam@example.org", "Mail <redacted>" },
+		// These look alike and have to stay.
+		{ "Parse Error: Unexpected token: Identifier", "Parse Error: Unexpected token: Identifier" },
+		{ "adapter 6F9619FF-8B86-D22D-BC42-9F4B77CC4FC9", "adapter 6F9619FF-8B86-D22D-BC42-9F4B77CC4FC9" },
+		{ "saved 2023-2024", "saved 2023-2024" },
+		{ "Inventory opened", "Inventory opened" },
+		{ "", "" },
+	};
+	for (const char *const *text : texts) {
+		CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+	}
+
+	CHECK(CrashReporterUtil::redact_field("auth_token", "abc") == "<redacted>");
+	CHECK(CrashReporterUtil::redact_field("Api-Key", "abc") == "<redacted>");
+	CHECK(CrashReporterUtil::redact_field("level", "3") == "3");
+	CHECK(CrashReporterUtil::redact_field("game_version", "1.2.3.4") == "1.2.3.4");
+	CHECK(CrashReporterUtil::redact_field("server", "10.20.30.40") == "<ip>");
+	CHECK(CrashReporterUtil::redact_field("session", "abc") == "abc");
+
+	Dictionary inner;
+	inner["note"] = "peer 203.0.113.7";
+	inner["password"] = "letmein";
+	Array list;
+	list.push_back("/home/jane/save");
+	list.push_back(inner);
+	Dictionary custom;
+	custom["shard"] = "eu-1";
+	custom["players"] = 4;
+	custom["list"] = list;
+	custom["jane@example.org"] = true;
+	custom["tokens"] = list;
+	const Dictionary clean = CrashReporterUtil::redact_value(custom);
+	CHECK(clean["shard"] == Variant("eu-1"));
+	CHECK(clean["players"] == Variant(4));
+	CHECK(clean["tokens"] == Variant("<redacted>"));
+	CHECK(clean.has("<redacted>"));
+	CHECK(!clean.has("jane@example.org"));
+	const Array clean_list = clean["list"];
+	CHECK(clean_list[0] == Variant("/home/<user>/save"));
+	const Dictionary clean_inner = clean_list[1];
+	CHECK(clean_inner["note"] == Variant("peer <ip>"));
+	CHECK(clean_inner["password"] == Variant("<redacted>"));
+	// The game's own dictionary stays as it is.
+	CHECK(inner["password"] == Variant("letmein"));
 }
 
 void test_crash_reporter_keeps_the_newest() {
@@ -327,6 +392,7 @@ void test_crash_reporter_dump_apis() {
 	CHECK(!path.is_empty());
 	CHECK(FileAccess::exists(path));
 	CHECK(cr->get_last_dump_path() == path);
+	CHECK(path.get_base_dir() == cr->get_crash_directory());
 	const String meta = path.get_basename() + ".json";
 	CHECK(FileAccess::exists(meta));
 	// A Windows dump path used to invalidate the entire sidecar. Preserve
@@ -415,9 +481,9 @@ void test_crash_reporter_consent_and_cleanup() {
 	CHECK(cr->write_minidump().is_empty());
 
 	// Clean up test environment overrides.
-	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", String());
+	OS::get_singleton()->unset_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
 	Engine::get_singleton()->set_editor_hint(original_hint);
-	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
+	OS::get_singleton()->unset_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
 	TelemetryConsent::clear_runtime_cache();
 #ifdef TOOLS_ENABLED
 	cr->set_enabled(true);
@@ -659,4 +725,77 @@ void test_crash_reporter_retries_only_what_can_pass() {
 	String reason;
 	CHECK(CrashReporterUtil::read_state(path, &reason) == CrashReporterUtil::STATE_REFUSED);
 	CHECK(reason == "HTTP 400");
+}
+
+void test_crash_reporter_crash_time() {
+	CrashReporter *cr = CrashReporter::get_singleton();
+	REQUIRE(cr != nullptr);
+#ifdef TOOLS_ENABLED
+	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_time_test");
+#else
+	CrashTemplateTestSettings test_settings(false);
+	const String dir = cr->get_crash_directory();
+	REQUIRE(dir.get_file() == test_settings.name);
+#endif
+	DirAccess::make_dir_recursive_absolute(dir);
+	const String consent_path = dir.path_join("telemetry_consent.json");
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
+	TelemetryConsent::clear_runtime_cache();
+	cr->set_enabled(true);
+
+#ifdef USE_BREAKPAD
+	const struct {
+		int64_t time;
+		const char *text;
+	} times[] = {
+		{ 0, "1970-01-01T00:00:00Z" },
+		{ 951782399, "2000-02-28T23:59:59Z" },
+		{ 951782400, "2000-02-29T00:00:00Z" },
+		{ 951868800, "2000-03-01T00:00:00Z" },
+		{ 1767225599, "2025-12-31T23:59:59Z" },
+		{ 1798258206, "2026-12-26T04:10:06Z" },
+		{ 1835395200, "2028-02-29T00:00:00Z" },
+		{ 4107542400, "2100-03-01T00:00:00Z" },
+	};
+	for (const auto &sample : times) {
+		char text[21];
+		breakpad_utc_text(sample.time, text);
+		CHECK(String(text) == sample.text);
+	}
+
+	// The report names the time, and no ID of the player or the installation.
+	const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
+	const String path = cr->write_minidump();
+	REQUIRE(!path.is_empty());
+	const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
+	const String crashed = fields.get("crashed_at", String());
+	CHECK(crashed.length() == 20);
+	CHECK(crashed.ends_with("Z"));
+	CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
+	CHECK(fields.has("metadata"));
+	CHECK(!fields.has("install_id"));
+	CHECK(!fields.has("play_session_id"));
+	CrashReporterUtil::discard_report_files(path);
+
+	// A dump that could not be written does not return the path of an older one.
+#ifdef TOOLS_ENABLED
+	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", consent_path.path_join("not_a_folder"));
+#else
+	test_settings.settings->set_setting("application/crash_reporter/crash_dir_name", test_settings.name.path_join("telemetry_consent.json/not_a_folder"));
+#endif
+	CHECK(cr->get_crash_directory() == consent_path.path_join("not_a_folder"));
+	CHECK(CrashReporterUtil::write_text_file(consent_path, "{}") == OK);
+	ERR_PRINT_OFF;
+	CHECK(cr->write_minidump().is_empty());
+	ERR_PRINT_ON;
+	DirAccess::remove_absolute(consent_path);
+#endif
+
+	OS::get_singleton()->unset_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
+	OS::get_singleton()->unset_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
+	Engine::get_singleton()->set_editor_hint(original_hint);
+	TelemetryConsent::clear_runtime_cache();
 }

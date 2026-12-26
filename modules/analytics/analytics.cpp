@@ -2235,6 +2235,26 @@ void Analytics::set_performance_filter(const Callable &p_filter) {
 	performance->set_filter(p_filter);
 }
 
+bool Analytics::count(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call count() on the main thread.");
+	return performance->add_custom(OS::get_singleton()->get_ticks_usec(), PerformanceMetrics::CUSTOM_COUNTER, p_metric, p_value, p_unit, p_attributes);
+}
+
+bool Analytics::gauge(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call gauge() on the main thread.");
+	return performance->add_custom(OS::get_singleton()->get_ticks_usec(), PerformanceMetrics::CUSTOM_GAUGE, p_metric, p_value, p_unit, p_attributes);
+}
+
+bool Analytics::distribution(const String &p_metric, double p_value, const String &p_unit, const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call distribution() on the main thread.");
+	return performance->add_custom(OS::get_singleton()->get_ticks_usec(), PerformanceMetrics::CUSTOM_DISTRIBUTION, p_metric, p_value, p_unit, p_attributes);
+}
+
+bool Analytics::set_metric_attributes(const Dictionary &p_attributes) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), false, "Call set_metric_attributes() on the main thread.");
+	return performance->set_custom_attributes(p_attributes);
+}
+
 void Analytics::notify_input() {
 	if (!first_input_sent && !input_pending && session_start_sent) {
 		input_pending = true;
@@ -2746,6 +2766,10 @@ void Analytics::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_user_properties", "properties"), &Analytics::set_user_properties);
 	ClassDB::bind_method(D_METHOD("set_performance_quality", "quality"), &Analytics::set_performance_quality);
 	ClassDB::bind_method(D_METHOD("set_performance_filter", "filter"), &Analytics::set_performance_filter);
+	ClassDB::bind_method(D_METHOD("count", "metric", "value", "unit", "attributes"), &Analytics::count, DEFVAL(1.0), DEFVAL("count"), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("gauge", "metric", "value", "unit", "attributes"), &Analytics::gauge, DEFVAL("count"), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("distribution", "metric", "value", "unit", "attributes"), &Analytics::distribution, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("set_metric_attributes", "attributes"), &Analytics::set_metric_attributes);
 	ClassDB::bind_method(D_METHOD("set_global_fields", "fields"), &Analytics::set_global_fields);
 	ClassDB::bind_method(D_METHOD("get_global_fields"), &Analytics::get_global_fields);
 	ClassDB::bind_method(D_METHOD("clear_global_fields"), &Analytics::clear_global_fields);
