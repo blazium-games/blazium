@@ -666,7 +666,13 @@ void test_crash_reporter_retries_only_what_can_pass() {
 void test_crash_reporter_crash_time() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
+#ifdef TOOLS_ENABLED
 	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_time_test");
+#else
+	CrashTemplateTestSettings test_settings(false);
+	const String dir = cr->get_crash_directory();
+	REQUIRE(dir.get_file() == test_settings.name);
+#endif
 	DirAccess::make_dir_recursive_absolute(dir);
 	const String consent_path = dir.path_join("telemetry_consent.json");
 	const bool original_hint = Engine::get_singleton()->is_editor_hint();
@@ -711,7 +717,12 @@ void test_crash_reporter_crash_time() {
 	CrashReporterUtil::discard_report_files(path);
 
 	// A dump that could not be written does not return the path of an older one.
+#ifdef TOOLS_ENABLED
 	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", consent_path.path_join("not_a_folder"));
+#else
+	test_settings.settings->set_setting("application/crash_reporter/crash_dir_name", test_settings.name.path_join("telemetry_consent.json/not_a_folder"));
+#endif
+	CHECK(cr->get_crash_directory() == consent_path.path_join("not_a_folder"));
 	CHECK(CrashReporterUtil::write_text_file(consent_path, "{}") == OK);
 	ERR_PRINT_OFF;
 	CHECK(cr->write_minidump().is_empty());
