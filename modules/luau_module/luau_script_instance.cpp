@@ -382,21 +382,28 @@ static int super_method_trampoline(lua_State *L) {
 		luaL_error(L, "super: the object does not exist anymore, or has another script");
 	}
 
-	const int arg_count = lua_gettop(L);
-	Variant arg_storage[16];
-	const Variant *args[16];
-	const int count = MIN(arg_count, 16);
-	for (int i = 0; i < count; i++) {
-		arg_storage[i] = to_variant(L, i + 1);
-		args[i] = &arg_storage[i];
-	}
+	// An error leaves this function without calling destructors, so nothing that has one may be alive then.
+	bool called = false;
+	{
+		const int arg_count = lua_gettop(L);
+		Variant arg_storage[16];
+		const Variant *args[16];
+		const int count = MIN(arg_count, 16);
+		for (int i = 0; i < count; i++) {
+			arg_storage[i] = to_variant(L, i + 1);
+			args[i] = &arg_storage[i];
+		}
 
-	Callable::CallError err;
-	Variant ret;
-	// Lifecycle hooks like _ready are void; expecting a return value breaks pcall.
-	if (!data->instance->call_super_method(data->method, args, count, ret, err, 0)) {
-		luaL_error(L, "super.%s failed", String(data->method).utf8().get_data());
-		return 0;
+		Callable::CallError err;
+		Variant ret;
+		// Lifecycle hooks like _ready are void; expecting a return value breaks pcall.
+		called = data->instance->call_super_method(data->method, args, count, ret, err, 0);
+		if (!called) {
+			lua_pushstring(L, String(data->method).utf8().get_data());
+		}
+	}
+	if (!called) {
+		luaL_error(L, "super.%s failed", lua_tostring(L, -1));
 	}
 	return 0;
 }
