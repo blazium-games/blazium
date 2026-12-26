@@ -31,12 +31,6 @@
 
 #ifdef USE_BREAKPAD
 
-#ifndef WINDOWS_ENABLED
-#include <signal.h>
-
-void breakpad_handle_signal(int p_sig, siginfo_t *p_info, void *p_context);
-#endif
-
 void initialize_breakpad(bool p_register_handlers);
 void disable_breakpad();
 void breakpad_set_dump_path(const char *p_utf8_path);
@@ -44,6 +38,7 @@ void breakpad_cache_identity(const char *p_app_id, const char *p_app_name, const
 // JSON members after "kind" in the metadata, each with a comma before it.
 void breakpad_cache_run_flags(const char *p_json);
 void breakpad_cache_spawn(const char *p_reporter_utf8, bool p_spawn_on_crash);
+void breakpad_handle_signal(int p_sig);
 void breakpad_handle_exception_pointers(void *p_exinfo);
 void breakpad_write_minidump();
 void breakpad_cache_health(const char *p_path, const char *p_event);
