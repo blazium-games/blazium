@@ -32,7 +32,6 @@
 #include "tileson_gd_bindings.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/file_access.h"
 #include "core/object/class_db.h"
 
 // -------------------------------------------------------------
@@ -551,6 +550,7 @@ void TiledTileset::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_transparent_color"), &TiledTileset::get_transparent_color);
 	ClassDB::bind_method(D_METHOD("get_type_str"), &TiledTileset::get_type_str);
 	ClassDB::bind_method(D_METHOD("get_class_type"), &TiledTileset::get_class_type);
+	ClassDB::bind_method(D_METHOD("get_tile_size"), &TiledTileset::get_tile_size);
 	ClassDB::bind_method(D_METHOD("get_tile_offset"), &TiledTileset::get_tile_offset);
 	ClassDB::bind_method(D_METHOD("get_tile_render_size"), &TiledTileset::get_tile_render_size);
 	ClassDB::bind_method(D_METHOD("get_fill_mode"), &TiledTileset::get_fill_mode);
@@ -601,6 +601,9 @@ String TiledTileset::get_type_str() const {
 }
 String TiledTileset::get_class_type() const {
 	return tileset ? to_godot_string(tileset->getClassType()) : String();
+}
+Vector2i TiledTileset::get_tile_size() const {
+	return tileset ? Vector2i(tileset->getTileSize().x, tileset->getTileSize().y) : Vector2i();
 }
 Vector2i TiledTileset::get_tile_offset() const {
 	return tileset ? Vector2i(tileset->getTileOffset().x, tileset->getTileOffset().y) : Vector2i();

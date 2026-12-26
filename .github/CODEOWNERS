@@ -427,6 +427,8 @@
 /modules/cocos_importer/                      @blazium-games
 /modules/cocos_importer/**/*.py               @blazium-games @godotengine/buildsystem
 /modules/cocos_importer/**/SCsub              @blazium-games @godotengine/buildsystem
+/modules/cocos_importer/doc_classes/          @blazium-games @godotengine/documentation
+/modules/cocos_importer/tests/                @blazium-games @godotengine/tests
 /modules/coldstorage/                         @blazium-games
 /modules/crash_reporter/                      @blazium-games
 /modules/crash_reporter/**/*.py               @blazium-games @godotengine/buildsystem
@@ -520,6 +522,7 @@
 /modules/sqlite3/                             @blazium-games
 /modules/steam/                               @blazium-games
 /modules/tiled_importer/                      @blazium-games
+/modules/tiled_importer/doc_classes/          @blazium-games @godotengine/documentation
 /modules/tiled_importer/editor/               @blazium-games @godotengine/editor
 /modules/tiled_importer/tests/                @blazium-games @godotengine/tests
 /modules/town_sdk/                            @blazium-games
