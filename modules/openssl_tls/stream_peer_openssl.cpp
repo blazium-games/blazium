@@ -31,6 +31,7 @@
 #include "stream_peer_openssl.h"
 
 #include "core/io/stream_peer_tcp.h"
+#include "core/os/os.h"
 
 #include <openssl/bio.h>
 
@@ -95,6 +96,7 @@ int StreamPeerOpenSSL::bio_write(BIO *p_bio, const char *p_buf, int p_len) {
 		BIO_set_retry_write(p_bio);
 		return -1;
 	}
+	self->bytes_written += sent;
 	return sent;
 }
 
@@ -216,6 +218,9 @@ Error StreamPeerOpenSSL::put_partial_data(const uint8_t *p_data, int p_bytes, in
 
 Error StreamPeerOpenSSL::put_data(const uint8_t *p_data, int p_bytes) {
 	ERR_FAIL_COND_V(status != STATUS_CONNECTED, ERR_UNCONFIGURED);
+	// SSL_write() may only report success after the last byte, so count what reaches the network.
+	uint64_t last_written = bytes_written;
+	uint64_t last_progress = OS::get_singleton()->get_ticks_msec();
 	while (p_bytes > 0) {
 		int sent = 0;
 		const Error err = put_partial_data(p_data, p_bytes, sent);
@@ -223,7 +228,17 @@ Error StreamPeerOpenSSL::put_data(const uint8_t *p_data, int p_bytes) {
 			return err;
 		}
 		if (sent == 0) {
-			return ERR_BUSY;
+			// The network buffer is full. Wait for room, but not for a connection that is dead.
+			const uint64_t now = OS::get_singleton()->get_ticks_msec();
+			if (bytes_written != last_written) {
+				last_written = bytes_written;
+				last_progress = now;
+			} else if (now - last_progress > write_timeout_msec) {
+				disconnect_from_stream();
+				return ERR_TIMEOUT;
+			}
+			OS::get_singleton()->delay_usec(1000);
+			continue;
 		}
 		p_data += sent;
 		p_bytes -= sent;

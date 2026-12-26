@@ -325,24 +325,38 @@ Vector<uint8_t> redact_log(const Vector<uint8_t> &p_data) {
 		return {};
 	}
 	String text = String::utf8(reinterpret_cast<const char *>(p_data.ptr()), p_data.size());
-	// Match games_service redactBugLog and the standalone report preview.
-	const char *patterns[] = {
-		R"(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)?)",
-		R"(\bbgames_[A-Za-z0-9_\-]+)",
-		R"((?i)[?&](?:t|s|token)=[^&\s]+)",
-		R"(\b7656119\d{10}\b)",
-		R"re((?i)"?discord_id"?\s*[:=]\s*"?[^"\s,&]+)re",
-		R"((?i)bearer\s+[A-Za-z0-9._\-+/=]{8,})",
-		R"((?i)(?:api[_-]?key|x-api-key|x-crash-authorization|x-ingest-secret)\s*[:=]\s*\S+)",
-		R"((?i)(?:session|connect\.sid|auth_token|jwt)=[^;\s]+)",
-		R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})",
+	// The same rules as games_common CleanReportText, which cleans once more on arrival.
+	// Each one keeps what is useful for finding the fault, such as the path below a home folder.
+	struct Rule {
+		const char *pattern;
+		const char *replacement;
 	};
-	for (const char *pattern : patterns) {
-		Ref<RegEx> regex = RegEx::create_from_string(pattern);
+	const Rule rules[] = {
+		{ R"(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)?)", "<redacted>" },
+		{ R"(\b(?:bgames|bgs|upl)_[A-Za-z0-9_\-]{8,})", "<redacted>" },
+		// A name and password in an address, before the email rule sees the part after the colon.
+		{ R"((?i)([a-z][a-z0-9+.\-]*://)[^/\s:@]*:[^/\s@]+@)", "$1<redacted>@" },
+		{ R"re((?i)[?&](?:t|s|token|key|code)=[^&\s"'#]+)re", "<redacted>" },
+		{ R"(\b7656119\d{10}\b)", "<redacted>" },
+		{ R"re((?i)"?discord_id"?\s*[:=]\s*"?[^"\s,&]+)re", "<redacted>" },
+		{ R"((?i)bearer\s+[A-Za-z0-9._\-+/=]{8,})", "<redacted>" },
+		{ R"((?i)(?:api[_-]?key|x-api-key|x-crash-authorization|x-ingest-secret)\s*[:=]\s*\S+)", "<redacted>" },
+		{ R"((?i)(?:session|connect\.sid|auth_token|jwt)=[^;\s]+)", "<redacted>" },
+		{ R"re((?i)((?:password|passwd|secret)"?\s*[=:]\s*"?)[^\s"]+)re", "$1<redacted>" },
+		{ R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", "<redacted>" },
+		{ R"re((?i)([a-z]:[\\/]+users[\\/]+)[^\\/\r\n"'<>|:*?]+)re", "$1<user>" },
+		{ R"re((/(?:home|Users)/)[^/\s"':]+)re", "$1<user>" },
+		// Numbers after "v", "version", "build", "driver" or "engine" are a version, not an address.
+		{ R"re((?i)(?:\bv|version|build|driver|engine)["']?\s*[:=]?\s*["']?v?\d+(?:\.\d+)+(*SKIP)(*FAIL)|(?<![\w.\-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w\-]|\.\w))re", "<ip>" },
+		// Needs a digit, and "::" or eight groups, so that class names and times stay.
+		{ R"((?i)(?<![\w:.])(?=[0-9a-f:]*\d)(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?=[23]|f[c-f])(?:(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}|(?:[0-9a-f]{1,4}:){1,7}:)|:(?::[0-9a-f]{1,4}){1,7})(?![\w:]))", "<ip>" },
+	};
+	for (const Rule &rule : rules) {
+		Ref<RegEx> regex = RegEx::create_from_string(rule.pattern);
 		if (regex.is_null() || !regex->is_valid()) {
 			return {};
 		}
-		text = regex->sub(text, "<redacted>", true);
+		text = regex->sub(text, rule.replacement, true);
 	}
 	return text.to_utf8_buffer();
 #else

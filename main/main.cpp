@@ -515,6 +515,8 @@ void Main::print_help_option(const char *p_option, const char *p_description, CL
 	}
 }
 
+// A module that refuses foreign content, such as the lock of the launcher, defines
+// HELP_WITHOUT_CONTENT_OPTIONS in its config.py. The help then leaves out the options it refuses.
 void Main::print_help(const char *p_binary) {
 	print_header(true);
 	print_help_copyright("Free and open source software under the terms of the MIT license.");
@@ -562,16 +564,22 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--quit-after <int>", "Quit after the given number of iterations. Set to 0 to disable.\n");
 	print_help_option("-l, --language <locale>", "Use a specific locale (<locale> being a two-letter code).\n");
 	print_help_option("--path <directory>", "Path to a project (<directory> must contain a \"project.blazium\" or \"project.godot\" file).\n");
+#ifndef HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("--scene <path>", "Path or UID of a scene in the project that should be started.\n");
+#endif // HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("-u, --upwards", "Scan folders upwards for project.blazium or project.godot file.\n");
+#ifndef HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("--main-pack <file>", "Path to a pack (.pck) file to load.\n");
+#endif // HELP_WITHOUT_CONTENT_OPTIONS
 #ifdef DISABLE_DEPRECATED
 	print_help_option("--render-thread <mode>", "Render thread mode (\"safe\", \"separate\").\n");
 #else
 	print_help_option("--render-thread <mode>", "Render thread mode (\"unsafe\" [deprecated], \"safe\", \"separate\").\n");
 #endif
+#ifndef HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("--remote-fs <address>", "Remote filesystem (<host/IP>[:<port>] address).\n");
 	print_help_option("--remote-fs-password <password>", "Password for remote filesystem.\n");
+#endif // HELP_WITHOUT_CONTENT_OPTIONS
 
 	print_help_option("--audio-driver <driver>", "Audio driver [");
 	for (int i = 0; i < AudioDriverManager::get_driver_count(); i++) {
@@ -606,7 +614,11 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--gpu-index <device_index>", "Use a specific GPU (run with --verbose to get a list of available devices).\n");
 	print_help_option("--text-driver <driver>", "Text driver (used for font rendering, bidirectional support and shaping).\n");
 	print_help_option("--tablet-driver <driver>", "Pen tablet input driver.\n");
+#ifdef HELP_WITHOUT_CONTENT_OPTIONS
+	print_help_option("--headless", "Enable headless mode (--display-driver headless --audio-driver Dummy). Useful for servers.\n");
+#else
 	print_help_option("--headless", "Enable headless mode (--display-driver headless --audio-driver Dummy). Useful for servers and with --script.\n");
+#endif // HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("--log-file <file>", "Write output/error log to the specified path instead of the default location defined by the project.\n");
 	print_help_option("", "<file> path should be absolute or relative to the project directory.\n");
 	print_help_option("--write-movie <file>", "Write a video to the specified path (usually with .avi or .png extension).\n");
@@ -663,9 +675,13 @@ void Main::print_help(const char *p_binary) {
 #endif
 
 	print_help_title("Standalone tools");
+#ifndef HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("-s, --script <script>", "Run a script.\n");
+#endif // HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("--main-loop <main_loop_name>", "Run a MainLoop specified by its global class name.\n");
+#ifndef HELP_WITHOUT_CONTENT_OPTIONS
 	print_help_option("--check-only", "Only parse for errors and quit (use with --script).\n");
+#endif // HELP_WITHOUT_CONTENT_OPTIONS
 #ifdef TOOLS_ENABLED
 	print_help_option("--import", "Starts the editor, waits for any resources to be imported, and then quits.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--export-release <preset> <path>", "Export the project in release mode using the given preset and output path. The preset name should match one defined in \"export_presets.cfg\".\n", CLI_OPTION_AVAILABILITY_EDITOR);
