@@ -244,16 +244,30 @@ static int luau_wait(lua_State *p_L) {
 }
 
 static int luau_wait_signal(lua_State *p_L) {
+	// An error leaves this function without calling destructors, so nothing that has one may be alive then.
+	check_can_wait(p_L, "await");
+
 	// Either a signal, or an object and the name of its signal, because `button.pressed` is only the name.
-	const Variant source = to_variant(p_L, 1);
-	Object *object = source.get_type() == Variant::OBJECT ? source.get_validated_object() : nullptr;
-	const Signal signal = object ? Signal(object, StringName(luaL_checkstring(p_L, 2))) : Signal(source);
-	if (!signal.get_object() || !signal.get_object()->has_signal(signal.get_name())) {
+	bool by_name = false;
+	{
+		const Variant source = to_variant(p_L, 1);
+		by_name = source.get_type() == Variant::OBJECT && source.get_validated_object();
+	}
+	const char *name = by_name ? luaL_checkstring(p_L, 2) : nullptr;
+	const double timeout = luaL_optnumber(p_L, by_name ? 3 : 2, -1.0);
+
+	bool found = false;
+	{
+		const Variant source = to_variant(p_L, 1);
+		const Signal signal = by_name ? Signal(source.get_validated_object(), StringName(name)) : Signal(source);
+		found = signal.get_object() && signal.get_object()->has_signal(signal.get_name());
+		if (found) {
+			g_scheduler->register_task(p_L, memnew(LuauWaitSignalTask(p_L, signal, timeout)));
+		}
+	}
+	if (!found) {
 		luaL_argerror(p_L, 1, "a signal is needed, or an existing object and the name of one of its signals");
 	}
-	const double timeout = luaL_optnumber(p_L, object ? 3 : 2, -1.0);
-	check_can_wait(p_L, "await");
-	g_scheduler->register_task(p_L, memnew(LuauWaitSignalTask(p_L, signal, timeout)));
 	return lua_yield(p_L, 0);
 }
 
