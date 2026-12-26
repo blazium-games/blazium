@@ -73,6 +73,7 @@ Error write_state(const String &p_dump_path, ReportState p_state, const String &
 ReportState read_state(const String &p_dump_path, String *r_reason = nullptr);
 
 Dictionary parse_metadata_json(const String &p_json);
+bool is_unfinished_report(const String &p_path);
 String metadata_to_json(const Dictionary &p_meta);
 
 MultipartBody build_multipart(const Vector<uint8_t> &p_dump, const String &p_dump_filename, const String &p_metadata_json, const Vector<uint8_t> &p_log, const String &p_log_filename, const String &p_boundary);

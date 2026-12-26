@@ -207,16 +207,6 @@ struct LocalReport {
 	bool unfinished = false;
 };
 
-// The header is written last. Without it nobody can read the dump, for example
-// after the system ended the game while the report was written.
-bool is_unfinished_dump(const String &p_path) {
-	if (p_path.get_extension().to_lower() != "dmp") {
-		return false;
-	}
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	return f.is_valid() && (f->get_length() < 4 || f->get_32() == 0);
-}
-
 // Waiting reports come before sent ones, then the newest first. Dump names are
 // random, so only the file time tells which report is older.
 struct LocalReportOrder {
@@ -249,7 +239,7 @@ Vector<LocalReport> list_local_reports(const String &p_crash_dir) {
 		}
 		report.path = p_crash_dir.path_join(fname);
 		report.modified = _file_mtime(report.path);
-		report.unfinished = is_unfinished_dump(report.path);
+		report.unfinished = is_unfinished_report(report.path);
 		report.submitted = read_state(report.path) == STATE_SUBMITTED;
 		reports.push_back(report);
 	}
@@ -338,6 +328,22 @@ void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retai
 		}
 		kept[report.is_script]++;
 	}
+}
+
+// The header of a dump is written last. Without it nobody can read the dump, for
+// example after the system ended the game while the report was written. The
+// details say whether it is a freeze, which the player has to agree to first.
+// Without complete details a freeze would look like a crash, so never send it.
+bool is_unfinished_report(const String &p_path) {
+	if (p_path.get_extension().to_lower() == "dmp") {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_valid() && (f->get_length() < 4 || f->get_32() == 0)) {
+			return true;
+		}
+	}
+	const Dictionary report = parse_metadata_json(read_text_file(sidecar_path_for_dump(p_path)));
+	const Dictionary details = report.get("metadata", Dictionary());
+	return String(details.get("kind", String())).is_empty();
 }
 
 Error discard_report_files(const String &p_dump_path) {
