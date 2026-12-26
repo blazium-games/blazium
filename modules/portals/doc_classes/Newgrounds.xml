@@ -13,7 +13,7 @@
 			<return type="String" />
 			<param index="0" name="key" type="String" />
 			<description>
-				Requests a cloud save. [param key] is the number of the save slot, such as [code]"1"[/code]. The answer arrives through [signal result] with [code]key[/code] and [code]value[/code]. [code]value[/code] is [code]null[/code] when the slot is empty.
+				Requests a cloud save. [param key] is the number of the save slot, such as [code]"1"[/code]. The answer arrives through [signal result] with [code skip-lint]key[/code] and [code]value[/code]. [code]value[/code] is [code]null[/code] when the slot is empty.
 			</description>
 		</method>
 		<method name="cloud_save">
