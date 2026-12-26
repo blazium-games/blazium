@@ -32,7 +32,6 @@
 #include "portal_scripts.inc"
 
 #include "core/config/project_settings.h"
-#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -465,6 +464,7 @@ Error EditorExportPlatformHost::export_project(const Ref<EditorExportPreset> &p_
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not write devvit.json."));
 				return err;
 			}
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("Reddit shows the default page inside the feed. Before you publish, add a small launch screen as \"default\" and open the game from it as a second entry."));
 		}
 	}
 	return OK;
@@ -553,21 +553,14 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 		return ERR_FILE_NOT_FOUND;
 	}
 
+	// The engine can only unpack Brotli, so the template brings the packed module.
 	Vector<uint8_t> wasm;
-	err = read_template_file(template_path, "blazium.wasm", wasm);
+	err = read_template_file(template_path, "blazium.wasm.br", wasm);
 	if (err != OK || wasm.is_empty()) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("The host template is missing blazium.wasm."));
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("The host template is missing blazium.wasm.br. Install the export templates of this engine version. In a template that you built yourself, pack blazium.wasm with \"brotli -q 11\" and add the result to the ZIP file."));
 		return ERR_FILE_CORRUPT;
 	}
-	Vector<uint8_t> compressed;
-	compressed.resize(Compression::get_max_compressed_buffer_size(wasm.size(), Compression::MODE_BROTLI));
-	const int compressed_size = Compression::compress(compressed.ptrw(), wasm.ptr(), wasm.size(), Compression::MODE_BROTLI);
-	if (compressed_size <= 0) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not compress the WebAssembly module."));
-		return FAILED;
-	}
-	compressed.resize(compressed_size);
-	err = write_bytes(root.path_join("engine/blazium.wasm.br"), compressed);
+	err = write_bytes(root.path_join("engine/blazium.wasm.br"), wasm);
 	if (err != OK) {
 		return err;
 	}
@@ -627,14 +620,16 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 		return err;
 	}
 
+	// The hosts run game.js of a package folder when that package is loaded. It has to start
+	// the engine script, because nothing else does.
+	err = write_text(root.path_join("engine/game.js"), "require(\"./blazium.js\");\n");
+	if (err != OK) {
+		return err;
+	}
 	if (host_id == "tiktok") {
 		const char *entry = script_body("tiktok_entry.js");
 		const String comment = entry ? String::utf8(entry) : String("/* Blazium host entry. */\n");
 		err = ensure_dir(root.path_join("subpacks"));
-		if (err != OK) {
-			return err;
-		}
-		err = write_text(root.path_join("engine/game.js"), comment);
 		if (err != OK) {
 			return err;
 		}

@@ -97,6 +97,10 @@ jobs:
           cd ../../..
           ls -l bin/
 
+      - name: Check that the classes in the manifest exist
+        if: matrix.target == 'template_release'
+        run: python misc/scripts/check_android_manifest.py bin/android*.apk
+
       - name: Generate Godot editor
         if: matrix.target == 'editor'
         run: |

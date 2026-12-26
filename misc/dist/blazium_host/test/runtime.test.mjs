@@ -148,4 +148,41 @@ assert.deepEqual(reads, ["engine/blazium.wasm.br"]);
 const bytes = new Uint8Array(await response.arrayBuffer());
 assert.deepEqual(Array.from(bytes), [1, 2, 3]);
 
+// A host runs game.js of the package folder. The exported folder must reach the engine that way,
+// so this part uses the file that the exporter writes and no engine from the test itself.
+const exporter = fs.readFileSync(path.resolve(rootDir, "../../../platform/web/export/export_platform_host.cpp"), "utf8");
+const entryMatch = exporter.match(/root\.path_join\("engine\/game\.js"\), "((?:[^"\\]|\\.)*)"/);
+assert.ok(entryMatch, "the exporter writes no engine/game.js");
+const packageFiles = {
+	"engine/game.js": JSON.parse(`"${entryMatch[1]}"`),
+	"engine/blazium.js": `const Engine = function (config) { this.config = config; };
+Engine.prototype = { init: async () => {}, start: async () => {}, ensureFSDirectory: () => {}, copyToFS: () => {} };
+if (typeof window !== "undefined") { window["BlaziumEngine"] = Engine; }`,
+};
+const host = loadRuntime();
+host.window = host.window || host;
+function runPackageFile(name) {
+	assert.ok(name in packageFiles, `missing package file ${name}`);
+	const wrapped = vm.runInContext(`(function (require) {${packageFiles[name]}\n})`, host, { filename: name });
+	wrapped((target) => runPackageFile(path.posix.join(path.posix.dirname(name), target)));
+}
+host.wx = {
+	getFileSystemManager: ctx.wx.getFileSystemManager,
+	loadSubpackage(options) {
+		runPackageFile(`${options.name}/game.js`);
+		options.success();
+	},
+};
+await host.BlaziumHostLoader.start({ provider: "wechat" });
+assert.equal(host.blaziumHostBridge.engine.config.executable, "engine/blazium");
+
+// The username comes from the Devvit Web context, without a message to the parent page.
+const reddit = vm.createContext({ addEventListener() {}, devvit: { context: { username: "tester" } } });
+reddit.globalThis = reddit;
+reddit.BlaziumPortals = { handlers: {} };
+vm.runInContext(fs.readFileSync(path.resolve(rootDir, "../html/third_party_services/blazium-reddit.js"), "utf8"), reddit);
+assert.equal(reddit.BlaziumPortals.handlers.reddit.getUsername(), "tester");
+reddit.devvit = undefined;
+assert.equal(reddit.BlaziumPortals.handlers.reddit.getUsername(), "");
+
 console.log("blazium host runtime tests passed");

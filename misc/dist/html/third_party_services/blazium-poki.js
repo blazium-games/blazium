@@ -1,12 +1,19 @@
 (function (root) {
 	const P = root.BlaziumPortals;
-	const state = { shareableUrl: '' };
+	const state = { shareableUrl: '', loaded: false };
+	function finishLoading() {
+		if (!state.loaded && root.PokiSDK && root.PokiSDK.gameLoadingFinished) {
+			state.loaded = true;
+			root.PokiSDK.gameLoadingFinished();
+		}
+	}
 	function finish(kind) {
 		P.emitSlot('break_done', kind);
 		P.emitResumed();
 	}
 	P.handlers.poki = {
 		gameplayStart: function () {
+			finishLoading();
 			if (root.PokiSDK && root.PokiSDK.gameplayStart) {
 				root.PokiSDK.gameplayStart();
 			}
@@ -35,9 +42,12 @@
 				return '';
 			}
 			P.emitPaused();
-			root.PokiSDK.rewardedBreak().then(function () {
+			// Poki answers true only when the player earned the reward.
+			root.PokiSDK.rewardedBreak().then(function (success) {
+				P.emitResult('rewardedBreak', { rewarded: success === true });
 				finish('rewarded');
 			}, function () {
+				P.emitResult('rewardedBreak', { rewarded: false });
 				finish('rewarded');
 			});
 			return '';
@@ -54,6 +64,11 @@
 			}
 			return state.shareableUrl;
 		},
+	};
+	P.reportProgress = function (current, total) {
+		if (total > 0 && current >= total) {
+			finishLoading();
+		}
 	};
 	P.boot = function () {
 		if (!root.PokiSDK || typeof root.PokiSDK.init !== 'function') {

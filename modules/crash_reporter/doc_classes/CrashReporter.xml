@@ -16,7 +16,7 @@
 			<return type="void" />
 			<param index="0" name="message" type="String" />
 			<description>
-				Records a short action when [code]application/crash_reporter/capture_context[/code] is enabled. Call on the main thread. The last 50 actions are kept. Use non-sensitive labels, e.g. [code]"Inventory opened"[/code].
+				Records a short action when [code]application/crash_reporter/capture_context[/code] is enabled. Call on the main thread. The last 50 actions are kept. Email addresses, IP addresses, keys and the names of home folders are removed, but not the names of players. Use non-sensitive labels, e.g. [code]"Inventory opened"[/code].
 			</description>
 		</method>
 		<method name="apply_telemetry_consent">
@@ -223,7 +223,7 @@
 			<param index="0" name="name" type="String" />
 			<param index="1" name="value" type="String" />
 			<description>
-				Records a non-sensitive tag when context capture is enabled. An empty [param value] removes the tag. Call on the main thread. Supports up to 24 tags.
+				Records a non-sensitive tag when context capture is enabled. An empty [param value] removes the tag. Personal data is removed as in [method add_breadcrumb], and the whole value when the name is like [code]"auth_token"[/code]. Call on the main thread. Supports up to 24 tags.
 			</description>
 		</method>
 		<method name="upload_pending">
