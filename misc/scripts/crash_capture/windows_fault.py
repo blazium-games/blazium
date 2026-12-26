@@ -27,6 +27,7 @@ def build(directory: Path) -> Path:
             "/D_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING",
             "/DUSE_BREAKPAD",
             "/DWINDOWS_ENABLED",
+            f"/I{ROOT}",
             f"/I{BRIDGE}",
             f"/I{BREAKPAD}",
             HERE / "windows_fault.cpp",
