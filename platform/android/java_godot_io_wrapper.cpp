@@ -64,6 +64,8 @@ GodotIOJavaWrapper::GodotIOJavaWrapper(JNIEnv *p_env, jobject p_godot_io_instanc
 		_get_scaled_density = p_env->GetMethodID(cls, "getScaledDensity", "()F");
 		_get_screen_refresh_rate = p_env->GetMethodID(cls, "getScreenRefreshRate", "(D)D");
 		_get_unique_id = p_env->GetMethodID(cls, "getUniqueID", "()Ljava/lang/String;");
+		_get_past_exit = p_env->GetMethodID(cls, "getPastExit", "(IJ)[J");
+		_get_past_exit_trace = p_env->GetMethodID(cls, "getPastExitTrace", "(IJ)[B");
 		_show_keyboard = p_env->GetMethodID(cls, "showKeyboard", "(Ljava/lang/String;IIII)V");
 		_hide_keyboard = p_env->GetMethodID(cls, "hideKeyboard", "()V");
 		_has_hardware_keyboard = p_env->GetMethodID(cls, "hasHardwareKeyboard", "()Z");
@@ -230,6 +232,34 @@ String GodotIOJavaWrapper::get_unique_id() {
 	} else {
 		return String();
 	}
+}
+
+Vector<int64_t> GodotIOJavaWrapper::get_past_exit(int p_pid, int64_t p_since_ms) {
+	Vector<int64_t> result;
+	ERR_FAIL_NULL_V(_get_past_exit, result);
+	JNIEnv *env = get_jni_env();
+	ERR_FAIL_NULL_V(env, result);
+	jlongArray values = (jlongArray)env->CallObjectMethod(godot_io_instance, _get_past_exit, jint(p_pid), jlong(p_since_ms));
+	if (values) {
+		result.resize(env->GetArrayLength(values));
+		env->GetLongArrayRegion(values, 0, result.size(), (jlong *)result.ptrw());
+		env->DeleteLocalRef(values);
+	}
+	return result;
+}
+
+Vector<uint8_t> GodotIOJavaWrapper::get_past_exit_trace(int p_pid, int64_t p_time_ms) {
+	Vector<uint8_t> result;
+	ERR_FAIL_NULL_V(_get_past_exit_trace, result);
+	JNIEnv *env = get_jni_env();
+	ERR_FAIL_NULL_V(env, result);
+	jbyteArray bytes = (jbyteArray)env->CallObjectMethod(godot_io_instance, _get_past_exit_trace, jint(p_pid), jlong(p_time_ms));
+	if (bytes) {
+		result.resize(env->GetArrayLength(bytes));
+		env->GetByteArrayRegion(bytes, 0, result.size(), (jbyte *)result.ptrw());
+		env->DeleteLocalRef(bytes);
+	}
+	return result;
 }
 
 bool GodotIOJavaWrapper::has_vk() {

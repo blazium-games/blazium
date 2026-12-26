@@ -97,6 +97,7 @@ void crash_reporter_register_project_settings() {
 	GLOBAL_DEF_BASIC("application/crash_reporter/include_logs", true);
 	GLOBAL_DEF_BASIC("application/crash_reporter/capture_context", false);
 	GLOBAL_DEF_BASIC("application/crash_reporter/detect_hangs", false);
+	GLOBAL_DEF_BASIC("application/crash_reporter/android_exit_record", false);
 	GLOBAL_DEF_BASIC("application/crash_reporter/capture_script_errors", false);
 	GLOBAL_DEF_BASIC("application/crash_reporter/include_scene_tree", false);
 	GLOBAL_DEF_BASIC("application/crash_reporter/include_screenshot", false);

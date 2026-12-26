@@ -94,6 +94,28 @@
 				Returns the resolved ingest URL.
 			</description>
 		</method>
+		<method name="get_freeze_reports" qualifiers="const">
+			<return type="Dictionary[]" />
+			<description>
+				Returns the freezes on Android that wait for the player's answer, in the form of [method get_pending_reports]. They are never sent by themselves. Ask the player, then call [method upload_report] or [method discard_report]. See [member ProjectSettings.application/crash_reporter/android_exit_record].
+				[codeblock]
+				func _ready():
+				    var freezes := CrashReporter.get_freeze_reports()
+				    if not freezes.is_empty():
+				        $AskFreeze.set_meta("id", freezes[0].id) # The newest one.
+				        $AskFreeze.popup_centered()
+
+				func _on_ask_freeze_confirmed():
+				    # A crash report can be on its way at the start.
+				    while CrashReporter.is_uploading():
+				        await get_tree().process_frame
+				    CrashReporter.upload_report($AskFreeze.get_meta("id"))
+
+				func _on_ask_freeze_canceled():
+				    CrashReporter.discard_report($AskFreeze.get_meta("id"))
+				[/codeblock]
+			</description>
+		</method>
 		<method name="get_last_dump_path" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -247,6 +269,12 @@
 		</method>
 	</methods>
 	<signals>
+		<signal name="freeze_report_ready">
+			<param index="0" name="id" type="String" />
+			<description>
+				Emitted once for each freeze that waits for the player's answer, shortly after the start. A scene that is loaded later can call [method get_freeze_reports] instead.
+			</description>
+		</signal>
 		<signal name="upload_failed">
 			<param index="0" name="id" type="String" />
 			<param index="1" name="error" type="String" />

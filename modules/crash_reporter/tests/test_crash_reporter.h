@@ -42,6 +42,10 @@ void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
 void test_crash_reporter_crash_time();
 void test_crash_reporter_consent_and_cleanup();
+void test_crash_reporter_android_exit_kinds();
+void test_crash_reporter_android_native_trace();
+void test_crash_reporter_android_freeze_trace();
+void test_crash_reporter_android_reports();
 void test_crash_reporter_two_step_upload();
 void test_crash_reporter_two_step_incomplete_answer();
 void test_crash_reporter_retries_only_what_can_pass();
@@ -82,6 +86,16 @@ TEST_CASE("[Modules][CrashReporter] reports have the time of the crash, and no o
 
 TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {
 	test_crash_reporter_consent_and_cleanup();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: only a crash and a freeze become a report") {
+	test_crash_reporter_android_exit_kinds();
+	test_crash_reporter_android_reports();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: a trace keeps the calls and nothing else") {
+	test_crash_reporter_android_native_trace();
+	test_crash_reporter_android_freeze_trace();
 }
 
 TEST_CASE("[Modules][CrashReporter] two-step upload sends the files to the offered addresses") {

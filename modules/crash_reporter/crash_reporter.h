@@ -90,6 +90,20 @@ private:
 	void _stop_watchdog();
 	void _use_log();
 	void _sync_breakpad_handler();
+
+	// Android writes down why a run ended. This run leaves a small file, so that
+	// the next start can ask for the end of exactly this run.
+	bool user_data_ready = false;
+	String run_id;
+	Dictionary run_record;
+	bool run_changed = false;
+	[[maybe_unused]] uint32_t run_hash = 0; // Only Android uses it.
+	uint64_t run_saved_ms = 0;
+	int freeze_frames = 0;
+	void _sync_exit_record();
+	void _read_last_exit();
+	void _save_run_record();
+	Dictionary _describe_build() const;
 	static void _watchdog(void *p_data);
 	static void _on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type);
 
@@ -156,6 +170,7 @@ public:
 	String get_crash_directory() const;
 	TypedArray<Dictionary> get_pending_reports() const;
 	bool has_pending_reports() const;
+	TypedArray<Dictionary> get_freeze_reports() const;
 
 	Error launch_reporter(const String &p_report_id = String());
 	Error upload_report(const String &p_id);

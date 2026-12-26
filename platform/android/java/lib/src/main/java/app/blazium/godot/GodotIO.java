@@ -34,6 +34,8 @@ import app.blazium.godot.error.Error;
 import app.blazium.godot.input.GodotEditText;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -52,11 +54,15 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
+import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.WindowInsetsCompat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
 
@@ -459,5 +465,76 @@ public class GodotIO {
 
 	public String getUniqueID() {
 		return uniqueId;
+	}
+
+	/**
+	 * A trace can hold the state of every thread. More than this is not read.
+	 */
+	private static final int MAX_EXIT_TRACE_BYTES = 4 * 1024 * 1024;
+
+	/**
+	 * Android's record of how an earlier run of this app ended, or null. The time must match,
+	 * because Android can give the process number of an old run to a new one.
+	 */
+	@RequiresApi(Build.VERSION_CODES.R)
+	private ApplicationExitInfo findPastExit(int pid, long sinceMs) {
+		ActivityManager manager = (ActivityManager)getContext().getSystemService(Context.ACTIVITY_SERVICE);
+		if (manager == null || pid <= 0) {
+			return null;
+		}
+		ApplicationExitInfo found = null;
+		for (ApplicationExitInfo exit : manager.getHistoricalProcessExitReasons(null, pid, 0)) {
+			// The first end after the start belongs to the run.
+			if (exit.getTimestamp() >= sinceMs && (found == null || exit.getTimestamp() < found.getTimestamp())) {
+				found = exit;
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Called from the engine. Returns the reason, the importance and the time, or null.
+	 */
+	public long[] getPastExit(int pid, long sinceMs) {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+			return null;
+		}
+		try {
+			ApplicationExitInfo exit = findPastExit(pid, sinceMs);
+			return exit == null ? null : new long[] { exit.getReason(), exit.getImportance(), exit.getTimestamp() };
+		} catch (RuntimeException e) {
+			Log.w(TAG, "Could not read how the last run ended", e);
+			return null;
+		}
+	}
+
+	/**
+	 * Called from the engine. Returns the trace that Android kept for this end, or null.
+	 */
+	public byte[] getPastExitTrace(int pid, long timeMs) {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+			return null;
+		}
+		try {
+			ApplicationExitInfo exit = findPastExit(pid, timeMs);
+			if (exit == null) {
+				return null;
+			}
+			try (InputStream stream = exit.getTraceInputStream()) {
+				if (stream == null) {
+					return null;
+				}
+				ByteArrayOutputStream trace = new ByteArrayOutputStream();
+				byte[] buffer = new byte[16 * 1024];
+				int count;
+				while (trace.size() < MAX_EXIT_TRACE_BYTES && (count = stream.read(buffer)) > 0) {
+					trace.write(buffer, 0, count);
+				}
+				return trace.toByteArray();
+			}
+		} catch (IOException | RuntimeException e) {
+			Log.w(TAG, "Could not read the trace of the last run", e);
+			return null;
+		}
 	}
 }
