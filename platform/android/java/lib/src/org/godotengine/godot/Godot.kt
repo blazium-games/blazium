@@ -1013,7 +1013,7 @@ class Godot(private val context: Context) {
 	}
 
 	fun onBackPressed() {
-		renderView?.inputHandler?.releaseBackKey()
+		renderView?.inputHandler?.onBackHandled()
 		for (plugin in pluginRegistry.allPlugins) {
 			plugin.onMainBackPressed()
 		}
