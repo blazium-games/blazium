@@ -2231,6 +2231,11 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 	args.push_back("-s");
 	args.push_back(devices[p_device].id);
 	args.push_back("install");
+	// Incremental ADB installs can trigger SIGBUS in the linker on 16 KB devices.
+	// Android 15 and newer can use 16 KB pages.
+	if (devices[p_device].api_level >= 35) {
+		args.push_back("--no-incremental");
+	}
 	if ((bool)EDITOR_GET("export/android/force_system_user") && devices[p_device].api_level >= 17) {
 		args.push_back("--user");
 		args.push_back("0");
