@@ -469,6 +469,23 @@ void test_crash_reporter_dump_apis() {
 	CHECK(String(fields.get("build_id", String())) == cr->get_build_id());
 	if (!path.is_empty() && path.get_base_dir() == dir) {
 		CrashReporterUtil::discard_report_files(path);
+		// The dump of a freeze can fail half way. The report is still there, and as
+		// a freeze it is never sent before the player was asked.
+		breakpad_watchdog_enable(true);
+		breakpad_fail_next_dump();
+		breakpad_write_hang();
+		breakpad_watchdog_enable(false);
+		const TypedArray<Dictionary> waiting = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
+		CHECK(waiting.size() == 1);
+		for (int i = 0; i < waiting.size(); i++) {
+			const Dictionary row = waiting[i];
+			const Dictionary report = row["metadata"];
+			CHECK(FileAccess::exists(String(row["dump_path"]).get_basename() + ".json"));
+			CHECK(String(report.get("build_id", String())) == cr->get_build_id());
+			CHECK(String(Dictionary(report.get("metadata", Dictionary())).get("kind", String())) == "hang");
+			CrashReporterUtil::discard_report_files(row["dump_path"]);
+		}
+		CHECK(cr->get_last_dump_path() == path); // It is no crash.
 		DirAccess::remove_absolute(dir);
 	}
 	Engine::get_singleton()->set_editor_hint(original_hint);

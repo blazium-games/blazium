@@ -65,5 +65,9 @@ void breakpad_set_log(const char *p_path, int p_bytes);
 void breakpad_set_run_file(const char *p_path);
 bool breakpad_has_crashed();
 const char *breakpad_last_dump_path();
+#ifdef TESTS_ENABLED
+// The next dump is written, but counts as one that failed half way.
+void breakpad_fail_next_dump();
+#endif
 
 #endif
