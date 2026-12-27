@@ -37,6 +37,12 @@
 #import "drivers/apple_embedded/display_server_apple_embedded.h"
 #import "drivers/apple_embedded/godot_view_renderer.h"
 
+#include "modules/modules_enabled.gen.h" // For crash_reporter.
+
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+#include "modules/crash_reporter/crash_reporter.h"
+#endif
+
 #import <CoreMotion/CoreMotion.h>
 
 static const int max_touches = 32;
@@ -192,6 +198,12 @@ static const float earth_gravity = 9.80665;
 	}
 
 	self.isActive = NO;
+
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->pause_freeze_check();
+	}
+#endif
 
 	print_verbose("Stop rendering");
 

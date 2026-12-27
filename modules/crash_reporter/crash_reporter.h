@@ -102,6 +102,9 @@ private:
 	[[maybe_unused]] uint32_t run_hash = 0; // Only Android uses it.
 	uint64_t run_saved_ms = 0;
 	int freeze_frames = 0;
+#ifdef IOS_ENABLED
+	static void _main_thread_answers(void *p_data);
+#endif
 	void _sync_exit_record();
 	void _read_last_exit();
 	void _save_run_record();
@@ -185,6 +188,8 @@ public:
 	void set_log_path(const String &p_path);
 	void set_session_id(const String &p_session);
 	void process_frame();
+	// The system stops the frames of a healthy game, for example in the background.
+	void pause_freeze_check(); // The next frame starts it again.
 	void update_reporter_language();
 	void shutdown();
 	void add_breadcrumb(const String &p_message);
