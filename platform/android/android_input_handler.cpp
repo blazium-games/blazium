@@ -31,7 +31,6 @@
 #include "android_input_handler.h"
 
 #include "android_keys_utils.h"
-#include "display_server_android.h"
 
 void AndroidInputHandler::process_joy_event(AndroidInputHandler::JoypadEvent p_event) {
 	switch (p_event.type) {
@@ -129,12 +128,6 @@ void AndroidInputHandler::process_key_event(int p_physical_keycode, int p_unicod
 	ev->set_echo(p_echo);
 
 	_set_key_modifier_state(ev, keycode);
-
-	if (p_physical_keycode == AKEYCODE_BACK && p_pressed) {
-		if (DisplayServerAndroid *dsa = Object::cast_to<DisplayServerAndroid>(DisplayServer::get_singleton())) {
-			dsa->send_window_event(DisplayServer::WINDOW_EVENT_GO_BACK_REQUEST, true);
-		}
-	}
 
 	Input::get_singleton()->parse_input_event(ev);
 }
