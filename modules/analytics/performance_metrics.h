@@ -112,6 +112,7 @@ private:
 
 	String scene_path;
 	String session_id;
+	String shared_session; // The number of the crash report, or empty while session_id is one of its own.
 	uint64_t frame_start = 0;
 	uint64_t level_start = 0;
 	uint64_t closed_minute = 0;
@@ -172,6 +173,10 @@ public:
 	// Reads the settings and the player's choice. Without both, it deletes
 	// whatever is still waiting on disk.
 	void refresh(uint64_t p_now);
+	// Takes the number that the player's choice allows.
+	void refresh_session(uint64_t p_now);
+	// Empty: a random number that nothing else has. What was measured before keeps the old one.
+	void use_session(uint64_t p_now, const String &p_shared);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
 	// With p_wait, the window is on disk when this returns.

@@ -1128,6 +1128,7 @@ void Analytics::start_session() {
 		CrashReporter::get_singleton()->set_session_id(session_id);
 	}
 #endif
+	started_session_id = session_id;
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 	last_heartbeat_msec = session_start_msec;
@@ -1144,6 +1145,9 @@ void Analytics::start_session() {
 	session_active_after_reset = false;
 	_save_session_checkpoint(session_start_unix);
 	_prepare_crash_event();
+	if (Thread::is_main_thread()) {
+		performance->refresh_session(OS::get_singleton()->get_ticks_usec());
+	}
 	emit_signal(SNAME("session_started"), session_id);
 }
 
@@ -1594,6 +1598,19 @@ bool Analytics::is_play_session_agreed() const {
 
 String Analytics::get_agreed_session_id() const {
 	return session_start_sent && is_play_session_agreed() ? session_id : String();
+}
+
+String Analytics::get_performance_session_id(const String &p_crash_session) const {
+	// Text 3 is the first that names the play session in performance data.
+	if (TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) < 3) {
+		return String();
+	}
+	if (get_consent() == "accepted") {
+		return is_play_session_agreed() ? p_crash_session : String();
+	}
+	// Without usage events it is only the number of this run. After a no, the crash
+	// report still has the number of the session that ended.
+	return p_crash_session == started_session_id ? String() : p_crash_session;
 }
 
 String Analytics::get_install_id() const {
@@ -2787,6 +2804,7 @@ void Analytics::_reset_for_testing() {
 	recent_refused.clear();
 	session_id = _make_session_id();
 	session_id_used = false;
+	started_session_id = String();
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 }

@@ -97,6 +97,7 @@ private:
 	bool editor_launched_sent = false;
 	bool session_start_sent = false;
 	bool session_id_used = false;
+	String started_session_id; // The last session that was started, also after the player ended it with a no.
 	bool session_active_after_reset = false;
 	bool boot_sent = false;
 	bool input_pending = false;
@@ -242,6 +243,9 @@ public:
 	bool is_play_session_agreed() const;
 	// The running session, or an empty text when the player did not agree to a record of it.
 	String get_agreed_session_id() const;
+	// The number that performance data shares with p_crash_session, the number in a crash report.
+	// Empty when it needs a number of its own.
+	String get_performance_session_id(const String &p_crash_session) const;
 	Error reset_install_id();
 	Error delete_my_data();
 	String get_endpoint() const;
