@@ -61,6 +61,7 @@ void test_analytics_clock_changes();
 #ifdef TOOLS_ENABLED
 void test_analytics_editor_export();
 void test_analytics_endpoint_warning();
+void test_analytics_template_modules();
 void test_analytics_debugger_panel();
 #endif
 
@@ -155,6 +156,10 @@ TEST_CASE("[Modules][Analytics] a play session is recorded only after a yes to t
 #ifdef TOOLS_ENABLED
 TEST_CASE("[Modules][Analytics] registered game manifest, crash reporter bundling, test report inputs, and export failure status") {
 	test_analytics_editor_export();
+}
+
+TEST_CASE("[Modules][Analytics] export finds crash reports in the templates for macOS, Android and iOS") {
+	test_analytics_template_modules();
 }
 
 TEST_CASE("[Modules][Analytics] export warns when analytics is on without an address") {

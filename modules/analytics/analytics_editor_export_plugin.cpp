@@ -428,25 +428,40 @@ struct Target {
 		return valid_app(app) && valid_field(build, 64) && valid_field(arch, 32) && valid_field(channel, 32) && (os == "windows" || os == "linux" || os == "web" || os == "macos" || os == "android" || os == "ios");
 	}
 };
-} // namespace AnalyticsBuild
+
+// Goes to the engine in a template that holds several files.
+static bool _find_engine(unzFile p_archive, const String &p_os, const String &p_type) {
+	for (int next = unzGoToFirstFile(p_archive); next == UNZ_OK; next = unzGoToNextFile(p_archive)) {
+		char name[1024];
+		unz_file_info info;
+		if (unzGetCurrentFileInfo(p_archive, &info, name, sizeof(name), nullptr, 0, nullptr, 0) != UNZ_OK) {
+			return false;
+		}
+		name[sizeof(name) - 1] = 0;
+		const String file = String::utf8(name);
+		if ((p_os == "android" && file.ends_with("/libgodot_android.so")) ||
+				(p_os == "macos" && file.contains("Contents/MacOS/blazium_macos_" + p_type + ".")) ||
+				(p_os == "ios" && file.begins_with("libgodot.ios." + p_type + ".xcframework/") && file.ends_with("/libgodot.a"))) {
+			return true;
+		}
+	}
+	return false;
+}
 
 // Inspect immutable project-setting keys in the actual template, including
 // custom templates. Never run an export binary or unpack it onto disk.
-AnalyticsEditorExportPlugin::Capabilities AnalyticsEditorExportPlugin::_capabilities(const String &p_path, bool p_web) const {
-	const uint64_t modified = FileAccess::get_modified_time(p_path);
-	const Capabilities *cached = cache.getptr(p_path);
-	if (cached && cached->modified == modified) {
-		return *cached;
-	}
+TemplateModules read_template(const String &p_path, const String &p_os, const String &p_type) {
+	const bool web = p_os == "web";
 	Ref<FileAccess> file;
 	unzFile archive = nullptr;
-	if (p_web) {
+	if (web || p_os == "macos" || p_os == "android" || p_os == "ios") {
 		zlib_filefunc_def io = zipio_create_io(&file);
 		archive = unzOpen2(p_path.utf8().get_data(), &io);
 		if (!archive) {
 			return {};
 		}
-		if ((unzLocateFile(archive, "godot.side.wasm", 1) != UNZ_OK && unzLocateFile(archive, "godot.wasm", 1) != UNZ_OK) || unzOpenCurrentFile(archive) != UNZ_OK) {
+		const bool found = web ? unzLocateFile(archive, "godot.side.wasm", 1) == UNZ_OK || unzLocateFile(archive, "godot.wasm", 1) == UNZ_OK : _find_engine(archive, p_os, p_type);
+		if (!found || unzOpenCurrentFile(archive) != UNZ_OK) {
 			unzClose(archive);
 			return {};
 		}
@@ -456,8 +471,8 @@ AnalyticsEditorExportPlugin::Capabilities AnalyticsEditorExportPlugin::_capabili
 			return {};
 		}
 	}
-	Capabilities result;
-	result.modified = modified;
+	TemplateModules result;
+	result.modified = FileAccess::get_modified_time(p_path);
 	constexpr int chunk = 512 * 1024;
 	constexpr int overlap = 64;
 	Vector<uint8_t> bytes;
@@ -468,6 +483,7 @@ AnalyticsEditorExportPlugin::Capabilities AnalyticsEditorExportPlugin::_capabili
 	for (int i = 0; i < 1024; i++) {
 		const int count = archive ? unzReadCurrentFile(archive, data + tail, chunk) : int(file->get_buffer(data + tail, chunk));
 		if (count <= 0) {
+			result.read = count == 0;
 			break;
 		}
 		const int length = tail + count;
@@ -488,7 +504,8 @@ AnalyticsEditorExportPlugin::Capabilities AnalyticsEditorExportPlugin::_capabili
 		};
 		result.analytics = result.analytics || contains("application/analytics/require_user_consent");
 		result.crashes = result.crashes || contains("application/crash_reporter/upload_mode");
-		if (result.analytics && (p_web || result.crashes)) {
+		if (result.analytics && (web || result.crashes)) {
+			result.read = true;
 			break;
 		}
 		tail = MIN(length, overlap);
@@ -498,8 +515,20 @@ AnalyticsEditorExportPlugin::Capabilities AnalyticsEditorExportPlugin::_capabili
 		unzCloseCurrentFile(archive);
 		unzClose(archive);
 	}
-	cache[p_path] = result;
 	return result;
+}
+
+} // namespace AnalyticsBuild
+
+AnalyticsBuild::TemplateModules AnalyticsEditorExportPlugin::_get_template_modules(const String &p_path, const String &p_os, const String &p_type) const {
+	const String key = p_path + ":" + p_type; // The templates for macOS and iOS hold both types.
+	const AnalyticsBuild::TemplateModules *cached = cache.getptr(key);
+	if (cached && cached->modified == FileAccess::get_modified_time(p_path)) {
+		return *cached;
+	}
+	const AnalyticsBuild::TemplateModules modules = AnalyticsBuild::read_template(p_path, p_os, p_type);
+	cache[key] = modules;
+	return modules;
 }
 
 bool AnalyticsEditorExportPlugin::_find_crash_reporter(const Ref<EditorExportPreset> &p_preset, const String &p_os, const String &p_arch, String *r_path, String *r_error, String *r_sha256) const {
@@ -716,15 +745,17 @@ String AnalyticsEditorExportPlugin::_get_export_option_warning(const Ref<EditorE
 		warnings += no_endpoint + "\n";
 	}
 	const bool web = target.os == "web";
-	const bool analytics_only_platform = web || target.os == "macos" || target.os == "android" || target.os == "ios";
+	const bool packaged_platform = web || target.os == "macos" || target.os == "android" || target.os == "ios";
 	Ref<EditorExportPlatformPC> pc = p_platform;
-	if (!analytics_only_platform && (pc.is_null() || !target.is_desktop())) {
+	if (!packaged_platform && (pc.is_null() || !target.is_desktop())) {
 		return (warnings + TTR("Reporting is unavailable in official templates for this platform.")).strip_edges();
 	}
-	if (analytics_only_platform && target.crashes) {
-		warnings += TTR("Official templates for this platform support analytics only. Native crash reports require Windows or Linux.") + "\n";
+	if (web && target.crashes) {
+		warnings += TTR("Crash reports are not available for web exports. Analytics still works.") + "\n";
 	}
-	if (web || target.is_desktop()) {
+	// A Gradle build takes the engine from its own project.
+	const bool look_for_crashes = !web && !target.is_desktop() && target.crashes && !(target.os == "android" && bool(preset->get("gradle_build/use_gradle_build")));
+	if (web || target.is_desktop() || look_for_crashes) {
 		for (const String &type : { String("release"), String("debug") }) {
 			String path = String(preset->get("custom_template/" + type)).strip_edges();
 			if (path.is_empty()) {
@@ -738,6 +769,10 @@ String AnalyticsEditorExportPlugin::_get_export_option_warning(const Ref<EditorE
 						filename += "_nothreads";
 					}
 					filename += "_" + type + ".zip";
+				} else if (target.os == "android") {
+					filename = "android_" + type + ".apk";
+				} else if (!target.is_desktop()) {
+					filename = target.os + ".zip";
 				} else {
 					filename = pc->get_template_file_name(type, target.arch);
 				}
@@ -746,7 +781,13 @@ String AnalyticsEditorExportPlugin::_get_export_option_warning(const Ref<EditorE
 			if (!FileAccess::exists(path)) {
 				continue; // The platform reports missing template files separately.
 			}
-			const Capabilities support = _capabilities(path, web);
+			const AnalyticsBuild::TemplateModules support = _get_template_modules(path, target.os, type);
+			if (look_for_crashes) {
+				if (support.read && !support.crashes) {
+					warnings += vformat(TTR("The %s template lacks crash reporting. Choose a template built with crash_reporter=yes."), type) + "\n";
+				}
+				continue;
+			}
 			if (target.analytics && !support.analytics) {
 				warnings += vformat(TTR("The %s template lacks analytics. Choose a template built with analytics=yes."), type) + "\n";
 			}
