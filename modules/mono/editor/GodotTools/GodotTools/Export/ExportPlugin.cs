@@ -311,6 +311,13 @@ namespace GodotTools.Export
                     if (!config.BundleOutputs)
                         continue;
 
+                    if (platform == OS.Platforms.Windows || platform == OS.Platforms.LinuxBSD || platform == OS.Platforms.MacOS)
+                    {
+                        string publishedApi = Path.Combine(publishOutputDir, "GodotSharp.dll");
+                        if (File.Exists(publishedApi))
+                            ManagedCallbackLayout.Validate(typeof(GodotObject).Assembly.Location, publishedApi);
+                    }
+
                     var manifest = new StringBuilder();
 
                     // Add to the exported project shared object list or packed resources.
