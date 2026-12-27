@@ -2000,6 +2000,16 @@ Error BindingsGenerator::generate_cs_editor_project(const String &p_proj_dir) {
 			}
 		}
 
+		// The shared editor API is generated on Linux, where these Windows-only exporters are absent.
+		// Reuse their direct base wrappers without replacing constructors generated on Windows.
+		cs_built_in_ctors_content.append(INDENT2 "if (builtInMethodConstructors.TryGetValue(\"EditorExportPlatform\", out var exportPlatform))\n");
+		cs_built_in_ctors_content.append(INDENT3 "builtInMethodConstructors.TryAdd(\"EditorExportPlatformWindowsInterDVD\", exportPlatform);\n");
+		cs_built_in_ctors_content.append(INDENT2 "if (builtInMethodConstructors.TryGetValue(\"EditorExportPlatformWindows\", out var windowsPlatform))\n");
+		cs_built_in_ctors_content.append(INDENT2 "{\n");
+		cs_built_in_ctors_content.append(INDENT3 "builtInMethodConstructors.TryAdd(\"EditorExportPlatformWindowsLiveWallpaper\", windowsPlatform);\n");
+		cs_built_in_ctors_content.append(INDENT3 "builtInMethodConstructors.TryAdd(\"EditorExportPlatformWindowsScreensaver\", windowsPlatform);\n");
+		cs_built_in_ctors_content.append(INDENT2 "}\n");
+
 		cs_built_in_ctors_content.append(INDENT1 CLOSE_BLOCK);
 
 		cs_built_in_ctors_content.append(CLOSE_BLOCK);
