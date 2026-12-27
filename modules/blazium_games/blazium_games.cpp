@@ -508,7 +508,7 @@ Dictionary BlaziumGames::request_token(const String &p_audience) {
 	if (!is_library_loaded()) {
 		Dictionary body;
 		body["audience"] = p_audience;
-		return blazium_connect_api("POST", String("/private/games/") + blazium_connect_game_uid() + "/tokens", JSON::stringify(body));
+		return blazium_connect_token_answer(blazium_connect_api("POST", String("/private/games/") + blazium_connect_game_uid() + "/tokens", JSON::stringify(body)));
 	}
 	return bg_str1(loader, client_ready, "BlaziumAPI_RequestToken", p_audience);
 }

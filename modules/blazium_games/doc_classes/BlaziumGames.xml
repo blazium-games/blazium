@@ -328,7 +328,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="audience" type="String" />
 			<description>
-				Asks the SDK for a scoped token. Audience is sapi, lobby, or server.
+				Asks the SDK for a scoped token. Audience is sapi, lobby, server, or events. In the browser, server is not available.
 			</description>
 		</method>
 		<method name="reset_install_id">

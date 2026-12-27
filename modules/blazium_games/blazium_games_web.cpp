@@ -177,7 +177,7 @@ static String token_url() {
 
 Dictionary BlaziumGamesWeb::request_token(const String &p_audience) {
 	const String want = p_audience.to_lower().strip_edges();
-	if (want != "sapi" && want != "lobby") {
+	if (want != "sapi" && want != "lobby" && want != "events") {
 		return refused("bad_audience");
 	}
 	if (!host_present()) {
