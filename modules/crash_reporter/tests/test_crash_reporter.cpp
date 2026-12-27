@@ -834,7 +834,7 @@ void test_crash_reporter_android_exit_kinds() {
 		{ 0, 100, KIND_NONE, "" }, // Unknown.
 		{ 1, 100, KIND_NONE, "" }, // The game closed itself.
 		{ 2, 100, KIND_NONE, "" }, // A signal from outside.
-		{ 3, 100, KIND_LOW_MEMORY, "" }, // Known, but not sent until the service knows it.
+		{ 3, 100, KIND_LOW_MEMORY, "out_of_memory" },
 		{ 3, 400, KIND_NONE, "" }, // Closed in the background to make room.
 		{ 3, 0, KIND_NONE, "" },
 		{ 4, 100, KIND_JAVA_CRASH, "crash" },
@@ -1003,7 +1003,9 @@ void test_crash_reporter_android_reports() {
 	end.reason = 10;
 	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
 	end.reason = 3;
+	end.importance = 400;
 	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
+	end.importance = 100;
 	end.reason = 5;
 	CHECK(AndroidExitRecord::save_report(dir, Dictionary(), end, 65536).is_empty());
 	Dictionary bad = run.duplicate();
@@ -1065,8 +1067,20 @@ void test_crash_reporter_android_reports() {
 	CHECK(!java.is_empty());
 	CHECK(!FileAccess::exists(dir.path_join(java + ".log")));
 
+	// Too little memory while the player saw the game is a kind of its own, never a crash.
+	run["id"] = String("8899aabbccddeeff").repeat(2);
+	end.reason = 3;
+	const String memory = AndroidExitRecord::save_report(dir, run, end, 65536);
+	const Dictionary memory_report = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(dir.path_join(memory + ".json")));
+	const Dictionary memory_details = memory_report["metadata"];
+	CHECK(String(memory_details["kind"]) == "out_of_memory");
+	CHECK(String(memory_details["exit_reason"]) == "low_memory");
+	CHECK(String(memory_details["message"]) == "Out of memory");
+	CHECK(String(Dictionary(memory_details["context"])["scene"]) == "Level2");
+	CHECK(!FileAccess::exists(dir.path_join(memory + ".log")));
+
 	// The same limit and the same clearing as for the other reports.
-	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 4);
 	CrashReporterUtil::prune_old_reports(dir, 1, 0);
 	pending = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
 	CHECK(pending.size() == 1);
