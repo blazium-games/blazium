@@ -6,6 +6,7 @@
 	<description>
 		LuaState wraps a sandboxed Luau VM for embedded scripting from GDScript or C#.
 		When passing C# callbacks into Luau, wrap them in a Callable before pushing them into the VM.
+		Call engine methods with a dot, as in [code]node.set_meta("step", 1)[/code]. A colon passes the object as an extra argument. Invalid arguments raise a Luau error at the call site.
 	</description>
 	<tutorials>
 		<link title="Luau Module Developer Examples">https://github.com/blazium-games/luau_module_tests</link>
