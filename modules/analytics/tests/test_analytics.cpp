@@ -56,6 +56,8 @@
 #include "scene/main/window.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/io/zip_io.h"
+#include "core/templates/pair.h"
 #include "editor/export/editor_export_platform_pc.h"
 #include "modules/analytics/analytics_debugger_plugin.h"
 #include "modules/analytics/analytics_editor_export_plugin.h"
@@ -1358,6 +1360,72 @@ void test_analytics_play_session_needs_the_new_text() {
 }
 
 #ifdef TOOLS_ENABLED
+static void _write_template(const String &p_path, const Vector<Pair<String, String>> &p_files) {
+	Ref<FileAccess> file;
+	zlib_filefunc_def io = zipio_create_io(&file);
+	zipFile zip = zipOpen2(p_path.utf8().get_data(), APPEND_STATUS_CREATE, nullptr, &io);
+	REQUIRE(zip != nullptr);
+	for (const Pair<String, String> &entry : p_files) {
+		zip_fileinfo info = {};
+		REQUIRE(zipOpenNewFileInZip(zip, entry.first.utf8().get_data(), &info, nullptr, 0, nullptr, 0, nullptr, Z_DEFLATED, Z_DEFAULT_COMPRESSION) == ZIP_OK);
+		const CharString text = (String("x").repeat(600000) + entry.second).utf8(); // Longer than one read.
+		CHECK(zipWriteInFileInZip(zip, text.get_data(), text.length()) == ZIP_OK);
+		zipCloseFileInZip(zip);
+	}
+	zipClose(zip, nullptr);
+}
+
+void test_analytics_template_modules() {
+	using namespace AnalyticsBuild;
+	const String crashes = "application/crash_reporter/upload_mode";
+	const String analytics = "application/analytics/require_user_consent";
+	const String dir = _analytics_test_dir("template_modules");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(dir) == OK);
+
+	// The release build has crash reports, the debug build beside it does not.
+	const String ios = dir.path_join("ios.zip");
+	_write_template(ios, { { "libgodot_camera.ios.debug.xcframework/ios-arm64/libgodot_camera.a", crashes }, { "libgodot.ios.debug.xcframework/ios-arm64/libgodot.a", analytics }, { "libgodot.ios.release.xcframework/ios-arm64/libgodot.a", analytics + crashes } });
+	CHECK(read_template(ios, "ios", "release").read);
+	CHECK(read_template(ios, "ios", "release").crashes);
+	CHECK(read_template(ios, "ios", "debug").read);
+	CHECK(read_template(ios, "ios", "debug").analytics);
+	CHECK(!read_template(ios, "ios", "debug").crashes);
+
+	const String macos = dir.path_join("macos.zip");
+	_write_template(macos, { { "macos_template.app/Contents/MacOS/blazium_macos_debug.universal", crashes }, { "macos_template.app/Contents/MacOS/blazium_macos_release.universal", analytics } });
+	CHECK(read_template(macos, "macos", "debug").crashes);
+	CHECK(read_template(macos, "macos", "release").read);
+	CHECK(!read_template(macos, "macos", "release").crashes);
+
+	const String android = dir.path_join("android_release.apk");
+	_write_template(android, { { "classes.dex", String() }, { "lib/arm64-v8a/libgodot_android.so", crashes } });
+	CHECK(read_template(android, "android", "release").crashes);
+
+	// Without an engine that can be read, nothing is known.
+	CHECK(!read_template(android, "ios", "release").read);
+	CHECK(!read_template(dir.path_join("missing.zip"), "macos", "release").read);
+	const String broken = dir.path_join("broken.zip");
+	{
+		Ref<FileAccess> file = FileAccess::open(broken, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("not a template");
+	}
+	CHECK(!read_template(broken, "ios", "release").read);
+
+	const String linux_template = dir.path_join("linux_release.x86_64");
+	{
+		Ref<FileAccess> file = FileAccess::open(linux_template, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(analytics + " " + crashes);
+	}
+	CHECK(read_template(linux_template, "linux", "release").analytics);
+	CHECK(read_template(linux_template, "linux", "release").crashes);
+	for (const String &path : { ios, macos, android, broken, linux_template }) {
+		DirAccess::remove_absolute(path);
+	}
+	DirAccess::remove_absolute(dir);
+}
+
 void test_analytics_endpoint_warning() {
 	ProjectSettings *ps = ProjectSettings::get_singleton();
 	REQUIRE(ps != nullptr);
