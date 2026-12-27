@@ -67,6 +67,9 @@ class BlaziumGames : public Object {
 	int bug_call = 0;
 	uint64_t bug_call_deadline = 0;
 	String bug_missing;
+	// A report to the play page keeps its id until it arrived, so sending the same one again makes no second ticket.
+	String bug_id;
+	String bug_id_text;
 
 	// What was last told to the library or the play page, or -1.
 	int consent_sent = -1;
@@ -110,6 +113,8 @@ class BlaziumGames : public Object {
 	void _poll_bug();
 	void _finish_bug(Dictionary p_result);
 	Dictionary _bug_started();
+	String _bug_report_id(const String &p_message, const String &p_build_id);
+	String _bug_page_session() const;
 	void _emit_bug(const Dictionary &p_result);
 
 	Dictionary _refused(const String &p_error) const;
@@ -175,6 +180,8 @@ public:
 	Dictionary report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log, const String &p_build_id = String(), const String &p_screenshot_path = String());
 	// Reads a PNG, JPEG or WebP. r_type stays empty and r_reason says why when it cannot be sent.
 	static PackedByteArray read_screenshot(const String &p_path, uint64_t p_most, String &r_type, String &r_reason);
+	// The play session the engine's own analytics may name in a report: only after a yes to usage events.
+	static String bug_session(const Dictionary &p_analytics);
 	static PackedByteArray bug_form(const String &p_boundary, const Dictionary &p_fields, const PackedByteArray &p_picture, const String &p_type);
 	Dictionary bug_notices();
 	Dictionary ack_bug_notices(const String &p_uids_json);

@@ -639,6 +639,59 @@ TEST_CASE("[BlaziumGames] actions on the play page are sent each time") {
 	CHECK(sent_names().ends_with("auth.logout auth.getState"));
 }
 
+TEST_CASE("[BlaziumGames] a report to the play page keeps its id and names the session only after a yes") {
+	const String session = "0123456789abcdef0123456789abcdef";
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0", session);
+	const auto report = [&](const String &p_text, bool p_arrives) {
+		sent_calls.clear();
+		CHECK(bool(scope.games->report_bug(p_text, "1.0", "Web", "wasm32", "", "build-1")["pending"]));
+		REQUIRE(sent_names() == "bugs.report");
+		const Dictionary params = sent_json(0);
+		Dictionary answer;
+		answer["ok"] = p_arrives;
+		BlaziumGamesWeb::fake_reply(1, answer);
+		scope.games->poll();
+		return params;
+	};
+
+	const Dictionary first = report("The door is stuck", false);
+	const String id = first["report_id"];
+	CHECK(id.length() == 32);
+	CHECK(String(first["build_id"]) == "build-1");
+	CHECK_FALSE(first.has("session_id"));
+	CHECK(String(report("The door is stuck", true)["report_id"]) == id); // It did not arrive, so it is the same report.
+	const String next = report("The door is stuck", false)["report_id"];
+	CHECK(next != id);
+	CHECK(String(report("The lamp is dark", true)["report_id"]) != next);
+
+	// The project asks for no consent, but the player did not agree.
+	scope.require_consent(false);
+	scope.games->record_event("door");
+	CHECK_FALSE(report("a", true).has("session_id"));
+	scope.require_consent(true);
+
+	scope.games->set_consent("{\"usage\":true}");
+	CHECK(String(report("b", true)["session_id"]) == session);
+	scope.games->set_consent("{\"usage\":false}");
+	CHECK_FALSE(report("c", true).has("session_id"));
+}
+
+TEST_CASE("[BlaziumGames] a report names the engine's session only after a yes") {
+	Dictionary analytics;
+	analytics["session_id"] = "abc";
+	analytics["enabled"] = true;
+	for (const char *consent : { "unset", "declined", "" }) {
+		analytics["consent"] = consent;
+		CHECK_MESSAGE(BlaziumGames::bug_session(analytics).is_empty(), consent);
+	}
+	analytics["consent"] = "accepted";
+	CHECK(BlaziumGames::bug_session(analytics) == "abc");
+	analytics["enabled"] = false;
+	CHECK(BlaziumGames::bug_session(analytics).is_empty());
+	CHECK(BlaziumGames::bug_session(Dictionary()).is_empty());
+}
+
 TEST_CASE("[BlaziumGames] an older play page gets no events") {
 	AnalyticsScope scope;
 	scope.require_consent(false);
