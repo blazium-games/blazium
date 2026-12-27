@@ -41,7 +41,7 @@
 				Returns [code]true[/code] if the player accepted a category without having seen the current text of this dialog. Data that only the current text names is not sent until the player answers again, so open the dialog once more:
 				[codeblock]
 				if consent_dialog.is_answer_outdated():
-					consent_dialog.open_dialog()
+				    consent_dialog.open_dialog()
 				[/codeblock]
 				[b]Note:[/b] It is also [code]true[/code] when your game asks with a window of its own and passes a yes to [method Analytics.set_telemetry_consent].
 			</description>
