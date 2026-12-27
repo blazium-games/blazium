@@ -78,6 +78,12 @@ jobs:
           name: web-blazium-host-template
           path: ./template
 
+      - name: Download the web template
+        uses: ./.github/actions/download-artifact
+        with:
+          name: web-nothreads-template
+          path: ./web-template
+
       - name: Test the scripts
         run: node misc/dist/blazium_host/test/runtime.test.mjs
 
@@ -88,6 +94,12 @@ jobs:
           chmod +x "$editor"
           npm install --no-save --prefix misc/dist/blazium_host/test playwright-core@1.49.1
           node misc/dist/blazium_host/test/start.test.mjs "$editor" "$template"
+
+      - name: Start a web game that has its own HTML page
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          template=$(find web-template -maxdepth 1 -name '*.zip' | head -n 1)
+          node misc/dist/blazium_host/test/page.test.mjs "$editor" "$template"
 
   web-analytics:
     name: 📈 Web / Performance data of a game in the browser
