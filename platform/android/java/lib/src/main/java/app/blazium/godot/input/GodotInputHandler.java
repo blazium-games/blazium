@@ -106,6 +106,7 @@ public class GodotInputHandler implements InputManager.InputDeviceListener, Sens
 	private int cachedRotation = -1;
 	private boolean overrideVolumeButtons = false;
 	private boolean hasHardwareKeyboardConfig = false;
+	private boolean backKeyPressed = false;
 
 	private final DisplayManager.DisplayListener mDisplayListener = new DisplayManager.DisplayListener() {
 		@Override
@@ -236,6 +237,17 @@ public class GodotInputHandler implements InputManager.InputDeviceListener, Sens
 		godotGestureHandler.onPointerCaptureChange(hasCapture);
 	}
 
+	/**
+	 * With predictive back (the default from Android 16 on), the system passes on the press of the
+	 * back key, but calls the back callback instead of passing on its release.
+	 */
+	public void releaseBackKey() {
+		if (backKeyPressed) {
+			backKeyPressed = false;
+			handleKeyEvent(KeyEvent.KEYCODE_BACK, 0, 0, false, false);
+		}
+	}
+
 	public boolean onKeyUp(final int keyCode, KeyEvent event) {
 		int source = event.getSource();
 		if (isKeyEventGameDevice(source)) {
@@ -252,6 +264,15 @@ public class GodotInputHandler implements InputManager.InputDeviceListener, Sens
 			final int unicode = event.getUnicodeChar();
 			final int key_label = event.getDisplayLabel();
 			handleKeyEvent(physical_keycode, unicode, key_label, false, event.getRepeatCount() > 0);
+
+			// The release only gets here if the system has no back callback for it. Ignore a
+			// release without a press, for example after a dialog that closed on the press.
+			if (keyCode == KeyEvent.KEYCODE_BACK && backKeyPressed) {
+				backKeyPressed = false;
+				if (!event.isCanceled()) {
+					godot.onBackPressed();
+				}
+			}
 		};
 
 		if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -280,6 +301,10 @@ public class GodotInputHandler implements InputManager.InputDeviceListener, Sens
 			final int unicode = event.getUnicodeChar();
 			final int key_label = event.getDisplayLabel();
 			handleKeyEvent(physical_keycode, unicode, key_label, true, event.getRepeatCount() > 0);
+
+			if (keyCode == KeyEvent.KEYCODE_BACK) {
+				backKeyPressed = true;
+			}
 		}
 
 		if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {

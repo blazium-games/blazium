@@ -1108,6 +1108,7 @@ class Godot private constructor(val context: Context) {
 	}
 
 	fun onBackPressed() {
+		renderView?.inputHandler?.releaseBackKey()
 		for (plugin in pluginRegistry.allPlugins) {
 			Log.v(TAG, "Invoking onMainBackPressed for plugin ${plugin.pluginName}")
 			plugin.onMainBackPressed()
