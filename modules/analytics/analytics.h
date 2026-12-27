@@ -166,6 +166,7 @@ private:
 	bool _can_flush() const;
 	bool _install_health_enabled() const;
 	void _apply_consent_side_effects();
+	void _renew_unstarted_session();
 	void _warn_consent_setting_if_needed() const;
 	void _warn_missing_app_id_if_needed();
 	String _install_id() const;

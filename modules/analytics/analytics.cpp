@@ -1151,6 +1151,21 @@ void Analytics::start_session() {
 	emit_signal(SNAME("session_started"), session_id);
 }
 
+void Analytics::_renew_unstarted_session() {
+	// Before a yes to usage events, crash reports and performance data can already have
+	// the number of this run. The play session that starts now must not get the same one.
+	if (_is_editor_context() || session_start_sent || is_category_allowed(TelemetryConsent::CATEGORY_USAGE)) {
+		return;
+	}
+	session_id = _make_session_id();
+	session_id_used = false;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id);
+	}
+#endif
+}
+
 void Analytics::end_session() {
 	if (_is_editor_context() || (!session_start_sent && !session_active_after_reset)) {
 		return;
@@ -1387,6 +1402,9 @@ void Analytics::set_consent(const Variant &p_consent) {
 	}
 #endif
 	has_consent_override = false;
+	if (accepted) {
+		_renew_unstarted_session();
+	}
 	const Error err = TelemetryConsent::set_category(TelemetryConsent::CATEGORY_USAGE, accepted ? TelemetryConsent::STATE_ACCEPTED : TelemetryConsent::STATE_DECLINED);
 	if (err != OK) {
 		has_consent_override = true;
@@ -1414,6 +1432,8 @@ Error Analytics::set_consent_from_window(const Dictionary &p_choices, int p_wind
 	const bool renew = p_window_text >= 2 && session_start_sent && !is_play_session_agreed() && bool(p_choices.get(TelemetryConsent::CATEGORY_USAGE, false));
 	if (renew) {
 		end_session();
+	} else if (bool(p_choices.get(TelemetryConsent::CATEGORY_USAGE, false))) {
+		_renew_unstarted_session();
 	}
 	const Error err = TelemetryConsent::set_choices(p_choices, p_window_text);
 	if (err != OK) {
