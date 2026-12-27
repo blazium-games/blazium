@@ -126,6 +126,7 @@ private:
 	SafeFlag exits_cancel;
 	SafeFlag exits_done;
 	UncleanExit::Report exits_report;
+	UncleanExit::Looks exits_looks;
 	CrashReporterHTTPResult exits_result;
 	String exits_endpoint;
 	String exits_agent;

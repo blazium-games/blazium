@@ -431,6 +431,7 @@ static LocalVector<Ref<RegEx>> redact_compiled;
 struct KnownName {
 	String name;
 	const char *replacement = nullptr;
+	bool only_in_paths = false; // Next to a slash. Anywhere else it is more likely an ordinary word.
 };
 static LocalVector<String> known_homes;
 static LocalVector<KnownName> known_names; // The longest first, so that "sam-pc" goes before "sam".
@@ -442,22 +443,35 @@ void free_redact_rules() {
 	known_names.reset();
 }
 
-static void _add_known_name(const String &p_name, const char *p_replacement) {
+// Accounts and computers have such names too, mostly on servers. They say nothing about a person.
+static bool _is_ordinary_word(const String &p_name) {
+	static const char *const words[] = { "admin", "administrator", "app", "client", "computer", "container", "data", "deck", "default", "desktop", "game", "games", "gamer", "guest", "home", "host", "laptop", "main", "node", "player", "public", "server", "steam", "system", "test", "users", "web", "windows", "worker" };
+	for (const char *word : words) {
+		if (p_name.nocasecmp_to(word) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _add_known_name(const String &p_name, const char *p_replacement, bool p_only_in_paths = false) {
 	const String name = p_name.strip_edges();
 	// A very short name is part of too many words. The others name nobody, and stand in "/root/Main" and "user://".
 	if (name.length() < 3 || name.nocasecmp_to("root") == 0 || name.nocasecmp_to("user") == 0 || name.nocasecmp_to("localhost") == 0) {
 		return;
 	}
+	const bool only_in_paths = p_only_in_paths || _is_ordinary_word(name);
 	uint32_t at = known_names.size();
 	for (uint32_t i = 0; i < known_names.size(); i++) {
 		if (known_names[i].name.nocasecmp_to(name) == 0) {
+			known_names[i].only_in_paths = known_names[i].only_in_paths && only_in_paths;
 			return;
 		}
 		if (at == known_names.size() && known_names[i].name.length() < name.length()) {
 			at = i;
 		}
 	}
-	known_names.insert(at, { name, p_replacement });
+	known_names.insert(at, { name, p_replacement, only_in_paths });
 }
 
 static void _read_known_names() {
@@ -467,7 +481,15 @@ static void _read_known_names() {
 		// Not a folder right below the root, such as "/root".
 		if (home.rfind_char('/') > 0) {
 			known_homes.push_back(home);
-			_add_known_name(home.get_file(), "<user>");
+			// A folder such as "/srv/game" belongs to a service. Any other can have the name of a person,
+			// also "/var/home/jane" or "/nfs/staff/jane".
+			const String above = home.get_base_dir().to_lower() + "/";
+			bool of_a_service = false;
+			for (const char *start : { "/srv/", "/opt/", "/var/", "/usr/", "/app/" }) {
+				of_a_service = of_a_service || above.begins_with(start);
+			}
+			of_a_service = of_a_service && !above.contains("/users/") && !above.contains("/home/");
+			_add_known_name(home.get_file(), "<user>", of_a_service);
 		}
 	}
 	for (const char *key : { "USERNAME", "USER", "LOGNAME" }) {
@@ -523,6 +545,19 @@ static String _replace_home(const String &p_text, const String &p_home) {
 	return copied == 0 ? p_text : out + p_text.substr(copied);
 }
 
+// Whether the name from p_at to p_end stands next to a slash. A path inside the project
+// holds only what the developer called it.
+static bool _is_in_path(const String &p_text, int p_at, int p_end) {
+	if (!(p_at > 0 && _is_slash(p_text[p_at - 1])) && !(p_end < p_text.length() && _is_slash(p_text[p_end]))) {
+		return false;
+	}
+	int start = p_at;
+	while (start > 0 && p_at - start < 1024 && !is_whitespace(p_text[start - 1]) && p_text[start - 1] != '"' && p_text[start - 1] != '\'' && p_text[start - 1] != '(' && p_text[start - 1] != '[' && p_text[start - 1] != ',' && p_text[start - 1] != ';') {
+		start--;
+	}
+	return p_text.substr(start, 6) != "res://";
+}
+
 static String _replace_name(const String &p_text, const KnownName &p_known) {
 	const int length = p_known.name.length();
 	String out;
@@ -530,6 +565,9 @@ static String _replace_name(const String &p_text, const KnownName &p_known) {
 	for (int at = p_text.findn(p_known.name); at >= 0; at = p_text.findn(p_known.name, at + 1)) {
 		// Only the whole word: "sam" stays in "sample".
 		if (at < copied || (at > 0 && _is_letter_or_digit(p_text[at - 1])) || (at + length < p_text.length() && _is_letter_or_digit(p_text[at + length]))) {
+			continue;
+		}
+		if (p_known.only_in_paths && !_is_in_path(p_text, at, at + length)) {
 			continue;
 		}
 		out += p_text.substr(copied, at - copied) + p_known.replacement;

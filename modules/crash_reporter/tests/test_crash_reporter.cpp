@@ -217,8 +217,9 @@ struct KnownNamesForTest {
 	bool existed[8] = {};
 	String previous[8];
 
-	explicit KnownNamesForTest(const String &p_home) {
-		const String values[8] = { p_home, p_home, "Marigold", "Marigold", "al", "MARI-DESKTOP", "root", "user" };
+	explicit KnownNamesForTest(const String &p_home, const String &p_login = "Marigold", const String &p_computer = "MARI-DESKTOP") {
+		// Only Windows has the first one.
+		const String values[8] = { p_home.begins_with("/") ? String() : p_home, p_home, p_login, p_login, "al", p_computer, "root", "user" };
 		for (int i = 0; i < 8; i++) {
 			existed[i] = OS::get_singleton()->has_environment(keys[i]);
 			previous[i] = OS::get_singleton()->get_environment(keys[i]);
@@ -262,6 +263,41 @@ void test_crash_reporter_cleans_known_names() {
 	{
 		const KnownNamesForTest names("/Users/Mari Gold");
 		CHECK(CrashReporterUtil::redact_text("no file /Users/Mari Gold") == "no file /Users/<user>");
+		CHECK(CrashReporterUtil::redact_text("Hello Mari Gold") == "Hello <user>");
+	}
+	{
+		// The folder of a service has an ordinary name. It goes from paths, but the word stays.
+		const KnownNamesForTest names("/srv/tetra", "game", "server");
+		const char *const texts[][2] = {
+			{ "open /srv/tetra/save.dat", "open /srv/<user>/save.dat" },
+			{ "copy /mnt/tetra/a /mnt/Game/b", "copy /mnt/<user>/a /mnt/<user>/b" },
+			{ "in C:\\old\\game", "in C:\\old\\<user>" },
+			{ "game/save.dat", "<user>/save.dat" },
+			{ "The game Tetra waits for the server", "The game Tetra waits for the server" },
+			{ "Cannot load res://game/tetra.tscn", "Cannot load res://game/tetra.tscn" },
+			{ "\"res://a/game\" /b/game", "\"res://a/game\" /b/<user>" },
+			{ "res://a.png,/mnt/game/x;/mnt/game", "res://a.png,/mnt/<user>/x;/mnt/<user>" },
+			{ "//server/share", "//<computer>/share" },
+		};
+		for (const char *const *text : texts) {
+			CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+		}
+	}
+	{
+		// The name of a person is hidden everywhere, also when the folder alone would not say so.
+		const KnownNamesForTest names("/srv/marigold");
+		CHECK(CrashReporterUtil::redact_text("Hello marigold") == "Hello <user>");
+		CHECK(CrashReporterUtil::redact_text("res://marigold/a.tscn") == "res://<user>/a.tscn");
+	}
+	{
+		const KnownNamesForTest names("/home/CORP/samlee", "al");
+		CHECK(CrashReporterUtil::redact_text("Hello samlee") == "Hello <user>");
+	}
+	for (const char *home : { "/nfs/staff/Jane Doe", "/var/home/Jane Doe", "/homes/Jane Doe" }) {
+		// The login is another name, so only the folder tells this one.
+		const KnownNamesForTest names(home, "jdoe");
+		CHECK(CrashReporterUtil::redact_text("Hello Jane Doe") == "Hello <user>");
+		CHECK(CrashReporterUtil::redact_text("Hello jdoe") == "Hello <user>");
 	}
 
 	const char *const texts[][2] = {
@@ -997,17 +1033,26 @@ void test_crash_reporter_unclean_exits() {
 	const String lost = String("fedcba9876543210").repeat(2);
 	UncleanExit::Report report;
 	bool later = true;
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later)); // No folder yet.
+	UncleanExit::Looks looks;
+	uint64_t ticks = 5000;
+	// Two looks with enough time between them. Only a file that did not change belongs to a run that is gone.
+	const auto find_gone = [&](const String &p_app_id, int64_t p_now, UncleanExit::Report &r_report) {
+		looks.clear();
+		CHECK(!UncleanExit::find_gone(dir, own, p_app_id, p_now, ticks, looks, r_report, later));
+		ticks += UncleanExit::LOOK_AGAIN_MSEC;
+		return UncleanExit::find_gone(dir, own, p_app_id, p_now, ticks, looks, r_report, later);
+	};
+	CHECK(!find_gone("the-app", now, report)); // No folder yet.
 	CHECK(!later);
 
 	// The run itself, and one that was still renewed a moment ago.
 	CHECK(UncleanExit::save_run(dir, own, run, "res://main.tscn", now - 1000) == OK);
 	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(later);
 
 	// Now it is gone. The report has the build of that run and nothing about a player.
-	REQUIRE(UncleanExit::find_gone(dir, own, "the-app", now + 1, report, later));
+	REQUIRE(find_gone("the-app", now + 1, report));
 	CHECK(!later);
 	CHECK(report.id == lost);
 	CHECK(report.build_id == "old-build");
@@ -1025,26 +1070,42 @@ void test_crash_reporter_unclean_exits() {
 	CHECK(int64_t(entry["time"]) == now - UncleanExit::GONE_SEC + 1);
 	CHECK(int(entry["count"]) == 1);
 
+	// A second copy of the game stood still, for example while it loaded a level. It renews its file before the second look.
+	const int64_t slept = now + 3600;
+	looks.clear();
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept, ticks, looks, report, later));
+	CHECK(later);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 29, ticks + UncleanExit::LOOK_AGAIN_MSEC - 1, looks, report, later));
+	CHECK(later);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", slept + 20) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 30, ticks + UncleanExit::LOOK_AGAIN_MSEC, looks, report, later));
+	CHECK(later);
+	CHECK(looks.is_empty());
+	// It stands still once more. The time of the first look does not count for the new file.
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 100, ticks + 100000, looks, report, later));
+	CHECK(later);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
+
 	// It stays until it was stored, with the same ID. After that it is not told again.
 	UncleanExit::Report again;
-	REQUIRE(UncleanExit::find_gone(dir, own, "the-app", now + 60, again, later));
+	REQUIRE(find_gone("the-app", now + 60, again));
 	CHECK(again.id == report.id);
 	CHECK(again.body == report.body);
 	UncleanExit::remove_run(dir, lost);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now + 60, again, later));
+	CHECK(!find_gone("the-app", now + 60, again));
 
 	// What can never be sent is deleted: too old, from the future, another game, no build, damaged.
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - UncleanExit::MAX_AGE_SEC) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now + 10) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "another-app", now, report, later));
+	CHECK(!find_gone("another-app", now, report));
 	run["build_id"] = String();
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(CrashReporterUtil::write_text_file(UncleanExit::run_path(dir, lost), "{\"seen\": 1") == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(!FileAccess::exists(UncleanExit::run_path(dir, lost)));
 	CHECK(FileAccess::exists(UncleanExit::run_path(dir, own)));
 

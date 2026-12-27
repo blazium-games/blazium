@@ -759,7 +759,8 @@ static String bug_log(const String &p_log) {
 
 void BlaziumGames::_bug_thread(void *p_upload) {
 	BugUpload *upload = static_cast<BugUpload *>(p_upload);
-	upload->result = blazium_connect_upload(upload->path, upload->headers, upload->body, 120000, upload->cancel);
+	const BugSender send = upload->send != nullptr ? upload->send : &blazium_connect_upload;
+	upload->result = send(upload->path, upload->headers, upload->body, 120000, upload->cancel);
 	upload->done.set();
 }
 
@@ -951,11 +952,12 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 			}
 		}
 	}
-	unsigned char random[32] = {};
-	if (OS::get_singleton()->get_entropy(random, sizeof(random)) != OK) {
+	unsigned char random[16] = {};
+	const String report_id = _bug_report_id(p_message, build);
+	if (report_id.is_empty() || OS::get_singleton()->get_entropy(random, sizeof(random)) != OK) {
 		return _refused("no random numbers");
 	}
-	const String boundary = "blazium-" + String::hex_encode_buffer(random, 16);
+	const String boundary = "blazium-" + String::hex_encode_buffer(random, sizeof(random));
 	Dictionary fields;
 	fields["message"] = p_message;
 	fields["client_version"] = p_client_version;
@@ -977,7 +979,7 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 	bug_upload.headers.clear();
 	bug_upload.headers.push_back("Content-Type: multipart/form-data; boundary=" + boundary);
 	bug_upload.headers.push_back("X-App-Id: " + game);
-	bug_upload.headers.push_back("Idempotency-Key: " + String::hex_encode_buffer(random + 16, 16));
+	bug_upload.headers.push_back("Idempotency-Key: " + report_id);
 	if (!build.is_empty()) {
 		bug_upload.headers.push_back("X-Build-Id: " + build);
 	}
