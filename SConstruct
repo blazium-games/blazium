@@ -623,9 +623,12 @@ if env.editor_build:
 elif env.get("editor_crash_reporter"):
     print_warning("editor_crash_reporter=yes is ignored for export templates; use crash_reporter=yes.")
 elif env.get("crash_reporter"):
-    if env["platform"] not in _crash_reporter_platforms:
+    if env["platform"] == "android":
+        # No Breakpad: Android keeps its own record of crashes, which is read at the next start.
+        env.Append(CPPDEFINES=["CRASH_REPORTER_ENABLED"])
+    elif env["platform"] not in _crash_reporter_platforms:
         print_warning(
-            f"crash_reporter=yes is ignored on {env['platform']}; crash reporter is Windows/Linux/macOS only."
+            f"crash_reporter=yes is ignored on {env['platform']}; crash reporter is Windows/Linux/macOS/Android only."
         )
     else:
         env.Append(CPPDEFINES=["CRASH_REPORTER_ENABLED", "USE_BREAKPAD"])

@@ -41,10 +41,14 @@ void test_crash_reporter_shared_identity();
 void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
-void test_crash_reporter_window_language();
 void test_crash_reporter_player_ids();
+void test_crash_reporter_window_language();
 void test_crash_reporter_consent_and_cleanup();
 void test_crash_reporter_unclean_exits();
+void test_crash_reporter_android_exit_kinds();
+void test_crash_reporter_android_native_trace();
+void test_crash_reporter_android_freeze_trace();
+void test_crash_reporter_android_reports();
 void test_crash_reporter_two_step_upload();
 void test_crash_reporter_two_step_incomplete_answer();
 void test_crash_reporter_retries_only_what_can_pass();
@@ -93,6 +97,16 @@ TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanu
 
 TEST_CASE("[Modules][CrashReporter] a run that did not end in the normal way is told once, without a player") {
 	test_crash_reporter_unclean_exits();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: only a crash and a freeze become a report") {
+	test_crash_reporter_android_exit_kinds();
+	test_crash_reporter_android_reports();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: a trace keeps the calls and nothing else") {
+	test_crash_reporter_android_native_trace();
+	test_crash_reporter_android_freeze_trace();
 }
 
 TEST_CASE("[Modules][CrashReporter] two-step upload sends the files to the offered addresses") {
