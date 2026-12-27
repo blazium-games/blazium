@@ -142,11 +142,11 @@ TEST_CASE("[RCONServer] Listens locally unless an address is passed") {
 
 	Ref<RCONServer> server;
 	server.instantiate();
-	CHECK(server->start_server(47615, "password", RCONServer::PROTOCOL_SOURCE) == OK);
+	CHECK(server->start_server(0, "password", RCONServer::PROTOCOL_SOURCE) == OK);
 	server->stop_server();
 
 	ERR_PRINT_OFF;
-	CHECK(server->start_server(47616, "password", RCONServer::PROTOCOL_SOURCE, "*") == OK);
+	CHECK(server->start_server(0, "password", RCONServer::PROTOCOL_SOURCE, "*") == OK);
 	ERR_PRINT_ON;
 	server->stop_server();
 }
