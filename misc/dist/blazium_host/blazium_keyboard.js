@@ -29,9 +29,9 @@
 		available: function () {
 			return !!keyboard._api;
 		},
-		init: function (onText, onEnter) {
-			keyboard._onText = onText;
-			keyboard._onEnter = onEnter;
+		init: function (textCallback, enterCallback) {
+			keyboard._onText = textCallback;
+			keyboard._onEnter = enterCallback;
 			keyboard._api.onKeyboardInput(function (event) {
 				keyboard._change(event.value);
 			});
