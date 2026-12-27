@@ -64,18 +64,35 @@ void ScriptErrorLog::on_error(void *p_log, const char *p_function, const char *p
 	if (!self->enabled.is_set() || (p_type != ERR_HANDLER_SCRIPT && p_type != ERR_HANDLER_ERROR)) {
 		return;
 	}
+	Frame place;
+	const bool placed = p_type == ERR_HANDLER_SCRIPT && p_file && _in_project(String::utf8(p_file));
+	if (placed) {
+		place = { String::utf8(p_file).left(255), String::utf8(p_function).left(128), p_line };
+	}
+	// GDScript only keeps a call stack while a debugger is attached. C# and Luau
+	// know the stack of the script error that they report. Each language has its
+	// own stack, and only one of them belongs to the place that failed.
 	Vector<Frame> stack;
-	// Script languages only keep a call stack while a debugger is attached.
-	for (int i = 0; EngineDebugger::is_active() && stack.is_empty() && i < ScriptServer::get_language_count(); i++) {
+	for (int i = 0; (placed || EngineDebugger::is_active()) && i < ScriptServer::get_language_count(); i++) {
+		Vector<Frame> frames;
 		for (const ScriptLanguage::StackInfo &info : ScriptServer::get_language(i)->debug_get_current_stack_info()) {
-			if (_in_project(info.file) && stack.size() < MAX_FRAMES) {
-				stack.push_back({ info.file.left(255), info.func.left(128), info.line });
+			if (_in_project(info.file) && frames.size() < MAX_FRAMES) {
+				frames.push_back({ info.file.left(255), info.func.left(128), info.line });
 			}
 		}
+		if (frames.is_empty()) {
+			continue;
+		}
+		const bool belongs = !placed || frames[0].file == place.file;
+		if (belongs || stack.is_empty()) {
+			stack = frames;
+		}
+		if (belongs) {
+			break;
+		}
 	}
-	Frame place;
-	if (p_type == ERR_HANDLER_SCRIPT && p_file && _in_project(String::utf8(p_file))) {
-		place = { String::utf8(p_file).left(255), String::utf8(p_function).left(128), p_line };
+	if (placed) {
+		// The error names its own place.
 	} else if (!stack.is_empty()) {
 		place = stack[0]; // The script that called the engine function.
 	} else {
@@ -341,6 +358,7 @@ bool ScriptErrors::_store_batch(const Array &p_errors) {
 	batch["arch"] = Engine::get_singleton()->get_architecture_name();
 	batch["channel"] = analytics->get_release_channel();
 	batch["engine_version"] = String(VERSION_FULL_CONFIG);
+	batch["engine_hash"] = String(VERSION_HASH);
 	batch["editor"] = EngineDebugger::is_active() || os->has_feature("editor");
 	batch["debug_build"] = os->has_feature("debug");
 	if (!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {
