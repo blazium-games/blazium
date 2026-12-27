@@ -113,11 +113,12 @@ String orientation_of(const Ref<EditorExportPreset> &p_preset) {
 	return orientation;
 }
 
-void measure_tree(const String &p_dir, int64_t &r_total, int64_t &r_main) {
+int64_t measure_tree(const String &p_dir) {
 	Ref<DirAccess> dir = DirAccess::open(p_dir);
 	if (dir.is_null()) {
-		return;
+		return 0;
 	}
+	int64_t total = 0;
 	dir->list_dir_begin();
 	for (String name = dir->get_next(); !name.is_empty(); name = dir->get_next()) {
 		if (name == "." || name == "..") {
@@ -125,24 +126,21 @@ void measure_tree(const String &p_dir, int64_t &r_total, int64_t &r_main) {
 		}
 		const String path = p_dir.path_join(name);
 		if (dir->current_is_dir()) {
-			measure_tree(path, r_total, r_main);
+			total += measure_tree(path);
 			continue;
 		}
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
-		if (file.is_null()) {
-			continue;
-		}
-		const int64_t size = file->get_length();
-		r_total += size;
-		const String normalized = path.replace("\\", "/");
-		if (!normalized.contains("/engine/")) {
-			r_main += size;
-		}
-		if (name.ends_with(".js")) {
-			// Scanned by the caller when it needs the eval token check.
+		if (file.is_valid()) {
+			total += file->get_length();
 		}
 	}
 	dir->list_dir_end();
+	return total;
+}
+
+// Rounded up, so that a package just above a limit does not show the limit itself.
+String megabytes(int64_t p_bytes) {
+	return String::num(Math::ceil(p_bytes * 10.0 / (1024 * 1024)) / 10.0, 1);
 }
 
 // A longer name that ends in "eval", such as "_godot_js_eval(", is not a call of eval().
@@ -777,15 +775,17 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 	add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("Mini-game hosts draw fonts that are packed in the game. System fonts are not available."));
 	if (host_id == "tiktok") {
 		add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("TikTok clients before 43.4.0 cannot run this package."));
-		int64_t total = 0;
-		int64_t main_size = 0;
-		measure_tree(root, total, main_size);
-		if (main_size > 4 * 1024 * 1024) {
-			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("The main package is larger than 4 MB."));
-		}
-		if (total > 30 * 1024 * 1024) {
-			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("The package is larger than 30 MB."));
-		}
+	}
+	// The platforms refuse the upload above these sizes. The main package is everything outside of the engine's folder.
+	const int64_t main_limit = 4;
+	const int64_t total_limit = host_id == "douyin" ? 20 : 30;
+	const int64_t total = measure_tree(root);
+	const int64_t main_size = total - measure_tree(root.path_join("engine"));
+	if (main_size > main_limit * 1024 * 1024) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("The files outside of the \"engine\" folder have %s MB. %s allows %d MB."), megabytes(main_size), get_name(), main_limit));
+	}
+	if (total > total_limit * 1024 * 1024) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("The package has %s MB. %s allows %d MB."), megabytes(total), get_name(), total_limit));
 	}
 	return OK;
 }
