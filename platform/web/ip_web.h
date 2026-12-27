@@ -35,7 +35,7 @@
 class IPWeb : public IP {
 	GDCLASS(IPWeb, IP);
 
-	virtual void _resolve_hostname(List<IPAddress> &r_addresses, const String &p_hostname, Type p_type = TYPE_ANY) const override;
+	virtual LookupFunction _get_lookup_function() const override { return nullptr; }
 
 private:
 	static IP *_create_web();
