@@ -278,6 +278,11 @@ String EditorExportPlatformHost::_export_third_party_scripts(const Ref<EditorExp
 
 void EditorExportPlatformHost::get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
 	EditorExportPlatformWeb::get_preset_features(p_preset, r_features);
+	get_runtime_features(p_preset, r_features);
+}
+
+void EditorExportPlatformHost::get_runtime_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
+	(void)p_preset;
 	r_features->push_back(host_id);
 	if (folder) {
 		r_features->push_back("minigame");
