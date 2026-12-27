@@ -63,6 +63,18 @@
 			if (root.BlaziumHostFetch) {
 				root.BlaziumHostFetch.install(selected.api);
 			}
+			if (root.BlaziumHostNetwork) {
+				root.BlaziumHostNetwork.install(selected.api);
+			}
+			if (root.BlaziumHostAudio) {
+				await root.BlaziumHostAudio.install(selected.api, selected.name);
+			}
+			if (root.BlaziumHostKeyboard) {
+				root.BlaziumHostKeyboard.open(selected.api);
+			}
+			if (root.BlaziumHostStorage) {
+				root.BlaziumHostStorage.open(selected.api);
+			}
 			// The engine script expects the usual name. The platforms only have their own.
 			const compiler = loader.compilerFor(selected.name);
 			if (typeof root.WebAssembly === "undefined" && compiler) {
@@ -83,7 +95,6 @@
 				engine.init(loader.PATHS.executable),
 				engine.preloadFile(loader.PATHS.pack, loader.PATHS.pack),
 			]);
-			root.blaziumHostBridge.restoreUser();
 			await engine.start({ args: ["--main-pack", loader.PATHS.pack] });
 			return engine;
 		},

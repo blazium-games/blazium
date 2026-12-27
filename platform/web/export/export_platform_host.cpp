@@ -632,25 +632,33 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 
 	const char *runtime[][2] = {
 		{ "blazium_adapter.js", "js/blazium_adapter.js" },
+		{ "blazium_audio.js", "js/blazium_audio.js" },
 		{ "blazium_fetch.js", "js/blazium_fetch.js" },
+		{ "blazium_keyboard.js", "js/blazium_keyboard.js" },
+		{ "blazium_network.js", "js/blazium_network.js" },
+		{ "blazium_storage.js", "js/blazium_storage.js" },
 		{ "blazium_runtime.js", "js/blazium_runtime.js" },
 		{ "blazium_loader.js", "js/blazium_loader.js" },
 		{ "blazium_host.js", "js/libs/blazium_host.js" },
 	};
-	for (int i = 0; i < 5; i++) {
-		const char *body = script_body(runtime[i][0]);
+	for (const char *(&file)[2] : runtime) {
+		const char *body = script_body(file[0]);
 		if (body == nullptr) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Missing host runtime script."));
 			return ERR_FILE_NOT_FOUND;
 		}
-		err = write_text(root.path_join(runtime[i][1]), String::utf8(body));
+		err = write_text(root.path_join(file[1]), String::utf8(body));
 		if (err != OK) {
 			return err;
 		}
 	}
 
 	const String game_js = String("require(\"./js/blazium_adapter.js\");\n") +
+			"require(\"./js/blazium_audio.js\");\n" +
 			"require(\"./js/blazium_fetch.js\");\n" +
+			"require(\"./js/blazium_keyboard.js\");\n" +
+			"require(\"./js/blazium_network.js\");\n" +
+			"require(\"./js/blazium_storage.js\");\n" +
 			"require(\"./js/blazium_runtime.js\");\n" +
 			"require(\"./js/libs/blazium_host.js\");\n" +
 			"require(\"./js/blazium_loader.js\");\n" +
