@@ -30,6 +30,7 @@
 #pragma once
 
 #include "crash_reporter_http.h"
+#include "unclean_exit.h"
 
 #include "core/error/error_macros.h"
 #include "core/object/class_db.h"
@@ -90,6 +91,32 @@ private:
 	void _use_log();
 	void _sync_breakpad_handler();
 	static void _watchdog(void *p_data);
+
+	// On desktop nothing writes down how a run ended. See UncleanExit.
+	bool user_data_ready = false;
+	String open_run_id;
+	String open_run_scene;
+	uint64_t open_run_saved_ms = 0;
+	uint64_t exits_tick_ms = 0;
+	uint64_t exits_next_ms = 0; // 0: not started, UINT64_MAX: nothing left to look for.
+	int exits_sent = 0;
+	int exits_retries = 0;
+	bool exits_forgotten = false;
+	bool exits_sending = false;
+	Thread exits_thread;
+	SafeFlag exits_cancel;
+	SafeFlag exits_done;
+	UncleanExit::Report exits_report;
+	CrashReporterHTTPResult exits_result;
+	String exits_endpoint;
+	String exits_agent;
+	int exits_timeout = 30;
+	bool exits_verify_tls = true;
+	String _get_runs_directory() const;
+	bool _may_report_exits() const;
+	void _process_exits(uint64_t p_now);
+	void _close_run();
+	static void _exits_worker(void *p_data);
 	static void _on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type);
 
 	struct UploadJob {
