@@ -57,6 +57,11 @@ String state_path_for_dump(const String &p_dump_path) {
 	return p_dump_path.get_basename() + ".state";
 }
 
+// The IDs that the player agreed to send with this report.
+String player_path_for_dump(const String &p_dump_path) {
+	return p_dump_path.get_basename() + ".player";
+}
+
 String state_to_string(ReportState p_state) {
 	switch (p_state) {
 		case STATE_UPLOADING:
@@ -199,6 +204,7 @@ struct LocalReport {
 	uint64_t modified = 0;
 	bool is_script = false;
 	bool submitted = false;
+	bool unfinished = false;
 };
 
 // Waiting reports come before sent ones, then the newest first. Dump names are
@@ -233,6 +239,7 @@ Vector<LocalReport> list_local_reports(const String &p_crash_dir) {
 		}
 		report.path = p_crash_dir.path_join(fname);
 		report.modified = _file_mtime(report.path);
+		report.unfinished = is_unfinished_report(report.path);
 		report.submitted = read_state(report.path) == STATE_SUBMITTED;
 		reports.push_back(report);
 	}
@@ -247,6 +254,11 @@ bool is_expired(const LocalReport &p_report, int p_retain_days) {
 	return retain_sec > 0 && p_report.modified > 0 && now > p_report.modified && now - p_report.modified > retain_sec;
 }
 
+bool is_older_than(const LocalReport &p_report, uint64_t p_seconds) {
+	const uint64_t now = Time::get_singleton() ? Time::get_singleton()->get_unix_time_from_system() : 0;
+	return p_report.modified > 0 && now > p_report.modified + p_seconds;
+}
+
 } //namespace
 
 // The limit counts crashes and script errors apart, so that a script error
@@ -255,7 +267,7 @@ TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max
 	TypedArray<Dictionary> out;
 	int found[2] = { 0, 0 };
 	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
-		if (report.submitted || is_expired(report, p_retain_days)) {
+		if (report.submitted || report.unfinished || is_expired(report, p_retain_days)) {
 			continue;
 		}
 		if (p_max_pending > 0 && found[report.is_script] >= p_max_pending) {
@@ -303,12 +315,35 @@ bool has_unseen_crash(const TypedArray<Dictionary> &p_pending) {
 void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
 	int kept[2] = { 0, 0 };
 	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
+		if (report.unfinished) {
+			// Another copy of the game may be writing it right now.
+			if (is_older_than(report, 60)) {
+				discard_report_files(report.path);
+			}
+			continue;
+		}
 		if (is_expired(report, p_retain_days) || (p_max_pending > 0 && kept[report.is_script] >= p_max_pending)) {
 			discard_report_files(report.path);
 			continue;
 		}
 		kept[report.is_script]++;
 	}
+}
+
+// The header of a dump is written last. Without it nobody can read the dump, for
+// example after the system ended the game while the report was written. The
+// details say whether it is a freeze, which the player has to agree to first.
+// Without complete details a freeze would look like a crash, so never send it.
+bool is_unfinished_report(const String &p_path) {
+	if (p_path.get_extension().to_lower() == "dmp") {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_valid() && (f->get_length() < 4 || f->get_32() == 0)) {
+			return true;
+		}
+	}
+	const Dictionary report = parse_metadata_json(read_text_file(sidecar_path_for_dump(p_path)));
+	const Dictionary details = report.get("metadata", Dictionary());
+	return String(details.get("kind", String())).is_empty();
 }
 
 Error discard_report_files(const String &p_dump_path) {
@@ -321,6 +356,7 @@ Error discard_report_files(const String &p_dump_path) {
 	dir->remove(sidecar_path_for_dump(p_dump_path).get_file());
 	dir->remove(state_path_for_dump(p_dump_path).get_file());
 	dir->remove(p_dump_path.get_file().get_basename() + ".log");
+	dir->remove(player_path_for_dump(p_dump_path).get_file());
 	return err;
 }
 

@@ -86,6 +86,7 @@ private:
 	Array breadcrumbs;
 	void _begin_context();
 	void _publish_context();
+	void _get_player_ids(String &r_install, String &r_play_session) const;
 	void _sample_context(uint64_t p_now);
 	void _stop_watchdog();
 	void _use_log();
@@ -201,6 +202,10 @@ public:
 	bool is_errors_allowed() const;
 	bool is_performance_allowed() const;
 	void apply_telemetry_consent();
+	// Hands the IDs that the player agreed to over to the crash handler.
+	void update_player_ids();
+	// Takes IDs that the player no longer agrees to out of the reports that wait.
+	void clean_player_ids(bool p_forget = false);
 
 	String write_minidump();
 	String get_last_dump_path() const;

@@ -110,6 +110,7 @@ public:
 
 	void open_dialog(bool p_settings_mode = false);
 	void open_for_settings();
+	bool is_answer_outdated() const;
 
 	Dictionary get_selected_choices() const;
 	void set_selected_choices(const Dictionary &p_choices);

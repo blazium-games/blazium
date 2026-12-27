@@ -778,6 +778,7 @@ void RenderingDeviceDriverVulkan::_get_device_properties() {
 
 		functions.GetPhysicalDeviceProperties2(physical_device, &device_props);
 		physical_device_properties = device_props.properties;
+		driver_info = String::utf8(driver_props.driverInfo);
 
 		_check_driver_workarounds(physical_device_properties, &driver_props);
 
@@ -7540,6 +7541,10 @@ String RenderingDeviceDriverVulkan::get_api_name() const {
 String RenderingDeviceDriverVulkan::get_api_version() const {
 	uint32_t api_version = physical_device_properties.apiVersion;
 	return vformat("%d.%d.%d", VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version), VK_API_VERSION_PATCH(api_version));
+}
+
+String RenderingDeviceDriverVulkan::get_driver_version() const {
+	return driver_info;
 }
 
 String RenderingDeviceDriverVulkan::get_pipeline_cache_uuid() const {

@@ -1969,6 +1969,7 @@ public:
 	RenderingDeviceEnums::DeviceType get_device_type() const;
 	String get_device_api_name() const;
 	String get_device_api_version() const;
+	String get_device_driver_version() const;
 	String get_device_pipeline_cache_uuid() const;
 
 	DriverWorkarounds get_driver_workarounds() const;

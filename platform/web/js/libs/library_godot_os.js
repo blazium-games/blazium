@@ -165,6 +165,14 @@ const GodotFS = {
 				}
 			}
 
+			// Mini-game platforms have no IndexedDB. Emscripten's own check aborts the whole game when assertions are on.
+			if (typeof indexedDB === 'undefined') {
+				GodotFS._mount_points.forEach(createRecursive);
+				GodotFS._mount_points = [];
+				GodotRuntime.print('IndexedDB not available: files in user:// are lost when the game ends.');
+				return Promise.resolve();
+			}
+
 			GodotFS._mount_points.forEach(function (path) {
 				createRecursive(path);
 				FS.mount(IDBFS, {}, path);
