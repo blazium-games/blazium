@@ -678,6 +678,61 @@ TEST_CASE("[BlaziumGames] a report to the play page keeps its id and names the s
 	CHECK_FALSE(report("c", true).has("session_id"));
 }
 
+#ifndef WEB_ENABLED
+static Vector<String> bug_keys;
+static bool bug_answer_lost = false;
+
+static Dictionary fake_bug_sender(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel) {
+	for (const String &header : p_headers) {
+		if (header.begins_with("Idempotency-Key: ")) {
+			bug_keys.push_back(header.trim_prefix("Idempotency-Key: "));
+		}
+	}
+	Dictionary answer;
+	answer["ok"] = !bug_answer_lost;
+	return answer;
+}
+
+TEST_CASE("[BlaziumGames] a report that the engine sends keeps its key until it arrived") {
+	AnalyticsScope scope;
+	if (scope.games->is_library_loaded()) {
+		return; // The library sends the report itself.
+	}
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant old_game = settings->has_setting("blazium/game/game_uid") ? settings->get_setting("blazium/game/game_uid") : Variant();
+	settings->set_setting("blazium/game/game_uid", "game-1");
+	scope.games->set_fake_bug_sender(&fake_bug_sender);
+	bug_keys.clear();
+	const auto report = [&](const String &p_text, const String &p_build, bool p_arrives) {
+		bug_answer_lost = !p_arrives;
+		const int before = bug_keys.size();
+		const Dictionary started = scope.games->report_bug(p_text, "1.0", "Linux", "x86_64", "", p_build);
+		REQUIRE(bool(started["ok"]));
+		for (int i = 0; i < 5000 && scope.games->is_bug_pending(); i++) {
+			OS::get_singleton()->delay_usec(1000);
+			scope.games->poll();
+		}
+		REQUIRE(!scope.games->is_bug_pending());
+		REQUIRE(bug_keys.size() == before + 1);
+		return bug_keys[before];
+	};
+
+	const String key = report("The door is stuck", "build-1", false);
+	CHECK(key.length() == 32);
+	CHECK(report("The door is stuck", "build-1", false) == key); // The answer was lost, so it is the same report.
+	CHECK(report("The door is stuck", "build-1", true) == key);
+	const String next = report("The door is stuck", "build-1", false);
+	CHECK(next != key); // The first one arrived.
+	CHECK(report("The door is stuck", "build-2", false) != next);
+	const String other = report("The lamp is dark", "build-2", true);
+	CHECK(other != key);
+	CHECK(other != next);
+
+	scope.games->set_fake_bug_sender(nullptr);
+	settings->set_setting("blazium/game/game_uid", old_game);
+}
+#endif
+
 TEST_CASE("[BlaziumGames] a report names the engine's session only after a yes") {
 	Dictionary analytics;
 	analytics["session_id"] = "abc";

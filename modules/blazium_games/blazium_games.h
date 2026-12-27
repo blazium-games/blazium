@@ -51,6 +51,10 @@ class BlaziumGames : public Object {
 	bool server_ready = false;
 	bool frame_hooked = false;
 
+public:
+	using BugSender = Dictionary (*)(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel);
+
+private:
 	// The bug report being sent. The thread only reads path, headers and body, and writes result
 	// before it sets done.
 	struct BugUpload {
@@ -61,13 +65,14 @@ class BlaziumGames : public Object {
 		Vector<String> headers;
 		PackedByteArray body;
 		Dictionary result;
+		BugSender send = nullptr; // Null: over the network.
 	};
 	BugUpload bug_upload;
 	bool bug_pending = false;
 	int bug_call = 0;
 	uint64_t bug_call_deadline = 0;
 	String bug_missing;
-	// A report to the play page keeps its id until it arrived, so sending the same one again makes no second ticket.
+	// A report keeps its id until it arrived, so sending the same one again makes no second ticket.
 	String bug_id;
 	String bug_id_text;
 
@@ -144,6 +149,9 @@ public:
 	Dictionary web_ask(const String &p_method, const String &p_params_json = "{}");
 
 	bool is_library_loaded();
+	// Tests stand a function in for the network. It runs on the upload thread. Null removes it.
+	void set_fake_bug_sender(BugSender p_send) { bug_upload.send = p_send; }
+	bool is_bug_pending() const { return bug_pending; }
 	void load_fake_library(const HashMap<String, void *> &p_symbols) { loader.load_fake(p_symbols); }
 	PackedStringArray symbol_names() const;
 	Dictionary probe_symbols();
