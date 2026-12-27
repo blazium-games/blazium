@@ -1914,7 +1914,7 @@ void CrashReporter::_read_last_exit() {
 			if (AndroidExitRecord::has_trace(AndroidExitRecord::kind_from_reason(last.reason, last.importance))) {
 				last.trace = OS_Android::get_singleton()->get_past_exit_trace(int(run.get("pid", 0)), last.time_ms);
 			}
-			AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
+			(void)AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
 			clean_player_ids(); // The answer of the player may be another one now.
 		}
 		// After saving: a report has the name of its run, so a second try cannot double it.
