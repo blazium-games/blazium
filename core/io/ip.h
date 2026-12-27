@@ -33,6 +33,8 @@
 #include "core/io/ip_address.h"
 #include "core/os/os.h"
 
+#include <vector>
+
 template <typename T>
 class TypedArray;
 
@@ -63,6 +65,16 @@ public:
 
 	typedef int ResolverID;
 
+	// Plain data, because a lookup can outlive the engine.
+	struct LookupAddress {
+		alignas(uint32_t) uint8_t bytes[16] = {}; // IPAddress reads them as whole numbers.
+		bool ipv6 = false;
+	};
+
+	// Blocks until the system answers. It must not use anything of the engine: no String, no log, no Mutex.
+	// Returns false if the lookup failed.
+	typedef bool (*LookupFunction)(const char *p_hostname, Type p_type, std::vector<LookupAddress> &r_addresses);
+
 private:
 	_IP_ResolverPrivate *resolver = nullptr;
 
@@ -91,7 +103,8 @@ public:
 	IPAddress get_resolve_item_address(ResolverID p_id) const;
 	virtual void get_local_addresses(List<IPAddress> *r_addresses) const;
 
-	virtual void _resolve_hostname(List<IPAddress> &r_addresses, const String &p_hostname, Type p_type = TYPE_ANY) const = 0;
+	virtual LookupFunction _get_lookup_function() const = 0;
+	void _resolve_hostname(List<IPAddress> &r_addresses, const String &p_hostname, Type p_type = TYPE_ANY) const;
 	Array get_resolve_item_addresses(ResolverID p_id) const;
 
 	virtual void get_local_interfaces(HashMap<String, Interface_Info> *r_interfaces) const = 0;
