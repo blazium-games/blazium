@@ -78,7 +78,7 @@ static int callable_eq(lua_State *L) {
 
 // Release templates can omit native argument checks. Validate before dispatch
 // so a bad call cannot change the object before Luau reports the error.
-static void validate_method_call(const MethodBind &p_method, const Variant **p_args, int p_count, Callable::CallError &r_error) {
+static void validate_method_call(const MethodBind &p_method, const Variant **p_args, int p_count, Callable::CallError &r_error, String &r_message) {
 	const int maximum = p_method.get_argument_count();
 	const int minimum = maximum - p_method.get_default_argument_count();
 	if (p_count < minimum) {
@@ -90,7 +90,18 @@ static void validate_method_call(const MethodBind &p_method, const Variant **p_a
 	} else {
 		for (int i = 0; i < MIN(p_count, maximum); i++) {
 			const Variant::Type expected = p_method.get_argument_type(i);
-			if (!Variant::can_convert_strict(p_args[i]->get_type(), expected)) {
+			bool valid = Variant::can_convert_strict(p_args[i]->get_type(), expected);
+			// Object variants also need a native class check. A failed cast
+			// can otherwise reach a setter as null and clear its old value.
+			if (expected == Variant::OBJECT && p_args[i]->get_type() == Variant::OBJECT) {
+				const Object *object = p_args[i]->get_validated_object();
+				const StringName required = p_method.get_argument_info(i).class_name;
+				if (object && required != StringName() && !object->is_class(required)) {
+					valid = false;
+					r_message = vformat("Cannot call %s: argument %d expects %s, got %s.", p_method.get_name(), i + 1, required, object->get_class());
+				}
+			}
+			if (!valid) {
 				r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
 				r_error.argument = i;
 				r_error.expected = expected;
@@ -132,8 +143,9 @@ static int try_callable_call(lua_State *L) {
 	}
 
 	Callable::CallError error;
+	String message;
 	if (method) {
-		validate_method_call(*method, pointers.ptr(), count, error);
+		validate_method_call(*method, pointers.ptr(), count, error, message);
 	} else {
 		const int expected = callable.get_argument_count();
 		if (count < expected) {
@@ -153,7 +165,9 @@ static int try_callable_call(lua_State *L) {
 		callable.callp(pointers.ptr(), count, result, error);
 	}
 	if (error.error != Callable::CallError::CALL_OK) {
-		String message = Variant::get_callable_error_text(callable, pointers.ptr(), count, error);
+		if (message.is_empty()) {
+			message = Variant::get_callable_error_text(callable, pointers.ptr(), count, error);
+		}
 		if (method && count > 0 && args[0].get_type() == Variant::OBJECT && args[0].get_validated_object() == callable.get_object() &&
 				(error.error == Callable::CallError::CALL_ERROR_TOO_MANY_ARGUMENTS || (error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT && error.argument == 0))) {
 			message += ". Use a dot instead of a colon to call an engine method.";

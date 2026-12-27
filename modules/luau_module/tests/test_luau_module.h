@@ -102,6 +102,41 @@ TEST_CASE("[Modules][LuauModule] engine call errors report the method and Luau s
 	CHECK(target->get_reference_count() == 1);
 }
 
+TEST_CASE("[Modules][LuauModule] reject wrong object classes before changing native properties") {
+	using luau_module::LuaState;
+	Ref<LuaState> state;
+	state.instantiate();
+	state->open_libs();
+	Node2D *parent = memnew(Node2D);
+	Node *child = memnew(Node);
+	parent->add_child(child);
+	Ref<RefCounted> wrong;
+	wrong.instantiate();
+	state->push_object(parent);
+	state->set_global("parent");
+	state->push_object(child);
+	state->set_global("child");
+	state->push_object(wrong.ptr());
+	state->set_global("wrong");
+
+	CHECK(state->do_string("child.set_owner(parent)", "@owner.luau") == LuaState::STATUS_OK);
+	CHECK(child->get_owner() == parent);
+	const LuaState::Status status = state->do_string("child.set_owner(wrong)", "@owner.luau");
+	CHECK(status == LuaState::STATUS_ERRRUN);
+	if (status == LuaState::STATUS_ERRRUN) {
+		const String message = state->to_string_inplace(-1);
+		CHECK_MESSAGE(message.contains("owner.luau:1:"), message);
+		CHECK_MESSAGE(message.contains("set_owner"), message);
+		CHECK_MESSAGE(message.contains("argument 1 expects Node, got RefCounted"), message);
+	}
+	CHECK(child->get_owner() == parent);
+	state->set_top(0);
+	CHECK(state->do_string("child.set_owner(nil)", "@owner.luau") == LuaState::STATUS_OK);
+	CHECK(child->get_owner() == nullptr);
+	state->close();
+	memdelete(parent);
+}
+
 TEST_CASE("[Modules][LuauModule] compile simple expression") {
 	PackedByteArray bytecode = luau_module::Luau::compile("return 1 + 1");
 	CHECK(bytecode.size() > 0);
