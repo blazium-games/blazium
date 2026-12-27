@@ -552,7 +552,7 @@
 			If [code]true[/code], dump and sidecar files are removed after an HTTP 2xx upload.
 		</member>
 		<member name="application/crash_reporter/detect_hangs" type="bool" setter="" getter="" default="false">
-			Saves a local freeze report when a frame stalls for five seconds. Requires [member application/crash_reporter/require_user_consent]. Not available on macOS yet. On iOS, ask the player with [method CrashReporter.get_freeze_reports], and time in the background does not count.
+			Saves a local freeze report when a frame stalls for five seconds. The first two frames do not count, because a game can load for a long time there. Requires [member application/crash_reporter/require_user_consent]. Not available on macOS yet. On iOS, ask the player with [method CrashReporter.get_freeze_reports], and time in the background does not count.
 		</member>
 		<member name="application/crash_reporter/enabled" type="bool" setter="" getter="" default="false">
 			Master switch after a template is compiled with [code]crash_reporter=yes[/code]. When [code]false[/code], dumps may still be written but spawn and upload are skipped.
