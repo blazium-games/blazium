@@ -43,6 +43,33 @@
 				Loads the saved string. The value arrives through [signal result]. It is empty for a new player. When the load failed, the payload has an [code]error[/code] text instead: do not save then, or the old save is lost. YouTube refuses [method save_data] until this has finished.
 			</description>
 		</method>
+		<method name="request_interstitial_ad">
+			<return type="void" />
+			<description>
+				Asks YouTube for an ad at a natural break, such as between two levels or after the end of a round, never while the player is playing. [signal result] always reports the method [code]requestInterstitialAd[/code]. Go on with the game then, also when the payload has an [code]error[/code] text. YouTube does not tell whether it showed an ad, so do not give a reward for it.
+				[b]Note:[/b] YouTube allows no ads of other services in a Playable, and shows ads only to some players.
+			</description>
+		</method>
+		<method name="request_rewarded_ad">
+			<return type="void" />
+			<param index="0" name="reward_id" type="String" />
+			<description>
+				Asks YouTube for an ad that earns a reward. Call it only when the player asked for it, and let the player go on without it. [param reward_id] is a text of your own that names the kind of reward, for example [code]extra-life[/code]. Always use the same one for the same reward, and never put data about the player in it.
+				[signal result] always reports the method [code]requestRewardedAd[/code]. Give the reward only when [code]rewarded[/code] in the payload is [code]true[/code]. When the request failed, the payload has an [code]error[/code] text instead.
+				[codeblock]
+				func _ready():
+				    YouTube.result.connect(_on_youtube_result)
+
+				func _on_extra_life_pressed():
+				    YouTube.request_rewarded_ad("extra-life")
+
+				func _on_youtube_result(json):
+				    var answer = JSON.parse_string(json)
+				    if answer.method == "requestRewardedAd" and answer.payload.get("rewarded", false):
+				        lives += 1
+				[/codeblock]
+			</description>
+		</method>
 		<method name="save_data">
 			<return type="void" />
 			<param index="0" name="data" type="String" />
