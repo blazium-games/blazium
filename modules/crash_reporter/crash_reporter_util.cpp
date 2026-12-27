@@ -481,10 +481,15 @@ static void _read_known_names() {
 		// Not a folder right below the root, such as "/root".
 		if (home.rfind_char('/') > 0) {
 			known_homes.push_back(home);
-			// A folder such as "/srv/game" belongs to a service, and its name is no sign of a person.
+			// A folder such as "/srv/game" belongs to a service. Any other can have the name of a person,
+			// also "/var/home/jane" or "/nfs/staff/jane".
 			const String above = home.get_base_dir().to_lower() + "/";
-			const bool of_a_person = String(key) == "USERPROFILE" || above.contains("/users/") || above.contains("/home/");
-			_add_known_name(home.get_file(), "<user>", !of_a_person);
+			bool of_a_service = false;
+			for (const char *start : { "/srv/", "/opt/", "/var/", "/usr/", "/app/" }) {
+				of_a_service = of_a_service || above.begins_with(start);
+			}
+			of_a_service = of_a_service && !above.contains("/users/") && !above.contains("/home/");
+			_add_known_name(home.get_file(), "<user>", of_a_service);
 		}
 	}
 	for (const char *key : { "USERNAME", "USER", "LOGNAME" }) {
@@ -547,7 +552,7 @@ static bool _is_in_path(const String &p_text, int p_at, int p_end) {
 		return false;
 	}
 	int start = p_at;
-	while (start > 0 && p_at - start < 1024 && !is_whitespace(p_text[start - 1]) && p_text[start - 1] != '"' && p_text[start - 1] != '\'' && p_text[start - 1] != '(' && p_text[start - 1] != '[') {
+	while (start > 0 && p_at - start < 1024 && !is_whitespace(p_text[start - 1]) && p_text[start - 1] != '"' && p_text[start - 1] != '\'' && p_text[start - 1] != '(' && p_text[start - 1] != '[' && p_text[start - 1] != ',' && p_text[start - 1] != ';') {
 		start--;
 	}
 	return p_text.substr(start, 6) != "res://";

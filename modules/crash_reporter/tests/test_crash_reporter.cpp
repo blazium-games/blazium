@@ -276,6 +276,7 @@ void test_crash_reporter_cleans_known_names() {
 			{ "The game Tetra waits for the server", "The game Tetra waits for the server" },
 			{ "Cannot load res://game/tetra.tscn", "Cannot load res://game/tetra.tscn" },
 			{ "\"res://a/game\" /b/game", "\"res://a/game\" /b/<user>" },
+			{ "res://a.png,/mnt/game/x;/mnt/game", "res://a.png,/mnt/<user>/x;/mnt/<user>" },
 			{ "//server/share", "//<computer>/share" },
 		};
 		for (const char *const *text : texts) {
@@ -291,6 +292,12 @@ void test_crash_reporter_cleans_known_names() {
 	{
 		const KnownNamesForTest names("/home/CORP/samlee", "al");
 		CHECK(CrashReporterUtil::redact_text("Hello samlee") == "Hello <user>");
+	}
+	for (const char *home : { "/nfs/staff/Jane Doe", "/var/home/Jane Doe", "/homes/Jane Doe" }) {
+		// The login is another name, so only the folder tells this one.
+		const KnownNamesForTest names(home, "jdoe");
+		CHECK(CrashReporterUtil::redact_text("Hello Jane Doe") == "Hello <user>");
+		CHECK(CrashReporterUtil::redact_text("Hello jdoe") == "Hello <user>");
 	}
 
 	const char *const texts[][2] = {
