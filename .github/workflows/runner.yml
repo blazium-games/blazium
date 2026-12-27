@@ -100,3 +100,36 @@ jobs:
           editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
           template=$(find web-template -maxdepth 1 -name '*.zip' | head -n 1)
           node misc/dist/blazium_host/test/page.test.mjs "$editor" "$template"
+
+  web-analytics:
+    name: 📈 Web / Performance data of a game in the browser
+    needs: [linux-build, web-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/actions
+            modules/analytics/tests/web
+
+      - name: Download the editor
+        uses: ./.github/actions/download-artifact
+        with:
+          name: linux-editor
+          path: ./editor
+
+      - name: Download the template
+        uses: ./.github/actions/download-artifact
+        with:
+          name: web-nothreads-template
+          path: ./template
+
+      - name: Play a game and check what it sends
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          template=$(find template -maxdepth 1 -name '*.zip' | head -n 1)
+          chmod +x "$editor"
+          npm install --no-save --prefix modules/analytics/tests/web playwright-core@1.49.1
+          node modules/analytics/tests/web/start.test.mjs "$editor" "$template"

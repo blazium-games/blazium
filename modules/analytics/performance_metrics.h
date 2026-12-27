@@ -32,18 +32,24 @@
 #include "performance_stats.h"
 
 #include "core/object/object_id.h"
+#include "core/os/mutex.h"
+#include "core/os/semaphore.h"
+#include "core/os/thread.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/array.h"
 #include "core/variant/callable.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/typed_array.h"
 
 class Analytics;
 class AnalyticsHTTP;
 
 // Measures every frame, sums it up in windows and sends them apart from the
-// events. Everything runs on the main thread, except the upload itself.
+// events. Everything runs on the main thread, except the upload itself and
+// writing a closed window to disk, which can take longer than a frame.
 class PerformanceMetrics {
 public:
 	enum Group {
@@ -119,6 +125,16 @@ private:
 	String quality;
 	Callable filter;
 
+	// The rows of closed windows, and where they go. They have a thread of their
+	// own: the worker threads belong to the game, which may keep them all busy.
+	TypedArray<Dictionary> closed_rows;
+	String rows_dir;
+	Mutex rows_mutex; // For the two above.
+	Mutex file_mutex; // Held while rows are written. Always taken before rows_mutex.
+	Thread write_thread;
+	Semaphore write_wanted;
+	SafeFlag write_stop;
+
 	AnalyticsHTTP *request = nullptr;
 	Dictionary sending_ids;
 	uint64_t next_send = 0;
@@ -135,6 +151,10 @@ private:
 	bool _custom_problem(const String &p_text);
 	static String _attribute_problem(const Dictionary &p_attributes);
 	void _store(const Dictionary &p_batch, const String &p_windows, int p_count);
+	void _write_closed(bool p_wait);
+	void _write_rows();
+	static void _writer(void *p_self);
+	void _stop_writer();
 	void _poll_request(uint64_t p_now);
 	void _retry(uint64_t p_now);
 	void _forget();
@@ -153,7 +173,11 @@ public:
 	void refresh(uint64_t p_now);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
-	void close_window(uint64_t p_now, bool p_all);
+	// With p_wait, the window is on disk when this returns.
+	void close_window(uint64_t p_now, bool p_all, bool p_wait = false);
+	bool is_writing() const; // A closed window is not on disk yet.
+	// All closed windows are on disk when this returns.
+	void wait_for_write();
 	void send(uint64_t p_now);
 	void cancel_send();
 	void shutdown(uint64_t p_now);

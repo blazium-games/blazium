@@ -182,6 +182,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "tests/editor/test_android_app_names.h"
+#include "tests/editor/test_android_tv.h"
 #include "tests/editor/test_engine_update_label.h"
 #endif // TOOLS_ENABLED
 
