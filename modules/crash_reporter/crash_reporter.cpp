@@ -466,12 +466,35 @@ void CrashReporter::_get_player_ids(String &r_install, String &r_play_session) c
 #endif
 }
 
+// The content of the file that lies beside a report.
+Dictionary CrashReporter::_get_player_fields() const {
+	String install;
+	String play_session;
+	_get_player_ids(install, play_session);
+	Dictionary fields;
+	if (!install.is_empty()) {
+		fields["install_id"] = install;
+	}
+	if (!play_session.is_empty()) {
+		fields["play_session_id"] = play_session;
+	}
+	return fields;
+}
+
 void CrashReporter::update_player_ids() {
 #ifdef USE_BREAKPAD
 	String install;
 	String play_session;
 	_get_player_ids(install, play_session);
 	breakpad_cache_player(install.utf8().get_data(), play_session.utf8().get_data());
+#endif
+#ifdef ANDROID_ENABLED
+	// Android ends a run without a word to the engine. The file about the run has
+	// to hold the IDs before that, and has to lose them as soon as the player says no.
+	if (!run_id.is_empty()) {
+		run_record["player"] = _get_player_fields();
+		_save_run_record();
+	}
 #endif
 }
 
@@ -1016,16 +1039,7 @@ void CrashReporter::_save_script_report() {
 	data["id"] = id;
 	data["crashed_at"] = Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
 	const String base = get_crash_directory().path_join(id);
-	Dictionary ids;
-	String install;
-	String play_session;
-	_get_player_ids(install, play_session);
-	if (!install.is_empty()) {
-		ids["install_id"] = install;
-	}
-	if (!play_session.is_empty()) {
-		ids["play_session_id"] = play_session;
-	}
+	const Dictionary ids = _get_player_fields();
 	const String ids_path = CrashReporterUtil::player_path_for_dump(base + ".script");
 	if (!ids.is_empty()) {
 		CrashReporterUtil::write_text_file(ids_path, CrashReporterUtil::metadata_to_json(ids));
@@ -1786,6 +1800,7 @@ void CrashReporter::_sync_exit_record() {
 	run_record["pid"] = OS::get_singleton()->get_process_id();
 	run_record["started_ms"] = String::num_int64(int64_t(Time::get_singleton()->get_unix_time_from_system() * 1000.0));
 	run_record["report"] = _describe_build();
+	run_record["player"] = _get_player_fields();
 	run_hash = 0;
 	_save_run_record();
 #endif
@@ -1802,6 +1817,7 @@ void CrashReporter::_save_run_record() {
 	Dictionary steady = context_data.duplicate();
 	steady.erase("uptime_ms");
 	steady.erase("metrics");
+	steady["player"] = run_record.get("player", Dictionary());
 	const uint32_t hash = steady.recursive_hash(0);
 	if (hash == run_hash) {
 		return;
@@ -1828,7 +1844,8 @@ void CrashReporter::_read_last_exit() {
 			if (AndroidExitRecord::has_trace(AndroidExitRecord::kind_from_reason(last.reason, last.importance))) {
 				last.trace = OS_Android::get_singleton()->get_past_exit_trace(int(run.get("pid", 0)), last.time_ms);
 			}
-			AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
+			(void)AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
+			clean_player_ids(); // The answer of the player may be another one now.
 		}
 		// After saving: a report has the name of its run, so a second try cannot double it.
 		DirAccess::remove_absolute(path);

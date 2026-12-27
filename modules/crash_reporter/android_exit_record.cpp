@@ -474,8 +474,11 @@ String save_report(const String &p_crash_dir, const Dictionary &p_run, const Exi
 	}
 	details["message"] = CrashReporterUtil::redact_text(title);
 	data["metadata"] = details;
+	// In a file of its own, as for the crashes of the other systems.
+	const Dictionary player = p_run.get("player", Dictionary());
 	// The marker comes last, because it makes the report visible.
 	if ((trace.is_empty() || CrashReporterUtil::write_text_file(base + ".log", CrashReporterUtil::redact_text(trace)) == OK) &&
+			(player.is_empty() || CrashReporterUtil::write_text_file(CrashReporterUtil::player_path_for_dump(base + ".exit"), CrashReporterUtil::metadata_to_json(player)) == OK) &&
 			CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK &&
 			CrashReporterUtil::write_text_file(base + ".exit", String()) == OK) {
 		return id;
