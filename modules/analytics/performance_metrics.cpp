@@ -140,6 +140,7 @@ static bool _is_headless() {
 }
 
 PerformanceMetrics::~PerformanceMetrics() {
+	_stop_writer();
 	cancel_send();
 }
 
@@ -263,6 +264,13 @@ String PerformanceMetrics::gpu_family(const String &p_adapter) {
 }
 
 void PerformanceMetrics::_forget() {
+	// What is not on disk yet must not get there any more.
+	{
+		MutexLock lock(rows_mutex);
+		closed_rows.clear();
+	}
+	// A write that is still running would bring the file back.
+	wait_for_write();
 	cancel_send();
 	_measure_viewport(false);
 	_restart(0, true);
@@ -414,7 +422,7 @@ void PerformanceMetrics::process(uint64_t p_now, uint64_t p_scene) {
 	} else if (p_now - frame_start >= frame_window) {
 		close_window(p_now, false);
 	}
-	if (!request && p_now >= next_send) {
+	if (!request && p_now >= next_send && !is_writing()) {
 		send(p_now);
 	}
 }
@@ -703,7 +711,7 @@ bool PerformanceMetrics::add_custom(uint64_t p_now, CustomType p_type, const Str
 	return true;
 }
 
-void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
+void PerformanceMetrics::close_window(uint64_t p_now, bool p_all, bool p_wait) {
 	Array windows = loading;
 	loading = Array();
 	if (frames.value.count) {
@@ -823,6 +831,7 @@ void PerformanceMetrics::close_window(uint64_t p_now, bool p_all) {
 		count++;
 	}
 	_store(batch, rows, count);
+	_write_closed(p_wait);
 }
 
 void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windows, int p_count) {
@@ -838,8 +847,82 @@ void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windo
 	if (String(row["event_id"]).is_empty() || String(row["windows"]).utf8().length() + String(row["batch"]).utf8().length() > MAX_BATCH_BYTES / 2) {
 		return;
 	}
-	if (AnalyticsQueue::append(get_directory(), row, MAX_QUEUE_BYTES) != OK) {
-		WARN_PRINT_ONCE("Analytics: could not store performance metrics.");
+	const String dir = get_directory();
+	MutexLock lock(rows_mutex);
+	rows_dir = dir;
+	closed_rows.push_back(row);
+}
+
+// Takes all rows that are left. The file lock is held from before that until they
+// are on disk, so whoever gets the lock next finds the file complete.
+void PerformanceMetrics::_write_rows() {
+	MutexLock file_lock(file_mutex);
+	TypedArray<Dictionary> rows;
+	String dir;
+	{
+		MutexLock lock(rows_mutex);
+		rows = closed_rows;
+		closed_rows = TypedArray<Dictionary>();
+		dir = rows_dir;
+	}
+	for (int i = 0; i < rows.size(); i++) {
+		if (AnalyticsQueue::append(dir, rows[i], MAX_QUEUE_BYTES) != OK) {
+			WARN_PRINT_ONCE("Analytics: could not store performance metrics.");
+		}
+	}
+}
+
+void PerformanceMetrics::_writer(void *p_self) {
+	PerformanceMetrics *self = static_cast<PerformanceMetrics *>(p_self);
+	Thread::set_name("Performance metrics");
+	while (true) {
+		self->write_wanted.wait();
+		if (self->write_stop.is_set()) {
+			return;
+		}
+		self->_write_rows();
+	}
+}
+
+void PerformanceMetrics::_write_closed(bool p_wait) {
+#ifdef THREADS_ENABLED
+	if (!p_wait) {
+		if (!write_thread.is_started()) {
+			write_thread.start(_writer, this);
+		}
+		write_wanted.post();
+		return;
+	}
+#endif
+	_write_rows();
+}
+
+bool PerformanceMetrics::is_writing() const {
+	if (!file_mutex.try_lock()) {
+		return true;
+	}
+	bool left = false;
+	{
+		MutexLock lock(rows_mutex);
+		left = !closed_rows.is_empty();
+	}
+	file_mutex.unlock();
+	return left;
+}
+
+void PerformanceMetrics::wait_for_write() {
+	// Writes what the thread has not started with, so this never waits for more
+	// than the write that is running.
+	_write_rows();
+}
+
+void PerformanceMetrics::_stop_writer() {
+	wait_for_write();
+	if (write_thread.is_started()) {
+		write_stop.set();
+		write_wanted.post();
+		write_thread.wait_to_finish();
+		write_stop.clear();
 	}
 }
 
@@ -849,7 +932,7 @@ void PerformanceMetrics::set_background(bool p_background, uint64_t p_now) {
 	}
 	// A phone may end the game at any moment from here on.
 	if (p_background && groups) {
-		close_window(p_now, true);
+		close_window(p_now, true, true);
 	}
 	gate.set_background(p_background);
 	last_sample = 0;
@@ -887,6 +970,7 @@ void PerformanceMetrics::_poll_request(uint64_t p_now) {
 		_retry(p_now);
 		return;
 	}
+	wait_for_write(); // Both change the same file.
 	if (AnalyticsQueue::acknowledge(get_directory(), sending_ids) != OK) {
 		_retry(p_now);
 		return;
@@ -901,6 +985,7 @@ void PerformanceMetrics::send(uint64_t p_now) {
 		return;
 	}
 	next_send = p_now + SEND_INTERVAL;
+	wait_for_write();
 	const String endpoint = metrics_endpoint(analytics->get_endpoint());
 	const TypedArray<Dictionary> rows = AnalyticsQueue::load(get_directory(), 50);
 	if (analytics->get_endpoint().strip_edges().is_empty() || endpoint.is_empty() || rows.is_empty()) {
@@ -963,8 +1048,9 @@ void PerformanceMetrics::shutdown(uint64_t p_now) {
 	}
 	cancel_send();
 	if (groups) {
-		close_window(p_now, true);
+		close_window(p_now, true, true);
 	}
+	_stop_writer();
 	stopped = true;
 	filter = Callable();
 }
