@@ -342,6 +342,8 @@ class Godot(private val context: Context) {
 		}
 
 		WindowCompat.setDecorFitsSystemWindows(window, !enabled)
+		// Transient bars can already be visible when leaving immersive mode.
+		containerLayout?.let { ViewCompat.requestApplyInsets(it) }
 		val controller = WindowInsetsControllerCompat(window, window.decorView)
 		if (enabled) {
 			controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -467,6 +469,20 @@ class Godot(private val context: Context) {
 					ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT
 			)
+
+			// Android 15 enforces edge-to-edge for apps targeting API 35 and above.
+			// Keep the game between visible bars without consuming IME insets.
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && activity.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+				ViewCompat.setOnApplyWindowInsetsListener(providedContainerLayout) { view, insets ->
+					if (useImmersive.get()) {
+						view.setPadding(0, 0, 0, 0)
+					} else {
+						val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+						view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+					}
+					insets
+				}
+			}
 
 			// GodotEditText layout
 			val editText = GodotEditText(activity)
