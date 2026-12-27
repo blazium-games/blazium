@@ -217,8 +217,9 @@ struct KnownNamesForTest {
 	bool existed[8] = {};
 	String previous[8];
 
-	explicit KnownNamesForTest(const String &p_home) {
-		const String values[8] = { p_home, p_home, "Marigold", "Marigold", "al", "MARI-DESKTOP", "root", "user" };
+	explicit KnownNamesForTest(const String &p_home, const String &p_login = "Marigold", const String &p_computer = "MARI-DESKTOP") {
+		// Only Windows has the first one.
+		const String values[8] = { p_home.begins_with("/") ? String() : p_home, p_home, p_login, p_login, "al", p_computer, "root", "user" };
 		for (int i = 0; i < 8; i++) {
 			existed[i] = OS::get_singleton()->has_environment(keys[i]);
 			previous[i] = OS::get_singleton()->get_environment(keys[i]);
@@ -262,6 +263,34 @@ void test_crash_reporter_cleans_known_names() {
 	{
 		const KnownNamesForTest names("/Users/Mari Gold");
 		CHECK(CrashReporterUtil::redact_text("no file /Users/Mari Gold") == "no file /Users/<user>");
+		CHECK(CrashReporterUtil::redact_text("Hello Mari Gold") == "Hello <user>");
+	}
+	{
+		// The folder of a service has an ordinary name. It goes from paths, but the word stays.
+		const KnownNamesForTest names("/srv/tetra", "game", "server");
+		const char *const texts[][2] = {
+			{ "open /srv/tetra/save.dat", "open /srv/<user>/save.dat" },
+			{ "copy /mnt/tetra/a /mnt/Game/b", "copy /mnt/<user>/a /mnt/<user>/b" },
+			{ "in C:\\old\\game", "in C:\\old\\<user>" },
+			{ "game/save.dat", "<user>/save.dat" },
+			{ "The game Tetra waits for the server", "The game Tetra waits for the server" },
+			{ "Cannot load res://game/tetra.tscn", "Cannot load res://game/tetra.tscn" },
+			{ "\"res://a/game\" /b/game", "\"res://a/game\" /b/<user>" },
+			{ "//server/share", "//<computer>/share" },
+		};
+		for (const char *const *text : texts) {
+			CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+		}
+	}
+	{
+		// The name of a person is hidden everywhere, also when the folder alone would not say so.
+		const KnownNamesForTest names("/srv/marigold");
+		CHECK(CrashReporterUtil::redact_text("Hello marigold") == "Hello <user>");
+		CHECK(CrashReporterUtil::redact_text("res://marigold/a.tscn") == "res://<user>/a.tscn");
+	}
+	{
+		const KnownNamesForTest names("/home/CORP/samlee", "al");
+		CHECK(CrashReporterUtil::redact_text("Hello samlee") == "Hello <user>");
 	}
 
 	const char *const texts[][2] = {
