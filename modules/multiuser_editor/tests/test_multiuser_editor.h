@@ -1958,6 +1958,7 @@ TEST_CASE("[MultiuserEditor][Pass7][T29] AccessList canonicalize_path rejects '.
 	CHECK(MultiuserEditorAccessList::canonicalize_path("user://a/b/../c.json").is_empty());
 
 	CHECK(MultiuserEditorAccessList::canonicalize_path("  res://a/b.json  ") == String("res://a/b.json"));
+	CHECK(MultiuserEditorAccessList::canonicalize_path(U"res://東京/café.json") == String(U"res://東京/café.json"));
 
 	CHECK(MultiuserEditorAccessList::canonicalize_path("res://a/./b.json") == String("res://a/b.json"));
 
