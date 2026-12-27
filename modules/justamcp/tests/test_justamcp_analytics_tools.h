@@ -42,6 +42,8 @@ void test_justamcp_analytics_watch_cursor_survives_flush();
 void test_justamcp_analytics_find_events_receivers_and_folders();
 void test_justamcp_analytics_find_events_limits_and_links();
 void test_justamcp_analytics_configure_confirm_and_save_error();
+void test_justamcp_analytics_configure_performance();
+void test_justamcp_analytics_status_checks_templates();
 
 TEST_CASE("[Modules][JustAMCP] analytics tools registration and readonly flags") {
 	test_justamcp_analytics_tools_registration_and_readonly();
@@ -77,6 +79,14 @@ TEST_CASE("[Modules][JustAMCP] analytics_find_events stops at limits and does no
 
 TEST_CASE("[Modules][JustAMCP] analytics_configure asks before weaker protection and reports a failed save") {
 	test_justamcp_analytics_configure_confirm_and_save_error();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_configure sets the performance options and asks first") {
+	test_justamcp_analytics_configure_performance();
+}
+
+TEST_CASE("[Modules][JustAMCP] analytics_status looks into the export template of each preset") {
+	test_justamcp_analytics_status_checks_templates();
 }
 
 #endif

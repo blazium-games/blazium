@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/os/thread.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "core/variant/dictionary.h"
@@ -75,8 +76,25 @@ class BlaziumGames : public Object {
 		int id = 0;
 		String method;
 		uint64_t deadline = 0;
+		String question; // Filled when the answer is kept for the next call with the same question.
+		bool announce = false; // Tell the game with web_call_finished.
 	};
 	LocalVector<WebCall> web_calls;
+	struct WebAnswer {
+		Dictionary reply;
+		uint64_t expires = 0;
+	};
+	HashMap<String, WebAnswer> web_answers;
+	// What the page last said about the player.
+	Dictionary web_player;
+	uint64_t next_web_player = 0;
+
+	Dictionary _web_start(const WebCall &p_call, const String &p_params_json);
+	void _ask_web_player();
+	Variant _web_player_field(const String &p_field, const Variant &p_default);
+	void _finish_web_call(const WebCall &p_call, const Dictionary &p_reply);
+	void _poll_web();
+	void _forget_web();
 
 	bool _sync_consent();
 	bool _open_analytics(int p_need, Dictionary &r_stop);
@@ -114,6 +132,11 @@ public:
 
 	void poll();
 	void frame();
+
+	// The play page answers later. An action is sent each time, and web_call_finished has the outcome.
+	Dictionary web_call(const String &p_method, const String &p_params_json = "{}");
+	// A question returns pending until the page has answered, then the answer once.
+	Dictionary web_ask(const String &p_method, const String &p_params_json = "{}");
 
 	bool is_library_loaded();
 	void load_fake_library(const HashMap<String, void *> &p_symbols) { loader.load_fake(p_symbols); }
