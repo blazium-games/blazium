@@ -655,6 +655,42 @@ Dictionary blazium_connect_api(const String &p_method, const String &p_path, con
 #endif
 }
 
+Dictionary blazium_connect_token_answer(const Dictionary &p_answer) {
+	Dictionary out;
+	const Variant data = p_answer.get("data", p_answer);
+	const Dictionary source = data.get_type() == Variant::DICTIONARY ? Dictionary(data) : p_answer;
+	const String token = source.get("token", String());
+	if (bool(p_answer.get("ok", false)) && !token.is_empty()) {
+		out["ok"] = true;
+		out["token"] = token;
+		for (const char *key : { "audience", "game_uid", "expires_at", "expires_in" }) {
+			if (source.has(key)) {
+				out[key] = source[key];
+			}
+		}
+		return out;
+	}
+	String code = p_answer.get("code", "refused");
+	String message;
+	const Variant error = p_answer.get("error", String());
+	if (error.get_type() == Variant::DICTIONARY) {
+		const Dictionary refusal = error;
+		message = refusal.get("message", String());
+		if (int(refusal.get("code", 0)) != 0) {
+			code = itos(int(refusal["code"]));
+		}
+	} else {
+		message = error;
+	}
+	if (int(p_answer.get("status", 0)) == 401) {
+		code = "not_logged_on";
+	}
+	out["ok"] = false;
+	out["code"] = code;
+	out["error"] = message.is_empty() ? String("the token was refused") : message;
+	return out;
+}
+
 Dictionary blazium_connect_lobby(const String &p_op, const String &p_payload_json, const String &p_lobby_id) {
 #if defined(WEB_ENABLED)
 	(void)p_op;
