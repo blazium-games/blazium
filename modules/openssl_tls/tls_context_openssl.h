@@ -68,6 +68,9 @@ class TLSContextOpenSSL : public RefCounted {
 public:
 	static void print_error(const char *p_where);
 
+	// Adds each certificate of a PEM text to the store, skips those that cannot be read, and returns how many were added.
+	static int add_trusted_certificates(X509_STORE *p_store, const String &p_pem);
+
 	Error init_server(bool p_dtls, const Ref<TLSOptions> &p_options);
 	Error init_client(bool p_dtls, const String &p_hostname, const Ref<TLSOptions> &p_options);
 	void clear();
