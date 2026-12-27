@@ -33,6 +33,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/json.h"
+#include "core/templates/hash_map.h"
 
 #ifdef WEB_ENABLED
 #include "platform/web/api/javascript_bridge_singleton.h"
@@ -43,6 +44,9 @@
 void BlaziumGamesWeb::set_fake_host(FakeHost, const String &) {
 }
 
+void BlaziumGamesWeb::fake_reply(int, const Dictionary &) {
+}
+
 bool BlaziumGamesWeb::active() {
 	return true;
 }
@@ -51,10 +55,16 @@ bool BlaziumGamesWeb::active() {
 
 static BlaziumGamesWeb::FakeHost fake_host = nullptr;
 static String fake_version;
+static HashMap<int, Dictionary> fake_replies;
 
 void BlaziumGamesWeb::set_fake_host(FakeHost p_host, const String &p_version) {
 	fake_host = p_host;
 	fake_version = p_version;
+	fake_replies.clear();
+}
+
+void BlaziumGamesWeb::fake_reply(int p_id, const Dictionary &p_reply) {
+	fake_replies[p_id] = p_reply;
 }
 
 bool BlaziumGamesWeb::active() {
@@ -125,18 +135,6 @@ static Dictionary parse_reply(const String &p_raw) {
 	return out;
 }
 
-Dictionary BlaziumGamesWeb::call_method(const String &p_method, const String &p_params_json) {
-	if (!host_present()) {
-		return refused("NO_HOST");
-	}
-	const String code = String("(function(){var done=null;var sync=false;window.Blazium.godotCall('") + web_quote(p_method) + "','" + web_quote(p_params_json) + "',function(v){done=v;sync=true;});if(!sync){return JSON.stringify({ok:false,error:{code:'TIMEOUT',message:'the host did not answer',retryable:true}});}if(typeof done==='string'){return done;}try{return JSON.stringify(done);}catch(e){return JSON.stringify({ok:false,error:{code:'SERVER_ERROR',message:'bad host reply',retryable:false}});}})()";
-	Variant value = web_eval(code);
-	if (value.get_type() != Variant::STRING) {
-		return refused("NO_HOST");
-	}
-	return parse_reply(value);
-}
-
 int BlaziumGamesWeb::start_call(const String &p_method, const String &p_params_json) {
 	if (!host_present()) {
 		return 0;
@@ -195,30 +193,6 @@ Dictionary BlaziumGamesWeb::request_token(const String &p_audience) {
 	return parse_reply(value);
 }
 
-static Dictionary auth_state() {
-	return BlaziumGamesWeb::call_method("auth.getState", "{}");
-}
-
-String BlaziumGamesWeb::auth_string(const String &p_field) {
-	Dictionary state = auth_state();
-	Variant data = state.get("data", state);
-	if (data.get_type() == Variant::DICTIONARY) {
-		Dictionary body = data;
-		return body.get(p_field, String());
-	}
-	return String();
-}
-
-bool BlaziumGamesWeb::auth_flag(const String &p_field) {
-	Dictionary state = auth_state();
-	Variant data = state.get("data", state);
-	if (data.get_type() == Variant::DICTIONARY) {
-		Dictionary body = data;
-		return body.get(p_field, false);
-	}
-	return false;
-}
-
 #else
 
 bool BlaziumGamesWeb::host_present() {
@@ -229,28 +203,22 @@ String BlaziumGamesWeb::host_version() {
 	return fake_version;
 }
 
-Dictionary BlaziumGamesWeb::call_method(const String &, const String &) {
-	return refused("NO_HOST");
-}
-
 int BlaziumGamesWeb::start_call(const String &p_method, const String &p_params_json) {
 	return fake_host != nullptr ? fake_host(p_method, p_params_json) : 0;
 }
 
-bool BlaziumGamesWeb::take_reply(int, Dictionary &) {
-	return false;
+bool BlaziumGamesWeb::take_reply(int p_id, Dictionary &r_reply) {
+	const HashMap<int, Dictionary>::Iterator found = fake_replies.find(p_id);
+	if (!found) {
+		return false;
+	}
+	r_reply = found->value;
+	fake_replies.remove(found);
+	return true;
 }
 
 Dictionary BlaziumGamesWeb::request_token(const String &) {
 	return refused("NO_HOST");
-}
-
-String BlaziumGamesWeb::auth_string(const String &) {
-	return String();
-}
-
-bool BlaziumGamesWeb::auth_flag(const String &) {
-	return false;
 }
 
 #endif

@@ -433,6 +433,10 @@
 /modules/crash_reporter/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/crash_reporter/doc_classes/          @blazium-games @godotengine/documentation
 /modules/crash_reporter/tests/                @blazium-games @godotengine/tests
+/modules/crash_reporter_stub/                 @blazium-games
+/modules/crash_reporter_stub/**/*.py          @blazium-games @godotengine/buildsystem
+/modules/crash_reporter_stub/**/SCsub         @blazium-games @godotengine/buildsystem
+/modules/crash_reporter_stub/tests/           @blazium-games @godotengine/tests
 /modules/crowdcontrol/                        @blazium-games
 /modules/dddbrowser/                          @blazium-games
 /modules/dddbrowser/**/*.py                   @blazium-games @godotengine/buildsystem
