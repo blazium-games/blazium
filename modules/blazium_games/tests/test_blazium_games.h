@@ -43,6 +43,7 @@
 
 #include "modules/blazium_games/blazium_games.h"
 #include "modules/blazium_games/blazium_games_analytics.h"
+#include "modules/blazium_games/blazium_games_connect.h"
 #include "modules/blazium_games/blazium_games_loader.h"
 #include "modules/blazium_games/blazium_games_web.h"
 
@@ -142,6 +143,34 @@ TEST_CASE("[BlaziumGames] a bug report is a form with its picture") {
 	BlaziumGames::read_screenshot(path, 1024, type, reason);
 	CHECK(type.is_empty());
 	CHECK_FALSE(reason.is_empty());
+}
+
+TEST_CASE("[BlaziumGames] a token without the library has the form of the library") {
+	Dictionary answer = JSON::parse_string("{\"success\":true,\"data\":{\"ok\":true,\"token\":\"placeholder\",\"audience\":\"server\",\"expires_in\":899}}");
+	answer["ok"] = true;
+	Dictionary out = blazium_connect_token_answer(answer);
+	CHECK(bool(out["ok"]));
+	CHECK(String(out["token"]) == "placeholder");
+	CHECK(String(out["audience"]) == "server");
+	CHECK(int(out["expires_in"]) == 899);
+
+	// blazium_connect_api() adds ok, code and status to a refusal of the service.
+	Dictionary refused = JSON::parse_string("{\"success\":false,\"error\":{\"code\":4097,\"message\":\"Lobbies are off for this game\"}}");
+	refused["ok"] = false;
+	refused["code"] = "request_failed";
+	refused["status"] = 409;
+	out = blazium_connect_token_answer(refused);
+	CHECK_FALSE(bool(out["ok"]));
+	CHECK(String(out["code"]) == "4097");
+	CHECK(String(out["error"]) == "Lobbies are off for this game");
+
+	Dictionary signed_out;
+	signed_out["ok"] = false;
+	signed_out["code"] = "not_logged_on";
+	signed_out["error"] = "sign in before this call";
+	out = blazium_connect_token_answer(signed_out);
+	CHECK(String(out["code"]) == "not_logged_on");
+	CHECK(String(out["error"]) == "sign in before this call");
 }
 
 TEST_CASE("[BlaziumGames] redaction hides tokens") {
