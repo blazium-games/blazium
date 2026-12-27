@@ -1613,7 +1613,11 @@ void CrashReporter::process_frame() {
 		return;
 	}
 #ifdef USE_BREAKPAD
-	if (watch_hangs) {
+	// A game can load for a long time in its first two frames. This runs at the start of a frame, so the freeze check starts when they are finished.
+	static int slow_start_frames = 2;
+	if (watch_hangs && slow_start_frames > 0) {
+		slow_start_frames--;
+	} else if (watch_hangs) {
 		DisplayServer *display = DisplayServer::get_singleton();
 		const bool background = display && display->get_name() != "headless" && display->window_get_mode() == DisplayServer::WINDOW_MODE_MINIMIZED;
 		// A debugger stop is intentional, not a frozen game.
