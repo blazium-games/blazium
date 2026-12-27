@@ -87,6 +87,7 @@ private:
 	void _begin_context();
 	void _publish_context();
 	void _get_player_ids(String &r_install, String &r_play_session) const;
+	Dictionary _get_player_fields() const;
 	void _sample_context(uint64_t p_now);
 	void _stop_watchdog();
 	void _use_log();

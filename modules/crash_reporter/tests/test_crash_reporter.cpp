@@ -1045,15 +1045,25 @@ void test_crash_reporter_android_reports() {
 	CHECK(String(meta["crashed_at"]).begins_with("2026-12-26T"));
 	CHECK(CrashReporterUtil::read_text_file(dir.path_join(id + ".log")).contains("induce_crash"));
 	CHECK(!build.has("id")); // The caller's data stays as it was.
+	CHECK(!FileAccess::exists(dir.path_join(id + ".player"))); // The player agreed to no IDs.
 
 	// A freeze, with a name in a thread name that must not stay.
 	run["id"] = String("fedcba9876543210").repeat(2);
 	end.reason = 6;
 	end.trace = String(_android_freeze).to_utf8_buffer();
+	Dictionary player;
+	player["install_id"] = String("a1").repeat(16);
+	player["play_session_id"] = String("b2").repeat(16);
+	run["player"] = player;
 	const String freeze = AndroidExitRecord::save_report(dir, run, end, 65536);
 	const String log = CrashReporterUtil::read_text_file(dir.path_join(freeze + ".log"));
 	CHECK(log.contains("Thread \"main\" Blocked"));
 	CHECK(!log.contains("player@example.com"));
+	// The IDs lie beside the report, never in it.
+	const Dictionary ids = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(dir.path_join(freeze + ".player")));
+	CHECK(ids.recursive_equal(player, 0));
+	CHECK(!CrashReporterUtil::read_text_file(dir.path_join(freeze + ".json")).contains("a1a1"));
+	run.erase("player");
 
 	// Android keeps no trace for a Java crash. The report says what it is.
 	run["id"] = String("00112233aabbccdd").repeat(2);
