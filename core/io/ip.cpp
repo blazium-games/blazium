@@ -39,6 +39,9 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#ifdef PLATFORM_THREAD_OVERRIDE
+#include <thread> // The engine's own thread class does not include it there.
+#endif
 
 /************* RESOLVER ******************/
 
@@ -64,9 +67,7 @@ static void _add_addresses(bool p_ok, const std::vector<IP::LookupAddress> &p_fo
 	}
 }
 
-#if defined(THREADS_ENABLED) && !defined(PLATFORM_THREAD_OVERRIDE)
-#define IP_LOOKUP_THREAD
-
+#ifdef THREADS_ENABLED
 // The system cannot stop a running lookup, and one without an answer takes many seconds.
 // So each queued lookup has a thread of its own, which is left behind when the engine ends.
 // Both threads own this data. It has no engine types, because the thread may wake up after the engine is gone.
@@ -134,7 +135,7 @@ struct _IP_ResolverPrivate {
 	Thread thread;
 	SafeFlag thread_abort;
 
-#ifdef IP_LOOKUP_THREAD
+#ifdef THREADS_ENABLED
 	static constexpr int EXIT_WAIT_MSEC = 250; // Most lookups that work end within this time.
 
 	std::shared_ptr<PendingLookup> current; // Protected by the mutex.
@@ -200,12 +201,14 @@ struct _IP_ResolverPrivate {
 			List<IPAddress> response;
 			String hostname = queue[i].hostname;
 			IP::Type type = queue[i].type;
-			IP::LookupFunction function = queue[i].lookup;
+#ifdef THREADS_ENABLED
+			const IP::LookupFunction function = queue[i].lookup;
+#endif
 			lock.temp_unlock();
 
 			// We should not lock while resolving the hostname,
 			// only when modifying the queue.
-#ifdef IP_LOOKUP_THREAD
+#ifdef THREADS_ENABLED
 			if (thread.is_started()) {
 				lookup_on_thread(response, hostname, type, function);
 			} else
@@ -480,7 +483,7 @@ IP::IP() {
 
 IP::~IP() {
 	resolver->thread_abort.set();
-#ifdef IP_LOOKUP_THREAD
+#ifdef THREADS_ENABLED
 	resolver->stop_waiting();
 #endif
 	resolver->sem.post();
