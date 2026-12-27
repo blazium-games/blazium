@@ -1,0 +1,21 @@
+config_version=5
+
+[application]
+
+config/name="Web analytics test"
+run/main_scene="res://main.tscn"
+analytics/enabled=true
+analytics/endpoint="ADDRESS/api/v1/public/events"
+analytics/app_id="00000000-0000-4000-8000-000000000001"
+analytics/build_id="00000000-0000-4000-8000-000000000002"
+analytics/performance/frame=true
+analytics/performance/cpu_gpu=true
+analytics/performance/rendering=true
+analytics/performance/memory=true
+analytics/performance/frame_window_sec=10
+analytics/performance/level_window_sec=10
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
