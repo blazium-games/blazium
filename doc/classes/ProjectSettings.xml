@@ -436,7 +436,7 @@
 			If [code]true[/code], dump and sidecar files are removed after an HTTP 2xx upload.
 		</member>
 		<member name="application/crash_reporter/detect_hangs" type="bool" setter="" getter="" default="false">
-			Saves a local freeze report when a frame stalls for five seconds. Requires [member application/crash_reporter/require_user_consent]. Not available on macOS yet.
+			Saves a local freeze report when a frame stalls for five seconds. The first two frames do not count, because a game can load for a long time there. Requires [member application/crash_reporter/require_user_consent]. Not available on macOS yet. On iOS, ask the player with [method CrashReporter.get_freeze_reports], and time in the background does not count.
 		</member>
 		<member name="application/crash_reporter/enabled" type="bool" setter="" getter="" default="false">
 			Master switch after a template is compiled with [code]crash_reporter=yes[/code]. When [code]false[/code], dumps may still be written but spawn and upload are skipped.
@@ -504,7 +504,7 @@
 			Number of in-engine upload retries after the first attempt.
 		</member>
 		<member name="application/crash_reporter/spawn_on_crash" type="bool" setter="" getter="" default="true">
-			On Windows, spawn the sidecar immediately after a dump. Ignored on Linux and macOS (unsafe while a crash is handled).
+			On Windows, spawn the sidecar immediately after a dump. Ignored on Linux, macOS and iOS (unsafe while a crash is handled).
 		</member>
 		<member name="application/crash_reporter/spawn_on_next_launch" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], a start of the game opens the reporter program when a crash or freeze is waiting that the player has not seen there yet. Script errors alone do not open it. They are in its list when it opens for another reason, or after [method CrashReporter.launch_reporter]. This applies to the upload modes Sidecar and Both.
@@ -516,7 +516,7 @@
 			HTTP timeout in seconds for in-engine and sidecar uploads.
 		</member>
 		<member name="application/crash_reporter/upload_mode" type="int" setter="" getter="" default="0">
-			[code]0[/code] Disabled, [code]1[/code] InEngine, [code]2[/code] Sidecar, [code]3[/code] Both. In-engine upload is compiled out of the editor. With Both, the reporter program handles the reports that are pending at startup. The engine sends them itself only when that program was not started. There is no reporter program for macOS yet, so use InEngine or Both there.
+			[code]0[/code] Disabled, [code]1[/code] InEngine, [code]2[/code] Sidecar, [code]3[/code] Both. In-engine upload is compiled out of the editor. With Both, the reporter program handles the reports that are pending at startup. The engine sends them itself only when that program was not started. There is no reporter program for macOS yet, and an app on iOS cannot start one, so use InEngine or Both there.
 		</member>
 		<member name="application/crash_reporter/upload_on_startup" type="bool" setter="" getter="" default="true">
 			If [code]true[/code] and consent is not required, queue pending crash uploads on a worker thread after the first frame.

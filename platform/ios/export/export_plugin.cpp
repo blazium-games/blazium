@@ -791,6 +791,12 @@ void EditorExportPlatformIOS::_fix_config_file(const Ref<EditorExportPreset> &p_
 					!bool(ProjectSettings::get_singleton()->get_setting("application/analytics/school_project", false));
 			const bool analytics_install_health = analytics_enabled &&
 					bool(ProjectSettings::get_singleton()->get_setting("application/analytics/install_health", false));
+			const bool crash_reporter_enabled = ProjectSettings::get_singleton() &&
+					bool(ProjectSettings::get_singleton()->get_setting("application/crash_reporter/enabled", false));
+			// Reports then hold the frame rate, or are about a freeze.
+			const bool crash_reporter_performance = crash_reporter_enabled &&
+					(bool(ProjectSettings::get_singleton()->get_setting("application/crash_reporter/capture_context", false)) ||
+							bool(ProjectSettings::get_singleton()->get_setting("application/crash_reporter/detect_hangs", false)));
 			bool section_opened = false;
 			for (uint64_t j = 0; j < std::size(data_collect_type_info); ++j) {
 				bool data_collected = p_preset->get(vformat("privacy/collected_data/%s/collected", data_collect_type_info[j].prop_name));
@@ -813,6 +819,15 @@ void EditorExportPlatformIOS::_fix_config_file(const Ref<EditorExportPreset> &p_
 						linked = false;
 						tracking = false;
 						purposes = (1 << 0) | (1 << 1); // Analytics + App Functionality
+					}
+				}
+				if (!data_collected && crash_reporter_enabled) {
+					const String prop = data_collect_type_info[j].prop_name;
+					if (prop == "crash_data" || (crash_reporter_performance && prop == "performance_data")) {
+						data_collected = true;
+						linked = false;
+						tracking = false;
+						purposes = (1 << 1); // NSPrivacyCollectedDataTypePurposeAppFunctionality
 					}
 				}
 				if (data_collected) {

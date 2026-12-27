@@ -77,12 +77,30 @@
 #include <android/api-level.h>
 #endif
 
+#ifdef IOS_ENABLED
+#include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
+#endif
+
 // Where a report can carry what the game was doing.
 #if defined(USE_BREAKPAD) || defined(ANDROID_ENABLED)
 #define CRASH_CONTEXT_ENABLED
 #endif
 
 CrashReporter *CrashReporter::singleton = nullptr;
+
+#ifdef IOS_ENABLED
+// The user folder is part of the device backup. A memory dump must not leave the
+// device that way, or come back on another one.
+static void _exclude_from_backup(const String &p_dir) {
+	const CharString path = p_dir.utf8();
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(path.get_data()), path.length(), true);
+	if (url) {
+		CFURLSetResourcePropertyForKey(url, kCFURLIsExcludedFromBackupKey, kCFBooleanTrue, nullptr);
+		CFRelease(url);
+	}
+}
+#endif
 
 CrashReporter *CrashReporter::get_singleton() {
 	return singleton;
@@ -407,12 +425,15 @@ void CrashReporter::_sync_breakpad_handler() {
 		if (da.is_valid()) {
 			da->make_dir_recursive(get_crash_directory());
 		}
+#ifdef IOS_ENABLED
+		_exclude_from_backup(get_crash_directory());
+#endif
 		_cache_breakpad_identity();
 		breakpad_set_dump_path(get_crash_directory().utf8().get_data());
 #if defined(WINDOWS_ENABLED) && defined(_MSC_VER) && !defined(TOOLS_ENABLED)
 		// The exception handler around main cannot see unhandled exceptions on other threads.
 		initialize_breakpad(true);
-#elif defined(MACOS_ENABLED)
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
 		// Mach exceptions arrive before signals, so the engine's own signal
 		// handler still prints its trace afterwards.
 		initialize_breakpad(true);
@@ -683,7 +704,9 @@ String CrashReporter::_resolve_reporter_path() const {
 }
 
 String CrashReporter::_compute_reporter_path() const {
-#ifdef TOOLS_ENABLED
+#ifdef IOS_ENABLED
+	return String(); // An app cannot start another program.
+#elif defined(TOOLS_ENABLED)
 	const String window_env = "BLAZIUM_CRASH_REPORTER_WINDOW";
 	String path = AppIdentity::cmdline_flag_value("crash-reporter");
 	if (path.is_empty()) {
@@ -1411,15 +1434,46 @@ void CrashReporter::_begin_context() {
 #endif
 }
 
+#ifdef IOS_ENABLED
+static SafeFlag main_thread_asked;
+
+void CrashReporter::_main_thread_answers(void *p_data) {
+	main_thread_asked.clear();
+	if (singleton && singleton->last_frame_ms.get()) {
+		singleton->last_frame_ms.set(OS::get_singleton()->get_ticks_msec());
+	}
+}
+#endif
+
 void CrashReporter::_watchdog(void *p_data) {
 #ifdef USE_BREAKPAD
 	CrashReporter *self = static_cast<CrashReporter *>(p_data);
 	uint64_t last_report = 0;
+#ifdef IOS_ENABLED
+	uint64_t last_heartbeat = 0;
+	uint64_t last_look = OS::get_singleton()->get_ticks_msec();
+	uint64_t silent = 0;
+#endif
 	while (!self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
 		OS::get_singleton()->delay_usec(100000);
 		const uint64_t heartbeat = self->last_frame_ms.get();
 		const uint64_t now = OS::get_singleton()->get_ticks_msec();
-		if (heartbeat && heartbeat != last_report && now > heartbeat + 5000 && !self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
+#ifdef IOS_ENABLED
+		// iOS stops the frames of a healthy game, for example when it goes to the
+		// background. So ask the main thread itself. The time in which iOS suspends
+		// the whole game does not count.
+		silent = heartbeat == last_heartbeat ? silent + MIN(now - last_look, uint64_t(200)) : 0;
+		last_heartbeat = heartbeat;
+		last_look = now;
+		if (heartbeat && silent >= 1000 && !main_thread_asked.is_set()) {
+			main_thread_asked.set();
+			dispatch_async_f(dispatch_get_main_queue(), nullptr, _main_thread_answers);
+		}
+		const bool frozen = silent > 5000;
+#else
+		const bool frozen = now > heartbeat + 5000;
+#endif
+		if (heartbeat && heartbeat != last_report && frozen && !self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
 			// Never call the renderer, SceneTree or a script on this thread.
 			last_report = heartbeat;
 			breakpad_write_hang();
@@ -1518,6 +1572,10 @@ void CrashReporter::update_reporter_language() {
 #endif
 }
 
+void CrashReporter::pause_freeze_check() {
+	last_frame_ms.set(0);
+}
+
 void CrashReporter::process_frame() {
 	if (watch_stop.is_set()) {
 		return;
@@ -1555,7 +1613,11 @@ void CrashReporter::process_frame() {
 		return;
 	}
 #ifdef USE_BREAKPAD
-	if (watch_hangs) {
+	// A game can load for a long time in its first two frames. This runs at the start of a frame, so the freeze check starts when they are finished.
+	static int slow_start_frames = 2;
+	if (watch_hangs && slow_start_frames > 0) {
+		slow_start_frames--;
+	} else if (watch_hangs) {
 		DisplayServer *display = DisplayServer::get_singleton();
 		const bool background = display && display->get_name() != "headless" && display->window_get_mode() == DisplayServer::WINDOW_MODE_MINIMIZED;
 		// A debugger stop is intentional, not a frozen game.
@@ -1661,6 +1723,9 @@ void CrashReporter::report_user_data_dir_ready() {
 	TelemetryConsent::reload();
 	_begin_context();
 	user_data_ready = true;
+#ifdef IOS_ENABLED
+	freeze_frames = 2;
+#endif
 	_startup_actions();
 }
 
@@ -1671,7 +1736,7 @@ String CrashReporter::_get_runs_directory() const {
 // It opens no window, so it always needs a yes, also when the project does not
 // ask for one before a crash report.
 bool CrashReporter::_may_report_exits() const {
-#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED)
+#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED) && !defined(IOS_ENABLED) // iOS ends apps in the background as a matter of course.
 	return is_enabled() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, true) &&
 			_setting_bool("application/crash_reporter/report_unclean_exits", false) && _setting_bool("application/crash_reporter/upload_on_startup", true) &&
 			get_upload_mode() != UPLOAD_DISABLED && !UncleanExit::errors_endpoint(get_endpoint()).is_empty();
@@ -1699,7 +1764,7 @@ void CrashReporter::_exits_worker(void *p_data) {
 }
 
 void CrashReporter::_process_exits(uint64_t p_now) {
-#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED)
+#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED) && !defined(IOS_ENABLED)
 	if (!user_data_ready || p_now < exits_tick_ms) {
 		return;
 	}
@@ -1804,7 +1869,7 @@ void CrashReporter::_process_exits(uint64_t p_now) {
 #endif
 }
 
-// Freezes that wait for the player's answer. On desktop the reporter program asks.
+// Freezes on Android and iOS that wait for the player's answer. On desktop the reporter program asks.
 TypedArray<Dictionary> CrashReporter::get_freeze_reports() const {
 	TypedArray<Dictionary> freezes;
 	if (!is_enabled() || !is_crashes_allowed()) {
@@ -1815,7 +1880,12 @@ TypedArray<Dictionary> CrashReporter::get_freeze_reports() const {
 		const Dictionary row = pending[i];
 		const Dictionary meta = row.get("metadata", Dictionary());
 		const Dictionary details = meta.get("metadata", Dictionary());
-		if (String(row["id"]).begins_with("exit-") && String(details.get("kind", String())) == "hang" && String(row["state"]) != "refused") {
+#ifdef IOS_ENABLED
+		const bool ask = !String(row["id"]).begins_with("script-"); // There is no reporter program that asks.
+#else
+		const bool ask = String(row["id"]).begins_with("exit-");
+#endif
+		if (ask && String(details.get("kind", String())) == "hang" && String(row["state"]) != "refused") {
 			freezes.push_back(row);
 		}
 	}
