@@ -67,7 +67,7 @@ public:
 
 	// Plain data, because a lookup can outlive the engine.
 	struct LookupAddress {
-		uint8_t bytes[16] = {};
+		alignas(uint32_t) uint8_t bytes[16] = {}; // IPAddress reads them as whole numbers.
 		bool ipv6 = false;
 	};
 
