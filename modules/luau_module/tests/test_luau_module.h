@@ -101,7 +101,7 @@ TEST_CASE("[Modules][LuauModule] engine call errors report the method and Luau s
 	CHECK(target->get_reference_count() == 1);
 }
 
-TEST_CASE("[Modules][LuauModule] reject wrong object classes before changing native properties") {
+TEST_CASE("[SceneTree][Modules][LuauModule] reject wrong object classes before changing native properties") {
 	using luau_module::LuaState;
 	Ref<LuaState> state;
 	state.instantiate();
