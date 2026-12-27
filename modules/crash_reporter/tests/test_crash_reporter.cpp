@@ -217,6 +217,78 @@ void test_crash_reporter_cleans_game_texts() {
 	CHECK(inner["password"] == Variant("letmein"));
 }
 
+// Puts names of our own in place of the ones of this computer.
+struct KnownNamesForTest {
+	const char *const keys[8] = { "USERPROFILE", "HOME", "USERNAME", "USER", "LOGNAME", "COMPUTERNAME", "HOSTNAME", "USERDOMAIN" };
+	bool existed[8] = {};
+	String previous[8];
+
+	explicit KnownNamesForTest(const String &p_home) {
+		const String values[8] = { p_home, p_home, "Marigold", "Marigold", "al", "MARI-DESKTOP", "root", "user" };
+		for (int i = 0; i < 8; i++) {
+			existed[i] = OS::get_singleton()->has_environment(keys[i]);
+			previous[i] = OS::get_singleton()->get_environment(keys[i]);
+			OS::get_singleton()->set_environment(keys[i], values[i]);
+		}
+		CrashReporterUtil::free_redact_rules(); // They are read again with the next text.
+	}
+
+	~KnownNamesForTest() {
+		for (int i = 0; i < 8; i++) {
+			if (existed[i]) {
+				OS::get_singleton()->set_environment(keys[i], previous[i]);
+			} else {
+				OS::get_singleton()->unset_environment(keys[i]);
+			}
+		}
+		CrashReporterUtil::free_redact_rules();
+	}
+};
+
+void test_crash_reporter_cleans_known_names() {
+	{
+		const KnownNamesForTest names("D:\\Profiles\\Mari Gold");
+		const char *const texts[][2] = {
+			// The names of the user and the computer outside a path, as whole words.
+			{ "Hello marigold, on Mari-Desktop.", "Hello <user>, on <computer>." },
+			{ "marigolds grow, Marigold_2 too", "marigolds grow, <user>_2 too" },
+			{ "marigold@example.org", "<redacted>" },
+			// Two letters, and names that nobody is called by, stay.
+			{ "al /root/Main user://logs/game.log", "al /root/Main user://logs/game.log" },
+			// A home folder in another place, with both kinds of slashes.
+			{ "open D:\\Profiles\\Mari Gold\\save.dat", "open D:\\Profiles\\<user>\\save.dat" },
+			{ "open d:/profiles/mari gold/save.dat", "open d:/profiles/<user>/save.dat" },
+			{ "{\"p\":\"D:\\\\Profiles\\\\Mari Gold\\\\x\"}", "{\"p\":\"D:\\\\Profiles\\\\<user>\\\\x\"}" },
+			{ "D:/Profiles/Mari Golden/x", "D:/Profiles/Mari Golden/x" },
+		};
+		for (const char *const *text : texts) {
+			CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+		}
+	}
+	{
+		const KnownNamesForTest names("/Users/Mari Gold");
+		CHECK(CrashReporterUtil::redact_text("no file /Users/Mari Gold") == "no file /Users/<user>");
+	}
+
+	const char *const texts[][2] = {
+		// The second word of a name on a Mac that is not this one.
+		{ "/Users/Sam Lee/Library/x", "/Users/<user>/Library/x" },
+		{ "copy /home/sam to /tmp/x", "copy /home/<user> to /tmp/x" },
+		// Start options.
+		{ "game --password hunter2 --level 3", "game --password <redacted> --level 3" },
+		{ "game --token abc -secret def", "game --token <redacted> -secret <redacted>" },
+		{ "--api-key 'a b' --auth_token \"c d\"", "--api-key <redacted> --auth_token <redacted>" },
+		{ "[\"--token\", \"abc\", \"--fullscreen\"]", "[\"--token\", <redacted>, \"--fullscreen\"]" },
+		{ "--password=hunter2", "--password=<redacted>" },
+		{ "--token --fullscreen", "--token --fullscreen" },
+		{ "--keyboard fr --monkey 2", "--keyboard fr --monkey 2" },
+		{ "Unexpected token - password reset failed", "Unexpected token - password reset failed" },
+	};
+	for (const char *const *text : texts) {
+		CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+	}
+}
+
 void test_crash_reporter_keeps_the_newest() {
 	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_queue_test");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
