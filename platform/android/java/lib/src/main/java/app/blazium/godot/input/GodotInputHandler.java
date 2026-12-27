@@ -238,14 +238,11 @@ public class GodotInputHandler implements InputManager.InputDeviceListener, Sens
 	}
 
 	/**
-	 * With predictive back (the default from Android 16 on), the system passes on the press of the
-	 * back key, but calls the back callback instead of passing on its release.
+	 * With predictive back (the default from Android 16 on), the system calls the back callback for
+	 * the back key and also passes on the key events. The release must not send a second request.
 	 */
-	public void releaseBackKey() {
-		if (backKeyPressed) {
-			backKeyPressed = false;
-			handleKeyEvent(KeyEvent.KEYCODE_BACK, 0, 0, false, false);
-		}
+	public void onBackHandled() {
+		backKeyPressed = false;
 	}
 
 	public boolean onKeyUp(final int keyCode, KeyEvent event) {
@@ -265,8 +262,8 @@ public class GodotInputHandler implements InputManager.InputDeviceListener, Sens
 			final int key_label = event.getDisplayLabel();
 			handleKeyEvent(physical_keycode, unicode, key_label, false, event.getRepeatCount() > 0);
 
-			// The release only gets here if the system has no back callback for it. Ignore a
-			// release without a press, for example after a dialog that closed on the press.
+			// Without predictive back, the system does not call the back callback for a handled key.
+			// Ignore a release without a press, for example after a dialog that closed on the press.
 			if (keyCode == KeyEvent.KEYCODE_BACK && backKeyPressed) {
 				backKeyPressed = false;
 				if (!event.isCanceled()) {
