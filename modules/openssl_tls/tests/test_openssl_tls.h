@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/crypto/crypto.h"
+#include "core/io/dir_access.h"
 #include "core/io/ip_address.h"
 #include "core/io/packet_peer_udp.h"
 #include "core/os/os.h"
@@ -39,6 +40,11 @@
 #include "modules/openssl_tls/dtls_server_openssl.h"
 #include "modules/openssl_tls/packet_peer_openssl_dtls.h"
 #include "modules/openssl_tls/stream_peer_openssl.h"
+#include "modules/openssl_tls/tls_context_openssl.h"
+
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509v3.h>
 
 namespace {
 constexpr const char *HYBRID_GROUP = "x25519mlkem768";
@@ -141,7 +147,161 @@ bool drive_tls(StreamPeerOpenSSL *p_client, StreamPeerOpenSSL *p_server) {
 	}
 	return p_client->get_status() == StreamPeerTLS::STATUS_CONNECTED && p_server->get_status() == StreamPeerTLS::STATUS_CONNECTED;
 }
+
+String take_text(BIO *p_bio) {
+	char *data = nullptr;
+	const long size = BIO_get_mem_data(p_bio, &data);
+	const String text = String::utf8(data, int(size));
+	BIO_free(p_bio);
+	return text;
+}
+
+// Signs a root for itself. The comment makes it as large as the test needs.
+String make_root(EVP_PKEY *p_key, const char *p_name, int p_comment) {
+	X509 *cert = X509_new();
+	X509_set_version(cert, X509_VERSION_3);
+	ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
+	X509_gmtime_adj(X509_getm_notBefore(cert), -86400);
+	X509_gmtime_adj(X509_getm_notAfter(cert), 86400 * 365);
+	X509_set_pubkey(cert, p_key);
+	auto *name = X509_NAME_new(); // Windows headers define X509_NAME as something else.
+	X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const unsigned char *)p_name, -1, -1, 0);
+	X509_set_subject_name(cert, name);
+	X509_set_issuer_name(cert, name);
+	X509_NAME_free(name);
+	if (p_comment > 0) {
+		const CharString comment = String("x").repeat(p_comment).utf8();
+		ASN1_IA5STRING *value = ASN1_IA5STRING_new();
+		ASN1_STRING_set1_string(value, comment.get_data());
+		X509_add1_ext_i2d(cert, NID_netscape_comment, value, 0, X509V3_ADD_DEFAULT);
+		ASN1_IA5STRING_free(value);
+	}
+	REQUIRE(X509_sign(cert, p_key, EVP_sha256()) > 0);
+	BIO *bio = BIO_new(BIO_s_mem());
+	REQUIRE(PEM_write_bio_X509(bio, cert) == 1);
+	X509_free(cert);
+	return take_text(bio);
+}
+
+// The shortest one whose text has at least this many characters.
+String make_root_of_size(EVP_PKEY *p_key, const char *p_name, int p_characters) {
+	int comment = MAX(1, (p_characters - make_root(p_key, p_name, 1).length()) * 48 / 65 - 60);
+	String pem = make_root(p_key, p_name, comment);
+	while (pem.length() < p_characters) {
+		pem = make_root(p_key, p_name, ++comment);
+	}
+	return pem;
+}
+
+Ref<X509Certificate> load_certificates(const String &p_pem) {
+	Ref<X509Certificate> cert = X509Certificate::create();
+	REQUIRE(cert->load_from_string(p_pem) == OK);
+	return cert;
+}
+
+// Tries to connect to a server with this certificate.
+bool can_connect(const Ref<X509Certificate> &p_trusted, const Ref<CryptoKey> &p_server_key, const Ref<X509Certificate> &p_server_cert, const String &p_host = "localhost") {
+	Ref<MemoryPipe> client_pipe;
+	client_pipe.instantiate();
+	Ref<MemoryPipe> server_pipe;
+	server_pipe.instantiate();
+	client_pipe->pair_with(server_pipe.ptr());
+	server_pipe->pair_with(client_pipe.ptr());
+	Ref<StreamPeerTLS> client = StreamPeerTLS::create();
+	Ref<StreamPeerTLS> server = StreamPeerTLS::create();
+	if (client->connect_to_stream(client_pipe, p_host, TLSOptions::client(p_trusted)) != OK) {
+		return false;
+	}
+	REQUIRE(server->accept_stream(server_pipe, TLSOptions::server(p_server_key, p_server_cert)) == OK);
+	return drive_tls(static_cast<StreamPeerOpenSSL *>(client.ptr()), static_cast<StreamPeerOpenSSL *>(server.ptr()));
+}
 } // namespace
+
+TEST_CASE("[OpenSSL] Trusted certificates can have any size") {
+	EVP_PKEY *root_key = EVP_RSA_gen(2048);
+	REQUIRE(root_key != nullptr);
+	const Ref<CryptoKey> key = make_key();
+	const Ref<X509Certificate> cert = make_cert(key);
+	const Ref<CryptoKey> other_key = make_key();
+	const Ref<X509Certificate> other_cert = make_cert(other_key);
+
+	// 4093 characters were the most that the old buffer of 4096 bytes could take, and 4097 was the next possible size.
+	const int sizes[] = { 4000, 4093, 4097, 5000, 20000 };
+	for (int size : sizes) {
+		CAPTURE(size);
+		const String large = make_root_of_size(root_key, "Large root", size);
+		CHECK(large.length() >= size);
+		CHECK(large.length() <= size + 5);
+
+		const Ref<X509Certificate> trusted = load_certificates(large + cert->save_to_string());
+		CHECK(trusted->save_to_string() == large + cert->save_to_string());
+		CHECK(can_connect(trusted, key, cert));
+
+		const String path = OS::get_singleton()->get_cache_path().path_join("blazium_test_large_root.crt");
+		REQUIRE(trusted->save(path) == OK);
+		Ref<X509Certificate> from_file = X509Certificate::create();
+		REQUIRE(from_file->load(path) == OK);
+		DirAccess::remove_absolute(path);
+		CHECK(from_file->save_to_string() == trusted->save_to_string());
+
+		// Nothing else is trusted because of it.
+		CHECK_FALSE(can_connect(trusted, other_key, other_cert));
+		CHECK_FALSE(can_connect(trusted, key, cert, "example.com"));
+		CHECK_FALSE(can_connect(load_certificates(large), key, cert));
+	}
+	EVP_PKEY_free(root_key);
+}
+
+TEST_CASE("[OpenSSL] A broken certificate does not take the others away") {
+	EVP_PKEY *root_key = EVP_RSA_gen(2048);
+	REQUIRE(root_key != nullptr);
+	const String first = make_root(root_key, "First root", 0);
+	const String large = make_root_of_size(root_key, "Large root", 5000);
+	EVP_PKEY_free(root_key);
+	const Ref<CryptoKey> key = make_key();
+	const Ref<X509Certificate> cert = make_cert(key);
+	const Ref<CryptoKey> other_key = make_key();
+	const Ref<X509Certificate> other_cert = make_cert(other_key);
+
+	const String begin = "-----BEGIN CERTIFICATE-----\n";
+	const String end = "-----END CERTIFICATE-----\n";
+	// Not a certificate, characters that are not Base64, nothing at all, and one that is cut off.
+	const String broken[] = {
+		begin + "bm90IGEgY2VydGlmaWNhdGU=\n" + end,
+		begin + "????????????????\n" + end,
+		begin + end,
+		first.substr(0, 28 + 65 * 4) + end,
+	};
+	for (const String &one : broken) {
+		CAPTURE(one);
+		const String bundle = first + one + large + one + cert->save_to_string();
+		X509_STORE *store = X509_STORE_new();
+		CHECK(TLSContextOpenSSL::add_trusted_certificates(store, bundle) == 3);
+		X509_STORE_free(store);
+
+		const Ref<X509Certificate> trusted = load_certificates(bundle);
+		CHECK(can_connect(trusted, key, cert));
+		CHECK_FALSE(can_connect(trusted, other_key, other_cert));
+
+		store = X509_STORE_new();
+		CHECK(TLSContextOpenSSL::add_trusted_certificates(store, one) == 0);
+		X509_STORE_free(store);
+	}
+}
+
+TEST_CASE("[OpenSSL] Without a trusted certificate no connection is made") {
+	const Ref<CryptoKey> key = make_key();
+	const Ref<X509Certificate> cert = make_cert(key);
+	X509_STORE *store = X509_STORE_new();
+	CHECK(TLSContextOpenSSL::add_trusted_certificates(store, String()) == 0);
+	CHECK(TLSContextOpenSSL::add_trusted_certificates(store, "no certificate") == 0);
+	X509_STORE_free(store);
+
+	ERR_PRINT_OFF;
+	const bool connected = can_connect(X509Certificate::create(), key, cert);
+	ERR_PRINT_ON;
+	CHECK_FALSE(connected);
+}
 
 TEST_CASE("[OpenSSL] TLS 1.3 negotiates X25519MLKEM768") {
 	const Ref<CryptoKey> key = make_key();

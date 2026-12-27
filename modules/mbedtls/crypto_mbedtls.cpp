@@ -38,6 +38,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 
+#include <mbedtls/base64.h>
 #include <mbedtls/debug.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pem.h>
@@ -279,20 +280,35 @@ Error X509CertificateMbedTLS::load_from_memory(const uint8_t *p_buffer, int p_le
 	return OK;
 }
 
+// Writes one certificate as PEM text with a string terminator. The size depends on the
+// certificate: those with post-quantum signatures or many names have more than 4 KiB.
+static int _write_certificate_pem(const mbedtls_x509_crt *p_cert, Vector<uint8_t> &r_pem, size_t &r_wrote) {
+	r_wrote = 0;
+	// Without a buffer the function only tells the size that it needs.
+	int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, p_cert->raw.p, p_cert->raw.len, nullptr, 0, &r_wrote);
+	if (ret != MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL) {
+		return ret;
+	}
+	if (size_t(r_pem.size()) < r_wrote) {
+		r_pem.resize(r_wrote);
+	}
+	return mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, p_cert->raw.p, p_cert->raw.len, r_pem.ptrw(), r_pem.size(), &r_wrote);
+}
+
 Error X509CertificateMbedTLS::save(const String &p_path) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_FILE_CANT_OPEN, vformat("Cannot save X509CertificateMbedTLS file '%s'.", p_path));
 
+	Vector<uint8_t> pem;
 	mbedtls_x509_crt *crt = &cert;
 	while (crt) {
-		unsigned char w[4096];
 		size_t wrote = 0;
-		int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, crt->raw.p, crt->raw.len, w, sizeof(w), &wrote);
+		int ret = _write_certificate_pem(crt, pem, wrote);
 		if (ret != 0 || wrote == 0) {
 			ERR_FAIL_V_MSG(FAILED, "Error writing certificate '" + itos(ret) + "'.");
 		}
 
-		f->store_buffer(w, wrote - 1); // don't write the string terminator
+		f->store_buffer(pem.ptr(), wrote - 1); // don't write the string terminator
 		crt = crt->next;
 	}
 	return OK;
@@ -300,15 +316,15 @@ Error X509CertificateMbedTLS::save(const String &p_path) {
 
 String X509CertificateMbedTLS::save_to_string() {
 	String buffer;
+	Vector<uint8_t> pem;
 	mbedtls_x509_crt *crt = &cert;
 	while (crt) {
-		unsigned char w[4096];
 		size_t wrote = 0;
-		int ret = mbedtls_pem_write_buffer(PEM_BEGIN_CRT, PEM_END_CRT, crt->raw.p, crt->raw.len, w, sizeof(w), &wrote);
+		int ret = _write_certificate_pem(crt, pem, wrote);
 		ERR_FAIL_COND_V_MSG(ret != 0 || wrote == 0, String(), "Error saving the certificate.");
 
 		// PEM is base64, aka ascii
-		buffer += String::ascii(Span((char *)w, wrote - 1));
+		buffer += String::ascii(Span((const char *)pem.ptr(), wrote - 1));
 		crt = crt->next;
 	}
 	if (buffer.length() <= PEM_MIN_SIZE) {

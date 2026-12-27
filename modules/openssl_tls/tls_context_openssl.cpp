@@ -32,6 +32,9 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/os/mutex.h"
+#include "core/os/os.h"
+#include "core/templates/hash_set.h"
 
 #include "modules/mbedtls/crypto_mbedtls.h"
 
@@ -169,24 +172,80 @@ Error TLSContextOpenSSL::_use_private_key(const String &p_pem) {
 	return OK;
 }
 
-Error TLSContextOpenSSL::_add_trust(const String &p_pem) {
+// Names a certificate that OpenSSL cannot read. The same one is named once, not for each connection.
+static void _print_skipped_certificate(const unsigned char *p_der, long p_length) {
+	if (!OS::get_singleton()->is_stdout_verbose()) {
+		return;
+	}
+	String subject;
+	if (p_der != nullptr && p_length > 0) {
+		mbedtls_x509_crt cert;
+		mbedtls_x509_crt_init(&cert);
+		if (mbedtls_x509_crt_parse_der(&cert, p_der, size_t(p_length)) == 0) {
+			char name[512];
+			if (mbedtls_x509_dn_gets(name, sizeof(name), &cert.subject) > 0) {
+				subject = String::utf8(name);
+			}
+		}
+		mbedtls_x509_crt_free(&cert);
+	}
+	if (subject.is_empty()) {
+		subject = vformat("a certificate without a readable name (%d bytes)", int64_t(p_length));
+	}
+
+	static Mutex mutex;
+	static HashSet<String> named;
+	{
+		MutexLock lock(mutex);
+		if (named.has(subject)) {
+			return;
+		}
+		named.insert(subject);
+	}
+	print_verbose(vformat("TLS: Skipped a trusted certificate that cannot be read: %s", subject));
+}
+
+int TLSContextOpenSSL::add_trusted_certificates(X509_STORE *p_store, const String &p_pem) {
 	CharString cs = p_pem.utf8();
-	ERR_FAIL_COND_V_MSG(cs.size() <= 1, ERR_INVALID_DATA, "Empty trust anchor PEM.");
+	if (cs.size() <= 1) {
+		return 0;
+	}
 	BIO *bio = BIO_new_mem_buf(cs.ptr(), cs.size() - 1);
-	ERR_FAIL_NULL_V(bio, ERR_CANT_CREATE);
-	X509_STORE *store = SSL_CTX_get_cert_store(ctx);
+	ERR_FAIL_NULL_V(bio, 0);
 	int count = 0;
 	while (true) {
-		X509 *cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr);
-		if (cert == nullptr) {
+		const size_t left = BIO_ctrl_pending(bio);
+		if (left == 0) {
 			break;
 		}
-		X509_STORE_add_cert(store, cert);
+		ERR_clear_error();
+		unsigned char *der = nullptr;
+		long length = 0;
+		X509 *cert = nullptr;
+		if (PEM_bytes_read_bio(&der, &length, nullptr, PEM_STRING_X509, bio, nullptr, nullptr) == 1) {
+			const unsigned char *at = der;
+			cert = d2i_X509(nullptr, &at, length);
+		} else if (ERR_GET_REASON(ERR_peek_last_error()) == PEM_R_NO_START_LINE || BIO_ctrl_pending(bio) >= left) {
+			break; // No certificate follows.
+		}
+		// One that cannot be read must not take the certificates after it away.
+		if (cert == nullptr) {
+			_print_skipped_certificate(der, length);
+		} else if (X509_STORE_add_cert(p_store, cert) == 1) {
+			count++;
+		}
 		X509_free(cert);
-		count++;
+		OPENSSL_free(der);
 	}
 	BIO_free(bio);
 	ERR_clear_error();
+	return count;
+}
+
+Error TLSContextOpenSSL::_add_trust(const String &p_pem) {
+	ERR_FAIL_COND_V_MSG(p_pem.is_empty(), ERR_INVALID_DATA, "Empty trust anchor PEM.");
+	const int count = add_trusted_certificates(SSL_CTX_get_cert_store(ctx), p_pem);
+	// Without a trusted certificate the connection fails. It never goes on unchecked.
 	ERR_FAIL_COND_V_MSG(count == 0, ERR_INVALID_DATA, "No certificates found in the trust PEM.");
 	return OK;
 }
