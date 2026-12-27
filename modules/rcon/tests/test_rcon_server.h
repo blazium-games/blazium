@@ -29,6 +29,8 @@
 
 #pragma once
 
+#include "core/io/packet_peer_udp.h"
+#include "core/io/tcp_server.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -162,18 +164,51 @@ static void store_response(const String &p_response) {
 	received_response = p_response;
 }
 
-static void check_round_trip(RCONServer::Protocol p_server_protocol, RCONClient::Protocol p_client_protocol, int p_port) {
+// Only the round-trip tests need the port number for their client. Another
+// process can claim the port after the probe closes, so retry the bind.
+static int start_round_trip_server(const Ref<RCONServer> &p_server, RCONServer::Protocol p_protocol) {
+	const IPAddress loopback("127.0.0.1");
+	for (int attempt = 0; attempt < 10; attempt++) {
+		int port = 0;
+		if (p_protocol == RCONServer::PROTOCOL_SOURCE) {
+			Ref<TCPServer> probe;
+			probe.instantiate();
+			if (probe->listen(0, loopback) == OK) {
+				port = probe->get_local_port();
+			}
+			probe->stop();
+		} else {
+			Ref<PacketPeerUDP> probe;
+			probe.instantiate();
+			if (probe->bind(0, loopback) == OK) {
+				port = probe->get_local_port();
+			}
+			probe->close();
+		}
+		if (port <= 0) {
+			continue;
+		}
+		if (p_server->start_server(port, "password", p_protocol) == OK) {
+			return port;
+		}
+		p_server->stop_server(); // Reset STATE_ERROR before the next attempt.
+	}
+	return 0;
+}
+
+static void check_round_trip(RCONServer::Protocol p_server_protocol, RCONClient::Protocol p_client_protocol) {
 	Ref<RCONServer> server;
 	server.instantiate();
-	answering_server = server.ptr();
 	received_response = String();
 	server->register_command("say", callable_mp_static(answer_command));
-	REQUIRE(server->start_server(p_port, "password", p_server_protocol) == OK);
+	const int port = start_round_trip_server(server, p_server_protocol);
+	REQUIRE(port > 0);
 
 	Ref<RCONClient> client;
 	client.instantiate();
-	REQUIRE(client->connect_to_server("127.0.0.1", p_port, "password", p_client_protocol) == OK);
+	REQUIRE(client->connect_to_server("127.0.0.1", port, "password", p_client_protocol) == OK);
 
+	answering_server = server.ptr();
 	bool sent = false;
 	const uint64_t start = OS::get_singleton()->get_ticks_msec();
 	while (received_response.is_empty() && OS::get_singleton()->get_ticks_msec() - start < 10000) {
@@ -196,10 +231,10 @@ static void check_round_trip(RCONServer::Protocol p_server_protocol, RCONClient:
 
 TEST_CASE("[RCONServer] A client sends a command and gets the response") {
 	SUBCASE("Source") {
-		check_round_trip(RCONServer::PROTOCOL_SOURCE, RCONClient::PROTOCOL_SOURCE, 47617);
+		check_round_trip(RCONServer::PROTOCOL_SOURCE, RCONClient::PROTOCOL_SOURCE);
 	}
 	SUBCASE("BattlEye") {
-		check_round_trip(RCONServer::PROTOCOL_BATTLEYE, RCONClient::PROTOCOL_BATTLEYE, 47618);
+		check_round_trip(RCONServer::PROTOCOL_BATTLEYE, RCONClient::PROTOCOL_BATTLEYE);
 	}
 }
 
