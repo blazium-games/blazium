@@ -330,6 +330,12 @@ String MultiuserEditorAccessList::canonicalize_path(const String &p_path) {
 		return String();
 	}
 
+	// Check before normalization. The storage terminator is outside the path.
+	const int nul = p_path.find_char(0);
+	if (nul >= 0 && nul < p_path.length()) {
+		return String();
+	}
+
 	String s = p_path.strip_edges().replace("\\", "/");
 	if (s.is_empty()) {
 		return String();
@@ -352,9 +358,6 @@ String MultiuserEditorAccessList::canonicalize_path(const String &p_path) {
 			continue;
 		}
 		if (p == "..") {
-			return String();
-		}
-		if (p.contains(String::chr(0))) {
 			return String();
 		}
 		if (!first) {
