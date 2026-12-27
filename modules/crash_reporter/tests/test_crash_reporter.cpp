@@ -997,17 +997,26 @@ void test_crash_reporter_unclean_exits() {
 	const String lost = String("fedcba9876543210").repeat(2);
 	UncleanExit::Report report;
 	bool later = true;
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later)); // No folder yet.
+	UncleanExit::Looks looks;
+	uint64_t ticks = 5000;
+	// Two looks with enough time between them. Only a file that did not change belongs to a run that is gone.
+	const auto find_gone = [&](const String &p_app_id, int64_t p_now, UncleanExit::Report &r_report) {
+		looks.clear();
+		CHECK(!UncleanExit::find_gone(dir, own, p_app_id, p_now, ticks, looks, r_report, later));
+		ticks += UncleanExit::LOOK_AGAIN_MSEC;
+		return UncleanExit::find_gone(dir, own, p_app_id, p_now, ticks, looks, r_report, later);
+	};
+	CHECK(!find_gone("the-app", now, report)); // No folder yet.
 	CHECK(!later);
 
 	// The run itself, and one that was still renewed a moment ago.
 	CHECK(UncleanExit::save_run(dir, own, run, "res://main.tscn", now - 1000) == OK);
 	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(later);
 
 	// Now it is gone. The report has the build of that run and nothing about a player.
-	REQUIRE(UncleanExit::find_gone(dir, own, "the-app", now + 1, report, later));
+	REQUIRE(find_gone("the-app", now + 1, report));
 	CHECK(!later);
 	CHECK(report.id == lost);
 	CHECK(report.build_id == "old-build");
@@ -1025,26 +1034,42 @@ void test_crash_reporter_unclean_exits() {
 	CHECK(int64_t(entry["time"]) == now - UncleanExit::GONE_SEC + 1);
 	CHECK(int(entry["count"]) == 1);
 
+	// A second copy of the game stood still, for example while it loaded a level. It renews its file before the second look.
+	const int64_t slept = now + 3600;
+	looks.clear();
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept, ticks, looks, report, later));
+	CHECK(later);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 29, ticks + UncleanExit::LOOK_AGAIN_MSEC - 1, looks, report, later));
+	CHECK(later);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", slept + 20) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 30, ticks + UncleanExit::LOOK_AGAIN_MSEC, looks, report, later));
+	CHECK(later);
+	CHECK(looks.is_empty());
+	// It stands still once more. The time of the first look does not count for the new file.
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 100, ticks + 100000, looks, report, later));
+	CHECK(later);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
+
 	// It stays until it was stored, with the same ID. After that it is not told again.
 	UncleanExit::Report again;
-	REQUIRE(UncleanExit::find_gone(dir, own, "the-app", now + 60, again, later));
+	REQUIRE(find_gone("the-app", now + 60, again));
 	CHECK(again.id == report.id);
 	CHECK(again.body == report.body);
 	UncleanExit::remove_run(dir, lost);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now + 60, again, later));
+	CHECK(!find_gone("the-app", now + 60, again));
 
 	// What can never be sent is deleted: too old, from the future, another game, no build, damaged.
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - UncleanExit::MAX_AGE_SEC) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now + 10) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "another-app", now, report, later));
+	CHECK(!find_gone("another-app", now, report));
 	run["build_id"] = String();
 	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(CrashReporterUtil::write_text_file(UncleanExit::run_path(dir, lost), "{\"seen\": 1") == OK);
-	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!find_gone("the-app", now, report));
 	CHECK(!FileAccess::exists(UncleanExit::run_path(dir, lost)));
 	CHECK(FileAccess::exists(UncleanExit::run_path(dir, own)));
 

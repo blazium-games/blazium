@@ -72,8 +72,10 @@ void UncleanExit::forget_all(const String &p_dir) {
 	DirAccess::remove_absolute(p_dir);
 }
 
-bool UncleanExit::find_gone(const String &p_dir, const String &p_own_id, const String &p_app_id, int64_t p_now, Report &r_report, bool &r_later) {
+bool UncleanExit::find_gone(const String &p_dir, const String &p_own_id, const String &p_app_id, int64_t p_now, uint64_t p_ticks_ms, Looks &r_looks, Report &r_report, bool &r_later) {
 	r_later = false;
+	const Looks before(r_looks);
+	r_looks.clear(); // Only the files that are still there and old come back.
 	if (!DirAccess::dir_exists_absolute(p_dir)) {
 		return false;
 	}
@@ -95,6 +97,13 @@ bool UncleanExit::find_gone(const String &p_dir, const String &p_own_id, const S
 		if (seen > p_now || p_now - seen >= MAX_AGE_SEC || name.get_extension() != "json" || id.length() != 32 || !id.is_valid_hex_number(false) ||
 				p_app_id.is_empty() || String(run.get("app_id", String())) != p_app_id || build_id.is_empty() || build_id.contains_char('\r') || build_id.contains_char('\n') || build.is_empty()) {
 			DirAccess::remove_absolute(path); // It can never be sent.
+			continue;
+		}
+		const Look *first = before.getptr(id);
+		const Look look = first && first->seen == seen ? *first : Look{ seen, p_ticks_ms };
+		r_looks[id] = look;
+		if (p_ticks_ms - look.at_ms < LOOK_AGAIN_MSEC) {
+			r_later = true;
 			continue;
 		}
 		if (found) {
