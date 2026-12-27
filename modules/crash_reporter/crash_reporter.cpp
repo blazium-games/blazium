@@ -1500,13 +1500,15 @@ void CrashReporter::set_log_path(const String &p_path) {
 // The player can also agree while the game runs, so this runs again after every choice.
 void CrashReporter::_use_log() {
 #ifdef USE_BREAKPAD
-	if (!log_file.is_empty() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true)) {
+	const bool use_log = !log_file.is_empty() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true);
+	// Release templates keep the last lines in memory. A crash would lose them,
+	// and a crash handler cannot write them out. This has its own switch, because
+	// the project setting for stdout is applied after set_log_path().
+	Logger::set_flush_log_file(use_log);
+	if (use_log) {
 		const String full_path = ProjectSettings::get_singleton()->globalize_path(log_file);
 		const int limit = CLAMP(_setting_int("application/crash_reporter/log_tail_kb", 64), 1, 1024);
 		breakpad_set_log(full_path.utf8().get_data(), limit * 1024);
-		// Release templates keep the last lines in memory. A crash would lose them,
-		// and a crash handler cannot write them out.
-		Logger::set_flush_stdout_on_print(true);
 		context_data["log_filename"] = full_path.get_file();
 		_publish_context();
 	}

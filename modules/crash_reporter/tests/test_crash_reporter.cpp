@@ -39,6 +39,10 @@
 #include "modules/analytics/analytics.h"
 #endif
 
+#ifdef MODULE_REGEX_ENABLED
+#include "modules/regex/regex.h" // RotatedFileLogger needs the whole class.
+#endif
+
 #include "core/config/app_identity.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -46,6 +50,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/logger.h"
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/tcp_server.h"
 #include "core/os/os.h"
@@ -475,6 +480,66 @@ void test_crash_reporter_dump_apis() {
 #else
 	CHECK(!cr->is_breakpad_enabled());
 	CHECK(cr->write_minidump().is_empty());
+#endif
+}
+
+void test_crash_reporter_log_is_written() {
+#if defined(USE_BREAKPAD) && defined(MODULE_REGEX_ENABLED)
+	CrashReporter *cr = CrashReporter::get_singleton();
+	REQUIRE(cr != nullptr);
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	const bool original_backup = FileAccess::is_backup_save_enabled();
+	FileAccess::set_backup_save(false); // It would hide the log until it is closed.
+#ifdef TOOLS_ENABLED
+	const String dir = OS::get_singleton()->get_cache_path().path_join("log_test_" + itos(OS::get_singleton()->get_process_id()) + "_" + itos(OS::get_singleton()->get_ticks_usec()));
+	ScopedCrashTestPath crash_dir("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+#else
+	CrashTemplateTestSettings test_settings(true);
+	const String dir = OS::get_singleton()->get_user_data_dir().path_join(test_settings.name);
+#endif
+	DirAccess::make_dir_recursive_absolute(dir);
+	const String consent_path = dir.path_join("telemetry_consent.json");
+	const String log_path = dir + "_game.log"; // Not in the folder that a "no" cleans.
+	{
+		ScopedCrashTestPath consent("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
+		RotatedFileLogger log(log_path, 1);
+		cr->set_enabled(true);
+
+		// The player agreed in an earlier start. Then the engine applies the
+		// project setting, which is off in a release build.
+		CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_ACCEPTED) == OK);
+		cr->set_log_path(log_path);
+		Logger::set_flush_stdout_on_print(false);
+		log.logf("%s", "agreed\n");
+		CHECK(FileAccess::get_file_as_string(log_path) == "agreed\n");
+
+		// The player takes it back while the game runs.
+		CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_DECLINED) == OK);
+		cr->apply_telemetry_consent();
+		log.logf("%s", "declined\n");
+		CHECK(FileAccess::get_file_as_string(log_path) == "agreed\n");
+
+		// The project setting works without the crash reporter.
+		Logger::set_flush_stdout_on_print(true);
+		log.logf("%s", "setting\n");
+		CHECK(FileAccess::get_file_as_string(log_path) == "agreed\ndeclined\nsetting\n");
+
+		// The player agrees again.
+		Logger::set_flush_stdout_on_print(false);
+		CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_ACCEPTED) == OK);
+		cr->apply_telemetry_consent();
+		log.logf("%s", "again\n");
+		CHECK(FileAccess::get_file_as_string(log_path).ends_with("again\n"));
+
+		cr->set_log_path(String());
+		Logger::set_flush_stdout_on_print(true); // As at the start of the tests.
+	}
+	DirAccess::remove_absolute(log_path);
+	DirAccess::remove_absolute(consent_path);
+	DirAccess::remove_absolute(dir);
+	FileAccess::set_backup_save(original_backup);
+	Engine::get_singleton()->set_editor_hint(original_hint);
 #endif
 }
 

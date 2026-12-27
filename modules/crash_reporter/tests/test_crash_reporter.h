@@ -36,6 +36,7 @@ void test_crash_reporter_state_and_scan();
 void test_crash_reporter_cleans_game_texts();
 void test_crash_reporter_keeps_the_newest();
 void test_crash_reporter_metadata_json();
+void test_crash_reporter_log_is_written();
 void test_crash_reporter_shared_identity();
 void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
@@ -57,6 +58,10 @@ TEST_CASE("[Modules][CrashReporter] state files and pending scan") {
 
 TEST_CASE("[Modules][CrashReporter] tags, steps and custom data lose personal data") {
 	test_crash_reporter_cleans_game_texts();
+}
+
+TEST_CASE("[Modules][CrashReporter] the log file is written at once while reports are allowed") {
+	test_crash_reporter_log_is_written();
 }
 
 TEST_CASE("[Modules][CrashReporter] metadata JSON") {
