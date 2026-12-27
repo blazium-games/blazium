@@ -809,6 +809,85 @@ void test_crash_reporter_unclean_exits() {
 	CHECK(!DirAccess::dir_exists_absolute(dir));
 }
 
+// Without an answer a project can still allow crash reports. The record of
+// Android is stricter: it needs a yes in every case.
+void test_crash_reporter_android_record_needs_a_yes() {
+	CrashReporter *cr = CrashReporter::get_singleton();
+	REQUIRE(cr != nullptr);
+
+#ifdef TOOLS_ENABLED
+	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_exit_record_test");
+#else
+	CrashTemplateTestSettings test_settings(false);
+	const String dir = cr->get_crash_directory();
+	REQUIRE(dir.get_file() == test_settings.name);
+#endif
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	REQUIRE(da.is_valid());
+	da->make_dir_recursive(dir);
+	const String consent_path = dir.path_join("telemetry_consent.json");
+	if (FileAccess::exists(consent_path)) {
+		DirAccess::remove_absolute(consent_path);
+	}
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true); // The editor itself does not ask before a crash report.
+	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
+	TelemetryConsent::clear_runtime_cache();
+#ifdef TOOLS_ENABLED
+	cr->set_enabled(true);
+#endif
+
+	const String freeze = "exit-0123456789abcdef0123456789abcdef";
+	const String details = "{\"id\":\"%s\",\"metadata\":{\"kind\":\"%s\"}}";
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join(freeze + ".json"), vformat(details, freeze, "hang")) == OK);
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join(freeze + ".exit"), String()) == OK);
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join("native.json"), vformat(details, "native", "crash")) == OK);
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join("native.dmp"), "MDMP") == OK);
+
+	// No answer: other crash reports may go, this one may not. It waits on the device.
+	cr->apply_telemetry_consent();
+	CHECK(cr->is_crashes_allowed());
+	CHECK(!cr->is_exit_record_allowed());
+#ifndef IOS_ENABLED
+	CHECK(cr->get_freeze_reports().is_empty()); // The game has nothing to ask about.
+#endif
+	CHECK(FileAccess::exists(dir.path_join(freeze + ".exit")));
+#ifndef TOOLS_ENABLED
+	REQUIRE(cr->get_endpoint().is_empty()); // Nothing may really be sent. The answer names the first thing in the way.
+	CHECK(cr->upload_report(freeze) == ERR_UNAUTHORIZED);
+	CHECK(cr->upload_report("native") == ERR_UNCONFIGURED);
+#endif
+
+	// A yes that the game passes on.
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_ACCEPTED) == OK);
+	cr->apply_telemetry_consent();
+	CHECK(cr->is_exit_record_allowed());
+#ifndef IOS_ENABLED
+	CHECK(cr->get_freeze_reports().size() == 1);
+#endif
+#ifndef TOOLS_ENABLED
+	CHECK(cr->upload_report(freeze) == ERR_UNCONFIGURED);
+#endif
+
+	// The answer is taken back without a no, then the player says no.
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_UNSET) == OK);
+	CHECK(!cr->is_exit_record_allowed());
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_DECLINED) == OK);
+	cr->apply_telemetry_consent();
+	CHECK(!cr->is_exit_record_allowed());
+	CHECK(!FileAccess::exists(dir.path_join(freeze + ".exit")));
+	CHECK(!FileAccess::exists(dir.path_join("native.dmp")));
+
+	OS::get_singleton()->unset_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
+	Engine::get_singleton()->set_editor_hint(original_hint);
+	OS::get_singleton()->unset_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
+	TelemetryConsent::clear_runtime_cache();
+#ifdef TOOLS_ENABLED
+	cr->set_enabled(true);
+#endif
+}
+
 // Android writes a native crash as a protocol buffer. These helpers build one.
 static void _proto_varint(Vector<uint8_t> &r_out, uint64_t p_value) {
 	while (p_value > 0x7f) {

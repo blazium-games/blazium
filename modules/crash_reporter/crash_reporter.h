@@ -230,6 +230,7 @@ public:
 	bool is_enabled() const;
 	void set_enabled(bool p_enabled);
 	bool is_crashes_allowed() const;
+	bool is_exit_record_allowed() const;
 	bool is_errors_allowed() const;
 	bool is_performance_allowed() const;
 	void apply_telemetry_consent();
