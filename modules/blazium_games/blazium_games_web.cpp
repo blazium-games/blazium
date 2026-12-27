@@ -41,7 +41,7 @@
 
 #ifdef WEB_ENABLED
 
-void BlaziumGamesWeb::set_fake_host(FakeHost, const String &) {
+void BlaziumGamesWeb::set_fake_host(FakeHost, const String &, const String &) {
 }
 
 void BlaziumGamesWeb::fake_reply(int, const Dictionary &) {
@@ -55,11 +55,13 @@ bool BlaziumGamesWeb::active() {
 
 static BlaziumGamesWeb::FakeHost fake_host = nullptr;
 static String fake_version;
+static String fake_session;
 static HashMap<int, Dictionary> fake_replies;
 
-void BlaziumGamesWeb::set_fake_host(FakeHost p_host, const String &p_version) {
+void BlaziumGamesWeb::set_fake_host(FakeHost p_host, const String &p_version, const String &p_session) {
 	fake_host = p_host;
 	fake_version = p_version;
+	fake_session = p_session;
 	fake_replies.clear();
 }
 
@@ -117,6 +119,12 @@ bool BlaziumGamesWeb::host_present() {
 String BlaziumGamesWeb::host_version() {
 	const Variant version = web_eval("(window.Blazium&&typeof window.Blazium.version==='string'?window.Blazium.version:'')");
 	return version.get_type() == Variant::STRING ? String(version) : String();
+}
+
+String BlaziumGamesWeb::session_id() {
+	const Variant session = web_eval("(window.Blazium&&typeof window.Blazium.getSessionId==='function'?String(window.Blazium.getSessionId()):'')");
+	const String text = session.get_type() == Variant::STRING ? String(session) : String();
+	return text.length() == 32 && text.is_valid_hex_number(false) ? text : String();
 }
 
 static Dictionary parse_reply(const String &p_raw) {
@@ -201,6 +209,10 @@ bool BlaziumGamesWeb::host_present() {
 
 String BlaziumGamesWeb::host_version() {
 	return fake_version;
+}
+
+String BlaziumGamesWeb::session_id() {
+	return fake_session;
 }
 
 int BlaziumGamesWeb::start_call(const String &p_method, const String &p_params_json) {

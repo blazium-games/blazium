@@ -790,6 +790,9 @@ void BlaziumGames::_poll_bug() {
 }
 
 void BlaziumGames::_finish_bug(Dictionary p_result) {
+	if (bool(p_result.get("ok", false))) {
+		bug_id = String();
+	}
 	bug_pending = false;
 	bug_call = 0;
 	p_result["pending"] = false;
@@ -811,6 +814,42 @@ Dictionary BlaziumGames::_bug_started() {
 	return out;
 }
 
+String BlaziumGames::_bug_report_id(const String &p_message, const String &p_build_id) {
+	const String text = p_build_id + "\n" + p_message;
+	if (bug_id.is_empty() || bug_id_text != text) {
+		unsigned char random[16] = {};
+		bug_id = OS::get_singleton()->get_entropy(random, sizeof(random)) == OK ? String::hex_encode_buffer(random, sizeof(random)) : String();
+		bug_id_text = text;
+	}
+	return bug_id;
+}
+
+static Dictionary bg_analytics_config() {
+	if (Engine::get_singleton()->has_singleton("Analytics")) {
+		Object *object = Engine::get_singleton()->get_singleton_object("Analytics");
+		if (object != nullptr && object->has_method("get_resolved_config")) {
+			return object->call("get_resolved_config");
+		}
+	}
+	return Dictionary();
+}
+
+String BlaziumGames::bug_session(const Dictionary &p_analytics) {
+	const bool agreed = bool(p_analytics.get("enabled", false)) && String(p_analytics.get("consent", String())) == "accepted";
+	return agreed ? String(p_analytics.get("session_id", String())) : String();
+}
+
+String BlaziumGames::_bug_page_session() const {
+	const String own = bug_session(bg_analytics_config());
+	if (!own.is_empty()) {
+		return own;
+	}
+	// The game sends its events through the page, so they have the session of the page.
+	const bool told = web_analytics_used && consent_sent != -1 && (consent_sent & BlaziumGamesAnalytics::USAGE) != 0;
+	const bool agreed = (BlaziumGamesAnalytics::allowed() & BlaziumGamesAnalytics::USAGE) != 0 && TelemetryConsent::get_category(TelemetryConsent::CATEGORY_USAGE) == TelemetryConsent::STATE_ACCEPTED;
+	return told && agreed ? BlaziumGamesWeb::session_id() : String();
+}
+
 Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log, const String &p_build_id, const String &p_screenshot_path) {
 	if (bug_pending) {
 		Dictionary busy = _refused("the last report is still being sent");
@@ -828,6 +867,14 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 		params["log"] = log;
 		params["engine"] = "blazium";
 		params["build_id"] = p_build_id;
+		const String report_id = _bug_report_id(p_message, p_build_id);
+		if (!report_id.is_empty()) {
+			params["report_id"] = report_id;
+		}
+		const String session = _bug_page_session();
+		if (!session.is_empty()) {
+			params["session_id"] = session;
+		}
 		if (!p_screenshot_path.is_empty()) {
 			String type;
 			const PackedByteArray picture = read_screenshot(p_screenshot_path, BUG_PUBLIC_PICTURE_BYTES, type, bug_missing);
@@ -879,13 +926,7 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 
 	// No library: the engine sends the report itself. A signed-in player reports as themselves, anybody
 	// else as a guest, which the service takes with the game's app id and a build id it knows.
-	Dictionary analytics;
-	if (Engine::get_singleton()->has_singleton("Analytics")) {
-		Object *object = Engine::get_singleton()->get_singleton_object("Analytics");
-		if (object != nullptr && object->has_method("get_resolved_config")) {
-			analytics = object->call("get_resolved_config");
-		}
-	}
+	const Dictionary analytics = bg_analytics_config();
 	String game = blazium_connect_game_uid();
 	if (game.is_empty()) {
 		game = analytics.get("app_id", String());
@@ -921,8 +962,9 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 	fields["os"] = p_os.is_empty() ? OS::get_singleton()->get_name() : p_os;
 	fields["arch"] = p_arch.is_empty() ? Engine::get_singleton()->get_architecture_name() : p_arch;
 	fields["log"] = log;
-	if (bool(analytics.get("enabled", false))) {
-		fields["session_id"] = analytics.get("session_id", String());
+	const String session = bug_session(analytics);
+	if (!session.is_empty()) {
+		fields["session_id"] = session;
 	}
 	String type;
 	PackedByteArray picture;

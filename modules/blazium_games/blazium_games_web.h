@@ -40,9 +40,11 @@ bool active();
 bool host_present();
 // The version of the web SDK on the page. Empty when there is none.
 String host_version();
+// The play session that the page's analytics gives its events. It says nothing about the player's choice.
+String session_id();
 // Tests stand a function in for the page. It returns the call's id. Null removes it.
 using FakeHost = int (*)(const String &p_method, const String &p_params_json);
-void set_fake_host(FakeHost p_host, const String &p_version);
+void set_fake_host(FakeHost p_host, const String &p_version, const String &p_session = String());
 // The page always answers later, so the answer to this fake call is there from now on.
 void fake_reply(int p_id, const Dictionary &p_reply);
 // Starts a call the page answers later. Returns 0 when there is no page.
