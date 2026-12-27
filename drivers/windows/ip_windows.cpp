@@ -53,6 +53,12 @@ static IPAddress _sockaddr2ip(struct sockaddr *p_addr) {
 
 // May still run while the engine ends, so it must not use anything of the engine.
 bool IPWindows::_lookup(const char *p_hostname, Type p_type, std::vector<LookupAddress> &r_addresses) {
+	// The engine closes Winsock when it ends. Without a hold of its own, a lookup that still runs would then use freed memory.
+	WSADATA data;
+	if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+		return false;
+	}
+
 	struct addrinfo hints;
 	struct addrinfo *result = nullptr;
 
@@ -70,6 +76,7 @@ bool IPWindows::_lookup(const char *p_hostname, Type p_type, std::vector<LookupA
 
 	int s = getaddrinfo(p_hostname, nullptr, &hints, &result);
 	if (s != 0) {
+		WSACleanup();
 		return false;
 	}
 
@@ -92,6 +99,7 @@ bool IPWindows::_lookup(const char *p_hostname, Type p_type, std::vector<LookupA
 	if (result) {
 		freeaddrinfo(result);
 	}
+	WSACleanup();
 	return true;
 }
 
