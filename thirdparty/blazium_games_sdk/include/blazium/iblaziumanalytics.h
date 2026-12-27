@@ -24,6 +24,8 @@ public:
 	virtual const char *Flush() = 0;
 	virtual const char *ResetInstallId() = 0;
 	virtual const char *DeleteMyData() = 0;
+	virtual const char *FetchRemoteConfig() = 0;
+	virtual const char *RemoteConfig() = 0;
 	virtual ~IBlaziumAnalytics() = default;
 };
 
@@ -50,6 +52,8 @@ public:
 	const char *Flush() override { return BlaziumAPI_FlushEvents(); }
 	const char *ResetInstallId() override { return BlaziumAPI_ResetInstallId(); }
 	const char *DeleteMyData() override { return BlaziumAPI_DeleteMyData(); }
+	const char *FetchRemoteConfig() override { return BlaziumAPI_FetchRemoteConfig(); }
+	const char *RemoteConfig() override { return BlaziumAPI_RemoteConfig(); }
 };
 
 inline IBlaziumAnalytics *BlaziumAnalytics() {

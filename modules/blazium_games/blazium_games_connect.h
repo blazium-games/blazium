@@ -48,6 +48,9 @@ Dictionary blazium_connect_restore(const String &p_token, const String &p_game_u
 bool blazium_connect_signed_in();
 String blazium_connect_game_uid();
 Dictionary blazium_connect_api(const String &p_method, const String &p_path, const String &p_body);
+// Gives the answer to a token request the form of the library: token, expires_at and expires_in at the
+// top, or a code and a text. The service puts them in "data" and in "error".
+Dictionary blazium_connect_token_answer(const Dictionary &p_answer);
 // The access token of the player signed in here, or "".
 String blazium_connect_jwt();
 // Sends a body that is already built to api.blazium.online. It touches no sign-in state, so a
