@@ -87,6 +87,13 @@ jobs:
       - name: Test the scripts
         run: node misc/dist/blazium_host/test/runtime.test.mjs
 
+      - name: Test the package sizes and the platform names
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          chmod +x "$editor"
+          node misc/dist/blazium_host/test/size.test.mjs "$editor"
+          node misc/dist/blazium_host/test/features.test.mjs "$editor"
+
       - name: Start a game exported for WeChat, Douyin and TikTok
         run: |
           editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
