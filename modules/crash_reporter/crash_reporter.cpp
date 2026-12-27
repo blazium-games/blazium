@@ -50,6 +50,7 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/string/print_string.h"
+#include "core/string/translation_server.h"
 #include "core/version.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/multiplayer_peer.h"
@@ -826,6 +827,10 @@ Error CrashReporter::_launch_reporter_internal(const String &p_report_id) {
 		args.push_back("--privacy-url");
 		args.push_back(get_privacy_policy_url());
 	}
+	if (TranslationServer::get_singleton()) {
+		args.push_back("--language");
+		args.push_back(TranslationServer::get_singleton()->get_locale());
+	}
 	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("application/crash_reporter/reporter_args")) {
 		const PackedStringArray extra = ProjectSettings::get_singleton()->get_setting_with_override("application/crash_reporter/reporter_args");
 		for (int i = 0; i < extra.size(); i++) {
@@ -1461,12 +1466,23 @@ void CrashReporter::_sample_context(uint64_t p_now) {
 #endif
 }
 
+void CrashReporter::update_reporter_language() {
+#ifdef USE_BREAKPAD
+	const String locale = TranslationServer::get_singleton() ? TranslationServer::get_singleton()->get_locale() : String();
+	if (locale != reporter_language) {
+		reporter_language = locale;
+		breakpad_cache_language(locale.utf8().get_data());
+	}
+#endif
+}
+
 void CrashReporter::process_frame() {
 	if (watch_stop.is_set()) {
 		return;
 	}
 	_poll_upload();
 	_process_exits(OS::get_singleton()->get_ticks_msec());
+	update_reporter_language(); // The player can change it at any time.
 	// Let the game finish its first frame before touching a pending queue.
 	if (startup_frames > 0 && --startup_frames == 0 && !uploading) {
 		_queue_pending(true);

@@ -57,6 +57,7 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "tests/test_utils.h"
 
 void test_crash_reporter_multipart() {
@@ -559,6 +560,22 @@ void test_crash_reporter_log_is_written() {
 	DirAccess::remove_absolute(dir);
 	FileAccess::set_backup_save(original_backup);
 	Engine::get_singleton()->set_editor_hint(original_hint);
+#endif
+}
+
+void test_crash_reporter_window_language() {
+#ifdef USE_BREAKPAD
+	// The player changes the language while the game runs. The window that opens
+	// right after a crash must not have the one from the start.
+	const String original = TranslationServer::get_singleton()->get_locale();
+	for (const char *locale : { "de", "fr" }) {
+		TranslationServer::get_singleton()->set_locale(locale);
+		CrashReporter::get_singleton()->update_reporter_language();
+		CHECK(String(breakpad_cached_language()) == locale);
+	}
+	TranslationServer::get_singleton()->set_locale(original);
+	CrashReporter::get_singleton()->update_reporter_language();
+	CHECK(String(breakpad_cached_language()) == original);
 #endif
 }
 

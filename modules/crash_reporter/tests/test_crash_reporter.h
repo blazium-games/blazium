@@ -41,6 +41,7 @@ void test_crash_reporter_shared_identity();
 void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
+void test_crash_reporter_window_language();
 void test_crash_reporter_player_ids();
 void test_crash_reporter_consent_and_cleanup();
 void test_crash_reporter_unclean_exits();
@@ -104,4 +105,8 @@ TEST_CASE("[Modules][CrashReporter] an incomplete answer keeps the report") {
 
 TEST_CASE("[Modules][CrashReporter] only a failure that can pass is tried again") {
 	test_crash_reporter_retries_only_what_can_pass();
+}
+
+TEST_CASE("[Modules][CrashReporter] the crash window gets the current language") {
+	test_crash_reporter_window_language();
 }
