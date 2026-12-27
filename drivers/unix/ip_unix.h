@@ -37,7 +37,8 @@
 class IPUnix : public IP {
 	GDSOFTCLASS(IPUnix, IP);
 
-	virtual void _resolve_hostname(List<IPAddress> &r_addresses, const String &p_hostname, Type p_type = TYPE_ANY) const override;
+	static bool _lookup(const char *p_hostname, Type p_type, std::vector<LookupAddress> &r_addresses);
+	virtual LookupFunction _get_lookup_function() const override { return _lookup; }
 
 	static IP *_create_unix();
 
