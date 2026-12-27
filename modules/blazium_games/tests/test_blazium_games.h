@@ -37,6 +37,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 
 #include "modules/blazium_games/blazium_games.h"
@@ -515,6 +516,99 @@ TEST_CASE("[BlaziumGames] the play page gets events through its analytics calls"
 	scope.games->delete_my_data();
 	scope.games->track_event("door");
 	CHECK(sent_names() == "analytics.deleteMyData analytics.setConsent analytics.track");
+}
+
+static Dictionary page_answer(const Dictionary &p_data) {
+	Dictionary reply;
+	reply["ok"] = true;
+	reply["data"] = p_data;
+	return reply;
+}
+
+// What the signal watcher keeps of one emitted signal.
+static Array one_signal(const Variant &p_a, const Variant &p_b = Variant()) {
+	Array args;
+	args.push_back(p_a);
+	if (p_b.get_type() != Variant::NIL) {
+		args.push_back(p_b);
+	}
+	Array out;
+	out.push_back(args);
+	return out;
+}
+
+TEST_CASE("[BlaziumGames] questions to the play page get its answer") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+
+	CHECK(bool(scope.games->login_state()["pending"]));
+	CHECK(bool(scope.games->login_state()["pending"]));
+	scope.games->poll();
+	CHECK(bool(scope.games->login_state()["pending"]));
+	REQUIRE(sent_names() == "auth.getState"); // Asked once while the answer is on its way.
+
+	Dictionary player;
+	player["signed_in"] = true;
+	player["user_id"] = "u1";
+	player["display_name"] = "Ada";
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	SIGNAL_WATCH(scope.games, "user_changed");
+	BlaziumGamesWeb::fake_reply(1, page_answer(player));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("auth.getState", page_answer(player)));
+	SIGNAL_CHECK("user_changed", one_signal(true));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+	SIGNAL_UNWATCH(scope.games, "user_changed");
+
+	const Dictionary answer = scope.games->login_state();
+	CHECK_FALSE(answer.has("pending"));
+	CHECK(bool(Dictionary(answer["data"])["signed_in"]));
+	CHECK(scope.games->logged_on());
+	CHECK(scope.games->user_uid() == "u1");
+	CHECK(scope.games->display_name() == "Ada");
+
+	// The answer is handed out once, so the next call asks again.
+	const uint32_t asked = sent_calls.size();
+	CHECK(bool(scope.games->login_state()["pending"]));
+	CHECK(sent_calls.size() == asked + 1);
+
+	// Lobbies are kept apart.
+	scope.games->lobby_status("a");
+	scope.games->lobby_status("b");
+	Dictionary lobby;
+	lobby["name"] = "b";
+	BlaziumGamesWeb::fake_reply(sent_calls.size(), page_answer(lobby));
+	scope.games->poll();
+	CHECK(bool(scope.games->lobby_status("a")["pending"]));
+	CHECK(String(Dictionary(scope.games->lobby_status("b")["data"])["name"]) == "b");
+}
+
+TEST_CASE("[BlaziumGames] actions on the play page are sent each time") {
+	AnalyticsScope scope;
+	CHECK(scope.games->init() != "OK");
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+	CHECK(scope.games->init() == "OK");
+	CHECK(scope.games->is_ready());
+	REQUIRE(sent_names() == "lifecycle.ready auth.getState");
+
+	CHECK(bool(scope.games->unlock_achievement("first")["pending"]));
+	CHECK(bool(scope.games->send_action("jump", "{}")["pending"]));
+	CHECK(bool(scope.games->send_action("jump", "{}")["pending"]));
+	REQUIRE(sent_names() == "lifecycle.ready auth.getState player.achievement lobby.send lobby.send");
+	CHECK(String(sent_json(2)["slug"]) == "first");
+
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	const Dictionary refused = BlaziumGamesWeb::refused("NOT_FOUND");
+	BlaziumGamesWeb::fake_reply(3, refused);
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("player.achievement", refused));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+
+	// Who is signed in is asked again after signing out.
+	scope.games->logout();
+	BlaziumGamesWeb::fake_reply(6, page_answer(Dictionary()));
+	scope.games->poll();
+	CHECK(sent_names().ends_with("auth.logout auth.getState"));
 }
 
 TEST_CASE("[BlaziumGames] an older play page gets no events") {

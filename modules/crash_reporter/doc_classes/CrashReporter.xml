@@ -167,7 +167,7 @@
 		<method name="is_available" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] when the [CrashReporter] module is compiled in.
+				Returns [code]true[/code] when the [CrashReporter] module is compiled in. Otherwise, as in the browser, the singleton is still there so that scripts load, but its methods do nothing and return empty values.
 			</description>
 		</method>
 		<method name="is_breakpad_enabled" qualifiers="const">

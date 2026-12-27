@@ -36,6 +36,7 @@
 #include "../justamcp_runtime.h"
 #include "justamcp_agent_helpers.h"
 #include "justamcp_agent_policy.h"
+#include "justamcp_template_check.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -984,7 +985,7 @@ static void _restore_settings(ProjectSettings *p_ps, const Vector<LocalSettingUn
 	}
 }
 
-// Returns why a change gives players less protection, or an empty string.
+// Returns why a change gives players less protection or collects more about them, or an empty string.
 static String _weakening_reason(const String &p_key, const LocalSettingUndoEntry &p_entry, const Variant &p_value) {
 	const Variant &previous = p_entry.previous_value;
 	if (p_key == "application/analytics/endpoint") {
@@ -1005,6 +1006,26 @@ static String _weakening_reason(const String &p_key, const LocalSettingUndoEntry
 		if (p_key == protection.key) {
 			const bool current = p_entry.had_previous ? bool(previous) : protection.fallback;
 			return current && !bool(p_value) ? String(protection.reason) : String();
+		}
+	}
+	static const struct {
+		const char *key;
+		const char *reason;
+	} k_collections[] = {
+		{ "application/analytics/script_errors", "The places and call stacks of script errors are sent." },
+		{ "application/analytics/performance/frame", "The lengths of frames are measured and sent." },
+		{ "application/analytics/performance/cpu_gpu", "CPU and GPU times are measured and sent." },
+		{ "application/analytics/performance/rendering", "Draw calls and video memory are measured and sent." },
+		{ "application/analytics/performance/memory", "Memory use is measured and sent." },
+		{ "application/analytics/performance/network", "Ping, packet loss and the number of peers are measured and sent." },
+		{ "application/analytics/performance/loading", "Start and loading times are measured and sent." },
+		{ "application/analytics/performance/custom", "The numbers that the game measures itself are sent." },
+		{ "application/analytics/performance/gpu_driver", "The version of the graphics driver is sent." },
+	};
+	for (const auto &collection : k_collections) {
+		if (p_key == collection.key) {
+			const bool current = p_entry.had_previous && bool(previous);
+			return !current && bool(p_value) ? String(collection.reason) : String();
 		}
 	}
 	return String();
@@ -1044,17 +1065,28 @@ static Dictionary _inspect_template_support(ProjectSettings *p_ps) {
 			const String platform = String(cfg->get_value(sec, "platform", ""));
 			preset_info["name"] = pname;
 			preset_info["platform"] = platform;
-			preset_info["analytics_supported"] = true;
 
 			Array warnings;
+			// Null when nobody can tell. The warning says why.
+			Variant supported;
+			String problem;
+			const String template_path = JustAMCPTemplateCheck::find_template(cfg, sec, problem);
+			if (!template_path.is_empty()) {
+				const JustAMCPTemplateCheck::Result result = JustAMCPTemplateCheck::inspect(template_path, problem);
+				if (result != JustAMCPTemplateCheck::UNKNOWN) {
+					supported = result == JustAMCPTemplateCheck::HAS_ANALYTICS;
+				}
+			}
+			preset_info["template"] = template_path;
+			preset_info["analytics_supported"] = supported;
+			if (!problem.is_empty()) {
+				warnings.push_back(problem);
+			}
 			if (analytics_enabled && app_id.is_empty()) {
 				warnings.push_back("application/analytics/app_id is empty.");
 			}
 			if (analytics_enabled && build_id.is_empty()) {
 				warnings.push_back("application/analytics/build_id is empty.");
-			}
-			if (!templates_dir_exists) {
-				warnings.push_back("Local export templates directory was not found.");
 			}
 			preset_info["warnings"] = warnings;
 			presets.push_back(preset_info);
@@ -1144,6 +1176,13 @@ Dictionary JustAMCPAnalyticsTools::analytics_status(const Dictionary &p_args) {
 		consent["runtime_consent"] = runtime_consent;
 	}
 
+	Dictionary performance;
+	for (const char *name : { "frame", "cpu_gpu", "rendering", "memory", "network", "loading", "custom", "gpu_driver" }) {
+		performance[name] = _setting_bool(ps, String("application/analytics/performance/") + name, false);
+	}
+	performance["frame_window_sec"] = ps->get_setting("application/analytics/performance/frame_window_sec", 60);
+	performance["level_window_sec"] = ps->get_setting("application/analytics/performance/level_window_sec", 300);
+
 	Dictionary ids;
 	ids["app_id"] = _setting_string(ps, "application/analytics/app_id", String());
 	ids["build_id"] = _setting_string(ps, "application/analytics/build_id", String());
@@ -1169,6 +1208,10 @@ Dictionary JustAMCPAnalyticsTools::analytics_status(const Dictionary &p_args) {
 	out["build_id"] = ids["build_id"];
 	out["endpoint"] = _setting_string(ps, "application/analytics/endpoint", String());
 	out["consent"] = consent;
+	out["performance"] = performance;
+	out["script_errors"] = _setting_bool(ps, "application/analytics/script_errors", false);
+	out["test_mode"] = _setting_bool(ps, "application/analytics/test_mode", false);
+	out["test_mode_in_editor"] = _setting_bool(ps, "application/analytics/test_mode_in_editor", true);
 	out["template_support"] = _inspect_template_support(ps);
 	out["queue_dir"] = queue_dir;
 	out["queue_size"] = _count_local_queue(queue_dir);
@@ -1189,6 +1232,8 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 		const char *arg_name;
 		const char *setting_key;
 		Variant::Type expected_type;
+		int min = 1;
+		int max = 120;
 	};
 	static const SettingMapping k_mappings[] = {
 		{ "enabled", "application/analytics/enabled", Variant::BOOL },
@@ -1204,6 +1249,19 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 		{ "record_crash_events", "application/analytics/record_crash_events", Variant::BOOL },
 		{ "timeout_sec", "application/analytics/timeout_sec", Variant::INT },
 		{ "verify_tls", "application/analytics/verify_tls", Variant::BOOL },
+		{ "test_mode", "application/analytics/test_mode", Variant::BOOL },
+		{ "test_mode_in_editor", "application/analytics/test_mode_in_editor", Variant::BOOL },
+		{ "script_errors", "application/analytics/script_errors", Variant::BOOL },
+		{ "performance_cpu_gpu", "application/analytics/performance/cpu_gpu", Variant::BOOL },
+		{ "performance_frame", "application/analytics/performance/frame", Variant::BOOL },
+		{ "performance_rendering", "application/analytics/performance/rendering", Variant::BOOL },
+		{ "performance_memory", "application/analytics/performance/memory", Variant::BOOL },
+		{ "performance_network", "application/analytics/performance/network", Variant::BOOL },
+		{ "performance_loading", "application/analytics/performance/loading", Variant::BOOL },
+		{ "performance_custom", "application/analytics/performance/custom", Variant::BOOL },
+		{ "performance_gpu_driver", "application/analytics/performance/gpu_driver", Variant::BOOL },
+		{ "performance_frame_window_sec", "application/analytics/performance/frame_window_sec", Variant::INT, 10, 3600 },
+		{ "performance_level_window_sec", "application/analytics/performance/level_window_sec", Variant::INT, 10, 3600 },
 		{ "game_uid", "blazium/game/game_uid", Variant::STRING },
 		{ nullptr, nullptr, Variant::NIL },
 	};
@@ -1242,7 +1300,7 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 			if (val.get_type() != Variant::INT && val.get_type() != Variant::FLOAT) {
 				return _make_error("Expected number for '" + arg_name + "'.");
 			}
-			const int clamped = CLAMP(int(val), 1, 120);
+			const int clamped = CLAMP(int(val), k_mappings[i].min, k_mappings[i].max);
 			val = clamped;
 		}
 
@@ -1270,7 +1328,7 @@ Dictionary JustAMCPAnalyticsTools::analytics_configure(const Dictionary &p_args)
 	}
 	const Variant confirm = p_args.get("confirm", false);
 	if (!weakened.is_empty() && !(confirm.get_type() == Variant::BOOL && bool(confirm))) {
-		Dictionary out = _make_error("These changes give players less protection. Nothing was changed. Ask the user, then retry with confirm=true.");
+		Dictionary out = _make_error("These changes give players less protection or collect more about them. Nothing was changed. Ask the user, then retry with confirm=true.");
 		out["requires_confirmation"] = true;
 		out["warnings"] = weakened;
 		out["saved"] = false;

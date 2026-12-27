@@ -1,0 +1,18 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+import stub_builders
+
+env_stub = env_modules.Clone()
+
+# Made from the class reference, so it has every method and signal of the real class.
+env_stub.CommandNoCache(
+    "crash_reporter_stub.gen.h",
+    "#modules/crash_reporter/doc_classes/CrashReporter.xml",
+    env.Run(stub_builders.build_stub),
+)
+
+env_stub.add_source_files(env.modules_sources, "register_types.cpp")
