@@ -32,6 +32,8 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/os/os.h"
 #include "core/version.h"
 #include "gdextension.h"
 
@@ -175,13 +177,31 @@ String GDExtensionLibraryLoader::find_extension_library(const String &p_path, Re
 	return String();
 }
 
+// The library of an exported game is next to the program. Without a resource path,
+// its project path is relative to the folder the game was started from, where
+// another file can have the same name. So the one next to the program goes first.
+static String _find_library(const String &p_path) {
+	const String path = ProjectSettings::get_singleton()->globalize_path(p_path);
+	const String exe_dir = OS::get_singleton()->get_executable_path().get_base_dir();
+	if (path.is_empty() || !path.is_relative_path() || !exe_dir.is_absolute_path() || !OS::get_singleton()->get_resource_dir().is_empty()) {
+		return path;
+	}
+	for (const char *folder : { "", "../lib", "../Frameworks" }) {
+		const String shipped = exe_dir.path_join(folder).path_join(path.get_file());
+		if (FileAccess::exists(shipped) || DirAccess::dir_exists_absolute(shipped)) {
+			return shipped;
+		}
+	}
+	return path;
+}
+
 Error GDExtensionLibraryLoader::open_library(const String &p_path) {
 	Error err = parse_gdextension_file(p_path);
 	if (err != OK) {
 		return err;
 	}
 
-	String abs_path = ProjectSettings::get_singleton()->globalize_path(library_path);
+	String abs_path = _find_library(library_path);
 
 	Vector<String> abs_dependencies_paths;
 	if (!library_dependencies.is_empty()) {
