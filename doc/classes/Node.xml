@@ -1245,8 +1245,8 @@
 			Implemented only on macOS.
 		</constant>
 		<constant name="NOTIFICATION_CRASH" value="2012">
-			Notification received from Godot's crash handler when the engine is about to crash.
-			Implemented on desktop platforms, if the crash handler is enabled.
+			Sent by the desktop crash handler when the engine is about to crash, if the handler is enabled.
+			On Windows, a crash on a worker thread can produce a crash dump without sending this notification. Save progress during gameplay instead of relying on this notification.
 		</constant>
 		<constant name="NOTIFICATION_OS_IME_UPDATE" value="2013">
 			Notification received from the OS when an update of the Input Method Engine occurs (e.g. change of IME cursor position or composition string).
