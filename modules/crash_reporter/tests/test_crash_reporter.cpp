@@ -34,6 +34,7 @@
 #include "modules/crash_reporter/crash_reporter.h"
 #include "modules/crash_reporter/crash_reporter_http.h"
 #include "modules/crash_reporter/crash_reporter_util.h"
+#include "modules/crash_reporter/unclean_exit.h"
 #include "modules/modules_enabled.gen.h"
 
 #ifdef MODULE_ANALYTICS_ENABLED
@@ -745,6 +746,87 @@ void test_crash_reporter_android_freeze_trace() {
 	CHECK(AndroidExitRecord::freeze_trace_to_text("", 65536).is_empty());
 	CHECK(AndroidExitRecord::freeze_trace_to_text("\"main", 65536).is_empty());
 	CHECK(AndroidExitRecord::freeze_trace_to_text(_android_freeze, 200).utf8().length() <= 200);
+}
+
+void test_crash_reporter_unclean_exits() {
+	CHECK(UncleanExit::errors_endpoint("https://api.blazium.online/api/v1/public/crashes") == "https://api.blazium.online/api/v1/public/errors");
+	CHECK(UncleanExit::errors_endpoint("https://example.com/my-crashes").is_empty());
+	CHECK(UncleanExit::errors_endpoint(String()).is_empty());
+	CHECK(!bool(GLOBAL_GET("application/crash_reporter/report_unclean_exits")));
+
+	const String dir = TestUtils::get_temp_path("crash_reporter_runs");
+	UncleanExit::forget_all(dir);
+	const int64_t now = 1798279200;
+	Dictionary build;
+	build["os"] = "Linux";
+	build["arch"] = "x86_64";
+	Dictionary run;
+	run["app_id"] = "the-app";
+	run["build_id"] = "old-build";
+	run["build"] = build;
+	const String own = String("0123456789abcdef").repeat(2);
+	const String lost = String("fedcba9876543210").repeat(2);
+	UncleanExit::Report report;
+	bool later = true;
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later)); // No folder yet.
+	CHECK(!later);
+
+	// The run itself, and one that was still renewed a moment ago.
+	CHECK(UncleanExit::save_run(dir, own, run, "res://main.tscn", now - 1000) == OK);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(later);
+
+	// Now it is gone. The report has the build of that run and nothing about a player.
+	REQUIRE(UncleanExit::find_gone(dir, own, "the-app", now + 1, report, later));
+	CHECK(!later);
+	CHECK(report.id == lost);
+	CHECK(report.build_id == "old-build");
+	const Dictionary batch = JSON::parse_string(String::utf8((const char *)report.body.ptr(), report.body.size()));
+	CHECK(batch.size() == 4);
+	CHECK(String(batch["id"]) == lost);
+	CHECK(String(batch["os"]) == "Linux");
+	CHECK(String(batch["arch"]) == "x86_64");
+	const Array errors = batch["errors"];
+	REQUIRE(errors.size() == 1);
+	const Dictionary entry = errors[0];
+	CHECK(entry.size() == 6);
+	CHECK(String(entry["type"]) == "UNCLEAN_EXIT");
+	CHECK(String(entry["scene"]) == "res://level_2.tscn");
+	CHECK(int64_t(entry["time"]) == now - UncleanExit::GONE_SEC + 1);
+	CHECK(int(entry["count"]) == 1);
+
+	// It stays until it was stored, with the same ID. After that it is not told again.
+	UncleanExit::Report again;
+	REQUIRE(UncleanExit::find_gone(dir, own, "the-app", now + 60, again, later));
+	CHECK(again.id == report.id);
+	CHECK(again.body == report.body);
+	UncleanExit::remove_run(dir, lost);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now + 60, again, later));
+
+	// What can never be sent is deleted: too old, from the future, another game, no build, damaged.
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - UncleanExit::MAX_AGE_SEC) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now + 10) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "another-app", now, report, later));
+	run["build_id"] = String();
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(CrashReporterUtil::write_text_file(UncleanExit::run_path(dir, lost), "{\"seen\": 1") == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", now, report, later));
+	CHECK(!FileAccess::exists(UncleanExit::run_path(dir, lost)));
+	CHECK(FileAccess::exists(UncleanExit::run_path(dir, own)));
+
+	// The name of a folder outside the project never gets into the file.
+	run["build_id"] = "old-build";
+	CHECK(UncleanExit::save_run(dir, lost, run, "/home/jane/level.tscn", now - 100) == OK);
+	CHECK(!CrashReporterUtil::read_text_file(UncleanExit::run_path(dir, lost)).contains("jane"));
+
+	// A no deletes everything.
+	UncleanExit::forget_all(dir);
+	CHECK(!DirAccess::dir_exists_absolute(dir));
 }
 
 void test_crash_reporter_android_reports() {

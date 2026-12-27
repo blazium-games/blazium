@@ -121,6 +121,12 @@ void CrashReporter::shutdown() {
 	watch_stop.set();
 	_stop_watchdog();
 	_sync_exit_record(); // The run ends in the normal way.
+	exits_cancel.set();
+	if (exits_thread.is_started()) {
+		exits_thread.wait_to_finish();
+	}
+	exits_sending = false;
+	_close_run();
 	if (problem_handler_added) {
 		remove_error_handler(&problem_handler);
 		problem_handler_added = false;
@@ -546,6 +552,10 @@ void CrashReporter::apply_telemetry_consent() {
 			run_hash = 0;
 			_save_run_record();
 		}
+	}
+	exits_tick_ms = 0; // The next frame closes or opens the file about this run.
+	if (exits_sending && !_may_report_exits()) {
+		exits_cancel.set();
 	}
 	_sync_breakpad_handler();
 	if (crashes_ok || errors_ok) {
@@ -1514,6 +1524,7 @@ void CrashReporter::process_frame() {
 		return;
 	}
 	_poll_upload();
+	_process_exits(OS::get_singleton()->get_ticks_msec());
 	update_reporter_language(); // The player can change it at any time.
 	// Let the game finish its first frame before touching a pending queue.
 	if (startup_frames > 0 && --startup_frames == 0 && !uploading) {
@@ -1751,6 +1762,138 @@ void CrashReporter::_read_last_exit() {
 		DirAccess::remove_absolute(path);
 	}
 	freeze_frames = 2;
+#endif
+}
+
+String CrashReporter::_get_runs_directory() const {
+	return get_crash_directory().path_join("runs");
+}
+
+// It opens no window, so it always needs a yes, also when the project does not
+// ask for one before a crash report.
+bool CrashReporter::_may_report_exits() const {
+#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED)
+	return is_enabled() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, true) &&
+			_setting_bool("application/crash_reporter/report_unclean_exits", false) && _setting_bool("application/crash_reporter/upload_on_startup", true) &&
+			get_upload_mode() != UPLOAD_DISABLED && !UncleanExit::errors_endpoint(get_endpoint()).is_empty();
+#else
+	return false;
+#endif
+}
+
+void CrashReporter::_close_run() {
+#ifdef USE_BREAKPAD
+	if (open_run_id.is_empty()) {
+		return;
+	}
+	breakpad_set_run_file("");
+	UncleanExit::remove_run(_get_runs_directory(), open_run_id);
+	open_run_id = String();
+#endif
+}
+
+void CrashReporter::_exits_worker(void *p_data) {
+	CrashReporter *self = static_cast<CrashReporter *>(p_data);
+	const UncleanExit::Report &report = self->exits_report;
+	self->exits_result = CrashReporterHTTP::upload_report(self->exits_endpoint, report.app_id, report.build_id, self->exits_agent, report.body, "application/json", self->exits_timeout, self->exits_verify_tls, 0, 1, &self->exits_cancel);
+	self->exits_done.set();
+}
+
+void CrashReporter::_process_exits(uint64_t p_now) {
+#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED)
+	if (!user_data_ready || p_now < exits_tick_ms) {
+		return;
+	}
+	exits_tick_ms = p_now + 1000;
+	const String dir = _get_runs_directory();
+	if (exits_sending && exits_done.is_set()) {
+		exits_thread.wait_to_finish();
+		exits_sending = false;
+		if (exits_result.error == OK || (exits_result.error != ERR_SKIP && !CrashReporterHTTP::may_retry(exits_result))) {
+			// Stored, or an answer that will not change.
+			UncleanExit::remove_run(dir, exits_report.id);
+			exits_sent++;
+			exits_retries = 0;
+			exits_next_ms = p_now + 1000;
+		} else {
+			exits_next_ms = p_now + (uint64_t(30000) << MIN(exits_retries, 6));
+			exits_retries++;
+		}
+	}
+	if (!_may_report_exits()) {
+		if (!exits_forgotten && !exits_sending) {
+			_close_run();
+			UncleanExit::forget_all(dir);
+			exits_forgotten = true;
+			exits_next_ms = 0;
+		}
+		return;
+	}
+	exits_forgotten = false;
+
+	const int64_t time = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	if (EngineDebugger::is_active() || OS::get_singleton()->is_disable_crash_handler()) {
+		// A stop from the editor is intentional. Without the crash handler a crash would look the same.
+		_close_run();
+	} else if (!breakpad_has_crashed()) {
+		const SceneTree *tree = SceneTree::get_singleton();
+		const Node *scene = tree ? tree->get_current_scene() : nullptr;
+		const String scene_path = scene ? scene->get_scene_file_path() : String();
+		const bool opened = !open_run_id.is_empty();
+		if (!opened) {
+			uint8_t random[16];
+			if (CryptoCore::generate_random(random, sizeof(random)) == OK) {
+				open_run_id = String::hex_encode_buffer(random, sizeof(random));
+			}
+		}
+		if (!open_run_id.is_empty() && (!opened || scene_path != open_run_scene || p_now - open_run_saved_ms >= uint64_t(UncleanExit::BEAT_SEC) * 1000)) {
+			open_run_scene = scene_path;
+			open_run_saved_ms = p_now;
+			Dictionary build;
+			build["os"] = OS::get_singleton()->get_name();
+			build["arch"] = Engine::get_singleton()->get_architecture_name();
+			build["build_channel"] = get_build_channel();
+			build["engine_version"] = String(GODOT_VERSION_FULL_CONFIG);
+#ifdef DEBUG_ENABLED
+			build["debug_build"] = true;
+#endif
+			if (!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {
+				build["origin"] = "server";
+			} else if (AppIdentity::is_own_computer(get_app_id())) {
+				build["origin"] = "developer";
+			}
+			Dictionary run;
+			run["app_id"] = get_app_id();
+			run["build_id"] = get_build_id();
+			run["build"] = build;
+			if (UncleanExit::save_run(dir, open_run_id, run, scene_path, time) == OK && !opened) {
+				breakpad_set_run_file(UncleanExit::run_path(dir, open_run_id).utf8().get_data());
+			}
+		}
+	}
+
+	if (exits_next_ms == 0) {
+		exits_next_ms = p_now + 2000; // Let the game start first.
+	}
+	if (exits_sending || p_now < exits_next_ms) {
+		return;
+	}
+	bool later = false;
+	if (exits_sent >= UncleanExit::MAX_REPORTS || !UncleanExit::find_gone(dir, open_run_id, get_app_id(), time, exits_report, later)) {
+		exits_next_ms = later && exits_sent < UncleanExit::MAX_REPORTS ? p_now + uint64_t(UncleanExit::GONE_SEC + 5) * 1000 : UINT64_MAX;
+		return;
+	}
+	exits_endpoint = UncleanExit::errors_endpoint(get_endpoint());
+	exits_agent = "BlaziumCrashReporter/" + String(GODOT_VERSION_FULL_NAME);
+	exits_timeout = _setting_int("application/crash_reporter/timeout_sec", 30);
+	exits_verify_tls = _setting_bool("application/crash_reporter/verify_tls", true);
+	exits_cancel.clear();
+	exits_done.clear();
+	exits_thread.start(_exits_worker, this);
+	exits_sending = exits_thread.is_started();
+	if (!exits_sending) {
+		exits_next_ms = UINT64_MAX;
+	}
 #endif
 }
 

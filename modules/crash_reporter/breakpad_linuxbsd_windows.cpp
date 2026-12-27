@@ -107,6 +107,8 @@ static google_breakpad::ExceptionHandler *g_watchdog_handler = nullptr;
 static std::atomic<bool> g_crashed{ false };
 static char g_log_path[2048] = {};
 static int g_log_bytes = 0;
+static char g_run_file[2048] = {};
+static std::atomic<bool> g_run_file_set{ false };
 
 void breakpad_cache_context(const char *p_json, const char *p_hang) {
 	if (!p_json || strlen(p_json) >= sizeof(g_snapshot[0])) {
@@ -310,6 +312,32 @@ void breakpad_cache_health(const char *p_path, const char *p_event) {
 	g_health_ready.store(index);
 }
 
+void breakpad_set_run_file(const char *p_path) {
+	g_run_file_set.store(false);
+	if (p_path && p_path[0] && strlen(p_path) < sizeof(g_run_file)) {
+		_copy_cstr(g_run_file, sizeof(g_run_file), p_path);
+		g_run_file_set.store(true);
+	}
+}
+
+bool breakpad_has_crashed() {
+	return g_crashed.load();
+}
+
+static void _remove_run_file() {
+	if (!g_run_file_set.exchange(false)) {
+		return;
+	}
+#ifdef WINDOWS_ENABLED
+	wchar_t path[2048];
+	if (MultiByteToWideChar(CP_UTF8, 0, g_run_file, -1, path, 2048)) {
+		DeleteFileW(path);
+	}
+#else
+	unlink(g_run_file);
+#endif
+}
+
 static void _write_crash_marker() {
 	const int active = g_health_ready.load();
 	int idle = -1;
@@ -497,6 +525,9 @@ static void _write_failed_dump(const char *p_path, const void *p_context) {
 	// Without a dump nobody would find and delete the details.
 	if (p_context != &g_manual_context && p_path && p_path[0] && access(p_path, F_OK) == 0) {
 		_write_sidecar(p_path, p_context == &g_watchdog_handler);
+		if (!p_context) {
+			_remove_run_file(); // Without a report, the next start tells of the end.
+		}
 	}
 }
 #endif
@@ -608,6 +639,7 @@ static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
@@ -635,6 +667,7 @@ static bool _mac_dump_callback(const char *p_dir, const char *p_id, void *p_cont
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	char text[2304];
@@ -666,6 +699,7 @@ static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &desc
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
