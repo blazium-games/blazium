@@ -399,6 +399,49 @@ void test_performance_consent() {
 #endif
 }
 
+void test_performance_session() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_session", true);
+	const String first = String("a1").repeat(16);
+	const String second = String("b2").repeat(16);
+	// Less than a second in all, because each second the player's choice is read again.
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, first);
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, first); // The same one again closes nothing.
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, second);
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, String());
+	test.frames(10, 1);
+	test.metrics.close_window(test.now, true);
+	const TypedArray<Dictionary> rows = test.rows();
+	REQUIRE(rows.size() == 4);
+	String ids[4];
+	for (int i = 0; i < 4; i++) {
+		const Dictionary batch = JSON::parse_string(String(Dictionary(rows[i])["batch"]) + "}");
+		ids[i] = batch["session_id"];
+		CHECK(ids[i].length() == 32);
+	}
+	CHECK(ids[0] != first);
+	CHECK(ids[1] == first);
+	CHECK(ids[2] == second);
+	CHECK(ids[3] != second);
+	CHECK(ids[3] != ids[0]);
+
+	// An answer without the text that names it: the next look takes the number away.
+	test.metrics.use_session(test.now, first);
+	test.metrics.refresh(test.now);
+	test.frames(10, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 5);
+	const Dictionary last = JSON::parse_string(String(Dictionary(test.rows()[4])["batch"]) + "}");
+	CHECK(String(last["session_id"]) != first);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
 void test_performance_refused() {
 #ifdef ANALYTICS_ENABLED
 	for (int code : { 400, 401, 403, 404, 410, 413 }) {
