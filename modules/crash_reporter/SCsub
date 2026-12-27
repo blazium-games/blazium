@@ -14,6 +14,7 @@ env_crash.add_source_files(env.modules_sources, "crash_reporter.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_project_settings.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_util.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_http.cpp")
+env_crash.add_source_files(env.modules_sources, "unclean_exit.cpp")
 
 if (
     env.get("use_breakpad")

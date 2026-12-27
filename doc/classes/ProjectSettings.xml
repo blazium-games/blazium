@@ -465,6 +465,11 @@
 		<member name="application/crash_reporter/privacy_policy_url" type="String" setter="" getter="" default="&quot;&quot;">
 			Privacy policy URL linked from a custom reporter consent dialog.
 		</member>
+		<member name="application/crash_reporter/report_unclean_exits" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], an exported game on Windows, Linux or macOS tells at its next start that the last run did not end in the normal way and left no crash report. This happens for example when the system ends the game because memory ran out, when the power fails, or when the player ends the game in a task manager. The report does not say which of these it was. It is listed as [code]UNCLEAN_EXIT[/code] with the script errors and does not count as a crash.
+			It holds the build, the last scene, the time, the system and the engine version, but nothing about the player, the installation or the play session. It is only sent after the player agreed to crash reports, also when [member application/crash_reporter/require_user_consent] is [code]false[/code]. It needs [member application/crash_reporter/upload_on_startup], an [member application/crash_reporter/upload_mode] other than Disabled, and an [member application/crash_reporter/endpoint] that ends with [code]/public/crashes[/code].
+			[b]Note:[/b] A game that is still open when the computer shuts down can be reported too, and so can a server that is stopped with a signal.
+		</member>
 		<member name="application/crash_reporter/reporter_args" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
 			Extra arguments appended after the engine-supplied sidecar CLI contract.
 		</member>
