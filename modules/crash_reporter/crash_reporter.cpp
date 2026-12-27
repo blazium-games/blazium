@@ -361,6 +361,12 @@ bool CrashReporter::is_crashes_allowed() const {
 	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, _setting_bool("application/crash_reporter/require_user_consent", true));
 }
 
+// Android's record of the last run always needs the player's yes, also when the
+// project does not ask for one before a crash report.
+bool CrashReporter::is_exit_record_allowed() const {
+	return is_enabled() && is_crashes_allowed() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, true);
+}
+
 bool CrashReporter::is_errors_allowed() const {
 	if (TelemetryConsent::is_restricted_session()) {
 		return false;
@@ -576,6 +582,9 @@ void CrashReporter::apply_telemetry_consent() {
 		if (crashes_declined) {
 			clear_pending_reports(true, false);
 		}
+	}
+	if (uploading && job.id.begins_with("exit-") && !is_exit_record_allowed()) {
+		cancel_upload();
 	}
 	if (!errors_ok) {
 		capture_script_errors = false;
@@ -1090,6 +1099,9 @@ Error CrashReporter::upload_report(const String &p_id) {
 	}
 	const bool is_script = p_id.begins_with("script-");
 	if (is_script ? !is_errors_allowed() : !is_crashes_allowed()) {
+		return ERR_UNAUTHORIZED;
+	}
+	if (p_id.begins_with("exit-") && !is_exit_record_allowed()) {
 		return ERR_UNAUTHORIZED;
 	}
 	if (get_endpoint().is_empty()) {
@@ -1758,7 +1770,7 @@ TypedArray<Dictionary> CrashReporter::get_freeze_reports() const {
 #ifdef IOS_ENABLED
 		const bool ask = !String(row["id"]).begins_with("script-"); // There is no reporter program that asks.
 #else
-		const bool ask = String(row["id"]).begins_with("exit-");
+		const bool ask = is_exit_record_allowed() && String(row["id"]).begins_with("exit-");
 #endif
 		if (ask && String(details.get("kind", String())) == "hang" && String(row["state"]) != "refused") {
 			freezes.push_back(row);
@@ -1775,7 +1787,7 @@ void CrashReporter::_sync_exit_record() {
 		return;
 	}
 	// Android 10 and older keep no record, so there is nothing to look up later.
-	const bool allowed = !watch_stop.is_set() && android_get_device_api_level() >= 30 && !OS::get_singleton()->is_disable_crash_handler() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/android_exit_record", false);
+	const bool allowed = !watch_stop.is_set() && android_get_device_api_level() >= 30 && !OS::get_singleton()->is_disable_crash_handler() && is_exit_record_allowed() && _setting_bool("application/crash_reporter/android_exit_record", false);
 	const String path = get_crash_directory().path_join(AndroidExitRecord::RUN_FILE);
 	if (!allowed) {
 		run_id = String();
