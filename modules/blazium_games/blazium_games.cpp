@@ -183,6 +183,7 @@ void BlaziumGames::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("connection_changed", PropertyInfo(Variant::BOOL, "connected")));
 	ADD_SIGNAL(MethodInfo("user_changed", PropertyInfo(Variant::BOOL, "logged_on")));
+	ADD_SIGNAL(MethodInfo("web_call_finished", PropertyInfo(Variant::STRING, "method"), PropertyInfo(Variant::DICTIONARY, "result")));
 	ADD_SIGNAL(MethodInfo("bug_report_finished", PropertyInfo(Variant::DICTIONARY, "result")));
 }
 
@@ -287,6 +288,7 @@ Dictionary BlaziumGames::probe_symbols() {
 
 void BlaziumGames::frame() {
 	_poll_bug();
+	_poll_web();
 	_poll_analytics();
 	if (is_ready()) {
 		poll();
@@ -306,6 +308,7 @@ void BlaziumGames::_hook_frame() {
 void BlaziumGames::poll() {
 	_poll_bug();
 	if (BlaziumGamesWeb::active()) {
+		_poll_web();
 		return;
 	}
 	blazium_connect_pump();
@@ -320,12 +323,12 @@ void BlaziumGames::poll() {
 
 String BlaziumGames::init() {
 	if (BlaziumGamesWeb::active()) {
-		Dictionary result = BlaziumGamesWeb::call_method("lifecycle.ready", "{}");
-		if (!bool(result.get("ok", false))) {
-			const String code = result.get("code", String("FailedGeneric"));
-			return code == "NO_HOST" ? String("NoHost") : String("FailedGeneric");
+		// The page answers later. That it is there is enough to start.
+		if (!bool(web_call("lifecycle.ready")["ok"])) {
+			return "NoHost";
 		}
 		client_ready = true;
+		_ask_web_player();
 		return "OK";
 	}
 	if (client_ready || server_ready) {
@@ -386,8 +389,9 @@ String BlaziumGames::init_server(int p_port, const String &p_version) {
 void BlaziumGames::shutdown() {
 	if (BlaziumGamesWeb::active()) {
 		if (client_ready) {
-			BlaziumGamesWeb::call_method("lifecycle.gameplayStop", "{}");
+			web_call("lifecycle.gameplayStop");
 		}
+		_forget_web();
 		client_ready = false;
 		server_ready = false;
 		return;
@@ -404,6 +408,7 @@ void BlaziumGames::shutdown() {
 			fn();
 		}
 	}
+	_forget_web();
 	client_ready = false;
 	server_ready = false;
 	consent_sent = -1;
@@ -420,7 +425,7 @@ void BlaziumGames::shutdown() {
 
 bool BlaziumGames::logged_on() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::auth_flag("signed_in");
+		return bool(_web_player_field("signed_in", false));
 	}
 	if (!client_ready) {
 		return false;
@@ -444,31 +449,31 @@ static String bg_user_string(BlaziumGamesLoader &p_loader, bool p_ready, const c
 
 String BlaziumGames::user_uid() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::auth_string("user_id");
+		return _web_player_field("user_id", String());
 	}
 	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetUserUid");
 }
 String BlaziumGames::display_name() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::auth_string("display_name");
+		return _web_player_field("display_name", String());
 	}
 	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetDisplayName");
 }
 String BlaziumGames::avatar_url() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::auth_string("avatar_url");
+		return _web_player_field("avatar_url", String());
 	}
 	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetAvatarUrl");
 }
 String BlaziumGames::username() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::auth_string("username");
+		return _web_player_field("username", String());
 	}
 	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetUsername");
 }
 String BlaziumGames::game_uid() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::auth_string("game_uid");
+		return _web_player_field("game_uid", String());
 	}
 	return bg_user_string(loader, client_ready, "BlaziumAPI_IBlaziumUser_GetGameUid");
 }
@@ -527,7 +532,7 @@ void BlaziumGames::forget_tokens() {
 
 Dictionary BlaziumGames::start_login(const String &p_game_uid) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("auth.promptSignIn", "{}");
+		return web_call("auth.promptSignIn");
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_start(p_game_uid);
@@ -544,7 +549,7 @@ Dictionary BlaziumGames::start_login(const String &p_game_uid) {
 
 Dictionary BlaziumGames::login_state() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("auth.getState", "{}");
+		return web_ask("auth.getState");
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_state();
@@ -578,7 +583,7 @@ Dictionary BlaziumGames::cancel_login() {
 
 Dictionary BlaziumGames::logout() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("auth.logout", "{}");
+		return web_call("auth.logout");
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_logout();
@@ -614,7 +619,7 @@ String BlaziumGames::export_session() {
 Dictionary BlaziumGames::restore_session(const String &p_token, const String &p_game_uid) {
 	if (BlaziumGamesWeb::active()) {
 		(void)p_token;
-		return BlaziumGamesWeb::call_method("auth.getState", "{}");
+		return web_ask("auth.getState");
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_restore(p_token, p_game_uid);
@@ -639,7 +644,7 @@ Dictionary BlaziumGames::lobby_status(const String &p_lobby_id) {
 	if (BlaziumGamesWeb::active()) {
 		Dictionary params;
 		params["lobby_id"] = p_lobby_id;
-		return BlaziumGamesWeb::call_method("lobby.config", JSON::stringify(params));
+		return web_ask("lobby.config", JSON::stringify(params));
 	}
 	return bg_str1(loader, client_ready, "BlaziumAPI_LobbyStatus", p_lobby_id);
 }
@@ -647,13 +652,13 @@ Dictionary BlaziumGames::fetch_ice(const String &p_session_id) {
 	if (BlaziumGamesWeb::active()) {
 		Dictionary params;
 		params["session_id"] = p_session_id;
-		return BlaziumGamesWeb::call_method("lobby.iceServers", JSON::stringify(params));
+		return web_ask("lobby.iceServers", JSON::stringify(params));
 	}
 	return bg_str1(loader, client_ready, "BlaziumAPI_FetchIce", p_session_id);
 }
 Dictionary BlaziumGames::lobby_seat() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("lobby.config", "{}");
+		return web_ask("lobby.config");
 	}
 	if (!client_ready) {
 		return _refused("library not loaded");
@@ -666,7 +671,7 @@ Dictionary BlaziumGames::lobby_seat() {
 }
 Dictionary BlaziumGames::leave_lobby() {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("lobby.forget", "{}");
+		return web_call("lobby.forget");
 	}
 	if (!client_ready) {
 		return _refused("library not loaded");
@@ -950,7 +955,7 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 
 static Dictionary bg_host_or_connect(BlaziumGames *p_self, bool p_ready, BlaziumGamesLoader &p_loader, const char *p_web, const String &p_params, const char *p_symbol, const String &p_http, const String &p_path, const String &p_body) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method(p_web, p_params);
+		return p_self->web_ask(p_web, p_params);
 	}
 	if (!p_self->is_library_loaded()) {
 		return blazium_connect_api(p_http, p_path, p_body);
@@ -994,7 +999,7 @@ Dictionary BlaziumGames::bug_notices() {
 
 Dictionary BlaziumGames::ack_bug_notices(const String &p_uids_json) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("bugs.ack", p_uids_json.is_empty() ? String("{}") : p_uids_json);
+		return web_call("bugs.ack", p_uids_json.is_empty() ? String("{}") : p_uids_json);
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_api("POST", String("/games/") + blazium_connect_game_uid() + "/bugs/notices/ack", p_uids_json);
@@ -1014,7 +1019,7 @@ Dictionary BlaziumGames::unlock_achievement(const String &p_slug) {
 	Dictionary params;
 	params["slug"] = p_slug;
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("player.achievement", JSON::stringify(params));
+		return web_call("player.achievement", JSON::stringify(params));
 	}
 	if (!is_library_loaded()) {
 		params["game_id"] = blazium_connect_game_uid();
@@ -1029,7 +1034,7 @@ Dictionary BlaziumGames::set_stat(const String &p_slug, int64_t p_value) {
 	params["slug"] = p_slug;
 	params["value"] = p_value;
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("player.stat", JSON::stringify(params));
+		return web_call("player.stat", JSON::stringify(params));
 	}
 	if (!is_library_loaded()) {
 		params["game_id"] = blazium_connect_game_uid();
@@ -1139,6 +1144,10 @@ static Dictionary bg_str3(BlaziumGamesLoader &p_loader, bool p_ready, const char
 // How often a choice the player made elsewhere, such as in the engine's dialog, is looked for.
 static constexpr uint64_t CONSENT_CHECK_MSEC = 500;
 static constexpr uint64_t WEB_CALL_MSEC = 60000;
+// An answer nobody asked for again is out of date after this time.
+static constexpr uint64_t WEB_ANSWER_MSEC = 10000;
+// How often the page is asked who is signed in, while the game keeps asking.
+static constexpr uint64_t WEB_PLAYER_MSEC = 2000;
 
 static Dictionary bg_bad_request(const String &p_error) {
 	Dictionary out;
@@ -1220,18 +1229,6 @@ bool BlaziumGames::_open_analytics(int p_need, Dictionary &r_stop) {
 
 void BlaziumGames::_poll_analytics() {
 	const uint64_t now = OS::get_singleton()->get_ticks_msec();
-	for (uint32_t i = 0; i < web_calls.size();) {
-		Dictionary reply;
-		const bool answered = BlaziumGamesWeb::take_reply(web_calls[i].id, reply);
-		if (!answered && now <= web_calls[i].deadline) {
-			i++;
-			continue;
-		}
-		if (answered && !bool(reply.get("ok", false))) {
-			WARN_PRINT(vformat("BlaziumGames: the page refused %s: %s", web_calls[i].method, String(reply.get("code", String()))));
-		}
-		web_calls.remove_at(i);
-	}
 	if (now < next_consent_check) {
 		return;
 	}
@@ -1245,19 +1242,126 @@ void BlaziumGames::_poll_analytics() {
 	}
 }
 
-Dictionary BlaziumGames::_web_analytics(const String &p_method, const Dictionary &p_params) {
-	WebCall call;
-	call.id = BlaziumGamesWeb::start_call(p_method, JSON::stringify(p_params));
+Dictionary BlaziumGames::_web_start(const WebCall &p_call, const String &p_params_json) {
+	WebCall call = p_call;
+	call.id = BlaziumGamesWeb::start_call(call.method, p_params_json);
 	if (call.id == 0) {
 		return BlaziumGamesWeb::refused("NO_HOST");
 	}
-	call.method = p_method;
 	call.deadline = OS::get_singleton()->get_ticks_msec() + WEB_CALL_MSEC;
 	web_calls.push_back(call);
+	_hook_frame();
 	Dictionary out;
 	out["ok"] = true;
 	out["pending"] = true;
 	return out;
+}
+
+Dictionary BlaziumGames::_web_analytics(const String &p_method, const Dictionary &p_params) {
+	WebCall call;
+	call.method = p_method;
+	return _web_start(call, JSON::stringify(p_params));
+}
+
+Dictionary BlaziumGames::web_call(const String &p_method, const String &p_params_json) {
+	WebCall call;
+	call.method = p_method;
+	call.announce = true;
+	return _web_start(call, p_params_json);
+}
+
+Dictionary BlaziumGames::web_ask(const String &p_method, const String &p_params_json) {
+	WebCall call;
+	call.method = p_method;
+	call.question = p_method + " " + p_params_json;
+	call.announce = true;
+	const HashMap<String, WebAnswer>::Iterator found = web_answers.find(call.question);
+	if (found) {
+		const WebAnswer answer = found->value;
+		web_answers.remove(found);
+		if (OS::get_singleton()->get_ticks_msec() < answer.expires) {
+			return answer.reply;
+		}
+	}
+	for (const WebCall &running : web_calls) {
+		if (running.question == call.question) {
+			Dictionary out;
+			out["ok"] = true;
+			out["pending"] = true;
+			return out;
+		}
+	}
+	return _web_start(call, p_params_json);
+}
+
+void BlaziumGames::_ask_web_player() {
+	next_web_player = OS::get_singleton()->get_ticks_msec() + WEB_PLAYER_MSEC;
+	WebCall call;
+	call.method = "auth.getState";
+	_web_start(call, "{}");
+}
+
+Variant BlaziumGames::_web_player_field(const String &p_field, const Variant &p_default) {
+	if (OS::get_singleton()->get_ticks_msec() >= next_web_player) {
+		_ask_web_player();
+	}
+	return web_player.get(p_field, p_default);
+}
+
+void BlaziumGames::_finish_web_call(const WebCall &p_call, const Dictionary &p_reply) {
+	const bool ok = p_reply.get("ok", false);
+	if (!p_call.question.is_empty()) {
+		WebAnswer answer;
+		answer.reply = p_reply;
+		answer.expires = OS::get_singleton()->get_ticks_msec() + WEB_ANSWER_MSEC;
+		web_answers[p_call.question] = answer;
+	}
+	if (ok && p_call.method == "auth.getState") {
+		const Variant data = p_reply.get("data", p_reply);
+		const bool before = web_player.get("signed_in", false);
+		web_player = data.get_type() == Variant::DICTIONARY ? Dictionary(data) : Dictionary();
+		const bool after = web_player.get("signed_in", false);
+		if (before != after) {
+			emit_signal(SNAME("user_changed"), after);
+		}
+	} else if (ok && (p_call.method == "auth.promptSignIn" || p_call.method == "auth.logout")) {
+		_ask_web_player();
+	}
+	if (p_call.announce) {
+		emit_signal(SNAME("web_call_finished"), p_call.method, p_reply);
+	} else if (!ok) {
+		WARN_PRINT(vformat("BlaziumGames: the page refused %s: %s", p_call.method, String(p_reply.get("code", String()))));
+	}
+}
+
+void BlaziumGames::_poll_web() {
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	LocalVector<WebCall> finished;
+	LocalVector<Dictionary> replies;
+	for (uint32_t i = 0; i < web_calls.size();) {
+		Dictionary reply;
+		if (!BlaziumGamesWeb::take_reply(web_calls[i].id, reply)) {
+			if (now <= web_calls[i].deadline) {
+				i++;
+				continue;
+			}
+			reply = BlaziumGamesWeb::refused("TIMEOUT");
+		}
+		finished.push_back(web_calls[i]);
+		replies.push_back(reply);
+		web_calls.remove_at(i);
+	}
+	// A game can start new calls when it hears of an answer, so the list is not walked here.
+	for (uint32_t i = 0; i < finished.size(); i++) {
+		_finish_web_call(finished[i], replies[i]);
+	}
+}
+
+void BlaziumGames::_forget_web() {
+	web_calls.clear();
+	web_answers.clear();
+	web_player = Dictionary();
+	next_web_player = 0;
 }
 
 Dictionary BlaziumGames::_web_event(const String &p_method, const Dictionary &p_required, const String &p_fields_json) {
@@ -1583,7 +1687,7 @@ Dictionary BlaziumGames::patch_notices() {
 
 Dictionary BlaziumGames::ack_patch_notices(const String &p_uids_json) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("patches.ack", p_uids_json.is_empty() ? String("{}") : p_uids_json);
+		return web_call("patches.ack", p_uids_json.is_empty() ? String("{}") : p_uids_json);
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_api("POST", String("/games/") + blazium_connect_game_uid() + "/patch/notices/ack", p_uids_json);
@@ -1593,7 +1697,7 @@ Dictionary BlaziumGames::ack_patch_notices(const String &p_uids_json) {
 
 Dictionary BlaziumGames::transfer_item(const String &p_body_json) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method("player.transfer", p_body_json.is_empty() ? String("{}") : p_body_json);
+		return web_call("player.transfer", p_body_json.is_empty() ? String("{}") : p_body_json);
 	}
 	if (!is_library_loaded()) {
 		return blazium_connect_api("POST", "/private/items/transfer", p_body_json);
@@ -1626,9 +1730,10 @@ Dictionary BlaziumGames::request_chat_token() {
 	return bg_host_or_connect(this, client_ready, loader, "chat.token", "{}", "BlaziumAPI_RequestChatToken", "POST", "/private/irc/token", "{}");
 }
 
-static Dictionary bg_lobby_call(const String &p_web_method, const String &p_web_json, const String &p_op, const String &p_payload, const String &p_lobby) {
+static Dictionary bg_lobby_call(const String &p_web_method, const String &p_web_json, const String &p_op, const String &p_payload, const String &p_lobby, bool p_question = false) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::call_method(p_web_method, p_web_json);
+		BlaziumGames *games = BlaziumGames::get_singleton();
+		return p_question ? games->web_ask(p_web_method, p_web_json) : games->web_call(p_web_method, p_web_json);
 	}
 	if (BlaziumGames::get_singleton() == nullptr || !BlaziumGames::get_singleton()->is_library_loaded()) {
 		return blazium_connect_lobby(p_op, p_payload, p_lobby);
@@ -1697,5 +1802,5 @@ Dictionary BlaziumGames::get_lobby_data(const String &p_lobby_id) {
 	Dictionary payload;
 	payload["scope"] = "lobby";
 	payload["lobby_id"] = p_lobby_id;
-	return bg_lobby_call("lobby.data", JSON::stringify(params), "get_data", JSON::stringify(payload), p_lobby_id);
+	return bg_lobby_call("lobby.data", JSON::stringify(params), "get_data", JSON::stringify(payload), p_lobby_id, true);
 }
