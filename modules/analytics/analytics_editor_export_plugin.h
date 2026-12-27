@@ -49,6 +49,14 @@ struct ManifestInfo {
 	String export_sha256;
 };
 
+// The modules that an export template was built with.
+struct TemplateModules {
+	uint64_t modified = 0;
+	bool read = false; // False: the template could not be read to its end, so a missing module proves nothing.
+	bool crashes = false;
+	bool analytics = false;
+};
+
 bool valid_app(const String &p_app);
 bool valid_field(const String &p_value, int p_limit);
 bool valid_sha256(const String &p_sha);
@@ -59,19 +67,15 @@ bool verify_crash_reporter_binary(const String &p_path, const String &p_os, cons
 String manifest(const String &p_title, const String &p_version, const String &p_build, const String &p_os, const String &p_arch, const String &p_channel, const String &p_export_sha256 = String());
 ManifestInfo inspect_manifest_text(const String &p_text);
 String endpoint_warning();
+TemplateModules read_template(const String &p_path, const String &p_os, const String &p_type);
 bool same_version_different_build(const ManifestInfo &p_prev, const String &p_external_id, const String &p_export_sha256);
 } // namespace AnalyticsBuild
 
 class AnalyticsEditorExportPlugin : public EditorExportPlugin {
 	GDCLASS(AnalyticsEditorExportPlugin, EditorExportPlugin);
 
-	struct Capabilities {
-		uint64_t modified = 0;
-		bool crashes = false;
-		bool analytics = false;
-	};
-	mutable HashMap<String, Capabilities> cache;
-	Capabilities _capabilities(const String &p_path, bool p_web) const;
+	mutable HashMap<String, AnalyticsBuild::TemplateModules> cache;
+	AnalyticsBuild::TemplateModules _get_template_modules(const String &p_path, const String &p_os, const String &p_type) const;
 	bool _find_crash_reporter(const Ref<EditorExportPreset> &p_preset, const String &p_os, const String &p_arch, String *r_path, String *r_error, String *r_sha256) const;
 
 	uint64_t export_start_msec = 0;
