@@ -286,7 +286,7 @@ static const char *AAB_ASSETS_DIRECTORY = "assetPacks/installTime/src/main/asset
 
 static const int OPENGL_MIN_SDK_VERSION = 21; // Should match the value in 'platform/android/java/app/config.gradle#minSdk'
 static const int VULKAN_MIN_SDK_VERSION = 24;
-static const int DEFAULT_TARGET_SDK_VERSION = 34; // Should match the value in 'platform/android/java/app/config.gradle#targetSdk'
+static const int DEFAULT_TARGET_SDK_VERSION = 36; // Should match the value in 'platform/android/java/app/config.gradle#targetSdk'
 
 #ifndef ANDROID_ENABLED
 void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
@@ -3811,6 +3811,7 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 	// Let's zip-align (must be done before signing)
 
 	static const int ZIP_ALIGNMENT = 4;
+	static const int LIBRARY_ALIGNMENT = 16 * 1024;
 
 	// If we're not signing the apk, then the next step should be the last.
 	const int next_step = should_sign ? 103 : 105;
@@ -3838,10 +3839,12 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		memset(&info, 0, sizeof(info));
 
 		char fname[16384];
-		char extra[16384];
-		ret = unzGetCurrentFileInfo(tmp_unaligned, &info, fname, 16384, extra, 16384 - ZIP_ALIGNMENT, nullptr, 0);
-		if (ret != UNZ_OK) {
-			break;
+		char extra[16384 + LIBRARY_ALIGNMENT];
+		ret = unzGetCurrentFileInfo(tmp_unaligned, &info, fname, 16384, extra, 16384, nullptr, 0);
+		if (ret != UNZ_OK || info.size_file_extra > 16384) {
+			zipClose(final_apk, nullptr);
+			unzClose(tmp_unaligned);
+			CLEANUP_AND_RETURN(ERR_FILE_CORRUPT);
 		}
 
 		String file = String::utf8(fname);
@@ -3861,7 +3864,9 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		if (!info.compression_method) {
 			// Uncompressed file => Align
 			long new_offset = file_offset + bias;
-			padding = (ZIP_ALIGNMENT - (new_offset % ZIP_ALIGNMENT)) % ZIP_ALIGNMENT;
+			// Native libraries may be mapped directly from an uncompressed APK.
+			const int alignment = file.ends_with(".so") ? LIBRARY_ALIGNMENT : ZIP_ALIGNMENT;
+			padding = (alignment - (new_offset % alignment)) % alignment;
 		}
 
 		memset(extra + info.size_file_extra, 0, padding);

@@ -64,7 +64,7 @@ def get_android_ndk_root(env: "SConsEnvironment"):
 
 # This is kept in sync with the value in 'platform/android/java/app/config.gradle'.
 def get_ndk_version():
-    return "23.2.8568313"
+    return "29.0.14206865"
 
 
 # This is kept in sync with the value in 'platform/android/java/app/config.gradle'.
@@ -172,6 +172,9 @@ def configure(env: "SConsEnvironment"):
             host_subpath = "windows"
 
     toolchain_path = ndk_root + "/toolchains/llvm/prebuilt/" + host_subpath
+    # The NDK sysroot uses "arm" even when Clang targets armv7a.
+    lib_triple = "arm-linux-androideabi" if env["arch"] == "arm32" else target_triple
+    env["ANDROID_STL_PATH"] = f"{toolchain_path}/sysroot/usr/lib/{lib_triple}/libc++_shared.so"
     compiler_path = toolchain_path + "/bin"
 
     env["CC"] = compiler_path + "/clang"
