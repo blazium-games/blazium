@@ -1953,6 +1953,10 @@ TEST_CASE("[MultiuserEditor][Pass7][T28] AccessList: 'Default' (case-insensitive
 }
 
 TEST_CASE("[MultiuserEditor][Pass7][T29] AccessList canonicalize_path rejects '..' and trims edges") {
+	String embedded = "res://aXb.json";
+	embedded.ptrw()[7] = 0;
+	CHECK(MultiuserEditorAccessList::canonicalize_path(embedded).is_empty());
+
 	CHECK(MultiuserEditorAccessList::canonicalize_path("res://x/../.multiuser_access_list.json").is_empty());
 	CHECK(MultiuserEditorAccessList::canonicalize_path("res://../escape.json").is_empty());
 	CHECK(MultiuserEditorAccessList::canonicalize_path("user://a/b/../c.json").is_empty());
