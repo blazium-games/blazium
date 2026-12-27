@@ -1779,12 +1779,14 @@ Error Analytics::delete_my_data() {
 }
 
 void Analytics::_prepare_crash_event() {
-#if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
-	breakpad_cache_health(nullptr, nullptr);
+#ifdef MODULE_CRASH_REPORTER_ENABLED
 	CrashReporter *cr = CrashReporter::get_singleton();
 	if (cr) {
 		cr->update_player_ids();
 	}
+#endif
+#if defined(USE_BREAKPAD) && defined(MODULE_CRASH_REPORTER_ENABLED)
+	breakpad_cache_health(nullptr, nullptr);
 	if (!_install_health_enabled() || !is_category_allowed(TelemetryConsent::CATEGORY_CRASHES) || !_setting_bool("application/analytics/record_crash_events", false) ||
 			!cr || !cr->is_enabled() || cr->get_app_id() != get_app_id() || cr->get_build_id() != get_build_id() ||
 			session_id.is_empty() || _install_id().is_empty()) {
