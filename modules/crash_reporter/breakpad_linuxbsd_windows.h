@@ -60,6 +60,14 @@ void breakpad_watchdog_enable(bool p_enable);
 void breakpad_write_hang();
 void breakpad_cache_context(const char *p_json, const char *p_hang);
 void breakpad_set_log(const char *p_path, int p_bytes);
+// The file that says a run is not over. A saved crash removes it, because the
+// crash itself tells how the run ended. An empty path takes it back.
+void breakpad_set_run_file(const char *p_path);
+bool breakpad_has_crashed();
 const char *breakpad_last_dump_path();
+#ifdef TESTS_ENABLED
+// The next dump is written, but counts as one that failed half way.
+void breakpad_fail_next_dump();
+#endif
 
 #endif

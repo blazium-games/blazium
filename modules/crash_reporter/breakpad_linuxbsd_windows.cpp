@@ -107,6 +107,8 @@ static google_breakpad::ExceptionHandler *g_watchdog_handler = nullptr;
 static std::atomic<bool> g_crashed{ false };
 static char g_log_path[2048] = {};
 static int g_log_bytes = 0;
+static char g_run_file[2048] = {};
+static std::atomic<bool> g_run_file_set{ false };
 
 void breakpad_cache_context(const char *p_json, const char *p_hang) {
 	if (!p_json || strlen(p_json) >= sizeof(g_snapshot[0])) {
@@ -310,6 +312,32 @@ void breakpad_cache_health(const char *p_path, const char *p_event) {
 	g_health_ready.store(index);
 }
 
+void breakpad_set_run_file(const char *p_path) {
+	g_run_file_set.store(false);
+	if (p_path && p_path[0] && strlen(p_path) < sizeof(g_run_file)) {
+		_copy_cstr(g_run_file, sizeof(g_run_file), p_path);
+		g_run_file_set.store(true);
+	}
+}
+
+bool breakpad_has_crashed() {
+	return g_crashed.load();
+}
+
+static void _remove_run_file() {
+	if (!g_run_file_set.exchange(false)) {
+		return;
+	}
+#ifdef WINDOWS_ENABLED
+	wchar_t path[2048];
+	if (MultiByteToWideChar(CP_UTF8, 0, g_run_file, -1, path, 2048)) {
+		DeleteFileW(path);
+	}
+#else
+	unlink(g_run_file);
+#endif
+}
+
 static void _write_crash_marker() {
 	const int active = g_health_ready.load();
 	int idle = -1;
@@ -486,7 +514,32 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	f.finish();
 }
 
-#ifndef WINDOWS_ENABLED
+#ifdef TESTS_ENABLED
+static std::atomic<bool> g_fail_next_dump{ false };
+
+void breakpad_fail_next_dump() {
+	g_fail_next_dump.store(true);
+}
+#endif
+
+static bool _is_dump_complete(bool p_succeeded) {
+#ifdef TESTS_ENABLED
+	if (g_fail_next_dump.exchange(false)) {
+		return false;
+	}
+#endif
+	return p_succeeded;
+}
+
+static bool _dump_exists(const char *p_path) {
+#ifdef WINDOWS_ENABLED
+	wchar_t path[2048];
+	return MultiByteToWideChar(CP_UTF8, 0, p_path, -1, path, 2048) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+#else
+	return access(p_path, F_OK) == 0;
+#endif
+}
+
 // Writing the dump failed half way, for example on a full disk. Keep what is
 // known, so that a crash still counts and a freeze is not taken for a crash.
 static void _write_failed_dump(const char *p_path, const void *p_context) {
@@ -495,11 +548,13 @@ static void _write_failed_dump(const char *p_path, const void *p_context) {
 		_write_crash_marker();
 	}
 	// Without a dump nobody would find and delete the details.
-	if (p_context != &g_manual_context && p_path && p_path[0] && access(p_path, F_OK) == 0) {
+	if (p_context != &g_manual_context && p_path && p_path[0] && _dump_exists(p_path)) {
 		_write_sidecar(p_path, p_context == &g_watchdog_handler);
+		if (!p_context) {
+			_remove_run_file(); // Without a report, the next start tells of the end.
+		}
 	}
 }
-#endif
 
 #ifdef WINDOWS_ENABLED
 static void _spawn_reporter_win(const char *p_dump_path) {
@@ -591,23 +646,28 @@ static void _win_set_abort_handler(bool p_enabled) {
 #endif
 
 static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump_id, void *p_context, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded) {
-	if (!succeeded || !dump_path || !minidump_id) {
+	if (!dump_path || !minidump_id) {
 		return succeeded;
 	}
 	char path_utf8[2048];
 	char id_utf8[256];
 	WideCharToMultiByte(CP_UTF8, 0, dump_path, -1, path_utf8, sizeof(path_utf8), nullptr, nullptr);
 	WideCharToMultiByte(CP_UTF8, 0, minidump_id, -1, id_utf8, sizeof(id_utf8), nullptr, nullptr);
+	char path[2048];
+	snprintf(path, sizeof(path), "%s\\%s.dmp", path_utf8, id_utf8);
+	if (!_is_dump_complete(succeeded)) {
+		_write_failed_dump(path, p_context);
+		return false;
+	}
 	if (p_context == &g_watchdog_handler) {
-		char hang[2048];
-		snprintf(hang, sizeof(hang), "%s\\%s.dmp", path_utf8, id_utf8);
-		_write_sidecar(hang, true);
+		_write_sidecar(path, true);
 		return succeeded;
 	}
-	snprintf(g_last_dump, sizeof(g_last_dump), "%s\\%s.dmp", path_utf8, id_utf8);
+	_copy_cstr(g_last_dump, sizeof(g_last_dump), path);
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
@@ -623,7 +683,7 @@ static bool _mac_dump_callback(const char *p_dir, const char *p_id, void *p_cont
 	if (p_dir && p_id) {
 		snprintf(path, sizeof(path), "%s/%s.dmp", p_dir, p_id);
 	}
-	if (!p_succeeded || !path[0]) {
+	if (!_is_dump_complete(p_succeeded) || !path[0]) {
 		_write_failed_dump(path, p_context);
 		return false;
 	}
@@ -635,6 +695,7 @@ static bool _mac_dump_callback(const char *p_dir, const char *p_id, void *p_cont
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	char text[2304];
@@ -654,9 +715,9 @@ static bool _only_on_request(void *) {
 }
 
 static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &descriptor, void *p_context, bool succeeded) {
-	if (!succeeded) {
+	if (!_is_dump_complete(succeeded)) {
 		_write_failed_dump(descriptor.path(), p_context);
-		return succeeded;
+		return false;
 	}
 	if (p_context == &g_watchdog_handler) {
 		_write_sidecar(descriptor.path(), true);
@@ -666,6 +727,7 @@ static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &desc
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);

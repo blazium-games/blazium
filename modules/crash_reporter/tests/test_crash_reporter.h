@@ -43,6 +43,7 @@ void test_crash_reporter_dump_apis();
 void test_crash_reporter_player_ids();
 void test_crash_reporter_window_language();
 void test_crash_reporter_consent_and_cleanup();
+void test_crash_reporter_unclean_exits();
 void test_crash_reporter_android_exit_kinds();
 void test_crash_reporter_android_native_trace();
 void test_crash_reporter_android_freeze_trace();
@@ -87,6 +88,10 @@ TEST_CASE("[Modules][CrashReporter] crash time, and IDs only with the player's a
 
 TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {
 	test_crash_reporter_consent_and_cleanup();
+}
+
+TEST_CASE("[Modules][CrashReporter] a run that did not end in the normal way is told once, without a player") {
+	test_crash_reporter_unclean_exits();
 }
 
 TEST_CASE("[Modules][CrashReporter] Android: only a crash and a freeze become a report") {
