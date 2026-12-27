@@ -41,6 +41,12 @@
 #include <memory>
 #include <vector>
 
+#ifdef __APPLE__
+#include <sys/mman.h>
+#define sys_mmap mmap
+#define sys_munmap munmap
+#endif
+
 #if defined(MEMORY_SANITIZER)
 #include <sanitizer/msan_interface.h>
 #endif

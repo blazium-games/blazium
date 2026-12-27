@@ -206,6 +206,13 @@ Comment: BigNum++
 Copyright: 2025 Diego Garcia
 License: Expat
 
+Files: thirdparty/breakpad/*
+Comment: Breakpad
+Copyright: 2005-2022, Google Inc.
+ 2010, Konstantin Belousov
+ 1991-2015, Unicode, Inc.
+License: BSD-3-clause and Expat and Unicode
+
 Files: thirdparty/brotli/*
 Comment: Brotli
 Copyright: 2009, 2010, 2013-2016 by the Brotli Authors.

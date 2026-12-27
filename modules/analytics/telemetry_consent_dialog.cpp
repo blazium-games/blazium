@@ -227,17 +227,18 @@ void TelemetryConsentDialog::_update_texts() {
 	intro_label->set_text(tr(intro_text));
 	restricted_label->set_text(tr("Telemetry is turned off for this school or child session."));
 
+	// When a text covers more than before, raise TelemetryConsent::WINDOW_TEXT.
 	crashes_toggle->set_text(tr("Crash reports"));
-	crashes_desc->set_text(tr("Send native crash dumps and redacted log tails after a crash so bugs can be fixed."));
+	crashes_desc->set_text(tr("Send native crash dumps and redacted log tails after a crash, and report when the game did not close properly, so bugs can be fixed."));
 
 	errors_toggle->set_text(tr("Script errors"));
 	errors_desc->set_text(tr("Send script error reports and recent scene context when an unhandled error occurs."));
 
 	performance_toggle->set_text(tr("Performance metrics"));
-	performance_desc->set_text(tr("Send frame-rate and memory summaries to help find slowdowns and hitches."));
+	performance_desc->set_text(tr("Send summaries of frame rate, memory and other measurements of the game, with your graphics card family and driver version, to help find slowdowns."));
 
 	usage_toggle->set_text(tr("Usage & launch health"));
-	usage_desc->set_text(tr("Send anonymous session starts, launch health, and gameplay events."));
+	usage_desc->set_text(tr("Send play sessions, launch health, and gameplay events with a random ID for this installation. Crash reports you send get the same ID, so a crash can be matched to its play session. If you are signed in, the game can also count your launch for its store page."));
 
 	privacy_link->set_text(tr("Privacy Policy"));
 	String effective_url = privacy_policy_url.strip_edges();
@@ -490,6 +491,18 @@ void TelemetryConsentDialog::open_for_settings() {
 	open_dialog(true);
 }
 
+bool TelemetryConsentDialog::is_answer_outdated() const {
+	if (TelemetryConsent::is_restricted_session()) {
+		return false;
+	}
+	for (const char *category : { TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::CATEGORY_ERRORS, TelemetryConsent::CATEGORY_PERFORMANCE, TelemetryConsent::CATEGORY_USAGE }) {
+		if (TelemetryConsent::get_category(category) == TelemetryConsent::STATE_ACCEPTED && TelemetryConsent::get_window_text(category) < TelemetryConsent::WINDOW_TEXT) {
+			return true;
+		}
+	}
+	return false;
+}
+
 Dictionary TelemetryConsentDialog::get_selected_choices() const {
 	Dictionary out;
 	const bool restricted = TelemetryConsent::is_restricted_session();
@@ -518,10 +531,12 @@ void TelemetryConsentDialog::set_selected_choices(const Dictionary &p_choices) {
 
 void TelemetryConsentDialog::apply_and_close() {
 	const Dictionary selected = get_selected_choices();
+	// A game can call this without showing the window. Then nobody read the words.
+	const int window_text = is_visible_in_tree() ? TelemetryConsent::WINDOW_TEXT : 0;
 	if (Analytics::get_singleton()) {
-		Analytics::get_singleton()->set_telemetry_consent(selected);
+		Analytics::get_singleton()->set_consent_from_window(selected, window_text);
 	} else {
-		TelemetryConsent::set_choices(selected);
+		TelemetryConsent::set_choices(selected, window_text);
 	}
 	set_visible(false);
 	emit_signal(SNAME("choices_saved"), Analytics::get_singleton() ? Analytics::get_singleton()->get_telemetry_consent() : TelemetryConsent::get_choices());
@@ -563,6 +578,7 @@ void TelemetryConsentDialog::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("open_dialog", "settings_mode"), &TelemetryConsentDialog::open_dialog, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("open_for_settings"), &TelemetryConsentDialog::open_for_settings);
+	ClassDB::bind_method(D_METHOD("is_answer_outdated"), &TelemetryConsentDialog::is_answer_outdated);
 	ClassDB::bind_method(D_METHOD("get_selected_choices"), &TelemetryConsentDialog::get_selected_choices);
 	ClassDB::bind_method(D_METHOD("set_selected_choices", "choices"), &TelemetryConsentDialog::set_selected_choices);
 	ClassDB::bind_method(D_METHOD("apply_and_close"), &TelemetryConsentDialog::apply_and_close);

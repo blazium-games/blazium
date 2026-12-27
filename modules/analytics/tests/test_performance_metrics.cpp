@@ -111,6 +111,21 @@ void test_performance_names() {
 	CHECK(PerformanceMetrics::gpu_family("Something New 9000") == "other");
 	CHECK(PerformanceMetrics::gpu_family("").is_empty());
 
+	// OpenGL, Vulkan and Direct3D word the same driver in their own way.
+	CHECK(PerformanceMetrics::driver_version("3.3.0 NVIDIA 560.94", "NVIDIA GeForce RTX 4070", true) == "560.94");
+	CHECK(PerformanceMetrics::driver_version("560.94", "NVIDIA GeForce RTX 4070", false) == "560.94");
+	CHECK(PerformanceMetrics::driver_version("31.0.15.6094", "NVIDIA GeForce RTX 4070", false) == "560.94");
+	CHECK(PerformanceMetrics::driver_version("32.0.15.9186", "NVIDIA GeForce RTX 4070", false) == "591.86");
+	CHECK(PerformanceMetrics::driver_version("3.3.0 - Build 31.0.101.2115", "Intel(R) UHD Graphics 630", true) == "31.0.101.2115");
+	CHECK(PerformanceMetrics::driver_version("4.6 (Core Profile) Mesa 24.2.8-1ubuntu1~24.04.1", "AMD Radeon RX 6800 XT", true) == "24.2.8");
+	CHECK(PerformanceMetrics::driver_version("Mesa 24.2.8-1ubuntu1~24.04.1", "AMD Radeon RX 6800 XT", false) == "24.2.8");
+	CHECK(PerformanceMetrics::driver_version("OpenGL ES 3.2 v1.r32p1-01eac0.0123456789abcdef", "Mali-G78", true) == "r32p1");
+	CHECK(PerformanceMetrics::driver_version("OpenGL ES 3.2 V@0502.0 (GIT@193b2ee, I593c16c433)", "Adreno (TM) 640", true) == "0502.0");
+	CHECK(PerformanceMetrics::driver_version("OpenGL ES 3.0.0 (ANGLE 2.1.1 git hash: abc)", "ANGLE (NVIDIA)", true).is_empty());
+	CHECK(PerformanceMetrics::driver_version("OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium))", "WebKit WebGL", true).is_empty());
+	CHECK(PerformanceMetrics::driver_version("3.3.0", "", true).is_empty());
+	CHECK(PerformanceMetrics::driver_version("", "", false).is_empty());
+
 	CHECK(PerformanceMetrics::metrics_endpoint("https://api.example.com/api/v1/public/events") == "https://api.example.com/api/v1/public/metrics");
 	CHECK(PerformanceMetrics::metrics_endpoint("http://127.0.0.1:8080/v1/events") == "http://127.0.0.1:8080/v1/metrics");
 	CHECK(PerformanceMetrics::metrics_endpoint("https://stats.example.com/") == "https://stats.example.com/v1/metrics");

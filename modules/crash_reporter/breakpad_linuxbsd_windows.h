@@ -49,6 +49,8 @@ void breakpad_cache_spawn(const char *p_reporter_utf8, const char *p_game_utf8, 
 void breakpad_handle_exception_pointers(void *p_exinfo);
 void breakpad_write_minidump();
 void breakpad_cache_health(const char *p_path, const char *p_event);
+// What the player agreed to send with a crash. Empty texts take both back.
+void breakpad_cache_player(const char *p_install_id, const char *p_play_session_id);
 // Writes "2026-12-26T04:05:06Z" without memory, locks or time zones.
 void breakpad_utc_text(int64_t p_unix, char r_text[21]);
 void breakpad_watchdog_enable(bool p_enable);

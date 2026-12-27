@@ -79,6 +79,7 @@ private:
 	int new_in_span = 0;
 	uint64_t span_start = 0;
 	uint64_t dropped = 0;
+	uint64_t total = 0;
 
 	static String _key(bool p_script, const Frame &p_place);
 
@@ -94,6 +95,7 @@ public:
 	Array take(int p_max);
 	void give_back(const Array &p_errors);
 	uint64_t get_dropped();
+	uint64_t get_total(); // All errors since the start of the game, also those of full places.
 };
 
 // Sends the counts in batches after the player allowed error reports. It never

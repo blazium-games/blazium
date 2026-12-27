@@ -96,6 +96,31 @@ Files extracted from the public SDK drop:
 The redistributable libraries are not vendored. A game ships them beside the executable.
 
 
+## breakpad
+
+- Upstream: https://github.com/google/breakpad
+- Version:
+  * macOS files (`src/client/mac/`, `src/common/mac/`): git (676e50e8a63a224e94df938c5c6823798ff41a49)
+  * Windows and Linux files: exact version not recorded, closest to git (f469cab97b, 2021)
+- License: BSD-3-Clause, with parts under MIT (`breakpad_getcontext.S`) and Unicode (`convert_UTF.*`).
+  `md5.*` is in the public domain
+
+Files extracted from upstream source:
+
+- Parts of `src/client/`, `src/common/`, `src/compat/`, `src/google_breakpad/` and `src/third_party/lss/`.
+  `modules/crash_reporter/SCsub` lists the files that are built
+- `LICENSE`, without the parts for files that are left out
+
+Left out on purpose:
+
+- `src/client/mac/handler/breakpad_nlist_64.{cc,h}`: Apple Public Source License 2.0. Only macOS before 10.6 needs them.
+  Do not add them again with an update
+
+Patches:
+
+- `0001-macos-reports.patch`: a time limit for writing a report, and the change for the files that are left out
+
+
 ## brotli
 
 - Upstream: https://github.com/google/brotli

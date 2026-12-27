@@ -79,6 +79,7 @@ void test_crash_reporter_state_and_scan() {
 		REQUIRE(f.is_valid());
 		f->store_buffer((const uint8_t *)"MDMP", 4);
 	}
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::sidecar_path_for_dump(dump), R"({"metadata":{"kind":"crash"}})") == OK);
 	CHECK(CrashReporterUtil::report_id_from_dump_path(dump) == "2026-01-01T000000_test");
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_PENDING);
 	const String log = dump.get_basename() + ".log";
@@ -152,6 +153,7 @@ static void _write_test_report(const String &p_path) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());
 	f->store_buffer((const uint8_t *)"MDMP", 4);
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::sidecar_path_for_dump(p_path), R"({"metadata":{"kind":"crash"}})") == OK);
 }
 
 void test_crash_reporter_cleans_game_texts() {
@@ -235,6 +237,34 @@ void test_crash_reporter_keeps_the_newest() {
 	}
 	CHECK(newest_crash);
 	CHECK(script_error);
+
+	// A dump without its header was never finished. It is not offered or sent.
+	const String broken = dir.path_join("77777777-broken.dmp");
+	Ref<FileAccess> unfinished = FileAccess::open(broken, FileAccess::WRITE);
+	REQUIRE(unfinished.is_valid());
+	unfinished->store_64(0);
+	unfinished->store_64(1);
+	unfinished.unref();
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::prune_old_reports(dir, 10, 0);
+	CHECK(FileAccess::exists(broken)); // It may still be written right now.
+	CrashReporterUtil::discard_report_files(broken);
+
+	// Without complete details nobody knows that it is a freeze, which the player
+	// has to agree to first.
+	const String unknown = dir.path_join("66666666-unknown.dmp");
+	_write_test_report(unknown);
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 4);
+	const String details = CrashReporterUtil::sidecar_path_for_dump(unknown);
+	for (const char *text : { "", "{", R"({"metadata": {"kind": "hang")", "[]", "{}", R"({"metadata":"crash"})", R"({"metadata":{"context":{}}})" }) {
+		CHECK(CrashReporterUtil::write_text_file(details, text) == OK);
+		CHECK(CrashReporterUtil::is_unfinished_report(unknown));
+		CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	}
+	DirAccess::remove_absolute(details);
+	CHECK(CrashReporterUtil::is_unfinished_report(unknown));
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::discard_report_files(unknown);
 
 	CrashReporterUtil::prune_old_reports(dir, 2, 0);
 	CHECK(FileAccess::exists(newer));
@@ -761,7 +791,7 @@ void test_crash_reporter_retries_only_what_can_pass() {
 	CHECK(reason == "HTTP 400");
 }
 
-void test_crash_reporter_crash_time() {
+void test_crash_reporter_player_ids() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
 #ifdef TOOLS_ENABLED
@@ -779,6 +809,8 @@ void test_crash_reporter_crash_time() {
 	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
 	TelemetryConsent::clear_runtime_cache();
 	cr->set_enabled(true);
+	const String install = "0123456789abcdef0123456789abcdef";
+	const String play_session = "fedcba9876543210fedcba9876543210";
 
 #ifdef USE_BREAKPAD
 	const struct {
@@ -800,20 +832,56 @@ void test_crash_reporter_crash_time() {
 		CHECK(String(text) == sample.text);
 	}
 
-	// The report names the time, and no ID of the player or the installation.
-	const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
-	const String path = cr->write_minidump();
-	REQUIRE(!path.is_empty());
-	const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
-	const String crashed = fields.get("crashed_at", String());
-	CHECK(crashed.length() == 20);
-	CHECK(crashed.ends_with("Z"));
-	CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
-	CHECK(fields.has("metadata"));
-	CHECK(!fields.has("install_id"));
-	CHECK(!fields.has("play_session_id"));
-	CrashReporterUtil::discard_report_files(path);
+	// The report names the time, and the IDs only while the player agrees.
+	for (const bool agreed : { true, false }) {
+		breakpad_cache_player(agreed ? install.utf8().get_data() : "", agreed ? play_session.utf8().get_data() : "");
+		const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
+		const String path = cr->write_minidump();
+		REQUIRE(!path.is_empty());
+		const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
+		const String crashed = fields.get("crashed_at", String());
+		CHECK(crashed.length() == 20);
+		CHECK(crashed.ends_with("Z"));
+		CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
+		CHECK(fields.has("metadata"));
+		// Older crash windows send all of the report, so the IDs are not in it.
+		CHECK(!fields.has("install_id"));
+		CHECK(!fields.has("play_session_id"));
+		const String ids_path = CrashReporterUtil::player_path_for_dump(path);
+		CHECK(FileAccess::exists(ids_path) == agreed);
+		if (agreed) {
+			const Dictionary ids = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(ids_path));
+			CHECK(String(ids.get("install_id", String())) == install);
+			CHECK(String(ids.get("play_session_id", String())) == play_session);
+		}
+		CrashReporterUtil::discard_report_files(path);
+		CHECK(!FileAccess::exists(ids_path));
+	}
+	// An ID of another length is never written.
+	breakpad_cache_player("short", nullptr);
+	const String plain = cr->write_minidump();
+	CHECK(!FileAccess::exists(CrashReporterUtil::player_path_for_dump(plain)));
+	CrashReporterUtil::discard_report_files(plain);
+#endif
 
+	// A "no" that comes later also counts for a report that still waits.
+	const String waiting = dir.path_join("2026-12-26T000000_waiting.dmp");
+	const String json = waiting.get_basename() + ".json";
+	CHECK(CrashReporterUtil::write_text_file(waiting, "MDMP") == OK);
+	CHECK(CrashReporterUtil::write_text_file(json, vformat(R"({"id":"w","crashed_at":"2026-12-26T00:00:00Z","metadata":{"kind":"crash","context":{"scene":"Menu","session_id":"%s"}}})", play_session)) == OK);
+	const String ids_path = CrashReporterUtil::player_path_for_dump(waiting);
+	CHECK(CrashReporterUtil::write_text_file(ids_path, vformat(R"({"install_id":"%s","play_session_id":"%s"})", install, play_session)) == OK);
+	cr->clean_player_ids(true);
+	const String left = FileAccess::get_file_as_string(json);
+	CHECK(!FileAccess::exists(ids_path));
+	CHECK(!left.contains(play_session));
+	const Dictionary report = CrashReporterUtil::parse_metadata_json(left);
+	CHECK(String(report.get("crashed_at", String())) == "2026-12-26T00:00:00Z");
+	const Dictionary details = report.get("metadata", Dictionary());
+	const Dictionary context = details.get("context", Dictionary());
+	CHECK(String(context.get("scene", String())) == "Menu");
+	CHECK(CrashReporterUtil::discard_report_files(waiting) == OK);
+#ifdef USE_BREAKPAD
 	// A dump that could not be written does not return the path of an older one.
 #ifdef TOOLS_ENABLED
 	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", consent_path.path_join("not_a_folder"));
