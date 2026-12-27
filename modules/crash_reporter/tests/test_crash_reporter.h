@@ -50,6 +50,7 @@ void test_crash_reporter_android_exit_kinds();
 void test_crash_reporter_android_native_trace();
 void test_crash_reporter_android_freeze_trace();
 void test_crash_reporter_android_reports();
+void test_crash_reporter_android_record_needs_a_yes();
 void test_crash_reporter_two_step_upload();
 void test_crash_reporter_two_step_incomplete_answer();
 void test_crash_reporter_retries_only_what_can_pass();
@@ -101,7 +102,11 @@ TEST_CASE("[Modules][CrashReporter] a run that did not end in the normal way is 
 	test_crash_reporter_unclean_exits();
 }
 
-TEST_CASE("[Modules][CrashReporter] Android: only a crash and a freeze become a report") {
+TEST_CASE("[Modules][CrashReporter] Android: the record of the last run always needs a yes") {
+	test_crash_reporter_android_record_needs_a_yes();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: only a crash, a freeze and too little memory become a report") {
 	test_crash_reporter_android_exit_kinds();
 	test_crash_reporter_android_reports();
 }
