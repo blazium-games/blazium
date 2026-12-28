@@ -304,6 +304,7 @@ void TelemetryConsentDialog::_cover_view() {
 	}
 	const Transform2D view = get_viewport()->get_canvas_transform().affine_inverse();
 	if (!get_transform().is_equal_approx(view)) {
+		follows_view = true;
 		set_rotation(view.get_rotation());
 		set_scale(view.get_scale());
 		set_position(view.get_origin());
@@ -420,6 +421,11 @@ void TelemetryConsentDialog::_notification(int p_what) {
 			if (detached) {
 				detached = false;
 				set_as_top_level(false);
+			}
+			if (follows_view) {
+				follows_view = false;
+				set_rotation(0);
+				set_scale(Size2(1, 1));
 			}
 		} break;
 		case NOTIFICATION_VISIBILITY_CHANGED: {
