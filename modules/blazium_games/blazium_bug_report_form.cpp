@@ -445,6 +445,8 @@ void BlaziumBugReportForm::_send() {
 		_on_answer(first); // Refused at once. No signal follows.
 		return;
 	}
+	// A report on its way arrives also when the form is closed. One that still waits can be cancelled.
+	cancel_button->set_text(texts[busy ? TEXT_CANCEL : TEXT_CLOSE]);
 	// When a report of the game itself is on its way, this one goes after it.
 	const Callable next = busy ? callable_mp(this, &BlaziumBugReportForm::_send).unbind(1) : callable_mp(this, &BlaziumBugReportForm::_on_answer);
 	games->connect("bug_report_finished", next, CONNECT_ONE_SHOT | CONNECT_DEFERRED);
@@ -510,6 +512,7 @@ void BlaziumBugReportForm::_on_answer(const Dictionary &p_result) {
 void BlaziumBugReportForm::_fail(const String &p_text) {
 	state = STATE_OPEN;
 	send_button->set_disabled(false);
+	cancel_button->set_text(texts[TEXT_CANCEL]);
 	status->set_text(p_text);
 	_update_delete_button();
 	send_button->grab_focus();

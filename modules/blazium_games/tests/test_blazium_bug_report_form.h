@@ -50,6 +50,7 @@ namespace TestBlaziumBugReportForm {
 struct FormScope {
 	TestBlaziumGames::BugScope bugs;
 	BlaziumBugReportForm *form = memnew(BlaziumBugReportForm);
+	String cancel_while_sending;
 
 	explicit FormScope(bool p_keep = false) :
 			bugs(p_keep) {
@@ -79,6 +80,7 @@ struct FormScope {
 	void send(int p_status) {
 		TestBlaziumGames::bug_status = p_status;
 		part<Button>("Send")->emit_signal("pressed");
+		cancel_while_sending = part<Button>("Cancel")->get_text();
 		for (int i = 0; i < 5000 && bugs.games->is_bug_pending(); i++) {
 			OS::get_singleton()->delay_usec(1000);
 			bugs.games->poll();
@@ -150,6 +152,8 @@ TEST_CASE("[SceneTree][BlaziumBugReportForm] after a failure the text stays and 
 	CHECK(scope.said() == scope.form->get_text(BlaziumBugReportForm::TEXT_NO_CONNECTION));
 	CHECK(scope.part<TextEdit>("Message")->get_text() == "The door is stuck");
 	CHECK_FALSE(scope.part<Button>("Send")->is_disabled());
+	CHECK(scope.cancel_while_sending == scope.form->get_text(BlaziumBugReportForm::TEXT_CLOSE));
+	CHECK(scope.part<Button>("Cancel")->get_text() == scope.form->get_text(BlaziumBugReportForm::TEXT_CANCEL));
 	scope.send(200);
 	REQUIRE(TestBlaziumGames::bug_posts.size() == 2);
 	CHECK(TestBlaziumGames::bug_posts[0].key == TestBlaziumGames::bug_posts[1].key);
