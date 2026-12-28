@@ -40,6 +40,7 @@ void test_performance_consent();
 void test_performance_session();
 void test_performance_session_without_context();
 void test_performance_reset_install_id();
+void test_performance_delete_held_file();
 void test_performance_delete_my_data();
 void test_performance_refused();
 void test_performance_cost();
@@ -79,12 +80,16 @@ TEST_CASE("[SceneTree][Modules][Analytics] performance names an agreed play sess
 	test_performance_session_without_context();
 }
 
-TEST_CASE("[SceneTree][Modules][Analytics] performance keeps the old number before reset_install_id only") {
+TEST_CASE("[SceneTree][Modules][Analytics] performance keeps nothing unsent after reset_install_id") {
 	test_performance_reset_install_id();
 }
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance keeps nothing unsent after delete_my_data") {
 	test_performance_delete_my_data();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] performance sends nothing from a file that could not be deleted") {
+	test_performance_delete_held_file();
 }
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance stops for this run when the service refuses it") {
