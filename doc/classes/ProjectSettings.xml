@@ -3353,7 +3353,8 @@
 		<member name="blazium_games/keep_unsent_bug_reports" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], a report from [method BlaziumGames.report_bug] that finds no connection is kept in [code]user://[/code] and sent later: at the next start, after a sign-in, or after another report that arrived. Turn it on only if your form tells the player that the report is kept and sent later, and offers a way to delete it with [method BlaziumGames.clear_saved_bug_reports].
 			Up to five reports are kept for up to seven days, with a picture of up to 2 MiB. They hold no token and no play session. A report is sent only for the player who wrote it, or without an account if nobody was signed in. The service makes one ticket for each report. A report that the service refused is not kept.
-			A game that the Blazium launcher started keeps no reports. In the browser nothing is kept.
+			In a restricted session nothing is kept, and a report that already waits is not sent. It stays until the session is no longer restricted, or until the seven days are over.
+			With the native library, a game that the Blazium launcher started keeps no reports. In the browser nothing is kept.
 			If this is [code]false[/code], reports that an earlier version of the game kept are deleted at the next start.
 		</member>
 		<member name="blazium_games/redistributable" type="String" setter="" getter="" default="&quot;&quot;">
