@@ -53,6 +53,9 @@ if use_breakpad:
     if env["platform"] == "windows":
         # Breakpad Windows sources pass wchar_t* to TCHAR-mapped APIs.
         env_bp.Append(CPPDEFINES=["UNICODE", "_UNICODE"])
+        # Let the handler's thread return by itself. Ending it by force can leave a
+        # system lock taken, and the game then hangs after crash capture was stopped.
+        env_bp.Append(CPPDEFINES=["BREAKPAD_NO_TERMINATE_THREAD"])
         thirdparty_sources = [
             "src/client/windows/handler/exception_handler.cc",
             "src/client/windows/crash_generation/crash_generation_client.cc",
