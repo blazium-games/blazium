@@ -333,17 +333,20 @@ static bool bg_keeps_bugs() {
 	return bool(ProjectSettings::get_singleton()->get_setting("blazium_games/keep_unsent_bug_reports", false));
 }
 
-// The library sends the reports that it kept by itself, in init and in its callbacks. It does not know that a
+// The library sends the reports that it kept by itself. Its callbacks start a thread for that, which goes on after
+// them and while the library shuts down. Before each report it asks if they are held. It does not know that a
 // session is restricted, and the session can change while the game runs. An older library cannot hold them.
 void BlaziumGames::_hold_library_bugs() {
+	const BgHold fn = loader.get<BgHold>("BlaziumAPI_HoldSavedBugReports");
+	if (!fn) {
+		return;
+	}
 	const int hold = TelemetryConsent::is_restricted_session() ? 1 : 0;
 	if (hold == library_holds_bugs) {
 		return;
 	}
 	library_holds_bugs = hold;
-	if (BgHold fn = loader.get<BgHold>("BlaziumAPI_HoldSavedBugReports")) {
-		fn(hold);
-	}
+	fn(hold);
 }
 
 String BlaziumGames::init() {
@@ -442,6 +445,7 @@ void BlaziumGames::shutdown() {
 				fn();
 			}
 		} else if (BgVoid fn = loader.get<BgVoid>("BlaziumAPI_Shutdown")) {
+			_hold_library_bugs();
 			fn();
 		}
 	}
