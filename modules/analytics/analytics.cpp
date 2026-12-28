@@ -1808,6 +1808,12 @@ Error Analytics::delete_my_data() {
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	// Bug reports of the player that wait on this device. In the editor they belong to the open project, so they stay.
+	if (!_is_editor_context() && Engine::get_singleton()->has_singleton("BlaziumGames")) {
+		if (Object *games = Engine::get_singleton()->get_singleton_object("BlaziumGames")) {
+			games->call("clear_saved_bug_reports");
+		}
+	}
 	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 

@@ -66,7 +66,7 @@
 		<method name="delete_my_data">
 			<return type="int" enum="Error" />
 			<description>
-				Wipes all local analytics queue files, counters, session state, global/user fields, and the local install identifier, and sends an asynchronous deletion request to [code]POST /api/v1/public/telemetry/delete[/code] for the previous install identifier if one existed.
+				Wipes all local analytics queue files, counters, session state, global/user fields, and the local install identifier, and sends an asynchronous deletion request to [code]POST /api/v1/public/telemetry/delete[/code] for the previous install identifier if one existed. Bug reports of a game that wait on this device are deleted as well, see [method BlaziumGames.clear_saved_bug_reports].
 			</description>
 		</method>
 		<method name="distribution">

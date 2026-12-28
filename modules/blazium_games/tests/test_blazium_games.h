@@ -33,6 +33,7 @@
 
 #include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
 #include "core/crypto/crypto_core.h"
@@ -1083,6 +1084,12 @@ TEST_CASE("[BlaziumGames] waiting reports are few, end after seven days and go w
 	CHECK(bool(scope.report("Delete", 0)["saved"]));
 	scope.games->delete_my_data();
 	CHECK(scope.games->saved_bug_report_count() == 0);
+	// A template can be built without analytics.
+	if (Engine::get_singleton()->has_singleton("Analytics")) {
+		CHECK(bool(scope.report("Delete all", 0)["saved"]));
+		CHECK(int(Engine::get_singleton()->get_singleton_object("Analytics")->call("delete_my_data")) == OK);
+		CHECK(scope.games->saved_bug_report_count() == 0);
+	}
 
 	// A session with restrictions keeps nothing.
 	TelemetryConsent::set_restricted_session(true);
@@ -1216,7 +1223,7 @@ TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricte
 	CHECK_FALSE(sent_names().contains("HoldSavedBugReports"));
 	scope.games->shutdown();
 
-	// It is told before init, because the start can already send.
+	// It is told before init, so nothing can go out before it knows.
 	symbols["BlaziumAPI_HoldSavedBugReports"] = (void *)&fake_hold_bugs;
 	scope.games->load_fake_library(symbols);
 	sent_calls.clear();
@@ -1247,7 +1254,13 @@ TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricte
 	CHECK(scope.games->init() == "OK");
 	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
 	CHECK(int(sent_calls[0].args[0]) == 0);
+
+	// A change after the last callbacks counts too, because the library can still send while it shuts down.
+	TelemetryConsent::set_restricted_session(true);
+	sent_calls.clear();
 	scope.games->shutdown();
+	CHECK(sent_names() == "HoldSavedBugReports Shutdown");
+	CHECK(int(sent_calls[0].args[0]) == 1);
 	TelemetryConsent::set_restricted_session(before);
 }
 
