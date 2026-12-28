@@ -1128,6 +1128,7 @@ void Analytics::start_session() {
 		CrashReporter::get_singleton()->set_session_id(session_id);
 	}
 #endif
+	started_session_id = session_id;
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 	last_heartbeat_msec = session_start_msec;
@@ -1144,7 +1145,25 @@ void Analytics::start_session() {
 	session_active_after_reset = false;
 	_save_session_checkpoint(session_start_unix);
 	_prepare_crash_event();
+	if (Thread::is_main_thread()) {
+		performance->refresh_session(OS::get_singleton()->get_ticks_usec());
+	}
 	emit_signal(SNAME("session_started"), session_id);
+}
+
+void Analytics::_renew_unstarted_session() {
+	// Before a yes to usage events, crash reports and performance data can already have
+	// the number of this run. The play session that starts now must not get the same one.
+	if (_is_editor_context() || session_start_sent || is_category_allowed(TelemetryConsent::CATEGORY_USAGE)) {
+		return;
+	}
+	session_id = _make_session_id();
+	session_id_used = false;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id);
+	}
+#endif
 }
 
 void Analytics::end_session() {
@@ -1383,6 +1402,9 @@ void Analytics::set_consent(const Variant &p_consent) {
 	}
 #endif
 	has_consent_override = false;
+	if (accepted) {
+		_renew_unstarted_session();
+	}
 	const Error err = TelemetryConsent::set_category(TelemetryConsent::CATEGORY_USAGE, accepted ? TelemetryConsent::STATE_ACCEPTED : TelemetryConsent::STATE_DECLINED);
 	if (err != OK) {
 		has_consent_override = true;
@@ -1410,6 +1432,8 @@ Error Analytics::set_consent_from_window(const Dictionary &p_choices, int p_wind
 	const bool renew = p_window_text >= 2 && session_start_sent && !is_play_session_agreed() && bool(p_choices.get(TelemetryConsent::CATEGORY_USAGE, false));
 	if (renew) {
 		end_session();
+	} else if (bool(p_choices.get(TelemetryConsent::CATEGORY_USAGE, false))) {
+		_renew_unstarted_session();
 	}
 	const Error err = TelemetryConsent::set_choices(p_choices, p_window_text);
 	if (err != OK) {
@@ -1596,6 +1620,24 @@ String Analytics::get_agreed_session_id() const {
 	return session_start_sent && is_play_session_agreed() ? session_id : String();
 }
 
+String Analytics::get_performance_session_id(const String &p_crash_session) const {
+	// Text 3 is the first that names the play session in performance data.
+	if (TelemetryConsent::get_category(TelemetryConsent::CATEGORY_PERFORMANCE) != TelemetryConsent::STATE_ACCEPTED ||
+			TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) < 3) {
+		return String();
+	}
+	if (get_consent() == "accepted") {
+		if (!is_play_session_agreed()) {
+			return String();
+		}
+		// A crash report has a number of the run only with capture_context.
+		return p_crash_session.is_empty() ? get_agreed_session_id() : p_crash_session;
+	}
+	// Without usage events it is only the number of this run. After a no, the crash
+	// report still has the number of the session that ended.
+	return p_crash_session == started_session_id ? String() : p_crash_session;
+}
+
 String Analytics::get_install_id() const {
 	if (!_install_health_enabled()) {
 		return String();
@@ -1696,7 +1738,9 @@ Error Analytics::reset_install_id() {
 	if (cleared != OK) {
 		return cleared;
 	}
-	for (const char *name : { "pending_crash.json", "install_id", "counters.json", "session_state.json" }) {
+	// The install ID goes last: if a file before it can't be deleted, the old ID
+	// stays, and nothing that is still waiting gets a new one.
+	for (const char *name : { "pending_crash.json", "counters.json", "session_state.json", "install_id" }) {
 		const String path = dir.path_join(name);
 		if (FileAccess::exists(path)) {
 			const Error removed = DirAccess::remove_absolute(path);
@@ -1716,9 +1760,11 @@ Error Analytics::reset_install_id() {
 	session_active_after_reset = had_active_session && _can_queue();
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id); // It must not keep the old number.
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 	return OK;
 }
@@ -1758,9 +1804,11 @@ Error Analytics::delete_my_data() {
 	session_active_after_reset = false;
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id); // It must not keep the old number.
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 
 	if (!raw_install_id.is_empty() && !app.is_empty() && !endpoint.is_empty() &&
@@ -2787,6 +2835,7 @@ void Analytics::_reset_for_testing() {
 	recent_refused.clear();
 	session_id = _make_session_id();
 	session_id_used = false;
+	started_session_id = String();
 	session_start_msec = OS::get_singleton() ? OS::get_singleton()->get_ticks_msec() : 0;
 	session_start_unix = Time::get_singleton() ? int64_t(Time::get_singleton()->get_unix_time_from_system()) : 0;
 }

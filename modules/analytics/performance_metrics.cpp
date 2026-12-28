@@ -41,6 +41,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/math/math_funcs.h"
 #include "core/object/object.h"
@@ -282,6 +283,11 @@ void PerformanceMetrics::_forget() {
 		AnalyticsQueue::clear(dir);
 		// Another program can hold the file. Try again on the next refresh.
 		started = DirAccess::remove_absolute(dir) == OK;
+		if (FileAccess::exists(AnalyticsQueue::events_path(dir))) {
+			MutexLock lock(rows_mutex);
+			forget_dir = dir;
+			forget_left.set();
+		}
 	}
 }
 
@@ -314,6 +320,7 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 	}
 #endif
 	if (wanted == groups && started) {
+		refresh_session(p_now);
 		return;
 	}
 	started = true;
@@ -327,17 +334,51 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 		return;
 	}
 	if (!before) {
-		session_id = _random_id();
-#ifdef MODULE_CRASH_REPORTER_ENABLED
-		// The same number in a crash report leads from a slow window to its crash.
-		if (CrashReporter::get_singleton() && !CrashReporter::get_singleton()->get_session_id().is_empty()) {
-			session_id = CrashReporter::get_singleton()->get_session_id();
-		}
-#endif
 		_restart(p_now, true);
+		session_id = _random_id();
+		shared_session = String();
+		refresh_session(p_now);
 		next_send = p_now + 10 * SECOND; // What the last run left behind.
 	}
 	_measure_viewport(groups & GROUP_CPU_GPU);
+}
+
+void PerformanceMetrics::refresh_session(uint64_t p_now) {
+	String crash_session;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	// The same number in a crash report leads from a slow window to its crash.
+	if (CrashReporter::get_singleton()) {
+		crash_session = CrashReporter::get_singleton()->get_session_id();
+	}
+#endif
+	use_session(p_now, analytics->get_performance_session_id(crash_session));
+}
+
+void PerformanceMetrics::use_session(uint64_t p_now, const String &p_shared) {
+	if (!groups || p_shared == shared_session) {
+		return;
+	}
+	// Changed first, because the filter of the window can lead back to here.
+	shared_session = p_shared;
+	const String next = p_shared.is_empty() ? _random_id() : p_shared;
+	close_window(p_now, true);
+	if (shared_session == p_shared) {
+		session_id = next;
+	}
+}
+
+void PerformanceMetrics::forget_unsent(uint64_t p_now) {
+	_forget();
+	session_id = _random_id();
+	shared_session = String();
+	if (!groups) {
+		return;
+	}
+	last_sample = 0;
+	last_peer = ObjectID();
+	_restart(p_now, true);
+	_measure_viewport(groups & GROUP_CPU_GPU);
+	refresh_session(p_now);
 }
 
 void PerformanceMetrics::_measure_viewport(bool p_enable) {
@@ -857,6 +898,21 @@ void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windo
 // are on disk, so whoever gets the lock next finds the file complete.
 void PerformanceMetrics::_write_rows() {
 	MutexLock file_lock(file_mutex);
+	if (forget_left.is_set()) {
+		String left;
+		{
+			MutexLock lock(rows_mutex);
+			left = forget_dir;
+		}
+		AnalyticsQueue::clear(left);
+		if (FileAccess::exists(AnalyticsQueue::events_path(left))) {
+			// New windows are dropped, so that they do not pile up in memory.
+			MutexLock lock(rows_mutex);
+			closed_rows.clear();
+			return;
+		}
+		forget_left.clear();
+	}
 	TypedArray<Dictionary> rows;
 	String dir;
 	{
@@ -986,6 +1042,9 @@ void PerformanceMetrics::send(uint64_t p_now) {
 	}
 	next_send = p_now + SEND_INTERVAL;
 	wait_for_write();
+	if (forget_left.is_set()) {
+		return;
+	}
 	const String endpoint = metrics_endpoint(analytics->get_endpoint());
 	const TypedArray<Dictionary> rows = AnalyticsQueue::load(get_directory(), 50);
 	if (analytics->get_endpoint().strip_edges().is_empty() || endpoint.is_empty() || rows.is_empty()) {

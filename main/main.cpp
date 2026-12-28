@@ -5111,6 +5111,11 @@ void Main::cleanup(bool p_force) {
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
+	if (audio_server) {
+		// Scripts and extensions can implement playbacks and effects.
+		audio_server->release_playbacks_and_effects();
+	}
+
 	ScriptServer::finish_languages();
 
 	// Sync pending commands that may have been queued from a different thread during ScriptServer finalization

@@ -1587,6 +1587,20 @@ void GraphEdit::_minimap_draw() {
 	Vector2 graph_offset = minimap->_get_graph_offset();
 	Vector2 minimap_offset = minimap->minimap_offset;
 
+	// Only flat styles support tinting. Draw other theme overrides as supplied.
+	auto draw_minimap_node = [this](const Rect2 &p_rect, const Ref<StyleBoxFlat> &p_panel, const GraphFrame *p_frame) {
+		Ref<StyleBox> style = minimap->theme_cache.node_style;
+		Ref<StyleBoxFlat> flat = style;
+		if (flat.is_valid() && p_panel.is_valid()) {
+			Ref<StyleBoxFlat> tinted = flat->duplicate();
+			if (tinted.is_valid()) {
+				tinted->set_bg_color(p_frame && p_frame->is_tint_color_enabled() ? p_frame->get_tint_color() : p_panel->get_bg_color());
+				style = tinted;
+			}
+		}
+		minimap->draw_style_box(style, p_rect);
+	};
+
 	// Draw frame nodes.
 	for (int i = get_child_count() - 1; i >= 0; i--) {
 		GraphFrame *graph_frame = Object::cast_to<GraphFrame>(get_child(i));
@@ -1598,19 +1612,8 @@ void GraphEdit::_minimap_draw() {
 		Vector2 node_size = minimap->_convert_from_graph_position(graph_frame->get_size() * zoom);
 		Rect2 node_rect = Rect2(node_position, node_size);
 
-		Ref<StyleBoxFlat> sb_minimap = minimap->theme_cache.node_style->duplicate();
-
-		// Override default values with colors provided by the GraphNode's stylebox, if possible.
-		Ref<StyleBoxFlat> sb_frame = graph_frame->get_theme_stylebox(graph_frame->is_selected() ? SNAME("panel_selected") : SceneStringName(panel));
-		if (sb_frame.is_valid()) {
-			Color node_color = sb_frame->get_bg_color();
-			if (graph_frame->is_tint_color_enabled()) {
-				node_color = graph_frame->get_tint_color();
-			}
-			sb_minimap->set_bg_color(node_color);
-		}
-
-		minimap->draw_style_box(sb_minimap, node_rect);
+		Ref<StyleBoxFlat> panel = graph_frame->get_theme_stylebox(graph_frame->is_selected() ? SNAME("panel_selected") : SceneStringName(panel));
+		draw_minimap_node(node_rect, panel, graph_frame);
 	}
 
 	// Draw regular graph nodes.
@@ -1624,16 +1627,8 @@ void GraphEdit::_minimap_draw() {
 		Vector2 node_size = minimap->_convert_from_graph_position(graph_node->get_size() * zoom);
 		Rect2 node_rect = Rect2(node_position, node_size);
 
-		Ref<StyleBoxFlat> sb_minimap = minimap->theme_cache.node_style->duplicate();
-
-		// Override default values with colors provided by the GraphNode's stylebox, if possible.
-		Ref<StyleBoxFlat> sb_frame = graph_node->is_selected() ? graph_node->theme_cache.panel_selected : graph_node->theme_cache.panel;
-		if (sb_frame.is_valid()) {
-			Color node_color = sb_frame->get_bg_color();
-			sb_minimap->set_bg_color(node_color);
-		}
-
-		minimap->draw_style_box(sb_minimap, node_rect);
+		Ref<StyleBoxFlat> panel = graph_node->is_selected() ? graph_node->theme_cache.panel_selected : graph_node->theme_cache.panel;
+		draw_minimap_node(node_rect, panel, nullptr);
 	}
 
 	// Draw node connections.

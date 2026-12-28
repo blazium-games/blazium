@@ -654,6 +654,24 @@ TEST_CASE("[BlaziumGames] questions to the play page get its answer") {
 	CHECK(String(Dictionary(scope.games->lobby_status("b")["data"])["name"]) == "b");
 }
 
+TEST_CASE("[BlaziumGames] a browser build says that it cannot create or join a lobby") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+
+	const Dictionary created = scope.games->create_lobby("");
+	CHECK_FALSE(bool(created["ok"]));
+	CHECK(String(created["code"]) == "NOT_SUPPORTED");
+	CHECK(String(Dictionary(created["error"])["message"]) == "A browser build cannot create a lobby yet");
+	const Dictionary joined = scope.games->join_lobby("a");
+	CHECK_FALSE(bool(joined["ok"]));
+	CHECK(String(joined["code"]) == "NOT_SUPPORTED");
+	CHECK(String(Dictionary(joined["error"])["message"]) == "A browser build cannot join a lobby yet");
+	CHECK(sent_names().is_empty()); // Nothing reaches the page.
+
+	// Other refusals keep their code as the message.
+	CHECK(String(Dictionary(BlaziumGamesWeb::refused("NO_HOST")["error"])["message"]) == "NO_HOST");
+}
+
 TEST_CASE("[BlaziumGames] actions on the play page are sent each time") {
 	AnalyticsScope scope;
 	CHECK(scope.games->init() != "OK");

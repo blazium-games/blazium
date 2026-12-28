@@ -45,6 +45,11 @@
 #include "modules/analytics/analytics_http.h"
 #include "modules/analytics/analytics_queue.h"
 #include "modules/analytics/performance_metrics.h"
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+#include "modules/crash_reporter/crash_reporter.h"
+#endif
 
 static constexpr uint64_t FRAME_USEC = 16667;
 
@@ -393,6 +398,319 @@ void test_performance_consent() {
 	test.metrics.close_window(test.now, true);
 	REQUIRE(test.rows().size() == 1);
 	CHECK(int(PerformanceFixture::find(test.rows()[0], "frame_time")["count"]) <= 100);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_session() {
+#ifdef ANALYTICS_ENABLED
+	PerformanceFixture test("performance_session", true);
+	const String first = String("a1").repeat(16);
+	const String second = String("b2").repeat(16);
+	// Less than a second in all, because each second the player's choice is read again.
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, first);
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, first); // The same one again closes nothing.
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, second);
+	test.frames(10, 1);
+	test.metrics.use_session(test.now, String());
+	test.frames(10, 1);
+	test.metrics.close_window(test.now, true);
+	const TypedArray<Dictionary> rows = test.rows();
+	REQUIRE(rows.size() == 4);
+	String ids[4];
+	for (int i = 0; i < 4; i++) {
+		const Dictionary batch = JSON::parse_string(String(Dictionary(rows[i])["batch"]) + "}");
+		ids[i] = batch["session_id"];
+		CHECK(ids[i].length() == 32);
+	}
+	CHECK(ids[0] != first);
+	CHECK(ids[1] == first);
+	CHECK(ids[2] == second);
+	CHECK(ids[3] != second);
+	CHECK(ids[3] != ids[0]);
+
+	// An answer without the text that names it: the next look takes the number away.
+	test.metrics.use_session(test.now, first);
+	test.metrics.refresh(test.now);
+	test.frames(10, 1);
+	test.metrics.close_window(test.now, true);
+	REQUIRE(test.rows().size() == 5);
+	const Dictionary last = JSON::parse_string(String(Dictionary(test.rows()[4])["batch"]) + "}");
+	CHECK(String(last["session_id"]) != first);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_session_without_context() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	const Variant asked = GLOBAL_GET("application/analytics/require_user_consent");
+	PerformanceFixture::set("require_user_consent", true);
+	{
+		PerformanceFixture test("performance_without_context", true);
+		a->_reset_for_testing();
+		// With capture_context off, which is the default, a crash report has no number of the run.
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		REQUIRE(!bool(GLOBAL_GET("application/crash_reporter/capture_context")));
+		if (CrashReporter::get_singleton()) {
+			REQUIRE(CrashReporter::get_singleton()->get_session_id().is_empty());
+		}
+#endif
+		const auto answer = [&](bool p_usage, bool p_performance) {
+			Dictionary choices;
+			choices[TelemetryConsent::CATEGORY_USAGE] = p_usage;
+			choices[TelemetryConsent::CATEGORY_PERFORMANCE] = p_performance;
+			CHECK(a->set_consent_from_window(choices, TelemetryConsent::WINDOW_TEXT) == OK);
+			test.metrics.refresh(test.now);
+		};
+
+		// Measured before the yes to usage events, after it, and after a later no.
+		answer(false, true);
+		test.frames(10, 1);
+		answer(true, true);
+		a->start_session();
+		const String session = a->get_session_id();
+		test.metrics.refresh_session(test.now);
+		test.frames(10, 1);
+		answer(false, true);
+		test.frames(10, 1);
+		test.metrics.close_window(test.now, true);
+
+		// The collector of the engine writes to the same folder, but measures no frames here.
+		Array batches;
+		const TypedArray<Dictionary> rows = test.rows();
+		for (int i = 0; i < rows.size(); i++) {
+			const Dictionary row = rows[i];
+			if (String(row["windows"]).contains("\"frame_time\"")) {
+				batches.push_back(JSON::parse_string(String(row["batch"]) + "}"));
+			}
+		}
+		REQUIRE(batches.size() == 3);
+		Dictionary before = batches[0];
+		Dictionary during = batches[1];
+		Dictionary after = batches[2];
+		CHECK(String(before["session_id"]).length() == 32);
+		CHECK(String(before["session_id"]) != session);
+		CHECK(String(during["session_id"]) == session);
+		CHECK(String(after["session_id"]).length() == 32);
+		CHECK(String(after["session_id"]) != session);
+		CHECK(String(after["session_id"]) != String(before["session_id"]));
+
+		// Nothing else comes along with the number.
+		before.erase("session_id");
+		during.erase("session_id");
+		CHECK((during == before));
+		for (const char *name : { "install_id", "breadcrumbs", "tags", "metrics", "locale", "cpu", "window_size", "uptime_ms" }) {
+			CHECK(!during.has(name));
+		}
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		if (CrashReporter::get_singleton()) {
+			CHECK(CrashReporter::get_singleton()->get_session_id().is_empty());
+		}
+#endif
+
+		// It takes both answers.
+		for (const bool usage : { false, true }) {
+			for (const bool performance : { false, true }) {
+				answer(usage, performance);
+				if (usage) {
+					a->start_session();
+				}
+				const String shared = a->get_performance_session_id(String());
+				CHECK(shared == (usage && performance ? a->get_session_id() : String()));
+				CHECK((test.metrics.get_groups() != 0) == performance);
+			}
+		}
+		const String run = String("c3").repeat(16);
+		answer(true, false);
+		CHECK(a->get_performance_session_id(run).is_empty());
+		answer(false, false);
+		CHECK(a->get_performance_session_id(run).is_empty());
+		a->_reset_for_testing();
+	}
+	PerformanceFixture::set("require_user_consent", asked);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+#ifdef ANALYTICS_ENABLED
+// A play session that the player agreed to, measured by the collector of Analytics itself.
+struct PerformanceSessionFixture {
+	Analytics *analytics = Analytics::get_singleton();
+	Variant asked = GLOBAL_GET("application/analytics/require_user_consent");
+	PerformanceFixture test;
+	PerformanceMetrics *own = nullptr;
+	String session;
+
+	PerformanceSessionFixture(const String &p_name, bool p_context) :
+			test(p_name, true) {
+		PerformanceFixture::set("require_user_consent", true);
+		analytics->_reset_for_testing();
+		own = analytics->_swap_performance_for_testing(&test.metrics);
+		Dictionary choices;
+		choices[TelemetryConsent::CATEGORY_USAGE] = true;
+		choices[TelemetryConsent::CATEGORY_PERFORMANCE] = true;
+		CHECK(analytics->set_consent_from_window(choices, TelemetryConsent::WINDOW_TEXT) == OK);
+		set_crash_session(p_context ? analytics->get_session_id() : String());
+		analytics->start_session();
+		session = analytics->get_session_id();
+	}
+
+	~PerformanceSessionFixture() {
+		set_crash_session(String());
+		analytics->_swap_performance_for_testing(own);
+		Dictionary choices;
+		choices[TelemetryConsent::CATEGORY_USAGE] = false;
+		choices[TelemetryConsent::CATEGORY_PERFORMANCE] = false;
+		analytics->set_telemetry_consent(choices);
+		analytics->_reset_for_testing();
+		PerformanceFixture::set("require_user_consent", asked);
+	}
+
+	static void set_crash_session(const String &p_session) {
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		if (CrashReporter::get_singleton()) {
+			CrashReporter::get_singleton()->_set_context_session_for_testing(p_session);
+		}
+#endif
+	}
+
+	static String get_crash_session() {
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		if (CrashReporter::get_singleton()) {
+			return CrashReporter::get_singleton()->get_session_id();
+		}
+#endif
+		return String();
+	}
+
+	// With the real clock, because Analytics uses it too.
+	void measure() {
+		for (int i = 0; i < 10; i++) {
+			OS::get_singleton()->delay_usec(1000);
+			test.now = OS::get_singleton()->get_ticks_usec();
+			test.metrics.process(test.now, 1);
+		}
+	}
+
+	// The number of each stored window with frame times.
+	Vector<String> numbers() {
+		Vector<String> out;
+		const TypedArray<Dictionary> rows = test.rows();
+		for (int i = 0; i < rows.size(); i++) {
+			const Dictionary row = rows[i];
+			if (String(row["windows"]).contains("\"frame_time\"")) {
+				const Dictionary batch = JSON::parse_string(String(row["batch"]) + "}");
+				out.push_back(String(batch["session_id"]));
+			}
+		}
+		return out;
+	}
+};
+#endif
+
+void test_performance_reset_install_id() {
+#ifdef ANALYTICS_ENABLED
+	REQUIRE(Analytics::get_singleton() != nullptr);
+	for (const bool context : { false, true }) {
+		PerformanceSessionFixture run("performance_reset", context);
+		run.measure();
+		run.test.metrics.close_window(run.test.now, true);
+		REQUIRE(run.numbers().size() == 1); // One waits on disk, and the next is still open.
+		CHECK(run.numbers()[0] == run.session);
+		run.measure();
+		CHECK(run.analytics->reset_install_id() == OK);
+		CHECK(run.get_crash_session() != run.session);
+		// The new install ID would be sent with the old number otherwise.
+		CHECK(run.test.rows().is_empty());
+
+		CHECK(run.test.metrics.get_groups() != 0);
+		run.measure();
+		run.test.metrics.close_window(run.test.now, true);
+		const Vector<String> numbers = run.numbers();
+		REQUIRE(numbers.size() == 1);
+		CHECK(numbers[0].length() == 32);
+		CHECK(numbers[0] != run.session);
+	}
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_delete_my_data() {
+#ifdef ANALYTICS_ENABLED
+	REQUIRE(Analytics::get_singleton() != nullptr);
+	for (const bool context : { false, true }) {
+		PerformanceSessionFixture run("performance_delete", context);
+		run.measure();
+		run.test.metrics.close_window(run.test.now, true);
+		REQUIRE(run.numbers().size() == 1); // One waits on disk, and the next is still open.
+		CHECK(run.numbers()[0] == run.session);
+		run.measure();
+		CHECK(run.analytics->delete_my_data() == OK);
+		CHECK(run.get_crash_session() != run.session);
+		CHECK(run.test.rows().is_empty());
+
+		// Measuring goes on, and nothing leads back to the deleted session.
+		CHECK(run.test.metrics.get_groups() != 0);
+		run.measure();
+		run.test.metrics.close_window(run.test.now, true);
+		const Vector<String> numbers = run.numbers();
+		REQUIRE(numbers.size() == 1);
+		CHECK(numbers[0].length() == 32);
+		CHECK(numbers[0] != run.session);
+	}
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_delete_held_file() {
+	// Only Windows refuses to delete a file that is open.
+#if defined(ANALYTICS_ENABLED) && defined(WINDOWS_ENABLED)
+	REQUIRE(Analytics::get_singleton() != nullptr);
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	PerformanceSessionFixture run("performance_held", false);
+	run.measure();
+	run.test.metrics.close_window(run.test.now, true);
+	REQUIRE(run.numbers().size() == 1);
+	const String path = AnalyticsQueue::events_path(run.test.metrics.get_directory());
+	Ref<FileAccess> held = FileAccess::open(path, FileAccess::READ);
+	REQUIRE(held.is_valid());
+	ERR_PRINT_OFF;
+	CHECK(run.analytics->delete_my_data() == OK);
+	REQUIRE(FileAccess::exists(path));
+
+	// Nothing is added to the old file, and nothing is sent from it.
+	PerformanceFixture::set("endpoint", vformat("http://127.0.0.1:%d/v1/events", server->get_local_port()));
+	REQUIRE(run.analytics->get_endpoint().begins_with("http://127.0.0.1:"));
+	run.measure();
+	run.test.metrics.close_window(run.test.now, true);
+	CHECK(run.numbers().size() == 1);
+	run.test.metrics.send(run.test.now);
+	OS::get_singleton()->delay_usec(50000);
+	CHECK(!server->is_connection_available());
+	ERR_PRINT_ON;
+	PerformanceFixture::set("endpoint", String());
+
+	// Once the file is free, it goes before the next window is stored.
+	held.unref();
+	run.measure();
+	run.test.metrics.close_window(run.test.now, true);
+	const Vector<String> numbers = run.numbers();
+	REQUIRE(numbers.size() == 1);
+	CHECK(numbers[0].length() == 32);
+	CHECK(numbers[0] != run.session);
+	server->stop();
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif
