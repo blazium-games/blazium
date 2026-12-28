@@ -1,0 +1,57 @@
+name: Check runtime fixes on built editors
+on:
+  push:
+    branches: [verify/runtime-guards]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    if: github.repository == 'blazium-games/blazium' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            runtime-check
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up fixtures
+        working-directory: runtime-check
+        run: python -m pip install numpy soundfile playwright
+      - name: Verify the editor artifact and prepare test projects
+        working-directory: runtime-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python runtime.py fetch
+      - name: Check Linux editor and browser on loopback
+        working-directory: runtime-check
+        if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net -- sh -ec 'ip link set lo up; exec sudo -u runner -H "$1" runtime.py test' sh "$(command -v python)"
+      - name: Check Windows editor on loopback
+        working-directory: runtime-check
+        if: runner.os == 'Windows'
+        run: |
+          Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
+          Get-ChildItem windows-editor -Recurse -Filter *.exe | ForEach-Object {
+            New-NetFirewallRule -DisplayName "Block editor traffic" -Direction Outbound -Action Block -Program $_.FullName -RemoteAddress '0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+          }
+          python runtime.py test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ runner.os }}
+          path: |
+            runtime-check/results/report.json
+            runtime-check/results/web.png
+            runtime-check/results/web.txt
+
+
