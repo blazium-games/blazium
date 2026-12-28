@@ -177,6 +177,9 @@ public:
 	void refresh_session(uint64_t p_now);
 	// Empty: a random number that nothing else has. What was measured before keeps the old one.
 	void use_session(uint64_t p_now, const String &p_shared);
+	// A new number for what is measured from now on. With p_forget, everything that
+	// was not sent yet is deleted, otherwise it keeps the old number.
+	void renew_session(uint64_t p_now, bool p_forget);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
 	// With p_wait, the window is on disk when this returns.
