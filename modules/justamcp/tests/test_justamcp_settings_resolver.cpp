@@ -156,7 +156,7 @@ TEST_CASE("[Modules][JustAMCP] standalone scripts cannot open editor resources o
 	const Dictionary capture = JustAMCPAgentGapTools::execute("xr_capture", Dictionary());
 	const Dictionary script_error = script.get("error", Dictionary());
 	CHECK_FALSE(bool(script.get("ok", true)));
-	CHECK_EQ(String(script_error.get("message", "")), "Script editor is unavailable.");
+	CHECK_EQ(String(script_error.get("message", "")), "Internal error: Script editor is unavailable.");
 	CHECK_FALSE(bool(open_script.get("ok", true)));
 	CHECK_EQ(String(open_script.get("error", "")), "Editor unavailable.");
 	CHECK_FALSE(bool(open_resource.get("ok", true)));
