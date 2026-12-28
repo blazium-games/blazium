@@ -582,12 +582,17 @@ Dictionary JustAMCPScriptTools::_open_script_in_editor(const Dictionary &p_param
 	}
 	String path = p_params["path"];
 	int line = p_params.has("line") ? int(p_params["line"]) : -1;
+#ifdef TOOLS_ENABLED
+	if (!EditorInterface::get_singleton() || !ScriptEditor::get_singleton()) {
+		return MCP_INTERNAL("Script editor is unavailable.");
+	}
+#endif
 	if (!FileAccess::exists(path)) {
 		return MCP_NOT_FOUND("Script '" + path + "'");
 	}
 #ifdef TOOLS_ENABLED
 	Ref<Script> loaded_script = ResourceLoader::load(path);
-	if (loaded_script.is_valid() && EditorInterface::get_singleton()) {
+	if (loaded_script.is_valid()) {
 		EditorInterface::get_singleton()->edit_script(loaded_script, line);
 		Dictionary res;
 		res["path"] = path;
