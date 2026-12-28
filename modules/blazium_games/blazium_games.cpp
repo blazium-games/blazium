@@ -333,16 +333,27 @@ static bool bg_keeps_bugs() {
 	return bool(ProjectSettings::get_singleton()->get_setting("blazium_games/keep_unsent_bug_reports", false));
 }
 
-// The library sends the reports that it kept by itself, in init and in its callbacks. It does not know that a
+// The library sends the reports that it kept by itself. Its callbacks start a thread for that, which goes on after
+// them and while the library shuts down. Before each report it asks if they are held. It does not know that a
 // session is restricted, and the session can change while the game runs. An older library cannot hold them.
 void BlaziumGames::_hold_library_bugs() {
+	const BgHold fn = loader.get<BgHold>("BlaziumAPI_HoldSavedBugReports");
+	if (!fn) {
+		return;
+	}
 	const int hold = TelemetryConsent::is_restricted_session() ? 1 : 0;
 	if (hold == library_holds_bugs) {
 		return;
 	}
 	library_holds_bugs = hold;
-	if (BgHold fn = loader.get<BgHold>("BlaziumAPI_HoldSavedBugReports")) {
-		fn(hold);
+	fn(hold);
+}
+
+// The library deletes its reports only while it runs without a launcher, and says when it did.
+void BlaziumGames::_clear_library_bugs() {
+	const BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_ClearSavedBugReports");
+	if (fn && bool(_json_copy(fn()).get("ok", false))) {
+		BlaziumGamesSavedBugs::set_library_clear_due(false);
 	}
 }
 
@@ -379,9 +390,10 @@ String BlaziumGames::init() {
 	if (BgStr1 folder = loader.get<BgStr1>("BlaziumAPI_SetUserDir")) {
 		folder(OS::get_singleton()->get_user_data_dir().utf8().get_data());
 	}
-	// Before the library can send a report that an earlier version of the game kept.
-	if (BgStr0 clear = bg_keeps_bugs() ? nullptr : loader.get<BgStr0>("BlaziumAPI_ClearSavedBugReports")) {
-		clear();
+	// Before the library can send a report that an earlier version of the game kept, or that was to be deleted while
+	// the library did not run.
+	if (!bg_keeps_bugs() || BlaziumGamesSavedBugs::is_library_clear_due()) {
+		_clear_library_bugs();
 	}
 	BgConn conn = loader.get<BgConn>("BlaziumAPI_SetConnectionCallback");
 	BgConn user = loader.get<BgConn>("BlaziumAPI_SetUserChangedCallback");
@@ -434,6 +446,9 @@ void BlaziumGames::shutdown() {
 		return;
 	}
 	if (client_ready || server_ready) {
+		if (!server_ready) {
+			_hold_library_bugs();
+		}
 		// The library sends what is queued when it closes.
 		next_consent_check = 0;
 		_poll_analytics();
@@ -1222,9 +1237,11 @@ void BlaziumGames::clear_saved_bug_reports() {
 	}
 	// The report on its way is not kept either.
 	bug_to_keep = BlaziumGamesBug();
-	if (!BlaziumGamesWeb::active() && client_ready) {
-		if (BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_ClearSavedBugReports")) {
-			fn();
+	if (!BlaziumGamesWeb::active()) {
+		// Stays until the library has done it, so that it is not lost when the game closes before.
+		BlaziumGamesSavedBugs::set_library_clear_due(true);
+		if (client_ready) {
+			_clear_library_bugs();
 		}
 	}
 }
