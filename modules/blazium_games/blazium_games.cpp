@@ -67,6 +67,7 @@ using BgVoid = void(BG_CALL *)();
 using BgInt = int(BG_CALL *)();
 using BgStr0 = const char *(BG_CALL *)();
 using BgStr1 = const char *(BG_CALL *)(const char *);
+using BgHold = const char *(BG_CALL *)(int32_t);
 using BgConn = void(BG_CALL *)(void (*)(int));
 
 static BlaziumGames *bg_singleton_frame = nullptr;
@@ -323,12 +324,26 @@ void BlaziumGames::poll() {
 	}
 	BgVoid fn = loader.get<BgVoid>("BlaziumAPI_RunCallbacks");
 	if (fn) {
+		_hold_library_bugs();
 		fn();
 	}
 }
 
 static bool bg_keeps_bugs() {
 	return bool(ProjectSettings::get_singleton()->get_setting("blazium_games/keep_unsent_bug_reports", false));
+}
+
+// The library sends the reports that it kept by itself, in init and in its callbacks. It does not know that a
+// session is restricted, and the session can change while the game runs. An older library cannot hold them.
+void BlaziumGames::_hold_library_bugs() {
+	const int hold = TelemetryConsent::is_restricted_session() ? 1 : 0;
+	if (hold == library_holds_bugs) {
+		return;
+	}
+	library_holds_bugs = hold;
+	if (BgHold fn = loader.get<BgHold>("BlaziumAPI_HoldSavedBugReports")) {
+		fn(hold);
+	}
 }
 
 String BlaziumGames::init() {
@@ -351,6 +366,8 @@ String BlaziumGames::init() {
 	if (!fn) {
 		return "FailedGeneric";
 	}
+	library_holds_bugs = -1;
+	_hold_library_bugs();
 	BlaziumErrMsg err{};
 	const int code = (int)fn(&err);
 	if (code != 0) {
@@ -394,6 +411,7 @@ String BlaziumGames::init_server(int p_port, const String &p_version) {
 	if (!fn) {
 		return "FailedGeneric";
 	}
+	library_holds_bugs = -1;
 	BlaziumErrMsg err{};
 	const CharString version = p_version.utf8();
 	const int code = (int)fn((uint16_t)p_port, version.get_data(), &err);
