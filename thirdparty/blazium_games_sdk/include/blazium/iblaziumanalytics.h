@@ -26,6 +26,8 @@ public:
 	virtual const char *DeleteMyData() = 0;
 	virtual const char *FetchRemoteConfig() = 0;
 	virtual const char *RemoteConfig() = 0;
+	virtual const char *SetConsentForText(const char *choices_json, int32_t text) = 0;
+	virtual const char *SetScene(const char *scene_name) = 0;
 	virtual ~IBlaziumAnalytics() = default;
 };
 
@@ -54,6 +56,8 @@ public:
 	const char *DeleteMyData() override { return BlaziumAPI_DeleteMyData(); }
 	const char *FetchRemoteConfig() override { return BlaziumAPI_FetchRemoteConfig(); }
 	const char *RemoteConfig() override { return BlaziumAPI_RemoteConfig(); }
+	const char *SetConsentForText(const char *choices_json, int32_t text) override { return BlaziumAPI_SetConsentForText(choices_json, text); }
+	const char *SetScene(const char *scene_name) override { return BlaziumAPI_SetScene(scene_name); }
 };
 
 inline IBlaziumAnalytics *BlaziumAnalytics() {
