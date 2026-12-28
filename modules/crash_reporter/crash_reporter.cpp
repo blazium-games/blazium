@@ -1814,6 +1814,7 @@ void CrashReporter::_process_exits(uint64_t p_now) {
 		if (!exits_forgotten && !exits_sending) {
 			_close_run();
 			UncleanExit::forget_all(dir);
+			exits_looks.clear();
 			exits_forgotten = true;
 			exits_next_ms = 0;
 		}
@@ -1870,8 +1871,8 @@ void CrashReporter::_process_exits(uint64_t p_now) {
 		return;
 	}
 	bool later = false;
-	if (exits_sent >= UncleanExit::MAX_REPORTS || !UncleanExit::find_gone(dir, open_run_id, get_app_id(), time, exits_report, later)) {
-		exits_next_ms = later && exits_sent < UncleanExit::MAX_REPORTS ? p_now + uint64_t(UncleanExit::GONE_SEC + 5) * 1000 : UINT64_MAX;
+	if (exits_sent >= UncleanExit::MAX_REPORTS || !UncleanExit::find_gone(dir, open_run_id, get_app_id(), time, p_now, exits_looks, exits_report, later)) {
+		exits_next_ms = later && exits_sent < UncleanExit::MAX_REPORTS ? p_now + UncleanExit::LOOK_AGAIN_MSEC + 1000 : UINT64_MAX;
 		return;
 	}
 	exits_endpoint = UncleanExit::errors_endpoint(get_endpoint());
