@@ -924,6 +924,12 @@ Dictionary JustAMCPEditorTools::editor_state(const Dictionary &p_args) {
 	(void)p_args;
 	static int64_t g_last_error_cursor = 0;
 	Dictionary result;
+	// Standalone scripts can have an EditorInterface without an EditorNode.
+	if (!EditorNode::get_singleton()) {
+		result["ok"] = false;
+		result["error"] = "not_ready: EditorNode is unavailable.";
+		return result;
+	}
 	result["ok"] = true;
 
 	bool is_playing = false;
