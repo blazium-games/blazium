@@ -231,10 +231,10 @@ void TelemetryConsentDialog::_update_texts() {
 
 	// When a text covers more than before, raise TelemetryConsent::WINDOW_TEXT.
 	crashes_toggle->set_text(tr("Crash reports"));
-	crashes_desc->set_text(tr("After a crash, send the crash dump, cleaned log lines and details about your computer: language, window size and whether the window was in front, processor, graphics card and driver. Also report when the game did not close properly."));
+	crashes_desc->set_text(tr("After a crash or a freeze, send the crash dump, cleaned log lines and details about your computer: language, window size and whether the window was in front, processor, graphics card and driver. Also report when the game did not close properly."));
 
 	errors_toggle->set_text(tr("Script errors"));
-	errors_desc->set_text(tr("Send script error reports with the recent scene and the same details about your computer."));
+	errors_desc->set_text(tr("Send script error reports with the recent scene. They can include the same details about your computer."));
 
 	performance_toggle->set_text(tr("Performance metrics"));
 	performance_desc->set_text(tr("Send summaries of frame rate, memory and other measurements of the game, with your graphics card family and driver version, to help find slowdowns. If you also allow play sessions, the measurements carry the number of the play session."));
