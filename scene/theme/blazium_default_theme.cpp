@@ -1657,7 +1657,10 @@ void make_default_theme(Ref<Font> p_font, ThemeTemplate &p_template) {
 	t->set_stylebox(SceneStringName(panel), "GraphEdit", tab_panel_style);
 
 	t->set_stylebox("camera", "GraphEditMinimap", button_focus_style);
-	t->set_stylebox("node", "GraphEditMinimap", empty_style);
+	Ref<StyleBoxFlat> minimap_node_style;
+	minimap_node_style.instantiate();
+	minimap_node_style->set_corner_radius_all(Math::round(2 * scale));
+	t->set_stylebox("node", "GraphEditMinimap", minimap_node_style);
 	t->set_stylebox(SceneStringName(panel), "GraphEditMinimap", empty_style);
 
 	t->set_stylebox("titlebar", "GraphFrame", graph_frame_title_style);
