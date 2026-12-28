@@ -50,8 +50,8 @@ static const char *const DROP_LINES =
 static const char *const VALUES[] = {
 	// The value of a start option without "=", such as --password abc, also as an item of a printed list. Not the next
 	// option. A comma without a space after it belongs to the value. A quote that nobody closes hides the rest of the line.
-	R"re((?i)((?:^|[^\w\-])--?(?:[a-z0-9]+[_\-])*(?:password|passwd|passphrase|pwd|secret|token|key|credentials?|cookie|otp)["']?(?:[ \t]*[=,][ \t]*|:(?=\S)|[ \t]+)))re"
-	R"re((?:"[^"\r\n]*"|'[^'\r\n]*'|["'][^\r\n]*|-?[^\s"',\-](?:[^\s"',]|,(?![\s"']|--))*))re",
+	(R"re((?i)((?:^|[^\w\-])--?(?:[a-z0-9]+[_\-])*(?:password|passwd|passphrase|pwd|secret|token|key|credentials?|cookie|otp)["']?(?:[ \t]*[=,][ \t]*|:(?=\S)|[ \t]+)))re"
+	 R"re((?:"[^"\r\n]*"|'[^'\r\n]*'|["'][^\r\n]*|-?[^\s"',\-](?:[^\s"',]|,(?![\s"']|--))*))re"),
 	// The options of an address. A name can hold spaces, so up to the end.
 	R"re((?i)(\?)[\w.%-]+=[^"\r\n]*)re",
 	R"re((?i)((?:secret|password|passwd|pwd|passphrase)["']?\s*[:=]\s*["']?)[^"'&;\r\n]+)re",
