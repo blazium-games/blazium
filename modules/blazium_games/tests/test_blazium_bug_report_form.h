@@ -52,6 +52,7 @@ struct FormScope {
 
 	explicit FormScope(bool p_keep = false) :
 			bugs(p_keep) {
+		OS::get_singleton()->ensure_user_data_dir(); // A game has it from its start, the tests do not.
 		bugs.sign_in("ann");
 		SceneTree::get_singleton()->get_root()->add_child(form);
 	}
