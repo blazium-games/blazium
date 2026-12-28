@@ -32,6 +32,7 @@
 #pragma once
 
 #include "core/string/ustring.h"
+#include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 
 // Web builds talk to window.Blazium on the play page. Desktop builds never enter this path.
@@ -48,6 +49,9 @@ void set_fake_host(FakeHost p_host, const String &p_version, const String &p_ses
 // The page always answers later, so the answer to this fake call is there from now on.
 void fake_reply(int p_id, const Dictionary &p_reply);
 // Starts a call the page answers later. Returns 0 when there is no page.
+bool listen_for_lobby();
+Array take_lobby_events();
+void fake_lobby_event(const String &p_name, const Dictionary &p_data);
 int start_call(const String &p_method, const String &p_params_json);
 // Hands out the answer of start_call once. Returns false while the page has not answered.
 bool take_reply(int p_id, Dictionary &r_reply);
