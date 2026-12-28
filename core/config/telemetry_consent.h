@@ -48,7 +48,8 @@ public:
 
 	// The version of the words in TelemetryConsentDialog. Raise it when they cover more than before:
 	// an answer to older words must not count for what they did not name.
-	static constexpr int WINDOW_TEXT = 2;
+	// 2 named play sessions and the driver version, 3 the play session in performance data.
+	static constexpr int WINDOW_TEXT = 3;
 
 	static bool is_valid_category(const String &p_category);
 	static State parse_state(const String &p_value);
