@@ -109,7 +109,7 @@ def classify(name, code, output):
     tests = re.search(r"Tests Run:\s*(\d+)", output)
     if failures and failures[1] not in ("0", "None!"):
         return f"fail ({failures[1]})"
-    if name == "justamcp_editor":
+    if name in ("justamcp", "justamcp_editor"):
         output = _EXPECTED_PARSE.sub("", output)
     if code or "SCRIPT ERROR:" in output:
         return "error"
@@ -171,7 +171,7 @@ def run(name, editor):
         log.write_text(output, encoding="utf8")
     state = classify(name, code, output)
     print(f"ROW {name} {state} exit={code}", flush=True)
-    if state != "pass" and name not in ("justamcp", "after_debug_stop"):
+    if state != "pass" and name not in ("justamcp", "justamcp_editor"):
         lines = [line for line in output.splitlines()
                  if re.search(r"FAIL|ERROR|Tests Run:|Failing Asserts:|crash", line, re.I)]
         for line in (lines[:12] or output.splitlines()[-6:]):

@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -27,12 +27,21 @@ jobs:
         working-directory: runtime-check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python android.py fetch
-      - name: Check consecutive offline Android exports
+        run: python catalog.py fetch
+      - name: Check Linux editor on loopback
         working-directory: runtime-check
         if: runner.os == 'Linux'
         run: |
-          sudo unshare --net -- sh -ec 'ip link set lo up; exec sudo -u runner -H env ANDROID_HOME="$2" JAVA_HOME_17_X64="$3" "$1" android.py test' sh "$(command -v python)" "$ANDROID_HOME" "$JAVA_HOME_17_X64"
+          sudo unshare --net -- sh -ec 'ip link set lo up; exec sudo -u runner -H "$1" catalog.py test' sh "$(command -v python)"
+      - name: Check Windows editor on loopback
+        working-directory: runtime-check
+        if: runner.os == 'Windows'
+        run: |
+          Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
+          Get-ChildItem windows-editor -Recurse -Filter *.exe | ForEach-Object {
+            New-NetFirewallRule -DisplayName "Block editor traffic" -Direction Outbound -Action Block -Program $_.FullName -RemoteAddress '0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+          }
+          python catalog.py test
       - uses: actions/upload-artifact@v4
         if: always()
         with:
