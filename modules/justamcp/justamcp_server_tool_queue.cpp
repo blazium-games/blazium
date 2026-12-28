@@ -232,6 +232,7 @@ void JustAMCPServer::_dispatch_task_augmented_tools_call(const Variant &p_reques
 		}
 
 		if (!entry || !entry->pending_task_dispatch) {
+			lock.temp_unlock(); // Error handlers take locks of their own.
 			ERR_PRINT("JustAMCP: task-augmented tools/call dispatch could not find a pending queue entry.");
 			return;
 		}
