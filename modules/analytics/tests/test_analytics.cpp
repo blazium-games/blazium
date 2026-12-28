@@ -50,6 +50,7 @@
 #include "core/os/time.h"
 #include "core/templates/hash_set.h"
 #include "core/version.h"
+#include "scene/2d/node_2d.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/scroll_container.h"
@@ -761,6 +762,43 @@ void test_telemetry_consent_dialog_layout() {
 		CHECK(window.encloses(cancel->get_global_rect()));
 		memdelete(holder);
 	}
+
+	// Under a node without a size it covers the view, also when a camera moves and zooms that view.
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Transform2D old_view = root->get_canvas_transform();
+	Node2D *level = memnew(Node2D);
+	level->set_position(Vector2(300, 200));
+	level->set_scale(Vector2(2, 2));
+	Node *plain = memnew(Node);
+	root->add_child(level);
+	root->add_child(plain);
+	TelemetryConsentDialog *dialog = memnew(TelemetryConsentDialog);
+	for (Node *parent : { (Node *)level, plain }) {
+		CAPTURE(parent->get_class());
+		parent->add_child(dialog);
+		dialog->open_dialog(false);
+		for (const Transform2D &view : { Transform2D(), Transform2D(0, Size2(1.5, 1.5), 0, Vector2(-500, -400)) }) {
+			root->set_canvas_transform(view);
+			for (int i = 0; i < 4; i++) {
+				SceneTree::get_singleton()->process(0);
+			}
+			const Rect2 seen = dialog->get_global_transform_with_canvas().xform(Rect2(Vector2(), dialog->get_size()));
+			CHECK(seen.is_equal_approx(root->get_visible_rect()));
+		}
+		parent->remove_child(dialog);
+	}
+	root->set_canvas_transform(old_view);
+
+	// Under a control it fills that control again.
+	Control *holder = memnew(Control);
+	root->add_child(holder);
+	holder->set_size(Size2(640, 480));
+	holder->add_child(dialog);
+	CHECK(!dialog->is_set_as_top_level());
+	CHECK(dialog->get_global_rect().is_equal_approx(Rect2(0, 0, 640, 480)));
+	memdelete(holder);
+	memdelete(plain);
+	memdelete(level);
 }
 
 void test_analytics_typed_events_and_contract() {

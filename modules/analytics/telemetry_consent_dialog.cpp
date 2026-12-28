@@ -31,6 +31,7 @@
 
 #include "analytics.h"
 
+#include "core/config/engine.h"
 #include "core/config/telemetry_consent.h"
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
@@ -298,6 +299,19 @@ void TelemetryConsentDialog::_update_layout() {
 	window_scroll->set_custom_minimum_size(Size2(0, list_scrolls ? 0.0f : room));
 }
 
+// Without a parent control the window covers the whole view, also when a Camera2D moves or zooms it.
+void TelemetryConsentDialog::_cover_view() {
+	if (!is_inside_tree() || Engine::get_singleton()->is_editor_hint() || Object::cast_to<Control>(get_parent()) || get_canvas_layer_node()) {
+		return;
+	}
+	const Transform2D view = get_viewport()->get_canvas_transform().affine_inverse();
+	if (!get_transform().is_equal_approx(view)) {
+		set_rotation(view.get_rotation());
+		set_scale(view.get_scale());
+		set_position(view.get_origin());
+	}
+}
+
 void TelemetryConsentDialog::_update_focus_chain() {
 	if (!is_inside_tree() || !crashes_toggle) {
 		return;
@@ -397,8 +411,30 @@ void TelemetryConsentDialog::_on_cancel_pressed() {
 
 void TelemetryConsentDialog::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_PARENTED: {
+			// A Node2D has no size to fill. As a top level control the window gets the size of the viewport.
+			if (!Engine::get_singleton()->is_editor_hint() && !is_set_as_top_level() && Object::cast_to<CanvasItem>(get_parent()) && !Object::cast_to<Control>(get_parent())) {
+				detached = true;
+				set_as_top_level(true);
+			}
+		} break;
+		case NOTIFICATION_UNPARENTED: {
+			if (detached) {
+				detached = false;
+				set_as_top_level(false);
+			}
+		} break;
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			set_process_internal(is_visible_in_tree());
+			_cover_view();
+		} break;
+		case NOTIFICATION_INTERNAL_PROCESS: {
+			_cover_view();
+		} break;
 		case NOTIFICATION_ENTER_TREE: {
 			set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+			set_process_internal(is_visible_in_tree());
+			_cover_view();
 			_update_layout();
 			_update_focus_chain();
 		} break;
