@@ -30,8 +30,13 @@
 
 #pragma once
 
+#include "core/object/message_queue.h"
+#include "scene/gui/graph_edit.h"
+#include "scene/gui/graph_frame.h"
 #include "scene/gui/graph_node.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/style_box_flat.h"
 
 #include "tests/test_macros.h"
 
@@ -53,6 +58,38 @@ TEST_CASE("[GraphNode][SceneTree]") {
 		memdelete(test_child);
 		memdelete(test_node);
 	}
+}
+
+TEST_CASE("[GraphEdit][SceneTree] Minimap draws frames and nodes with flat and non-flat styles") {
+	GraphEdit *graph = memnew(GraphEdit);
+	graph->set_size(Size2(640, 360));
+	graph->set_minimap_enabled(true);
+	graph->add_child(memnew(GraphFrame));
+	graph->add_child(memnew(GraphNode));
+	SceneTree::get_singleton()->get_root()->add_child(graph);
+
+	GraphEditMinimap *minimap = graph->get_minimap();
+	SUBCASE("Default node style supports tinting") {
+		Ref<StyleBoxFlat> style = minimap->get_theme_stylebox("node");
+		CHECK(style.is_valid());
+	}
+
+	SUBCASE("Custom node style need not be flat") {
+		Ref<StyleBoxEmpty> style;
+		style.instantiate();
+		minimap->add_theme_style_override("node", style);
+		CHECK(minimap->get_theme_stylebox("node").ptr() == style.ptr());
+	}
+
+	// Flush layout changes before requesting a single draw.
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_WATCH(minimap, SNAME("draw"));
+	minimap->queue_redraw();
+	MessageQueue::get_singleton()->flush();
+	Array signal_args = { {} };
+	SIGNAL_CHECK("draw", signal_args);
+	SIGNAL_UNWATCH(minimap, SNAME("draw"));
+	memdelete(graph);
 }
 
 } // namespace TestGraphNode
