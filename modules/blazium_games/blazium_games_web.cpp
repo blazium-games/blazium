@@ -133,10 +133,6 @@ void BlaziumGamesWeb::fake_lobby_event(const String &, const Dictionary &) {
 }
 
 bool BlaziumGamesWeb::listen_for_lobby() {
-	// The SDK has one event listener. Do not replace the addon bridge or subscribe in games that never use lobbies.
-	if (ProjectSettings::get_singleton()->has_setting("autoload/BlaziumBridge")) {
-		return false;
-	}
 	const Variant ready = web_eval(R"JS((function() {
 		const sdk = window.Blazium;
 		if (!sdk || typeof sdk.godotOnEvent !== "function" || typeof sdk.godotCall !== "function") return false;
@@ -144,7 +140,7 @@ bool BlaziumGamesWeb::listen_for_lobby() {
 		let live = false;
 		sdk.godotOnEvent(function(name, json) {
 			// Registration drains old events synchronously, before this game's first request.
-			if (!live) return;
+			if (!live || window.__blaziumLobby !== q) return;
 			if (name === "lobby.credentials_invalidated" || name === "auth.changed") {
 				q.events.length = 0;
 				q.reset = true;
@@ -161,6 +157,11 @@ bool BlaziumGamesWeb::listen_for_lobby() {
 		return true;
 	})())JS");
 	return ready.operator bool();
+}
+
+void BlaziumGamesWeb::stop_lobby_events() {
+	// A new listener may already belong to the addon. Only discard our queue.
+	web_eval("delete window.__blaziumLobby");
 }
 
 Array BlaziumGamesWeb::take_lobby_events() {
@@ -266,6 +267,10 @@ String BlaziumGamesWeb::host_version() {
 
 bool BlaziumGamesWeb::listen_for_lobby() {
 	return fake_host != nullptr;
+}
+
+void BlaziumGamesWeb::stop_lobby_events() {
+	fake_events.clear();
 }
 
 void BlaziumGamesWeb::fake_lobby_event(const String &p_name, const Dictionary &p_data) {

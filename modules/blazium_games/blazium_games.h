@@ -116,6 +116,7 @@ private:
 	Variant _web_player_field(const String &p_field, const Variant &p_default);
 	void _finish_web_call(const WebCall &p_call, const Dictionary &p_reply);
 	void _poll_web();
+	void _stop_web_lobby();
 	void _forget_web();
 
 	bool _sync_consent();
