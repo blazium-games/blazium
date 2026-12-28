@@ -746,6 +746,9 @@ static Dictionary fake_bug_sender(const String &p_path, const Vector<String> &p_
 	Dictionary answer;
 	answer["ok"] = bug_status == 200;
 	answer["status"] = bug_status;
+	if (bug_status == 0) {
+		answer["code"] = "NETWORK"; // As blazium_connect_upload() says it.
+	}
 	return answer;
 }
 
