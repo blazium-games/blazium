@@ -288,6 +288,15 @@ static const char *S_CALLTYPE fake_saved_bugs() {
 	return "{\"ok\":true,\"waiting\":2}";
 }
 
+static const char *S_CALLTYPE fake_hold_bugs(int32_t p_hold) {
+	sent("HoldSavedBugReports", sent_args(p_hold));
+	return FAKE_OK;
+}
+
+static void S_CALLTYPE fake_run_callbacks() {
+	sent("RunCallbacks", Array());
+}
+
 static const char *S_CALLTYPE fake_clear_bugs() {
 	sent("ClearSavedBugReports", Array());
 	return FAKE_OK;
@@ -1173,6 +1182,55 @@ TEST_CASE("[BlaziumGames] the library keeps a report only when the game turned i
 	fake_bug_reply = FAKE_OK;
 	fake_save_reply = FAKE_OK;
 	BlaziumGamesSavedBugs::set_test_folder(String());
+}
+
+TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricted session") {
+	AnalyticsScope scope;
+	const bool before = TelemetryConsent::is_restricted_session();
+	HashMap<String, void *> symbols;
+	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+	symbols["BlaziumAPI_RunCallbacks"] = (void *)&fake_run_callbacks;
+
+	// An older library has no such function, and nothing else changes.
+	TelemetryConsent::set_restricted_session(true);
+	scope.games->load_fake_library(symbols);
+	CHECK(scope.games->init() == "OK");
+	CHECK_FALSE(sent_names().contains("HoldSavedBugReports"));
+	scope.games->shutdown();
+
+	// It is told before init, because the start can already send.
+	symbols["BlaziumAPI_HoldSavedBugReports"] = (void *)&fake_hold_bugs;
+	scope.games->load_fake_library(symbols);
+	sent_calls.clear();
+	CHECK(scope.games->init() == "OK");
+	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
+	CHECK(int(sent_calls[0].args[0]) == 1);
+	sent_calls.clear();
+	scope.games->poll();
+	CHECK(sent_names() == "RunCallbacks"); // Only a change is told again.
+
+	// The session changes while the game runs. The library hears it before it can send.
+	TelemetryConsent::set_restricted_session(false);
+	sent_calls.clear();
+	scope.games->poll();
+	CHECK(sent_names() == "HoldSavedBugReports RunCallbacks");
+	CHECK(int(sent_calls[0].args[0]) == 0);
+	TelemetryConsent::set_restricted_session(true);
+	sent_calls.clear();
+	scope.games->poll();
+	CHECK(sent_names() == "HoldSavedBugReports RunCallbacks");
+	CHECK(int(sent_calls[0].args[0]) == 1);
+	scope.games->shutdown();
+
+	// The library remembers the last value after a shutdown, so a new start always tells it.
+	TelemetryConsent::set_restricted_session(false);
+	sent_calls.clear();
+	CHECK(scope.games->init() == "OK");
+	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
+	CHECK(int(sent_calls[0].args[0]) == 0);
+	scope.games->shutdown();
+	TelemetryConsent::set_restricted_session(before);
 }
 
 TEST_CASE("[BlaziumGames] a report names the engine's session only after a yes") {

@@ -134,6 +134,8 @@ private:
 	bool _fill_bug_upload(BugUpload &r_upload, const BlaziumGamesBug &p_bug, const String &p_jwt, const String &p_session);
 	void _start_bug_upload(BugUpload &r_upload);
 	void _poll_saved_bugs();
+	int library_holds_bugs = -1; // What the library was last told. -1: nothing yet.
+	void _hold_library_bugs();
 	void _emit_bug(const Dictionary &p_result);
 
 	Dictionary _refused(const String &p_error) const;
