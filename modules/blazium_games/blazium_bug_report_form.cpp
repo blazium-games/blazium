@@ -346,7 +346,8 @@ void BlaziumBugReportForm::_update_layout() {
 		return;
 	}
 	const Size2 room = root->get_size();
-	const Size2 size(MIN(560.0f, room.x - 24.0f), MIN(preview != nullptr ? 560.0f : 380.0f, room.y - 24.0f));
+	// High enough for the whole list of details, which the player reads before they tick it.
+	const Size2 size(MIN(560.0f, room.x - 24.0f), MIN(preview != nullptr ? 680.0f : 460.0f, room.y - 24.0f));
 	panel->set_size(size);
 	panel->set_position((room - size) / 2.0f);
 }
