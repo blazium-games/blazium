@@ -49,6 +49,8 @@ public:
 	// The version of the words in TelemetryConsentDialog. Raise it when they cover more than before:
 	// an answer to older words must not count for what they did not name.
 	// 2 named play sessions and the driver version, 3 the play session in performance data.
+	// The details of the computer in crash and script error reports were named later and are still 3:
+	// those reports had them before, and players who said yes are not asked again (games_internal#1337).
 	static constexpr int WINDOW_TEXT = 3;
 
 	static bool is_valid_category(const String &p_category);
