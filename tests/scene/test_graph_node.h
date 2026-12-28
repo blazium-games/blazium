@@ -32,8 +32,10 @@
 
 #include "core/object/message_queue.h"
 #include "scene/gui/graph_edit.h"
+#include "scene/gui/graph_edit_arranger.h"
 #include "scene/gui/graph_frame.h"
 #include "scene/gui/graph_node.h"
+#include "scene/gui/view_panner.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/style_box_flat.h"
@@ -86,7 +88,8 @@ TEST_CASE("[GraphEdit][SceneTree] Minimap draws frames and nodes with flat and n
 	SIGNAL_WATCH(minimap, SNAME("draw"));
 	minimap->queue_redraw();
 	MessageQueue::get_singleton()->flush();
-	Array signal_args = { {} };
+	Array signal_args;
+	signal_args.push_back(Array());
 	SIGNAL_CHECK("draw", signal_args);
 	SIGNAL_UNWATCH(minimap, SNAME("draw"));
 	memdelete(graph);
