@@ -53,6 +53,7 @@
 			<return type="void" />
 			<description>
 				Deletes the bug reports that wait on this device. Call it when the player does not want them to be sent. [method delete_my_data] does the same.
+				The native library deletes the reports that it kept only while it runs. If it does not run, they are deleted at the next [method init], also after a restart of the game.
 			</description>
 		</method>
 		<method name="create_lobby">

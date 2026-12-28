@@ -136,6 +136,7 @@ private:
 	void _poll_saved_bugs();
 	int library_holds_bugs = -1; // What the library was last told. -1: nothing yet.
 	void _hold_library_bugs();
+	void _clear_library_bugs();
 	void _emit_bug(const Dictionary &p_result);
 
 	Dictionary _refused(const String &p_error) const;
