@@ -39,6 +39,8 @@ void test_performance_headless();
 void test_performance_consent();
 void test_performance_session();
 void test_performance_session_without_context();
+void test_performance_reset_install_id();
+void test_performance_delete_my_data();
 void test_performance_refused();
 void test_performance_cost();
 void test_performance_custom();
@@ -75,6 +77,14 @@ TEST_CASE("[SceneTree][Modules][Analytics] performance windows keep the session 
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance names an agreed play session without crash context") {
 	test_performance_session_without_context();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] performance keeps the old number before reset_install_id only") {
+	test_performance_reset_install_id();
+}
+
+TEST_CASE("[SceneTree][Modules][Analytics] performance keeps nothing unsent after delete_my_data") {
+	test_performance_delete_my_data();
 }
 
 TEST_CASE("[SceneTree][Modules][Analytics] performance stops for this run when the service refuses it") {

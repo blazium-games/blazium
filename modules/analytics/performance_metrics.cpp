@@ -361,6 +361,26 @@ void PerformanceMetrics::use_session(uint64_t p_now, const String &p_shared) {
 	}
 }
 
+void PerformanceMetrics::renew_session(uint64_t p_now, bool p_forget) {
+	if (p_forget) {
+		_forget();
+	} else if (groups) {
+		close_window(p_now, true);
+	}
+	session_id = _random_id();
+	shared_session = String();
+	if (!groups) {
+		return;
+	}
+	if (p_forget) {
+		last_sample = 0;
+		last_peer = ObjectID();
+		_restart(p_now, true);
+		_measure_viewport(groups & GROUP_CPU_GPU);
+	}
+	refresh_session(p_now);
+}
+
 void PerformanceMetrics::_measure_viewport(bool p_enable) {
 	if (p_enable == measuring_viewport || !RenderingServer::get_singleton() || !SceneTree::get_singleton()) {
 		return;

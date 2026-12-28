@@ -1758,9 +1758,11 @@ Error Analytics::reset_install_id() {
 	session_active_after_reset = had_active_session && _can_queue();
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id); // It must not keep the old number.
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	performance->renew_session(OS::get_singleton()->get_ticks_usec(), false);
 	_debugger_push_queue();
 	return OK;
 }
@@ -1800,9 +1802,11 @@ Error Analytics::delete_my_data() {
 	session_active_after_reset = false;
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id); // It must not keep the old number.
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	performance->renew_session(OS::get_singleton()->get_ticks_usec(), true);
 	_debugger_push_queue();
 
 	if (!raw_install_id.is_empty() && !app.is_empty() && !endpoint.is_empty() &&
