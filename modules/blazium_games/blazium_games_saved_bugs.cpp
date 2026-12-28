@@ -138,9 +138,11 @@ bool BlaziumGamesSavedBugs::read(const String &p_key, BlaziumGamesBug &r_bug) {
 	return true;
 }
 
-String BlaziumGamesSavedBugs::save(const BlaziumGamesBug &p_bug) {
+String BlaziumGamesSavedBugs::save(const BlaziumGamesBug &p_bug, String &r_code) {
+	r_code = "not_saved";
 	const PackedStringArray waiting = keys();
 	if (!waiting.has(p_bug.key) && waiting.size() >= MOST) {
+		r_code = "too_many_saved";
 		return vformat("%d reports already wait on this device", MOST);
 	}
 	Dictionary row;
@@ -152,7 +154,8 @@ String BlaziumGamesSavedBugs::save(const BlaziumGamesBug &p_bug) {
 		row["screenshot"] = CryptoCore::b64_encode_str(p_bug.picture.ptr(), p_bug.picture.size());
 		row["screenshot_type"] = p_bug.picture_type;
 	}
-	const PackedByteArray text = JSON::stringify(row).to_utf8_buffer();
+	// The fields keep their order, so the report goes out as it was written.
+	const PackedByteArray text = JSON::stringify(row, "", false).to_utf8_buffer();
 	if ((uint64_t)text.size() > FILE_BYTES) {
 		return "the report is too large to be kept";
 	}
@@ -181,6 +184,7 @@ String BlaziumGamesSavedBugs::save(const BlaziumGamesBug &p_bug) {
 		DirAccess::remove_absolute(part);
 		return failed;
 	}
+	r_code = String();
 	return String();
 }
 

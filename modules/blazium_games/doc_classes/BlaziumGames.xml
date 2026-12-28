@@ -520,7 +520,7 @@
 			<param index="0" name="result" type="Dictionary" />
 			<description>
 				Emitted once for each report that [method report_bug] accepted. [code]ok[/code] tells whether the service has it, and [code]bug_uid[/code] is its number. Otherwise [code]code[/code] has the reason. [code]screenshot_missing[/code] is not empty when the picture was left out.
-				[code]saved[/code] is [code]true[/code] when the report waits on this device for a connection. Tell the player. Otherwise [code]not_saved[/code] can have the reason why it was not kept. See [member ProjectSettings.blazium_games/keep_unsent_bug_reports].
+				[code]saved[/code] is [code]true[/code] when the report waits on this device for a connection. Tell the player. Otherwise [code]not_saved[/code] can have the reason why it was not kept, and [code]not_saved_code[/code] a short name for it, such as [code]too_many_saved[/code]. See [member ProjectSettings.blazium_games/keep_unsent_bug_reports].
 			</description>
 		</signal>
 		<signal name="connection_changed">

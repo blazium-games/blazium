@@ -56,8 +56,8 @@ public:
 	// Deletes what is too old. The oldest report comes first.
 	static PackedStringArray keys();
 	static bool read(const String &p_key, BlaziumGamesBug &r_bug);
-	// Returns why the report was not kept, or "".
-	static String save(const BlaziumGamesBug &p_bug);
+	// Returns why the report was not kept, or "". r_code is "too_many_saved" or "not_saved" then.
+	static String save(const BlaziumGamesBug &p_bug, String &r_code);
 	static void remove(const String &p_key);
 	static void clear();
 

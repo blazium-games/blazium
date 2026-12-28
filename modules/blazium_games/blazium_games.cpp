@@ -819,19 +819,21 @@ static bool bg_bug_unanswered(const Dictionary &p_result) {
 
 void BlaziumGames::_finish_bug(Dictionary p_result) {
 	String not_saved;
+	String not_saved_code;
 	bool saved = false;
 	if (bool(p_result.get("ok", false))) {
 		BlaziumGamesSavedBugs::remove(bug_to_keep.key); // It may have waited from an earlier try.
 		bug_id = String();
 		saved_due = true;
 	} else if (!bug_to_keep.key.is_empty() && bg_bug_unanswered(p_result)) {
-		not_saved = BlaziumGamesSavedBugs::save(bug_to_keep);
+		not_saved = BlaziumGamesSavedBugs::save(bug_to_keep, not_saved_code);
 		saved = not_saved.is_empty();
 		if (saved && bug_missing.is_empty()) {
 			bug_missing = bug_keep_missing;
 		}
 	} else if (bg_keeps_bugs() && TelemetryConsent::is_restricted_session() && bg_bug_unanswered(p_result)) {
 		not_saved = BUG_RESTRICTED;
+		not_saved_code = "restricted";
 	}
 	bug_to_keep = BlaziumGamesBug();
 	bug_keep_missing = String();
@@ -841,6 +843,7 @@ void BlaziumGames::_finish_bug(Dictionary p_result) {
 	p_result["screenshot_missing"] = bug_missing;
 	p_result["saved"] = saved;
 	p_result["not_saved"] = not_saved;
+	p_result["not_saved_code"] = not_saved_code;
 	emit_signal(SNAME("bug_report_finished"), p_result);
 }
 
@@ -975,25 +978,30 @@ Dictionary BlaziumGames::report_bug(const String &p_message, const String &p_cli
 		}
 		bool saved = false;
 		String not_saved;
+		String not_saved_code;
 		if (bg_keeps_bugs() && !bool(result.get("ok", false)) && String(result.get("code", String())) == "service_unavailable") {
 			// The library sends it later by itself. It keeps nothing for a game that the launcher started.
 			if (TelemetryConsent::is_restricted_session()) {
 				not_saved = BUG_RESTRICTED;
+				not_saved_code = "restricted";
 			} else if (Full keep = loader.get<Full>("BlaziumAPI_SaveBugReport")) {
 				const CharString f = p_build_id.utf8();
 				const Dictionary kept = _json_copy(keep(a.get_data(), b.get_data(), c.get_data(), d.get_data(), e.get_data(), f.get_data(), picture.get_data()));
 				saved = bool(kept.get("ok", false));
 				if (!saved) {
 					not_saved = kept.get("error", "the report could not be written");
+					not_saved_code = kept.get("code", "not_saved");
 				} else if (picture.length() > 0 && !bool(kept.get("screenshot_saved", false))) {
 					result["screenshot_missing"] = BUG_KEPT_PICTURE;
 				}
 			} else {
 				not_saved = "this library cannot keep a report";
+				not_saved_code = "library_too_old";
 			}
 		}
 		result["saved"] = saved;
 		result["not_saved"] = not_saved;
+		result["not_saved_code"] = not_saved_code;
 		result["pending"] = false;
 		callable_mp(this, &BlaziumGames::_emit_bug).call_deferred(result.duplicate());
 		return result;
