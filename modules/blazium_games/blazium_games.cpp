@@ -825,7 +825,7 @@ void BlaziumGames::_finish_bug(Dictionary p_result) {
 		BlaziumGamesSavedBugs::remove(bug_to_keep.key); // It may have waited from an earlier try.
 		bug_id = String();
 		saved_due = true;
-	} else if (!bug_to_keep.key.is_empty() && bg_bug_unanswered(p_result)) {
+	} else if (!bug_to_keep.key.is_empty() && bg_bug_unanswered(p_result) && !TelemetryConsent::is_restricted_session()) {
 		not_saved = BlaziumGamesSavedBugs::save(bug_to_keep, not_saved_code);
 		saved = not_saved.is_empty();
 		if (saved && bug_missing.is_empty()) {
@@ -1113,6 +1113,9 @@ void BlaziumGames::_poll_saved_bugs() {
 	}
 	if (saved_sending) {
 		if (!saved_upload.done.is_set()) {
+			if (TelemetryConsent::is_restricted_session()) {
+				saved_upload.cancel.set();
+			}
 			return;
 		}
 		if (saved_upload.thread.is_started()) {
@@ -1153,7 +1156,8 @@ void BlaziumGames::_poll_saved_bugs() {
 			BlaziumGamesSavedBugs::clear(); // The game no longer keeps reports.
 		}
 	}
-	if (saved_queue.is_empty()) {
+	// What waits can be from another player of this device, so a restricted session leaves it where it is.
+	if (saved_queue.is_empty() || TelemetryConsent::is_restricted_session()) {
 		return;
 	}
 	saved_key = saved_queue[0];

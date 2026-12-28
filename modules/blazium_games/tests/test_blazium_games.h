@@ -865,6 +865,45 @@ TEST_CASE("[BlaziumGames] a report that the engine sends keeps its key until it 
 	CHECK(scope.games->saved_bug_report_count() == 0);
 }
 
+TEST_CASE("[BlaziumGames] a restricted session sends no report that waits and keeps none") {
+	BugScope scope(true);
+	if (scope.games->is_library_loaded()) {
+		return;
+	}
+	CHECK(bool(scope.report("The door is stuck", 0)["saved"]));
+	REQUIRE(bug_posts.size() == 1);
+	const String key = bug_posts[0].key;
+
+	bug_status = 200;
+	TelemetryConsent::set_restricted_session(true);
+	scope.start();
+	scope.sign_in("ann");
+	scope.saved();
+	CHECK(bug_posts.size() == 1);
+	CHECK(scope.games->saved_bug_report_count() == 1);
+	blazium_connect_restore("");
+	TelemetryConsent::set_restricted_session(false);
+	scope.start();
+	REQUIRE(bug_posts.size() == 2);
+	CHECK(bug_posts[1].key == key);
+	CHECK(scope.games->saved_bug_report_count() == 0);
+
+	// The session becomes restricted while a report is on its way.
+	bug_status = 0;
+	bug_results.clear();
+	CHECK(bool(scope.games->report_bug("The lamp is dark", "1.0", "Linux", "x86_64", "", "build-1", "")["ok"]));
+	TelemetryConsent::set_restricted_session(true);
+	for (int i = 0; i < 5000 && scope.games->is_bug_pending(); i++) {
+		OS::get_singleton()->delay_usec(1000);
+		scope.games->poll();
+	}
+	TelemetryConsent::set_restricted_session(false);
+	REQUIRE(bug_results.size() == 1);
+	CHECK_FALSE(bool(bug_results[0]["saved"]));
+	CHECK(String(bug_results[0]["not_saved_code"]) == "restricted");
+	CHECK(scope.games->saved_bug_report_count() == 0);
+}
+
 TEST_CASE("[BlaziumGames] a report without a connection is sent at the next start with its key") {
 	BugScope scope(true);
 	if (scope.games->is_library_loaded()) {
