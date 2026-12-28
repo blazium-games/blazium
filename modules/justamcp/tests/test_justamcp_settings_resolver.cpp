@@ -32,6 +32,7 @@
 #include "test_justamcp_settings_resolver.h"
 
 #include "../justamcp_cli_args.h"
+#include "../tools/justamcp_debugger_tools.h"
 #include "../tools/justamcp_editor_tools.h"
 #include "../tools/justamcp_json_rpc_helpers.h"
 #include "../tools/justamcp_prompt_executor.h"
@@ -125,6 +126,18 @@ TEST_CASE("[Modules][JustAMCP] standalone scripts have no editor state") {
 	memdelete(tools);
 	CHECK_FALSE(bool(state.get("ok", true)));
 	CHECK(String(state.get("error", "")).begins_with("not_ready:"));
+}
+
+TEST_CASE("[Modules][JustAMCP] standalone scripts cannot start or stop editor playback") {
+	JustAMCPDebuggerTools *tools = memnew(JustAMCPDebuggerTools);
+	Dictionary args;
+	args["scene_path"] = "res://main.tscn";
+	const Dictionary start = tools->debug_run(args);
+	const Dictionary stop = tools->debug_stop(Dictionary());
+	memdelete(tools);
+	CHECK_FALSE(bool(start.get("ok", true)));
+	CHECK_FALSE(bool(stop.get("ok", true)));
+	CHECK(String(stop.get("error", "")).contains("not_ready"));
 }
 
 static bool _schema_has_tool(const Array &p_schemas, const String &p_name) {
