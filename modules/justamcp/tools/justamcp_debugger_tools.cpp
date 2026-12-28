@@ -47,6 +47,7 @@
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/run/editor_run_bar.h"
 #include "servers/display/display_server.h"
 
 Ref<JustAMCPDebuggerBridge> JustAMCPDebuggerBridge::shared_bridge;
@@ -524,8 +525,8 @@ Dictionary JustAMCPDebuggerTools::debug_run(const Dictionary &p_args) {
 		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "Provide a scene_path for a headless debug run.");
 	}
 	EditorInterface *ei = EditorInterface::get_singleton();
-	if (!ei) {
-		return justamcp_make_error(JustAMCPErrorPrefix::NOT_READY, "EditorInterface is not available.");
+	if (!ei || !EditorRunBar::get_singleton()) {
+		return justamcp_make_error(JustAMCPErrorPrefix::NOT_READY, "Editor run controls are not available.");
 	}
 	_ensure_bridge_registered();
 	if (scene_path.is_empty()) {
@@ -542,8 +543,8 @@ Dictionary JustAMCPDebuggerTools::debug_run(const Dictionary &p_args) {
 
 Dictionary JustAMCPDebuggerTools::debug_stop(const Dictionary &p_args) {
 	EditorInterface *ei = EditorInterface::get_singleton();
-	if (!ei) {
-		return justamcp_make_error(JustAMCPErrorPrefix::NOT_READY, "EditorInterface is not available.");
+	if (!ei || !EditorRunBar::get_singleton()) {
+		return justamcp_make_error(JustAMCPErrorPrefix::NOT_READY, "Editor run controls are not available.");
 	}
 	ei->stop_playing_scene();
 	Dictionary res;

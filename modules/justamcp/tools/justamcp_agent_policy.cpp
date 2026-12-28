@@ -2011,7 +2011,8 @@ Dictionary JustAMCPAgentPolicy::write_client_config(const String &p_client, cons
 		return result;
 	}
 #ifdef UNIX_ENABLED
-	if (FileAccess::set_unix_permissions(stage, FileAccess::UNIX_READ_OWNER | FileAccess::UNIX_WRITE_OWNER) != OK) {
+	// With safe saving, the open file only gets the staged name on close.
+	if (FileAccess::set_unix_permissions(file->get_path_absolute(), FileAccess::UNIX_READ_OWNER | FileAccess::UNIX_WRITE_OWNER) != OK) {
 		file.unref();
 		DirAccess::remove_absolute(stage);
 		result["error"] = "cannot make the client configuration private";

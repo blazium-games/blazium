@@ -314,7 +314,9 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 
 	EditorExportPlatformAndroid *ea = static_cast<EditorExportPlatformAndroid *>(ud);
 
-	while (!ea->quit_request.is_set()) {
+	// Settings can be gone by the time the worker is joined during shutdown.
+	String shutdown_adb;
+	while (!ea->quit_request.is_set() && EditorSettings::get_singleton()) {
 #ifndef DISABLE_DEPRECATED
 		// Check for android plugins updates
 		{
@@ -344,9 +346,10 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 
 		// Check for devices updates
 		String adb = AndroidSDKManager::get_adb_path();
+		shutdown_adb = bool(EDITOR_GET("export/android/shutdown_adb_on_exit")) ? adb : String();
 		// adb.exe was locking the editor_doc_cache file on startup. Adding a check for is_editor_ready provides just enough time
 		// to regenerate the doc cache.
-		if (ea->has_runnable_preset.is_set() && FileAccess::exists(adb) && EditorNode::get_singleton()->is_editor_ready()) {
+		if (ea->has_runnable_preset.is_set() && FileAccess::exists(adb) && EditorNode::get_singleton() && EditorNode::get_singleton()->is_editor_ready()) {
 			String devices;
 			List<String> args;
 			args.push_back("devices");
@@ -467,15 +470,10 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 		}
 	}
 
-	if (ea->has_runnable_preset.is_set() && EDITOR_GET("export/android/shutdown_adb_on_exit")) {
-		String adb = AndroidSDKManager::get_adb_path();
-		if (!FileAccess::exists(adb)) {
-			return; //adb not configured
-		}
-
+	if (ea->has_runnable_preset.is_set() && !shutdown_adb.is_empty() && FileAccess::exists(shutdown_adb)) {
 		List<String> args;
 		args.push_back("kill-server");
-		OS::get_singleton()->execute(adb, args);
+		OS::get_singleton()->execute(shutdown_adb, args);
 	}
 }
 
