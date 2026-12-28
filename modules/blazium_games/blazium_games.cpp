@@ -1106,6 +1106,10 @@ void BlaziumGames::idle() {
 	}
 }
 
+bool BlaziumGames::is_saved_bug_pending() const {
+	return saved_sending || saved_due || (!saved_queue.is_empty() && !TelemetryConsent::is_restricted_session());
+}
+
 void BlaziumGames::_poll_saved_bugs() {
 	if (BlaziumGamesWeb::active()) {
 		saved_due = false;

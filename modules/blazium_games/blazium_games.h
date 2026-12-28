@@ -171,7 +171,7 @@ public:
 		saved_upload.send = p_send;
 	}
 	bool is_bug_pending() const { return bug_pending; }
-	bool is_saved_bug_pending() const { return saved_sending || saved_due || !saved_queue.is_empty(); }
+	bool is_saved_bug_pending() const;
 	void fake_next_start() {
 		bug_id = String();
 		saved_due = true;
