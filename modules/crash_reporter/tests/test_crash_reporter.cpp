@@ -556,6 +556,13 @@ void test_crash_reporter_dump_apis() {
 		breakpad_fail_next_dump();
 		breakpad_write_hang();
 		breakpad_watchdog_enable(false);
+#ifdef WINDOWS_ENABLED
+		// Stopping right after a start must never hang.
+		for (int i = 0; i < 1000; i++) {
+			breakpad_watchdog_enable(true);
+			breakpad_watchdog_enable(false);
+		}
+#endif
 		const TypedArray<Dictionary> waiting = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
 		CHECK(waiting.size() == 1);
 		for (int i = 0; i < waiting.size(); i++) {
