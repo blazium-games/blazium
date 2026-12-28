@@ -71,6 +71,7 @@
 		"BlaziumAPI_SaveBugReport",
 		"BlaziumAPI_SavedBugReports",
 		"BlaziumAPI_ClearSavedBugReports",
+		"BlaziumAPI_SetUserDir",
 		"BlaziumAPI_BugNotices",
 		"BlaziumAPI_AckBugNotices",
 		"BlaziumAPI_Ownership",

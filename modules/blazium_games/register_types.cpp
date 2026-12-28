@@ -37,6 +37,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "scene/main/scene_tree.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/blazium_games_editor_plugin.h"
@@ -54,6 +55,8 @@ void initialize_blazium_games_module(ModuleInitializationLevel p_level) {
 
 		GLOBAL_DEF_BASIC("blazium_games/redistributable", "");
 		GLOBAL_DEF_BASIC("blazium_games/chauffeur", "chauffeur");
+		GLOBAL_DEF("blazium_games/keep_unsent_bug_reports", false);
+		SceneTree::add_idle_callback(&BlaziumGames::idle);
 	}
 
 #ifdef TOOLS_ENABLED
