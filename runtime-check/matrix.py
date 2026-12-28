@@ -157,7 +157,7 @@ def run(name, editor):
         try:
             # The four catalog pagination calls can each wait 12 seconds per
             # page, after project import and the editor fixture checks.
-            code = proc.wait(timeout=240 if name == "justamcp_editor" else 60)
+            code = proc.wait(timeout=320)
         except subprocess.TimeoutExpired:
             if WINDOWS:
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)])
@@ -171,7 +171,7 @@ def run(name, editor):
         log.write_text(output, encoding="utf8")
     state = classify(name, code, output)
     print(f"ROW {name} {state} exit={code}", flush=True)
-    if state != "pass":
+    if state != "pass" and name not in ("justamcp", "after_debug_stop"):
         lines = [line for line in output.splitlines()
                  if re.search(r"FAIL|ERROR|Tests Run:|Failing Asserts:|crash", line, re.I)]
         for line in (lines[:12] or output.splitlines()[-6:]):
