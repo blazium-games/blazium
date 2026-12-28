@@ -1738,7 +1738,9 @@ Error Analytics::reset_install_id() {
 	if (cleared != OK) {
 		return cleared;
 	}
-	for (const char *name : { "pending_crash.json", "install_id", "counters.json", "session_state.json" }) {
+	// The install ID goes last: if a file before it can't be deleted, the old ID
+	// stays, and nothing that is still waiting gets a new one.
+	for (const char *name : { "pending_crash.json", "counters.json", "session_state.json", "install_id" }) {
 		const String path = dir.path_join(name);
 		if (FileAccess::exists(path)) {
 			const Error removed = DirAccess::remove_absolute(path);
@@ -1762,7 +1764,7 @@ Error Analytics::reset_install_id() {
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
-	performance->renew_session(OS::get_singleton()->get_ticks_usec(), false);
+	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 	return OK;
 }
@@ -1806,7 +1808,7 @@ Error Analytics::delete_my_data() {
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
-	performance->renew_session(OS::get_singleton()->get_ticks_usec(), true);
+	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 
 	if (!raw_install_id.is_empty() && !app.is_empty() && !endpoint.is_empty() &&

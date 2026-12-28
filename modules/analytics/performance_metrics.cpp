@@ -41,6 +41,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/math/math_funcs.h"
 #include "core/object/object.h"
@@ -281,6 +282,11 @@ void PerformanceMetrics::_forget() {
 		AnalyticsQueue::clear(dir);
 		// Another program can hold the file. Try again on the next refresh.
 		started = DirAccess::remove_absolute(dir) == OK;
+		if (FileAccess::exists(AnalyticsQueue::events_path(dir))) {
+			MutexLock lock(rows_mutex);
+			forget_dir = dir;
+			forget_left.set();
+		}
 	}
 }
 
@@ -361,24 +367,18 @@ void PerformanceMetrics::use_session(uint64_t p_now, const String &p_shared) {
 	}
 }
 
-void PerformanceMetrics::renew_session(uint64_t p_now, bool p_forget) {
-	if (p_forget) {
-		_forget();
-	} else if (groups) {
-		close_window(p_now, true);
-	}
+void PerformanceMetrics::forget_unsent(uint64_t p_now) {
+	_forget();
 	session_id = _random_id();
 	shared_session = String();
 	if (!groups) {
 		return;
 	}
-	if (p_forget) {
-		last_sample = 0;
-		last_compilations = -1.0;
-		last_peer = ObjectID();
-		_restart(p_now, true);
-		_measure_viewport(groups & GROUP_CPU_GPU);
-	}
+	last_sample = 0;
+	last_compilations = -1.0;
+	last_peer = ObjectID();
+	_restart(p_now, true);
+	_measure_viewport(groups & GROUP_CPU_GPU);
 	refresh_session(p_now);
 }
 
@@ -907,6 +907,21 @@ void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windo
 // are on disk, so whoever gets the lock next finds the file complete.
 void PerformanceMetrics::_write_rows() {
 	MutexLock file_lock(file_mutex);
+	if (forget_left.is_set()) {
+		String left;
+		{
+			MutexLock lock(rows_mutex);
+			left = forget_dir;
+		}
+		AnalyticsQueue::clear(left);
+		if (FileAccess::exists(AnalyticsQueue::events_path(left))) {
+			// New windows are dropped, so that they do not pile up in memory.
+			MutexLock lock(rows_mutex);
+			closed_rows.clear();
+			return;
+		}
+		forget_left.clear();
+	}
 	TypedArray<Dictionary> rows;
 	String dir;
 	{
@@ -1036,6 +1051,9 @@ void PerformanceMetrics::send(uint64_t p_now) {
 	}
 	next_send = p_now + SEND_INTERVAL;
 	wait_for_write();
+	if (forget_left.is_set()) {
+		return;
+	}
 	const String endpoint = metrics_endpoint(analytics->get_endpoint());
 	const TypedArray<Dictionary> rows = AnalyticsQueue::load(get_directory(), 50);
 	if (analytics->get_endpoint().strip_edges().is_empty() || endpoint.is_empty() || rows.is_empty()) {

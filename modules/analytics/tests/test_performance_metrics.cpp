@@ -623,15 +623,22 @@ void test_performance_reset_install_id() {
 	for (const bool context : { false, true }) {
 		PerformanceSessionFixture run("performance_reset", context);
 		run.measure();
+		run.test.metrics.close_window(run.test.now, true);
+		REQUIRE(run.numbers().size() == 1); // One waits on disk, and the next is still open.
+		CHECK(run.numbers()[0] == run.session);
+		run.measure();
 		CHECK(run.analytics->reset_install_id() == OK);
 		CHECK(run.get_crash_session() != run.session);
+		// The new install ID would be sent with the old number otherwise.
+		CHECK(run.test.rows().is_empty());
+
+		CHECK(run.test.metrics.get_groups() != 0);
 		run.measure();
 		run.test.metrics.close_window(run.test.now, true);
 		const Vector<String> numbers = run.numbers();
-		REQUIRE(numbers.size() == 2);
-		CHECK(numbers[0] == run.session);
-		CHECK(numbers[1].length() == 32);
-		CHECK(numbers[1] != run.session);
+		REQUIRE(numbers.size() == 1);
+		CHECK(numbers[0].length() == 32);
+		CHECK(numbers[0] != run.session);
 	}
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
@@ -661,6 +668,50 @@ void test_performance_delete_my_data() {
 		CHECK(numbers[0].length() == 32);
 		CHECK(numbers[0] != run.session);
 	}
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_delete_held_file() {
+	// Only Windows refuses to delete a file that is open.
+#if defined(ANALYTICS_ENABLED) && defined(WINDOWS_ENABLED)
+	REQUIRE(Analytics::get_singleton() != nullptr);
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	PerformanceSessionFixture run("performance_held", false);
+	run.measure();
+	run.test.metrics.close_window(run.test.now, true);
+	REQUIRE(run.numbers().size() == 1);
+	const String path = AnalyticsQueue::events_path(run.test.metrics.get_directory());
+	Ref<FileAccess> held = FileAccess::open(path, FileAccess::READ);
+	REQUIRE(held.is_valid());
+	ERR_PRINT_OFF;
+	CHECK(run.analytics->delete_my_data() == OK);
+	REQUIRE(FileAccess::exists(path));
+
+	// Nothing is added to the old file, and nothing is sent from it.
+	PerformanceFixture::set("endpoint", vformat("http://127.0.0.1:%d/v1/events", server->get_local_port()));
+	REQUIRE(run.analytics->get_endpoint().begins_with("http://127.0.0.1:"));
+	run.measure();
+	run.test.metrics.close_window(run.test.now, true);
+	CHECK(run.numbers().size() == 1);
+	run.test.metrics.send(run.test.now);
+	OS::get_singleton()->delay_usec(50000);
+	CHECK(!server->is_connection_available());
+	ERR_PRINT_ON;
+	PerformanceFixture::set("endpoint", String());
+
+	// Once the file is free, it goes before the next window is stored.
+	held.unref();
+	run.measure();
+	run.test.metrics.close_window(run.test.now, true);
+	const Vector<String> numbers = run.numbers();
+	REQUIRE(numbers.size() == 1);
+	CHECK(numbers[0].length() == 32);
+	CHECK(numbers[0] != run.session);
+	server->stop();
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif

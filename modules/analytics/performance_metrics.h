@@ -136,6 +136,10 @@ private:
 	Thread write_thread;
 	Semaphore write_wanted;
 	SafeFlag write_stop;
+	// Another program held the file when it had to go. Until it is gone, nothing
+	// is written to it or sent from it.
+	SafeFlag forget_left;
+	String forget_dir; // Guarded by rows_mutex.
 
 	AnalyticsHTTP *request = nullptr;
 	Dictionary sending_ids;
@@ -177,9 +181,10 @@ public:
 	void refresh_session(uint64_t p_now);
 	// Empty: a random number that nothing else has. What was measured before keeps the old one.
 	void use_session(uint64_t p_now, const String &p_shared);
-	// A new number for what is measured from now on. With p_forget, everything that
-	// was not sent yet is deleted, otherwise it keeps the old number.
-	void renew_session(uint64_t p_now, bool p_forget);
+	// Deletes everything that was not sent yet, and takes a new number for what is
+	// measured from now on. The install ID is added when a window is sent, so an
+	// old window must not wait for a new ID.
+	void forget_unsent(uint64_t p_now);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
 	// With p_wait, the window is on disk when this returns.
