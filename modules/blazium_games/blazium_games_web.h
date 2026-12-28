@@ -52,5 +52,5 @@ int start_call(const String &p_method, const String &p_params_json);
 // Hands out the answer of start_call once. Returns false while the page has not answered.
 bool take_reply(int p_id, Dictionary &r_reply);
 Dictionary request_token(const String &p_audience);
-Dictionary refused(const String &p_code);
+Dictionary refused(const String &p_code, const String &p_message = String());
 } //namespace BlaziumGamesWeb
