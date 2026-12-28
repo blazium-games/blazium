@@ -280,6 +280,7 @@ public:
 	virtual void resolve_platform_feature_priorities(const Ref<EditorExportPreset> &p_preset, HashSet<String> &p_features) override;
 
 	virtual void initialize() override;
+	virtual void cleanup() override;
 
 	~EditorExportPlatformAndroid();
 };
