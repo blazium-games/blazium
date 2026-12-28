@@ -30,7 +30,9 @@
 #ifdef TESTS_ENABLED
 
 #include "test_justamcp_settings_resolver.h"
+
 #include "../justamcp_cli_args.h"
+#include "../tools/justamcp_editor_tools.h"
 #include "../tools/justamcp_json_rpc_helpers.h"
 #include "../tools/justamcp_prompt_executor.h"
 #include "../tools/justamcp_resource_manifest.h"
@@ -38,9 +40,11 @@
 #include "../tools/justamcp_tool_dispatcher.h"
 #include "../tools/justamcp_tool_executor.h"
 #include "../tools/justamcp_tool_schema_cache.h"
+
 #include "core/config/project_settings.h"
-#include "modules/modules_enabled.gen.h"
 #include "tests/test_macros.h"
+
+#include "modules/modules_enabled.gen.h"
 
 void test_justamcp_settings_resolver() {
 	// macOS editor CI runs `--test` without `--headless`; fixtures write Project Settings.
@@ -115,6 +119,14 @@ void test_justamcp_resource_manifest() {
 }
 
 #ifdef TOOLS_ENABLED
+TEST_CASE("[Modules][JustAMCP] standalone scripts have no editor state") {
+	JustAMCPEditorTools *tools = memnew(JustAMCPEditorTools);
+	const Dictionary state = tools->editor_state(Dictionary());
+	memdelete(tools);
+	CHECK_FALSE(bool(state.get("ok", true)));
+	CHECK(String(state.get("error", "")).begins_with("not_ready:"));
+}
+
 static bool _schema_has_tool(const Array &p_schemas, const String &p_name) {
 	for (int i = 0; i < p_schemas.size(); i++) {
 		Dictionary tool = p_schemas[i];
