@@ -1622,11 +1622,16 @@ String Analytics::get_agreed_session_id() const {
 
 String Analytics::get_performance_session_id(const String &p_crash_session) const {
 	// Text 3 is the first that names the play session in performance data.
-	if (TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) < 3) {
+	if (TelemetryConsent::get_category(TelemetryConsent::CATEGORY_PERFORMANCE) != TelemetryConsent::STATE_ACCEPTED ||
+			TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) < 3) {
 		return String();
 	}
 	if (get_consent() == "accepted") {
-		return is_play_session_agreed() ? p_crash_session : String();
+		if (!is_play_session_agreed()) {
+			return String();
+		}
+		// A crash report has a number of the run only with capture_context.
+		return p_crash_session.is_empty() ? get_agreed_session_id() : p_crash_session;
 	}
 	// Without usage events it is only the number of this run. After a no, the crash
 	// report still has the number of the session that ended.

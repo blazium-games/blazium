@@ -46,6 +46,11 @@
 #include "modules/analytics/analytics_http.h"
 #include "modules/analytics/analytics_queue.h"
 #include "modules/analytics/performance_metrics.h"
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+#include "modules/crash_reporter/crash_reporter.h"
+#endif
 
 static constexpr uint64_t FRAME_USEC = 16667;
 
@@ -437,6 +442,100 @@ void test_performance_session() {
 	REQUIRE(test.rows().size() == 5);
 	const Dictionary last = JSON::parse_string(String(Dictionary(test.rows()[4])["batch"]) + "}");
 	CHECK(String(last["session_id"]) != first);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_performance_session_without_context() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	const Variant asked = GLOBAL_GET("application/analytics/require_user_consent");
+	PerformanceFixture::set("require_user_consent", true);
+	{
+		PerformanceFixture test("performance_without_context", true);
+		a->_reset_for_testing();
+		// With capture_context off, which is the default, a crash report has no number of the run.
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		REQUIRE(!bool(GLOBAL_GET("application/crash_reporter/capture_context")));
+		if (CrashReporter::get_singleton()) {
+			REQUIRE(CrashReporter::get_singleton()->get_session_id().is_empty());
+		}
+#endif
+		const auto answer = [&](bool p_usage, bool p_performance) {
+			Dictionary choices;
+			choices[TelemetryConsent::CATEGORY_USAGE] = p_usage;
+			choices[TelemetryConsent::CATEGORY_PERFORMANCE] = p_performance;
+			CHECK(a->set_consent_from_window(choices, TelemetryConsent::WINDOW_TEXT) == OK);
+			test.metrics.refresh(test.now);
+		};
+
+		// Measured before the yes to usage events, after it, and after a later no.
+		answer(false, true);
+		test.frames(10, 1);
+		answer(true, true);
+		a->start_session();
+		const String session = a->get_session_id();
+		test.metrics.refresh_session(test.now);
+		test.frames(10, 1);
+		answer(false, true);
+		test.frames(10, 1);
+		test.metrics.close_window(test.now, true);
+
+		// The collector of the engine writes to the same folder, but measures no frames here.
+		Array batches;
+		const TypedArray<Dictionary> rows = test.rows();
+		for (int i = 0; i < rows.size(); i++) {
+			const Dictionary row = rows[i];
+			if (String(row["windows"]).contains("\"frame_time\"")) {
+				batches.push_back(JSON::parse_string(String(row["batch"]) + "}"));
+			}
+		}
+		REQUIRE(batches.size() == 3);
+		Dictionary before = batches[0];
+		Dictionary during = batches[1];
+		Dictionary after = batches[2];
+		CHECK(String(before["session_id"]).length() == 32);
+		CHECK(String(before["session_id"]) != session);
+		CHECK(String(during["session_id"]) == session);
+		CHECK(String(after["session_id"]).length() == 32);
+		CHECK(String(after["session_id"]) != session);
+		CHECK(String(after["session_id"]) != String(before["session_id"]));
+
+		// Nothing else comes along with the number.
+		before.erase("session_id");
+		during.erase("session_id");
+		CHECK((during == before));
+		for (const char *name : { "install_id", "breadcrumbs", "tags", "metrics", "locale", "cpu", "window_size", "uptime_ms" }) {
+			CHECK(!during.has(name));
+		}
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+		if (CrashReporter::get_singleton()) {
+			CHECK(CrashReporter::get_singleton()->get_session_id().is_empty());
+		}
+#endif
+
+		// It takes both answers.
+		for (const bool usage : { false, true }) {
+			for (const bool performance : { false, true }) {
+				answer(usage, performance);
+				if (usage) {
+					a->start_session();
+				}
+				const String shared = a->get_performance_session_id(String());
+				CHECK(shared == (usage && performance ? a->get_session_id() : String()));
+				CHECK((test.metrics.get_groups() != 0) == performance);
+			}
+		}
+		const String run = String("c3").repeat(16);
+		answer(true, false);
+		CHECK(a->get_performance_session_id(run).is_empty());
+		answer(false, false);
+		CHECK(a->get_performance_session_id(run).is_empty());
+		a->_reset_for_testing();
+	}
+	PerformanceFixture::set("require_user_consent", asked);
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif
