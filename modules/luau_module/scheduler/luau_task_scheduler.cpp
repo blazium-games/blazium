@@ -36,9 +36,12 @@
 
 #include "core/error/error_macros.h"
 #include "core/object/object.h"
+#include "core/os/thread.h"
 #include "core/os/time.h"
 
 #include <lualib.h>
+
+#include <cstring>
 
 using namespace luau_module;
 
@@ -87,8 +90,8 @@ void LuauWaitTask::update(double p_delta) {
 	}
 }
 
-LuauOwnerScope::LuauOwnerScope(const void *p_owner) :
-		owner(p_owner), outer(owner_scope) {
+LuauOwnerScope::LuauOwnerScope(const void *p_owner, lua_State *p_thread) :
+		owner(p_owner), outer(owner_scope), thread(p_thread) {
 	owner_scope = this;
 }
 
@@ -96,14 +99,24 @@ LuauOwnerScope::~LuauOwnerScope() {
 	owner_scope = outer;
 }
 
+void LuauOwnerScope::expose_thread(lua_State *p_L) {
+	for (LuauOwnerScope *scope = owner_scope; scope; scope = scope->outer) {
+		if (scope->thread == p_L) {
+			scope->exposed = true;
+		}
+	}
+}
+
 template <typename F>
 void LuauTaskScheduler::cancel_if(F p_matches) {
+	MutexLock lock(mutex);
 	for (List<Entry> *list : { &tasks, &ready }) {
 		List<Entry>::Element *elem = list->front();
 		while (elem) {
 			List<Entry>::Element *next = elem->next();
 			if (p_matches(elem->get())) {
 				LuauScheduledTask *task = elem->get().task;
+				waiting.erase(elem->get().L);
 				list->erase(elem);
 				memdelete(task);
 			}
@@ -142,7 +155,27 @@ LuauTaskScheduler::~LuauTaskScheduler() {
 	}
 }
 
+// The scheduler goes on with everything on the main thread.
+static void check_main_thread(lua_State *p_L) {
+	if (!Thread::is_main_thread()) {
+		luaL_error(p_L, "wait(), await() and wait_signal() can only be used on the main thread.");
+	}
+}
+
+// A script can also go on with its own coroutines, or close them, while they wait.
+static bool is_still_waiting(lua_State *p_L) {
+	lua_Debug ar;
+	if (lua_status(p_L) != LUA_YIELD || !lua_getinfo(p_L, 0, "sn", &ar) || !ar.name || strcmp(ar.what, "C") != 0) {
+		return false;
+	}
+	return strcmp(ar.name, "wait") == 0 || strcmp(ar.name, "wait_signal") == 0 || strcmp(ar.name, "await") == 0;
+}
+
 void LuauTaskScheduler::resume(const Entry &p_entry) {
+	if (!is_still_waiting(p_entry.L)) {
+		memdelete(p_entry.task);
+		return;
+	}
 	Ref<LuaState> state(LuaState::find_main_lua_state(p_entry.L)); // The function can free the last script that uses this VM.
 	if (LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton()) {
 		lua_singlestep(p_entry.L, lang->get_debugger().wants_trace());
@@ -156,7 +189,9 @@ void LuauTaskScheduler::resume(const Entry &p_entry) {
 		if (scope.is_owner_gone()) {
 			cancel_thread(p_entry.L);
 		}
-	} else if (status != LUA_OK) {
+	} else if (status == LUA_OK) {
+		lua_settop(p_entry.L, 0); // Nobody takes the results. With them, the coroutine would count as suspended.
+	} else {
 		const char *text = lua_gettop(p_entry.L) > 0 ? lua_tostring(p_entry.L, -1) : nullptr;
 		report_script_error(text ? String::utf8(text) : String("The function failed with a value that is not a text."), error_stack);
 	}
@@ -164,25 +199,46 @@ void LuauTaskScheduler::resume(const Entry &p_entry) {
 }
 
 void LuauTaskScheduler::frame(double p_delta) {
-	List<Entry>::Element *elem = tasks.front();
-	while (elem) {
-		List<Entry>::Element *next = elem->next();
-		elem->get().task->update(p_delta);
-		if (elem->get().task->is_complete()) {
-			ready.push_back(elem->get());
-			tasks.erase(elem);
+	{
+		MutexLock lock(mutex);
+		List<Entry>::Element *elem = tasks.front();
+		while (elem) {
+			List<Entry>::Element *next = elem->next();
+			elem->get().task->update(p_delta);
+			if (!is_still_waiting(elem->get().L)) {
+				LuauScheduledTask *task = elem->get().task;
+				waiting.erase(elem->get().L);
+				tasks.erase(elem);
+				memdelete(task);
+			} else if (elem->get().task->is_complete()) {
+				ready.push_back(elem->get());
+				tasks.erase(elem);
+			}
+			elem = next;
 		}
-		elem = next;
 	}
 	// The functions can start new tasks and cancel others.
-	while (ready.front()) {
-		const Entry entry = ready.front()->get();
-		ready.pop_front();
+	while (true) {
+		Entry entry;
+		{
+			MutexLock lock(mutex);
+			if (!ready.front()) {
+				break;
+			}
+			entry = ready.front()->get();
+			ready.pop_front();
+			waiting.erase(entry.L);
+		}
 		resume(entry);
 	}
 }
 
 void LuauTaskScheduler::register_task(lua_State *p_L, LuauScheduledTask *p_task) {
+	MutexLock lock(mutex);
+	if (waiting.has(p_L)) {
+		cancel_thread(p_L); // A wait that the script itself ended.
+	}
+	waiting.insert(p_L);
 	tasks.push_back({ p_L, p_task, owner_scope ? owner_scope->owner : nullptr });
 }
 
@@ -204,7 +260,7 @@ int luau_module::call_in_coroutine(const Ref<LuaState> &p_state, int p_nargs, co
 		lua_singlestep(thread, lang->get_debugger().wants_trace());
 	}
 
-	LuauOwnerScope scope(p_owner);
+	LuauOwnerScope scope(p_owner, thread);
 	const int status = resume_protected(thread, p_nargs, r_error_stack);
 	if (!state->is_valid()) {
 		return status;
@@ -224,9 +280,15 @@ int luau_module::call_in_coroutine(const Ref<LuaState> &p_state, int p_nargs, co
 	} else {
 		const char *text = lua_gettop(thread) > 0 ? lua_tostring(thread, -1) : nullptr;
 		r_error = text ? String::utf8(text) : String("The function failed with a value that is not a text.");
-		lua_resetthread(thread);
+		if (!scope.is_thread_exposed()) {
+			lua_resetthread(thread);
+		}
 	}
-	state->give_back_coroutine(thread, ref);
+	if (scope.is_thread_exposed()) {
+		lua_unref(L, ref);
+	} else {
+		state->give_back_coroutine(thread, ref);
+	}
 	return status;
 }
 
@@ -239,6 +301,7 @@ static void check_can_wait(lua_State *p_L, const char *p_function) {
 static int luau_wait(lua_State *p_L) {
 	const double duration = luaL_checknumber(p_L, 1);
 	check_can_wait(p_L, "wait");
+	check_main_thread(p_L);
 	g_scheduler->register_task(p_L, memnew(LuauWaitTask(p_L, duration)));
 	return lua_yield(p_L, 0);
 }
@@ -246,6 +309,7 @@ static int luau_wait(lua_State *p_L) {
 static int luau_wait_signal(lua_State *p_L) {
 	// Nothing with a destructor is alive when an error leaves this function.
 	check_can_wait(p_L, "await");
+	check_main_thread(p_L);
 
 	// Either a signal, or an object and the name of its signal, because `button.pressed` is only the name.
 	bool by_name = false;
@@ -271,6 +335,15 @@ static int luau_wait_signal(lua_State *p_L) {
 	return lua_yield(p_L, 0);
 }
 
+static int luau_running(lua_State *p_L) {
+	if (lua_pushthread(p_L)) {
+		lua_pushnil(p_L); // The main thread, as in the original function.
+	} else {
+		LuauOwnerScope::expose_thread(p_L);
+	}
+	return 1;
+}
+
 void luau_module::install_scheduler_libs(lua_State *p_L, LuauTaskScheduler *p_scheduler) {
 	ERR_FAIL_NULL(p_L);
 	g_scheduler = p_scheduler;
@@ -280,4 +353,9 @@ void luau_module::install_scheduler_libs(lua_State *p_L, LuauTaskScheduler *p_sc
 	lua_setglobal(p_L, "wait_signal");
 	lua_pushcfunction(p_L, luau_wait_signal, "await");
 	lua_setglobal(p_L, "await");
+	if (lua_getglobal(p_L, LUA_COLIBNAME) == LUA_TTABLE) {
+		lua_pushcfunction(p_L, luau_running, "running");
+		lua_setfield(p_L, -2, "running");
+	}
+	lua_pop(p_L, 1);
 }

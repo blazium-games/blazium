@@ -171,6 +171,7 @@ static LuauClassProperty read_property_descriptor(lua_State *L, int p_index, con
 	if (prop.info.type == Variant::NIL && prop.default_value.get_type() != Variant::NIL) {
 		prop.info.type = prop.default_value.get_type();
 	}
+	prop.default_value = fit_table(prop.default_value, prop.info.type);
 
 	if (prop.info.type == Variant::OBJECT && prop.info.class_name != StringName()) {
 		if (ClassDB::is_parent_class(prop.info.class_name, "Node")) {
@@ -510,6 +511,21 @@ Error LuauClassInfo::parse_from_object(const Ref<LuaState> &p_state, int p_objec
 	return err;
 }
 
+static PackedByteArray compile_or_report(const String &p_source, const String &p_path) {
+	const LuauCompileResult compiled = Luau::compile_with_diagnostics(p_source);
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	const bool is_new = !lang || lang->is_new_syntax_error(p_path, compiled.succeeded() ? 0 : p_source.hash());
+	if (compiled.succeeded() || !is_new) {
+		return compiled.bytecode;
+	}
+	ScriptLanguage::StackInfo place;
+	place.file = p_path.is_empty() ? String("luau_script") : p_path;
+	place.func = "LuauScript::reload";
+	place.line = compiled.error_line;
+	report_script_error("Parse Error: " + compiled.error_message, LuauStack{ place });
+	return PackedByteArray();
+}
+
 Error LuauClassInfo::parse_from_source(const Ref<LuaState> &p_registry_state, const String &p_source, const String &p_path, PackedByteArray &r_bytecode, LuauClassInfo &r_info, Ref<LuaState> &r_class_vm, int *r_table_ref) {
 	r_class_vm.unref();
 
@@ -517,7 +533,7 @@ Error LuauClassInfo::parse_from_source(const Ref<LuaState> &p_registry_state, co
 		if (p_source.is_empty()) {
 			return ERR_COMPILATION_FAILED;
 		}
-		r_bytecode = Luau::compile(p_source);
+		r_bytecode = compile_or_report(p_source, p_path);
 		if (r_bytecode.is_empty()) {
 			return ERR_COMPILATION_FAILED;
 		}

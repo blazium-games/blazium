@@ -166,7 +166,7 @@ Ref<Script> LuauScript::get_base_script() const {
 	if (ScriptServer::is_global_class(class_info.extends)) {
 		const String path = ScriptServer::get_global_class_path(class_info.extends);
 		if (!path.is_empty()) {
-			return ResourceLoader::load(path);
+			return LuauScriptLanguage::load_parent(path);
 		}
 	}
 	return Ref<Script>();
@@ -314,7 +314,7 @@ Error LuauScript::reload(bool p_keep_state) {
 		if (!extends_info.extends.is_empty() && ScriptServer::is_global_class(extends_info.extends)) {
 			const String base_path = ScriptServer::get_global_class_path(extends_info.extends);
 			if (!base_path.is_empty()) {
-				Ref<LuauScript> base_luau = ResourceLoader::load(base_path);
+				Ref<LuauScript> base_luau = LuauScriptLanguage::load_parent(base_path);
 				if (base_luau.is_valid() && base_luau.ptr() != this && base_luau->is_script_valid() && base_luau->get_class_vm().is_valid()) {
 					parse_vm = base_luau->get_class_vm();
 					new_parent = base_luau;
@@ -352,7 +352,7 @@ Error LuauScript::reload(bool p_keep_state) {
 	if (!class_info.extends.is_empty() && ScriptServer::is_global_class(class_info.extends)) {
 		const String base_path = ScriptServer::get_global_class_path(class_info.extends);
 		if (!base_path.is_empty()) {
-			Ref<LuauScript> base_luau = ResourceLoader::load(base_path);
+			Ref<LuauScript> base_luau = LuauScriptLanguage::load_parent(base_path);
 			if (base_luau.is_valid() && base_luau->is_script_valid()) {
 				merge_inherited_class_metadata(class_info, base_luau->get_class_info());
 			}

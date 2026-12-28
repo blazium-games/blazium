@@ -35,6 +35,7 @@ struct lua_State;
 
 namespace luau_module {
 
+bool is_marked_as_dictionary(lua_State *p_L, int p_index);
 bool is_array(lua_State *p_L, int p_index);
 Array to_array(lua_State *p_L, int p_index, bool *r_is_array = nullptr);
 void push_array(lua_State *p_L, const Array &p_arr);

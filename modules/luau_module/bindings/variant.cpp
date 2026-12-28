@@ -40,6 +40,8 @@
 
 #include "core/error/error_macros.h"
 #include "core/object/ref_counted.h"
+#include "core/variant/container_type_validate.h"
+
 #include <lua.h>
 #include <lualib.h>
 
@@ -277,7 +279,8 @@ Variant luau_module::to_variant(lua_State *L, int p_index) {
 
 		case LUA_TNUMBER: {
 			double num = lua_tonumber(L, p_index);
-			if (num == nearbyint(num)) {
+			// Infinity and what doesn't fit into an integer stay as they are.
+			if (num == nearbyint(num) && num >= -9223372036854775808.0 && num < 9223372036854775808.0) {
 				return Variant(static_cast<int64_t>(num));
 			} else {
 				return Variant(num);
@@ -296,6 +299,9 @@ Variant luau_module::to_variant(lua_State *L, int p_index) {
 		}
 
 		case LUA_TTABLE: {
+			if (is_marked_as_dictionary(L, p_index)) {
+				return to_dictionary(L, p_index);
+			}
 			bool is_array = false;
 			Array arr = to_array(L, p_index, &is_array);
 			if (is_array) {
@@ -328,7 +334,9 @@ Variant luau_module::to_variant(lua_State *L, int p_index) {
 
 		case LUA_TTHREAD: {
 			lua_State *thread_L = lua_tothread(L, p_index);
-			return LuaState::find_or_create_lua_state(thread_L);
+			const Ref<LuaState> state = LuaState::find_or_create_lua_state(thread_L);
+			state->keep_thread();
+			return state;
 		}
 
 		case LUA_TBUFFER: {
@@ -356,7 +364,7 @@ Variant luau_module::to_variant(lua_State *L, int p_index) {
 	}
 }
 
-void luau_module::push_variant(lua_State *L, const Variant &p_variant) {
+static void push_value(lua_State *L, const Variant &p_variant) {
 	ERR_FAIL_COND_MSG(!lua_checkstack(L, 2), "push_variant(): Stack overflow. Cannot grow stack.");
 
 	switch (p_variant.get_type()) {
@@ -404,8 +412,10 @@ void luau_module::push_variant(lua_State *L, const Variant &p_variant) {
 			Object *obj = p_variant;
 			LuaState *state = Object::cast_to<LuaState>(obj);
 			if (state) {
-				ERR_FAIL_COND_MSG(state->get_lua_state() != L, "push_variant(): Cannot push LuaState into a different Lua thread or VM.");
-				lua_pushthread(L);
+				lua_State *thread = state->get_lua_state();
+				ERR_FAIL_COND_MSG(!thread || lua_mainthread(thread) != lua_mainthread(L) || !lua_checkstack(thread, 1), "push_variant(): Cannot push LuaState into a different VM.");
+				lua_pushthread(thread);
+				lua_xmove(thread, L, 1); // Does nothing if it is the same thread.
 			} else {
 				push_object(L, obj, LUA_NOTAG);
 			}
@@ -440,6 +450,69 @@ void luau_module::push_variant(lua_State *L, const Variant &p_variant) {
 			lua_setmetatable(L, -2);
 		}
 	}
+}
+
+void luau_module::push_variant(lua_State *L, const Variant &p_variant) {
+	const int top = lua_gettop(L);
+	push_value(L, p_variant);
+	if (lua_gettop(L) == top) {
+		lua_pushnil(L); // It couldn't be pushed. The caller still counts on one value.
+	}
+}
+
+Variant luau_module::fit_table(const Variant &p_value, Variant::Type p_wanted) {
+	if (p_value.get_type() == Variant::ARRAY && p_wanted == Variant::DICTIONARY) {
+		const Array array = p_value;
+		Dictionary dictionary;
+		for (int i = 0; i < array.size(); i++) {
+			dictionary[i + 1] = array[i];
+		}
+		return dictionary;
+	}
+	if (p_value.get_type() == Variant::DICTIONARY && (p_wanted == Variant::ARRAY || p_wanted >= Variant::PACKED_BYTE_ARRAY)) {
+		const Dictionary dictionary = p_value;
+		Array array;
+		for (int i = 1; i <= dictionary.size(); i++) {
+			if (!dictionary.has(i)) {
+				return p_value;
+			}
+			array.push_back(dictionary[i]);
+		}
+		return array;
+	}
+	return p_value;
+}
+
+bool luau_module::fit_container(Variant &r_value, const Variant &p_like) {
+	const Variant fitted = fit_table(r_value, p_like.get_type());
+	if (p_like.get_type() != fitted.get_type()) {
+		return false;
+	}
+	if (p_like.get_type() == Variant::DICTIONARY) {
+		const ContainerType value_type = Dictionary(p_like).get_value_type();
+		Dictionary source;
+		for (const KeyValue<Variant, Variant> &pair : Dictionary(fitted)) {
+			source[pair.key] = fit_table(pair.value, value_type.variant_type);
+		}
+		Dictionary typed;
+		typed.set_typed(Dictionary(p_like).get_key_type(), value_type);
+		typed.assign(source);
+		r_value = typed;
+		return typed.size() == source.size();
+	}
+	if (p_like.get_type() == Variant::ARRAY) {
+		const ContainerType element_type = Array(p_like).get_element_type();
+		Array source;
+		for (const Variant &element : Array(fitted)) {
+			source.push_back(fit_table(element, element_type.variant_type));
+		}
+		Array typed;
+		typed.set_typed(element_type);
+		typed.assign(source);
+		r_value = typed;
+		return typed.size() == source.size();
+	}
+	return false;
 }
 
 bool luau_module::call_toblazium_metamethod(lua_State *L, int p_index, Variant &r_result, int p_tag) {

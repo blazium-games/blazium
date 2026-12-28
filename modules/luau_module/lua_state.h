@@ -49,6 +49,7 @@ class LuaState : public RefCounted {
 private:
 	lua_State *L;
 	Ref<LuaState> main_thread;
+	int thread_ref = LUA_NOREF; // While the engine holds a coroutine.
 
 	struct IdleCoroutine {
 		lua_State *thread = nullptr;
@@ -154,6 +155,8 @@ public:
 	}
 
 	void close();
+	void keep_thread(); // So that a coroutine isn't collected before this.
+	void thread_collected();
 	Ref<LuaState> new_thread();
 	Ref<LuaState> get_main_thread() {
 		return is_main_thread() ? Ref<LuaState>(this) : main_thread;

@@ -39,6 +39,7 @@
 #include "core/error/error_macros.h"
 #include "core/object/class_db.h"
 #include "core/object/ref_counted.h"
+#include "core/object/script_language.h"
 #include "core/string/string_name.h"
 #include "core/variant/variant.h"
 
@@ -180,6 +181,20 @@ static int object_index(lua_State *L) {
 		return 1;
 	}
 
+	if (const Script *script = Object::cast_to<Script>(obj)) {
+		// What belongs to the script itself: constants, static variables and static functions.
+		bool valid = false;
+		const Variant value = script->get(key, &valid);
+		if (valid) {
+			push_variant(L, value);
+			return 1;
+		}
+		if (script->has_static_method(key)) {
+			push_callable(L, Callable(obj, key));
+			return 1;
+		}
+	}
+
 	if (obj->has_signal(key)) {
 		CharString utf8 = String(key).utf8();
 		lua_pushlstring(L, utf8.get_data(), utf8.length());
@@ -201,17 +216,43 @@ static int object_newindex(lua_State *L) {
 		luaL_error(L, "invalid property key");
 	}
 
-	const Variant value = to_variant(L, 3);
+	Variant value = to_variant(L, 3);
+	ScriptInstance *script_instance = obj->get_script_instance();
 
-	if (ScriptInstance *script_instance = obj->get_script_instance()) {
-		if (script_instance->set(key, value)) {
-			return 0;
+	if (lua_istable(L, 3)) {
+		bool valid = false;
+		Variant::Type wanted = script_instance ? script_instance->get_property_type(key, &valid) : Variant::NIL;
+		if (!valid) {
+			wanted = ::ClassDB::get_property_type(obj->get_class_name(), key, &valid);
 		}
+		if (valid) {
+			value = fit_table(value, wanted);
+		}
+	}
+
+	if (script_instance && script_instance->set(key, value)) {
+		return 0;
 	}
 
 	bool valid = false;
 	if (::ClassDB::set_property(obj, key, value, &valid) && valid) {
 		return 0;
+	}
+
+	if (Object::cast_to<Script>(obj)) {
+		obj->set(key, value, &valid); // A static variable.
+		if (valid) {
+			return 0;
+		}
+	}
+	if (lua_istable(L, 3)) {
+		const Variant current = obj->get(key, &valid);
+		if (valid && fit_container(value, current)) {
+			obj->set(key, value, &valid);
+			if (valid) {
+				return 0;
+			}
+		}
 	}
 
 	luaL_error(L, "cannot assign property '%s' on Object", String(key).utf8().get_data());

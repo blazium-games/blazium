@@ -194,10 +194,12 @@ void luau_module::push_callable(lua_State *L, const Callable &p_callable) {
 	if (p_callable.is_custom()) {
 		LuaCallable *lc = dynamic_cast<LuaCallable *>(p_callable.get_custom());
 		if (lc) {
-			ERR_FAIL_COND_MSG(!lc->is_valid(), "push_callable(): LuaCallable is invalid.");
-
-			LuaState *callable_state = lc->get_lua_state();
-			ERR_FAIL_COND_MSG(callable_state->get_main_thread()->get_lua_state() != lua_mainthread(L), "push_callable(): Cannot push a Lua value from a different Luau VM.");
+			LuaState *callable_state = lc->is_valid() ? lc->get_lua_state() : nullptr;
+			if (!callable_state || callable_state->get_main_thread()->get_lua_state() != lua_mainthread(L)) {
+				lua_pushnil(L);
+				ERR_FAIL_COND_MSG(!callable_state, "push_callable(): LuaCallable is invalid.");
+				ERR_FAIL_MSG("push_callable(): Cannot push a Lua value from a different Luau VM.");
+			}
 
 			lua_getref(L, lc->get_lua_ref());
 			return;
@@ -310,6 +312,14 @@ CallableCustom::CompareLessFunc LuaCallable::get_compare_less_func() const {
 
 ObjectID LuaCallable::get_object() const {
 	return lua_state_id;
+}
+
+StringName LuaCallable::get_method() const {
+	lua_Debug ar;
+	if (get_func_info("n", ar) && ar.name && ar.name[0] != '\0') {
+		return StringName(String::utf8(ar.name));
+	}
+	return "<anonymous lambda>"; // The same as in GDScript.
 }
 
 bool LuaCallable::is_valid() const {

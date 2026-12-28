@@ -90,7 +90,12 @@ static int file_loader(lua_State *p_L) {
 			return 0;
 		}
 
-		bytecode = Luau::compile(source);
+		const LuauCompileResult compiled = Luau::compile_with_diagnostics(source);
+		if (!compiled.succeeded()) {
+			luaL_error(p_L, "error loading module '%s': line %d: %s", filename, compiled.error_line, compiled.error_message.utf8().get_data());
+			return 0;
+		}
+		bytecode = compiled.bytecode;
 	}
 	if (bytecode.is_empty()) {
 		luaL_error(p_L, "error loading module: failed to compile '%s'", filename);

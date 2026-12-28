@@ -34,14 +34,26 @@
 
 #include "core/error/error_macros.h"
 #include "core/variant/variant.h"
+
 #include <lua.h>
+#include <lualib.h>
 
 using namespace luau_module;
+
+// Scripts can say that a table is a dictionary, as one that is empty or has numbers as keys looks like an array.
+bool luau_module::is_marked_as_dictionary(lua_State *L, int p_index) {
+	if (!lua_checkstack(L, 2) || !luaL_getmetafield(L, p_index, "__dictionary")) {
+		return false;
+	}
+	const bool marked = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	return marked;
+}
 
 bool luau_module::is_array(lua_State *L, int p_index) {
 	ERR_FAIL_COND_V_MSG(!is_valid_index(L, p_index), false, vformat("is_array(%d): Invalid stack index. Stack has %d elements.", p_index, lua_gettop(L)));
 
-	if (!lua_istable(L, p_index)) {
+	if (!lua_istable(L, p_index) || is_marked_as_dictionary(L, p_index)) {
 		return false;
 	}
 
@@ -49,8 +61,8 @@ bool luau_module::is_array(lua_State *L, int p_index) {
 
 	int iter = 0;
 	while ((iter = lua_rawiter(L, p_index, iter)) >= 0) {
-		int isnum;
-		double num = lua_tonumberx(L, -2, &isnum);
+		const bool isnum = lua_type(L, -2) == LUA_TNUMBER; // The text "1" is another key.
+		const double num = isnum ? lua_tonumber(L, -2) : 0;
 		lua_pop(L, 2);
 
 		if (!isnum || nearbyint(num) != num) {
@@ -82,8 +94,8 @@ Array luau_module::to_array(lua_State *L, int p_index, bool *r_is_array) {
 	int iter = 0;
 	bool is_array = true;
 	while ((iter = lua_rawiter(L, p_index, iter)) >= 0) {
-		int isnum;
-		double num = lua_tonumberx(L, -2, &isnum);
+		const bool isnum = lua_type(L, -2) == LUA_TNUMBER; // The text "1" is another key.
+		const double num = isnum ? lua_tonumber(L, -2) : 0;
 
 		if (!isnum || nearbyint(num) != num || static_cast<int>(num) != iter) {
 			is_array = false;

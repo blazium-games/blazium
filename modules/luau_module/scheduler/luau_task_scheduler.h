@@ -29,6 +29,8 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/list.h"
 
 #include "modules/luau_module/lua_state.h"
@@ -72,12 +74,18 @@ class LuauOwnerScope {
 	friend class LuauTaskScheduler;
 	const void *owner = nullptr;
 	LuauOwnerScope *outer = nullptr;
+	lua_State *thread = nullptr;
 	bool gone = false;
+	bool exposed = false;
 
 public:
-	explicit LuauOwnerScope(const void *p_owner);
+	explicit LuauOwnerScope(const void *p_owner, lua_State *p_thread = nullptr);
 	~LuauOwnerScope();
 	bool is_owner_gone() const { return gone; }
+	bool is_thread_exposed() const { return exposed; }
+
+	// The script holds this coroutine now, so it can't run another function later.
+	static void expose_thread(lua_State *p_L);
 };
 
 class LuauTaskScheduler {
@@ -88,6 +96,8 @@ class LuauTaskScheduler {
 	};
 	List<Entry> tasks;
 	List<Entry> ready;
+	HashSet<lua_State *> waiting; // Each has one entry.
+	Mutex mutex; // Scripts, and with them their VMs, can be loaded and freed on other threads.
 
 	template <typename F>
 	void cancel_if(F p_matches);

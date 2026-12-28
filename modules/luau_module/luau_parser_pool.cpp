@@ -39,7 +39,7 @@
 void LuauParserPool::configure_parser_vm(const Ref<luau_module::LuaState> &p_state) {
 	ERR_FAIL_COND(p_state.is_null() || !p_state->is_valid());
 
-	p_state->open_libs(luau_module::LuaState::LIB_BASE | luau_module::LuaState::LIB_STRING | luau_module::LuaState::LIB_TABLE | luau_module::LuaState::LIB_MATH);
+	p_state->open_libs(luau_module::LuaState::LIB_BASE | luau_module::LuaState::LIB_COROUTINE | luau_module::LuaState::LIB_STRING | luau_module::LuaState::LIB_TABLE | luau_module::LuaState::LIB_MATH);
 	LuauClassInfo::register_script_helpers(p_state);
 	luau_module::LuauPackagePath::install_package_searchers(p_state);
 	luau_module::install_blazium_class_globals(p_state->get_lua_state());

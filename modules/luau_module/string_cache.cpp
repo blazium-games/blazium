@@ -119,7 +119,9 @@ StringName luau_module::string_name_for_atom(int p_atom) {
 }
 
 CharString luau_module::char_string(const StringName &p_str_name) {
-	ERR_FAIL_COND_V_MSG(p_str_name.is_empty(), CharString(), "Cannot cache CharString for empty StringName.");
+	if (p_str_name.is_empty()) {
+		return CharString();
+	}
 
 	unsigned atom = slot_for_string_name(p_str_name);
 	bool different_string_in_slot = false;
