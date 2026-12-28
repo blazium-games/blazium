@@ -80,6 +80,9 @@ static const char *const VALUES[] = {
 // The engine's own log file, or empty when the project writes none.
 static String log_path() {
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (!settings->has_setting("debug/file_logging/log_path") || !settings->has_setting("debug/file_logging/enable_file_logging")) {
+		return String(); // The tests run without them, and asking for a missing one prints a warning.
+	}
 	const String file = settings->get_setting_with_override("debug/file_logging/log_path");
 	if (!bool(settings->get_setting_with_override("debug/file_logging/enable_file_logging")) || !file.begins_with("user://")) {
 		return String();
