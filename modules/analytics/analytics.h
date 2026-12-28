@@ -304,6 +304,12 @@ public:
 
 #ifdef TESTS_ENABLED
 	void _reset_for_testing();
+	// Returns the one that was there, which the caller has to put back.
+	PerformanceMetrics *_swap_performance_for_testing(PerformanceMetrics *p_performance) {
+		PerformanceMetrics *before = performance;
+		performance = p_performance;
+		return before;
+	}
 	void _alive_due_for_testing() { next_alive_msec = 0; }
 	uint64_t _get_next_flush_msec() const { return next_flush; }
 	int _get_max_batch_events_override() const { return max_batch_events_override; }

@@ -1622,11 +1622,16 @@ String Analytics::get_agreed_session_id() const {
 
 String Analytics::get_performance_session_id(const String &p_crash_session) const {
 	// Text 3 is the first that names the play session in performance data.
-	if (TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) < 3) {
+	if (TelemetryConsent::get_category(TelemetryConsent::CATEGORY_PERFORMANCE) != TelemetryConsent::STATE_ACCEPTED ||
+			TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) < 3) {
 		return String();
 	}
 	if (get_consent() == "accepted") {
-		return is_play_session_agreed() ? p_crash_session : String();
+		if (!is_play_session_agreed()) {
+			return String();
+		}
+		// A crash report has a number of the run only with capture_context.
+		return p_crash_session.is_empty() ? get_agreed_session_id() : p_crash_session;
 	}
 	// Without usage events it is only the number of this run. After a no, the crash
 	// report still has the number of the session that ended.
@@ -1733,7 +1738,9 @@ Error Analytics::reset_install_id() {
 	if (cleared != OK) {
 		return cleared;
 	}
-	for (const char *name : { "pending_crash.json", "install_id", "counters.json", "session_state.json" }) {
+	// The install ID goes last: if a file before it can't be deleted, the old ID
+	// stays, and nothing that is still waiting gets a new one.
+	for (const char *name : { "pending_crash.json", "counters.json", "session_state.json", "install_id" }) {
 		const String path = dir.path_join(name);
 		if (FileAccess::exists(path)) {
 			const Error removed = DirAccess::remove_absolute(path);
@@ -1753,9 +1760,11 @@ Error Analytics::reset_install_id() {
 	session_active_after_reset = had_active_session && _can_queue();
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id); // It must not keep the old number.
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 	return OK;
 }
@@ -1795,9 +1804,11 @@ Error Analytics::delete_my_data() {
 	session_active_after_reset = false;
 #ifdef MODULE_CRASH_REPORTER_ENABLED
 	if (CrashReporter::get_singleton()) {
+		CrashReporter::get_singleton()->set_session_id(session_id); // It must not keep the old number.
 		CrashReporter::get_singleton()->clean_player_ids(true);
 	}
 #endif
+	performance->forget_unsent(OS::get_singleton()->get_ticks_usec());
 	_debugger_push_queue();
 
 	if (!raw_install_id.is_empty() && !app.is_empty() && !endpoint.is_empty() &&

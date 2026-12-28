@@ -1407,11 +1407,12 @@ void test_analytics_performance_session() {
 	answer(true, 3);
 	CHECK(a->get_session_id() == session);
 	CHECK(a->get_performance_session_id(session) == session);
-	CHECK(a->get_performance_session_id(String()).is_empty());
+	CHECK(a->get_performance_session_id(String()) == session); // Without capture_context.
 
 	// Without usage events it is the number of the run, but never that of the ended session.
 	answer(false, 3);
 	CHECK(a->get_performance_session_id(session).is_empty());
+	CHECK(a->get_performance_session_id(String()).is_empty());
 	CHECK(a->get_performance_session_id(run) == run);
 
 	// A yes to usage from code does not name play sessions.
