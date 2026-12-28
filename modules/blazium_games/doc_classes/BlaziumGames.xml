@@ -53,6 +53,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="lobby_type" type="String" />
 			<description>
+				A browser build cannot create a lobby yet. There, the call returns [code]ok[/code] as [code]false[/code] with the code [code]NOT_SUPPORTED[/code]. To get a lobby token in the browser, call [method request_token] with [code]lobby[/code].
 			</description>
 		</method>
 		<method name="currency_earned">
@@ -189,6 +190,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="lobby_id" type="String" />
 			<description>
+				A browser build cannot join a lobby yet. There, the call returns [code]ok[/code] as [code]false[/code] with the code [code]NOT_SUPPORTED[/code]. To get a lobby token in the browser, call [method request_token] with [code]lobby[/code].
 			</description>
 		</method>
 		<method name="kick">
