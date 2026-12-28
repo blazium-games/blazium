@@ -297,9 +297,11 @@ static void S_CALLTYPE fake_run_callbacks() {
 	sent("RunCallbacks", Array());
 }
 
+static const char *fake_clear_reply = FAKE_OK;
+
 static const char *S_CALLTYPE fake_clear_bugs() {
 	sent("ClearSavedBugReports", Array());
-	return FAKE_OK;
+	return fake_clear_reply;
 }
 
 static int fake_page(const String &p_method, const String &p_params) {
@@ -350,6 +352,7 @@ struct AnalyticsScope {
 		old_queue = OS::get_singleton()->get_environment("BLAZIUM_ANALYTICS_QUEUE_DIR");
 		set_env("BLAZIUM_TELEMETRY_CONSENT_PATH", dir.path_join("consent.json"));
 		set_env("BLAZIUM_ANALYTICS_QUEUE_DIR", dir);
+		BlaziumGamesSavedBugs::set_test_folder(dir.path_join("bugs"));
 		TelemetryConsent::clear_runtime_cache();
 		old_usage = ProjectSettings::get_singleton()->get_setting("application/analytics/require_user_consent", true);
 		old_crash = ProjectSettings::get_singleton()->get_setting("application/crash_reporter/require_user_consent", true);
@@ -361,6 +364,7 @@ struct AnalyticsScope {
 	~AnalyticsScope() {
 		BlaziumGamesWeb::set_fake_host(nullptr, String());
 		games->shutdown();
+		BlaziumGamesSavedBugs::set_test_folder(String());
 		ProjectSettings::get_singleton()->set_setting("application/analytics/require_user_consent", old_usage);
 		ProjectSettings::get_singleton()->set_setting("application/crash_reporter/require_user_consent", old_crash);
 		Ref<DirAccess> files = DirAccess::open(dir);
@@ -1159,7 +1163,6 @@ TEST_CASE("[BlaziumGames] the launcher learns the folder of the game and tells w
 TEST_CASE("[BlaziumGames] the library keeps a report only when the game turned it on") {
 	AnalyticsScope scope;
 	ProjectSettings *settings = ProjectSettings::get_singleton();
-	BlaziumGamesSavedBugs::set_test_folder(scope.dir.path_join("bugs"));
 	HashMap<String, void *> symbols;
 	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
 	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
@@ -1205,7 +1208,59 @@ TEST_CASE("[BlaziumGames] the library keeps a report only when the game turned i
 	settings->set_setting("blazium_games/keep_unsent_bug_reports", false);
 	fake_bug_reply = FAKE_OK;
 	fake_save_reply = FAKE_OK;
-	BlaziumGamesSavedBugs::set_test_folder(String());
+}
+
+TEST_CASE("[BlaziumGames] reports of the library are deleted at its next start when it does not run") {
+	AnalyticsScope scope;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	settings->set_setting("blazium_games/keep_unsent_bug_reports", true);
+	HashMap<String, void *> symbols;
+	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+	symbols["BlaziumAPI_ClearSavedBugReports"] = (void *)&fake_clear_bugs;
+	const auto start = [&]() {
+		scope.games->shutdown();
+		scope.games->load_fake_library(symbols); // The shutdown has unloaded it.
+		sent_calls.clear();
+		CHECK(scope.games->init() == "OK");
+		return sent_names();
+	};
+
+	// Before the first start, and only once.
+	scope.games->delete_my_data();
+	CHECK(start() == "Init ClearSavedBugReports");
+	CHECK(start() == "Init");
+
+	// After a shutdown.
+	scope.games->shutdown();
+	scope.games->delete_my_data();
+	CHECK(start() == "Init ClearSavedBugReports");
+	CHECK(start() == "Init");
+
+	// The game closes before the library starts again. Then only the disk knows it.
+	scope.games->shutdown();
+	scope.games->delete_my_data();
+	BlaziumGamesSavedBugs::set_test_folder(scope.dir.path_join("bugs"));
+	CHECK(start() == "Init ClearSavedBugReports");
+	BlaziumGamesSavedBugs::set_test_folder(scope.dir.path_join("bugs"));
+	CHECK(start() == "Init");
+
+	// With a launcher the library refuses it, so it is asked again until it has done it.
+	fake_clear_reply = "{\"ok\":false,\"code\":\"not_standalone\"}";
+	sent_calls.clear();
+	scope.games->clear_saved_bug_reports();
+	CHECK(sent_names() == "ClearSavedBugReports");
+	CHECK(start() == "Init ClearSavedBugReports");
+	fake_clear_reply = FAKE_OK;
+	CHECK(start() == "Init ClearSavedBugReports");
+	CHECK(start() == "Init");
+
+	// While it runs it is done at once.
+	sent_calls.clear();
+	scope.games->clear_saved_bug_reports();
+	CHECK(sent_names() == "ClearSavedBugReports");
+	CHECK(start() == "Init");
+	settings->set_setting("blazium_games/keep_unsent_bug_reports", false);
 }
 
 TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricted session") {
@@ -1249,17 +1304,20 @@ TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricte
 
 	// The library remembers the last value after a shutdown, so a new start always tells it.
 	TelemetryConsent::set_restricted_session(false);
+	symbols["BlaziumAPI_SetConsent"] = (void *)&fake_set_consent;
 	scope.games->load_fake_library(symbols); // The shutdown has unloaded it.
 	sent_calls.clear();
 	CHECK(scope.games->init() == "OK");
 	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
 	CHECK(int(sent_calls[0].args[0]) == 0);
 
-	// A change after the last callbacks counts too, because the library can still send while it shuts down.
+	// A change after the last callbacks counts too, because the library can still send while it shuts down. It comes
+	// before everything else that the shutdown does.
+	scope.games->set_consent("{\"usage\":true,\"errors\":true}");
 	TelemetryConsent::set_restricted_session(true);
 	sent_calls.clear();
 	scope.games->shutdown();
-	CHECK(sent_names() == "HoldSavedBugReports Shutdown");
+	CHECK(sent_names() == "HoldSavedBugReports SetConsent Shutdown");
 	CHECK(int(sent_calls[0].args[0]) == 1);
 	TelemetryConsent::set_restricted_session(before);
 }

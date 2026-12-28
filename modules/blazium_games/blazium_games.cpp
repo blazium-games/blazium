@@ -349,6 +349,14 @@ void BlaziumGames::_hold_library_bugs() {
 	fn(hold);
 }
 
+// The library deletes its reports only while it runs without a launcher, and says when it did.
+void BlaziumGames::_clear_library_bugs() {
+	const BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_ClearSavedBugReports");
+	if (fn && bool(_json_copy(fn()).get("ok", false))) {
+		BlaziumGamesSavedBugs::set_library_clear_due(false);
+	}
+}
+
 String BlaziumGames::init() {
 	if (BlaziumGamesWeb::active()) {
 		// The page answers later. That it is there is enough to start.
@@ -382,9 +390,10 @@ String BlaziumGames::init() {
 	if (BgStr1 folder = loader.get<BgStr1>("BlaziumAPI_SetUserDir")) {
 		folder(OS::get_singleton()->get_user_data_dir().utf8().get_data());
 	}
-	// Before the library can send a report that an earlier version of the game kept.
-	if (BgStr0 clear = bg_keeps_bugs() ? nullptr : loader.get<BgStr0>("BlaziumAPI_ClearSavedBugReports")) {
-		clear();
+	// Before the library can send a report that an earlier version of the game kept, or that was to be deleted while
+	// the library did not run.
+	if (!bg_keeps_bugs() || BlaziumGamesSavedBugs::is_library_clear_due()) {
+		_clear_library_bugs();
 	}
 	BgConn conn = loader.get<BgConn>("BlaziumAPI_SetConnectionCallback");
 	BgConn user = loader.get<BgConn>("BlaziumAPI_SetUserChangedCallback");
@@ -437,6 +446,9 @@ void BlaziumGames::shutdown() {
 		return;
 	}
 	if (client_ready || server_ready) {
+		if (!server_ready) {
+			_hold_library_bugs();
+		}
 		// The library sends what is queued when it closes.
 		next_consent_check = 0;
 		_poll_analytics();
@@ -445,7 +457,6 @@ void BlaziumGames::shutdown() {
 				fn();
 			}
 		} else if (BgVoid fn = loader.get<BgVoid>("BlaziumAPI_Shutdown")) {
-			_hold_library_bugs();
 			fn();
 		}
 	}
@@ -1226,9 +1237,11 @@ void BlaziumGames::clear_saved_bug_reports() {
 	}
 	// The report on its way is not kept either.
 	bug_to_keep = BlaziumGamesBug();
-	if (!BlaziumGamesWeb::active() && client_ready) {
-		if (BgStr0 fn = loader.get<BgStr0>("BlaziumAPI_ClearSavedBugReports")) {
-			fn();
+	if (!BlaziumGamesWeb::active()) {
+		// Stays until the library has done it, so that it is not lost when the game closes before.
+		BlaziumGamesSavedBugs::set_library_clear_due(true);
+		if (client_ready) {
+			_clear_library_bugs();
 		}
 	}
 }

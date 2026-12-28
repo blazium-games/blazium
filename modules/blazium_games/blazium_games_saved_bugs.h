@@ -61,14 +61,20 @@ public:
 	static void remove(const String &p_key);
 	static void clear();
 
-	// Tests keep their reports in a folder of their own and move the clock.
+	// The native library has reports of its own, and deletes them only while it runs. This is kept on the device.
+	static void set_library_clear_due(bool p_due);
+	static bool is_library_clear_due();
+
+	// Tests keep their reports in a folder of their own and move the clock. Only what is on the disk stays known.
 	static void set_test_folder(const String &p_folder, int64_t p_later = 0);
 
 private:
 	static String test_folder;
 	static int64_t test_later;
+	static bool library_clear_due;
 
 	static String _folder();
+	static String _library_clear_file();
 	static int64_t _now();
 	static bool _is_key(const String &p_text);
 	static String _file(const String &p_key);

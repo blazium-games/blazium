@@ -42,14 +42,38 @@ static constexpr uint64_t FILE_BYTES = 8 * 1024 * 1024;
 
 String BlaziumGamesSavedBugs::test_folder;
 int64_t BlaziumGamesSavedBugs::test_later = 0;
+bool BlaziumGamesSavedBugs::library_clear_due = false;
 
 void BlaziumGamesSavedBugs::set_test_folder(const String &p_folder, int64_t p_later) {
 	test_folder = p_folder;
 	test_later = p_later;
+	library_clear_due = false;
 }
 
 String BlaziumGamesSavedBugs::_folder() {
 	return test_folder.is_empty() ? String("user://blazium_bug_reports") : test_folder;
+}
+
+// Beside the folder, because everything in it is deleted.
+String BlaziumGamesSavedBugs::_library_clear_file() {
+	return _folder() + ".delete";
+}
+
+void BlaziumGamesSavedBugs::set_library_clear_due(bool p_due) {
+	library_clear_due = p_due;
+	const String path = _library_clear_file();
+	if (p_due) {
+		// The empty file is the whole message.
+		if (FileAccess::open(path, FileAccess::WRITE).is_null()) {
+			WARN_PRINT("Bug reports of the Blazium Games library are deleted at its next start only if that is before the game closes.");
+		}
+	} else if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
+bool BlaziumGamesSavedBugs::is_library_clear_due() {
+	return library_clear_due || FileAccess::exists(_library_clear_file());
 }
 
 int64_t BlaziumGamesSavedBugs::_now() {
