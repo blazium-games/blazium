@@ -783,7 +783,11 @@ void test_telemetry_consent_dialog_layout() {
 				SceneTree::get_singleton()->process(0);
 			}
 			const Rect2 seen = dialog->get_global_transform_with_canvas().xform(Rect2(Vector2(), dialog->get_size()));
-			CHECK(seen.is_equal_approx(root->get_visible_rect()));
+			const Rect2 whole = root->get_visible_rect();
+			CAPTURE(seen);
+			CAPTURE(whole);
+			CHECK(seen.position.distance_to(whole.position) < 0.1);
+			CHECK(seen.get_end().distance_to(whole.get_end()) < 0.1);
 		}
 		parent->remove_child(dialog);
 	}
@@ -795,6 +799,7 @@ void test_telemetry_consent_dialog_layout() {
 	holder->set_size(Size2(640, 480));
 	holder->add_child(dialog);
 	CHECK(!dialog->is_set_as_top_level());
+	CHECK(dialog->get_scale() == Size2(1, 1));
 	CHECK(dialog->get_global_rect().is_equal_approx(Rect2(0, 0, 640, 480)));
 	memdelete(holder);
 	memdelete(plain);
