@@ -708,7 +708,7 @@ void test_telemetry_consent_dialog() {
 	CHECK(!dialog->is_answer_outdated());
 	const Label *performance = Object::cast_to<Label>(dialog->find_child("PerformanceDescription", true, false));
 	REQUIRE(performance != nullptr);
-	CHECK(performance->get_text().ends_with("If you also allow play sessions, the measurements carry the number of the play session."));
+	CHECK(performance->get_text().ends_with("If you also allow usage and launch health, the measurements carry the number of the play session and can carry the random ID of this installation."));
 
 	memdelete(dialog);
 }
