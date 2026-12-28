@@ -88,7 +88,7 @@ custom_template/release="{custom.as_posix()}"
 ''')
     rc,txt=run([editor,"--headless","--path",p,"--export-release","Smoke",out])
     if rc or not out.exists():
-        print([l[:130] for l in txt.splitlines() if "ERROR:" in l or "WARNING:" in l][-12:])
+        print([l[:130] for l in txt.splitlines() if any(t in l.lower() for t in ("error","warning","template","sdk","compression","keystore","gradle"))][-12:])
     return rc==0 and out.is_file(),txt
 
 def mobile(p,dest):
@@ -104,7 +104,11 @@ def mobile(p,dest):
 for name in ('_sc_','._sc_'):
     (editor.parent/name).touch()
 p=Path('stock/template_2d_menus').resolve()
-rc,txt=run([editor,'--headless','--path',p,'--import'])
+project=p/"project.blazium"
+project.write_text(project.read_text().replace("[rendering]","[rendering]\\ntextures/vram_compression/import_etc2_astc=true".replace("\\n","\n")))
+debug=Path("test-debug.keystore").resolve()
+sp.run([Path(os.environ["JAVA_HOME_17_X64"])/"bin/keytool","-genkeypair","-alias","androiddebugkey","-keyalg","RSA","-keystore",debug,"-storepass","android","-keypass","android","-dname","CN=Android Debug","-validity","1"],check=True)
+rc,txt=run([editor,'--headless' ,'--path',p,'--import'])
 assert not rc
 data=editor.parent/'editor_data'
 settings=list(data.rglob('editor_settings*.tres'))
@@ -114,7 +118,7 @@ if not settings:
     settings=[data/'editor_settings-4.8.tres']
     settings[0].write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\n')
 for file in settings:
-    options={'java_sdk_path':os.environ['JAVA_HOME_17_X64'],'android_sdk_path':os.environ['ANDROID_HOME']}
+    options={'debug_keystore':str(debug),'java_sdk_path':os.environ['JAVA_HOME_17_X64'],'android_sdk_path':os.environ['ANDROID_HOME']}
     old=file.read_text().splitlines()
     lines=[l for l in old if not any(l.startswith('export/android/'+k+' ') for k in options)]
     lines+=['export/android/'+k+' = '+json.dumps(v) for k,v in options.items()]
