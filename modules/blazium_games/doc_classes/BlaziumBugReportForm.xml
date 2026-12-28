@@ -22,7 +22,7 @@
 		<method name="close">
 			<return type="void" />
 			<description>
-				Closes the form. A report that is on its way still arrives, but [signal finished] is not emitted for it.
+				Closes the form. A report that is on its way still arrives, but [signal finished] is not emitted for it. A report that still waits for an earlier one to finish is not sent.
 			</description>
 		</method>
 		<method name="get_text" qualifiers="const">
