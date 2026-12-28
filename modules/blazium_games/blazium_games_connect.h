@@ -53,6 +53,8 @@ Dictionary blazium_connect_api(const String &p_method, const String &p_path, con
 Dictionary blazium_connect_token_answer(const Dictionary &p_answer);
 // The access token of the player signed in here, or "".
 String blazium_connect_jwt();
+// Says who is signed in here without naming the account, or "" for nobody. It is the same after a new sign-in.
+String blazium_connect_owner();
 // Sends a body that is already built to api.blazium.online. It touches no sign-in state, so a
 // worker thread may run it. It stops early when p_cancel is set.
 Dictionary blazium_connect_upload(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel);

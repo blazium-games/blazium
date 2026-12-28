@@ -584,6 +584,19 @@ String blazium_connect_jwt() {
 	return session().jwt;
 }
 
+String blazium_connect_owner() {
+#if defined(WEB_ENABLED)
+	return String();
+#else
+	const String &jwt = session().jwt;
+	if (jwt.is_empty()) {
+		return String();
+	}
+	const String user = user_from_jwt(jwt);
+	return ("login:" + (user.is_empty() ? jwt : user)).sha256_text();
+#endif
+}
+
 Dictionary blazium_connect_upload(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel) {
 	Dictionary out;
 #if defined(WEB_ENABLED)
