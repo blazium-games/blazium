@@ -49,6 +49,12 @@
 			<description>
 			</description>
 		</method>
+		<method name="clear_saved_bug_reports">
+			<return type="void" />
+			<description>
+				Deletes the bug reports that wait on this device. Call it when the player does not want them to be sent. [method delete_my_data] does the same.
+			</description>
+		</method>
 		<method name="create_lobby">
 			<return type="Dictionary" />
 			<param index="0" name="lobby_type" type="String" />
@@ -78,6 +84,7 @@
 			<return type="Dictionary" />
 			<description>
 				Deletes the analytics data kept for this player, on the device and, with the native library, on the service. The saved consent choice stays as it is.
+				Bug reports that wait on this device are deleted as well. See [method clear_saved_bug_reports].
 			</description>
 		</method>
 		<method name="display_name">
@@ -339,6 +346,7 @@
 				[param screenshot_path] is a PNG, JPEG or WebP file of up to 32 MiB, or 2 MiB in the browser and for a player who is not signed in. If the picture cannot be sent, the report goes without it and [code]screenshot_missing[/code] has the reason.
 				In the browser, a report that did not arrive can be sent again with the same text and build ID, and the service keeps one ticket. If the player agreed to usage events, the report names the current play session.
 				Without the native library the engine sends the report itself: for the signed-in player, or as a guest report, which needs the project setting [code]blazium/game/game_uid[/code] (or the analytics app ID) and a build ID.
+				If there is no connection, the report is only kept when [member ProjectSettings.blazium_games/keep_unsent_bug_reports] is on. The same text sent again keeps its ID, so the service makes one ticket.
 			</description>
 		</method>
 		<method name="request_chat_token">
@@ -367,6 +375,12 @@
 			<description>
 				Signs a returning player in with a token the game kept. Without the native library, pass [param game_uid] or set the project setting [code]blazium/game/game_uid[/code], because the token does not name the game.
 				In the browser the page answers later. The call returns [code]pending[/code] until then. Call it again in a later frame to get the answer. See [signal web_call_finished].
+			</description>
+		</method>
+		<method name="saved_bug_report_count">
+			<return type="int" />
+			<description>
+				Returns how many bug reports wait on this device for a connection. See [member ProjectSettings.blazium_games/keep_unsent_bug_reports].
 			</description>
 		</method>
 		<method name="screen">
@@ -508,12 +522,19 @@
 			<param index="0" name="result" type="Dictionary" />
 			<description>
 				Emitted once for each report that [method report_bug] accepted. [code]ok[/code] tells whether the service has it, and [code]bug_uid[/code] is its number. Otherwise [code]code[/code] has the reason. [code]screenshot_missing[/code] is not empty when the picture was left out.
+				[code]saved[/code] is [code]true[/code] when the report waits on this device for a connection. Tell the player. Otherwise [code]not_saved[/code] can have the reason why it was not kept, and [code]not_saved_code[/code] a short name for it, such as [code]too_many_saved[/code]. See [member ProjectSettings.blazium_games/keep_unsent_bug_reports].
 			</description>
 		</signal>
 		<signal name="connection_changed">
 			<param index="0" name="connected" type="bool" />
 			<description>
 				Emitted on the main thread when the SDK connection callback runs.
+			</description>
+		</signal>
+		<signal name="saved_bug_report_finished">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted when a report that waited on this device got its answer and no longer waits. [code]ok[/code] tells whether the service has it, [code]bug_uid[/code] is its number and [code]report_id[/code] is the ID it had from the start. A report that the native library kept has no signal.
 			</description>
 		</signal>
 		<signal name="user_changed">
