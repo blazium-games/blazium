@@ -51,6 +51,7 @@
 #include "core/templates/hash_set.h"
 #include "core/version.h"
 #include "scene/gui/button.h"
+#include "scene/gui/label.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -690,6 +691,24 @@ void test_telemetry_consent_dialog() {
 	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
 	CHECK(dialog->is_answer_outdated());
 	CHECK(int(Dictionary(JSON::parse_string(FileAccess::get_file_as_string(TelemetryConsent::consent_file_path())))["window_answers"]) == 1);
+
+	// A yes to the words before the last change is asked again. A no stays.
+	Dictionary answer;
+	for (const char *category : { "crashes", "errors", "performance", "usage" }) {
+		answer[category] = true;
+	}
+	CHECK(TelemetryConsent::set_choices(answer, TelemetryConsent::WINDOW_TEXT) == OK);
+	CHECK(!dialog->is_answer_outdated());
+	CHECK(TelemetryConsent::set_choices(answer, 2) == OK);
+	CHECK(dialog->is_answer_outdated());
+	for (const char *category : { "crashes", "errors", "performance", "usage" }) {
+		answer[category] = false;
+	}
+	CHECK(TelemetryConsent::set_choices(answer, 2) == OK);
+	CHECK(!dialog->is_answer_outdated());
+	const Label *performance = Object::cast_to<Label>(dialog->find_child("PerformanceDescription", true, false));
+	REQUIRE(performance != nullptr);
+	CHECK(performance->get_text().ends_with("If you also allow play sessions, the measurements carry the number of the play session."));
 
 	memdelete(dialog);
 }
@@ -1354,6 +1373,77 @@ void test_analytics_play_session_needs_the_new_text() {
 	server->stop();
 	a->_reset_for_testing();
 	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_performance_session() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	_reset_queue_dir(_analytics_test_dir("performance_session"));
+	a->_reset_for_testing();
+	const auto answer = [&](bool p_usage, int p_text) {
+		Dictionary choices;
+		choices[TelemetryConsent::CATEGORY_USAGE] = p_usage;
+		choices[TelemetryConsent::CATEGORY_PERFORMANCE] = true;
+		CHECK(a->set_consent_from_window(choices, p_text) == OK);
+	};
+	const String run = String("c3").repeat(16);
+
+	// The game's own window, and the text before the one that names it.
+	answer(true, 0);
+	CHECK(a->get_performance_session_id(run).is_empty());
+	answer(true, 2);
+	CHECK(a->is_play_session_agreed());
+	CHECK(a->get_performance_session_id(run).is_empty());
+
+	// The new yes brings the number, and the running session goes on.
+	a->start_session();
+	const String session = a->get_session_id();
+	CHECK(a->get_performance_session_id(session).is_empty());
+	answer(true, 3);
+	CHECK(a->get_session_id() == session);
+	CHECK(a->get_performance_session_id(session) == session);
+	CHECK(a->get_performance_session_id(String()).is_empty());
+
+	// Without usage events it is the number of the run, but never that of the ended session.
+	answer(false, 3);
+	CHECK(a->get_performance_session_id(session).is_empty());
+	CHECK(a->get_performance_session_id(run) == run);
+
+	// A yes to usage from code does not name play sessions.
+	a->set_consent(true);
+	CHECK(!a->is_play_session_agreed());
+	CHECK(a->get_performance_session_id(run).is_empty());
+
+	// A run that begins with an earlier no to usage events. The crash report takes the number
+	// of the run, and performance data has it too. A yes must not turn it into a play session.
+	for (const bool from_code : { false, true }) {
+		answer(false, 3);
+		a->_reset_for_testing();
+		const String before = a->get_session_id();
+		CHECK(a->get_performance_session_id(before) == before);
+		if (from_code) {
+			a->set_consent(true);
+		} else {
+			answer(true, 3);
+		}
+		const String agreed = a->get_session_id();
+		CHECK(agreed.length() == 32);
+		CHECK(agreed != before);
+		a->start_session();
+		CHECK(a->get_session_id() == agreed); // What happens after the yes belongs to the session.
+		CHECK(a->get_performance_session_id(agreed) == (from_code ? String() : agreed));
+	}
+
+	Dictionary no;
+	no[TelemetryConsent::CATEGORY_USAGE] = false;
+	no[TelemetryConsent::CATEGORY_PERFORMANCE] = false;
+	CHECK(a->set_telemetry_consent(no) == OK);
+	a->_reset_for_testing();
 #else
 	CHECK(Analytics::get_singleton() != nullptr);
 #endif

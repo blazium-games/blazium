@@ -314,6 +314,7 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 	}
 #endif
 	if (wanted == groups && started) {
+		refresh_session(p_now);
 		return;
 	}
 	started = true;
@@ -327,17 +328,37 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 		return;
 	}
 	if (!before) {
-		session_id = _random_id();
-#ifdef MODULE_CRASH_REPORTER_ENABLED
-		// The same number in a crash report leads from a slow window to its crash.
-		if (CrashReporter::get_singleton() && !CrashReporter::get_singleton()->get_session_id().is_empty()) {
-			session_id = CrashReporter::get_singleton()->get_session_id();
-		}
-#endif
 		_restart(p_now, true);
+		session_id = _random_id();
+		shared_session = String();
+		refresh_session(p_now);
 		next_send = p_now + 10 * SECOND; // What the last run left behind.
 	}
 	_measure_viewport(groups & GROUP_CPU_GPU);
+}
+
+void PerformanceMetrics::refresh_session(uint64_t p_now) {
+	String crash_session;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	// The same number in a crash report leads from a slow window to its crash.
+	if (CrashReporter::get_singleton()) {
+		crash_session = CrashReporter::get_singleton()->get_session_id();
+	}
+#endif
+	use_session(p_now, analytics->get_performance_session_id(crash_session));
+}
+
+void PerformanceMetrics::use_session(uint64_t p_now, const String &p_shared) {
+	if (!groups || p_shared == shared_session) {
+		return;
+	}
+	// Changed first, because the filter of the window can lead back to here.
+	shared_session = p_shared;
+	const String next = p_shared.is_empty() ? _random_id() : p_shared;
+	close_window(p_now, true);
+	if (shared_session == p_shared) {
+		session_id = next;
+	}
 }
 
 void PerformanceMetrics::_measure_viewport(bool p_enable) {
