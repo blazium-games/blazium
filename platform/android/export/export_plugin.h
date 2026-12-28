@@ -93,6 +93,7 @@ class EditorExportPlatformAndroid : public EditorExportPlatform {
 	SafeFlag has_runnable_preset;
 
 	static void _check_for_changes_poll_thread(void *ud);
+	void _stop_check_for_changes_poll_thread();
 	void _update_preset_status();
 #endif
 
@@ -265,6 +266,8 @@ public:
 	virtual void get_platform_features(List<String> *r_features) const override;
 
 	virtual void resolve_platform_feature_priorities(const Ref<EditorExportPreset> &p_preset, HashSet<String> &p_features) override;
+
+	virtual void cleanup() override;
 
 	EditorExportPlatformAndroid();
 
