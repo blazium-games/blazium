@@ -25,6 +25,7 @@ def build(directory: Path) -> Path:
             "/DUNICODE",
             "/D_UNICODE",
             "/D_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING",
+            "/DBREAKPAD_NO_TERMINATE_THREAD",
             "/DUSE_BREAKPAD",
             "/DWINDOWS_ENABLED",
             f"/I{ROOT}",
@@ -56,7 +57,7 @@ def check(exe: Path, thread: str, mode: str) -> None:
         )
         tid = int(child.stdout.strip())
         dumps = list(Path(directory).glob("*.dmp"))
-        codes = {"abort": 0x40000015, "stack": 0xC00000FD}
+        codes = {"abort": 0x40000015, "stack": 0xC00000FD, "restart": 0x40000015}
         if mode in codes:
             if child.returncode == 0 or len(dumps) != 1:
                 raise RuntimeError(f"{thread} {mode}: exit {child.returncode}, {len(dumps)} dumps")
@@ -75,5 +76,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as scratch:
         binary = build(Path(scratch))
         for location in ("main", "worker"):
-            for case in ("abort", "stack", "disabled", "previous", "replacement"):
+            for case in ("abort", "stack", "disabled", "previous", "replacement", "restart"):
                 check(binary, location, case)

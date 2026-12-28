@@ -666,14 +666,14 @@ Dictionary BlaziumGames::restore_session(const String &p_token, const String &p_
 
 Dictionary BlaziumGames::create_lobby(const String &p_type) {
 	if (BlaziumGamesWeb::active()) {
-		return BlaziumGamesWeb::request_token("lobby");
+		// The page has no call that creates or joins a lobby.
+		return BlaziumGamesWeb::refused("NOT_SUPPORTED", "A browser build cannot create a lobby yet");
 	}
 	return bg_str1(loader, client_ready, "BlaziumAPI_CreateLobby", p_type);
 }
 Dictionary BlaziumGames::join_lobby(const String &p_lobby_id) {
 	if (BlaziumGamesWeb::active()) {
-		(void)p_lobby_id;
-		return BlaziumGamesWeb::request_token("lobby");
+		return BlaziumGamesWeb::refused("NOT_SUPPORTED", "A browser build cannot join a lobby yet");
 	}
 	return bg_str1(loader, client_ready, "BlaziumAPI_JoinLobby", p_lobby_id);
 }

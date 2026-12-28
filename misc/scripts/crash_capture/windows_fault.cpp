@@ -74,6 +74,16 @@ int main(int p_argc, char **p_argv) {
 	if (strcmp(mode, "previous") == 0) {
 		signal(SIGABRT, existing_handler);
 	}
+	if (strcmp(mode, "restart") == 0) {
+		// A player can change their choice at any time. Stopping right after a
+		// start must never hang, and the last start must still save a crash.
+		for (int i = 0; i < 2000; i++) {
+			initialize_breakpad(true);
+			breakpad_watchdog_enable(true);
+			breakpad_watchdog_enable(false);
+			disable_breakpad();
+		}
+	}
 	initialize_breakpad(true);
 	if (strcmp(mode, "replacement") == 0) {
 		signal(SIGABRT, existing_handler);

@@ -75,10 +75,10 @@ bool BlaziumGamesWeb::active() {
 
 #endif
 
-Dictionary BlaziumGamesWeb::refused(const String &p_code) {
+Dictionary BlaziumGamesWeb::refused(const String &p_code, const String &p_message) {
 	Dictionary error;
 	error["code"] = p_code;
-	error["message"] = p_code;
+	error["message"] = p_message.is_empty() ? p_code : p_message;
 	error["retryable"] = false;
 	Dictionary out;
 	out["ok"] = false;

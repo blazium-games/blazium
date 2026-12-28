@@ -709,7 +709,7 @@ void test_telemetry_consent_dialog() {
 	CHECK(!dialog->is_answer_outdated());
 	const Label *performance = Object::cast_to<Label>(dialog->find_child("PerformanceDescription", true, false));
 	REQUIRE(performance != nullptr);
-	CHECK(performance->get_text().ends_with("If you also allow play sessions, the measurements carry the number of the play session."));
+	CHECK(performance->get_text().ends_with("If you also allow usage and launch health, the measurements carry the number of the play session and can carry the random ID of this installation."));
 
 	memdelete(dialog);
 }
@@ -1408,11 +1408,12 @@ void test_analytics_performance_session() {
 	answer(true, 3);
 	CHECK(a->get_session_id() == session);
 	CHECK(a->get_performance_session_id(session) == session);
-	CHECK(a->get_performance_session_id(String()).is_empty());
+	CHECK(a->get_performance_session_id(String()) == session); // Without capture_context.
 
 	// Without usage events it is the number of the run, but never that of the ended session.
 	answer(false, 3);
 	CHECK(a->get_performance_session_id(session).is_empty());
+	CHECK(a->get_performance_session_id(String()).is_empty());
 	CHECK(a->get_performance_session_id(run) == run);
 
 	// A yes to usage from code does not name play sessions.

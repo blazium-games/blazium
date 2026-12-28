@@ -5763,6 +5763,11 @@ void Main::cleanup(bool p_force) {
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
+	if (audio_server) {
+		// Scripts and extensions can implement playbacks and effects.
+		audio_server->release_playbacks_and_effects();
+	}
+
 	ScriptServer::finish_languages();
 
 	if (rendering_server) {

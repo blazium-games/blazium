@@ -189,6 +189,15 @@ public:
 	void report_user_data_dir_ready();
 	void set_log_path(const String &p_path);
 	void set_session_id(const String &p_session);
+#ifdef TESTS_ENABLED
+	// As with capture_context on. Empty: as with it off.
+	void _set_context_session_for_testing(const String &p_session) {
+		context_data.erase("session_id");
+		if (!p_session.is_empty()) {
+			context_data["session_id"] = p_session;
+		}
+	}
+#endif
 	void process_frame();
 	// The system stops the frames of a healthy game, for example in the background.
 	void pause_freeze_check(); // The next frame starts it again.

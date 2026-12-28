@@ -32,11 +32,13 @@
 #include "test_justamcp_settings_resolver.h"
 
 #include "../justamcp_cli_args.h"
+#include "../tools/justamcp_agent_gap_tools.h"
 #include "../tools/justamcp_debugger_tools.h"
 #include "../tools/justamcp_editor_tools.h"
 #include "../tools/justamcp_json_rpc_helpers.h"
 #include "../tools/justamcp_prompt_executor.h"
 #include "../tools/justamcp_resource_manifest.h"
+#include "../tools/justamcp_script_tools.h"
 #include "../tools/justamcp_settings_resolver.h"
 #include "../tools/justamcp_tool_dispatcher.h"
 #include "../tools/justamcp_tool_executor.h"
@@ -138,6 +140,29 @@ TEST_CASE("[Modules][JustAMCP] standalone scripts cannot start or stop editor pl
 	CHECK_FALSE(bool(start.get("ok", true)));
 	CHECK_FALSE(bool(stop.get("ok", true)));
 	CHECK(String(stop.get("error", "")).contains("not_ready"));
+}
+
+TEST_CASE("[Modules][JustAMCP] standalone scripts cannot open editor resources or capture a viewport") {
+	JustAMCPScriptTools *scripts = memnew(JustAMCPScriptTools);
+	JustAMCPEditorTools *editor = memnew(JustAMCPEditorTools);
+	Dictionary args;
+	args["path"] = "res://main.gd";
+	const Dictionary script = scripts->execute_tool("open_script_in_editor", args);
+	const Dictionary open_script = editor->execute_tool("open_in_blazium", args);
+	args["path"] = "res://resource.tres";
+	const Dictionary open_resource = editor->execute_tool("open_in_blazium", args);
+	memdelete(editor);
+	memdelete(scripts);
+	const Dictionary capture = JustAMCPAgentGapTools::execute("xr_capture", Dictionary());
+	const Dictionary script_error = script.get("error", Dictionary());
+	CHECK_FALSE(bool(script.get("ok", true)));
+	CHECK_EQ(String(script_error.get("message", "")), "Internal error: Script editor is unavailable.");
+	CHECK_FALSE(bool(open_script.get("ok", true)));
+	CHECK_EQ(String(open_script.get("error", "")), "Editor unavailable.");
+	CHECK_FALSE(bool(open_resource.get("ok", true)));
+	CHECK_EQ(String(open_resource.get("error", "")), "Editor unavailable.");
+	CHECK_FALSE(bool(capture.get("ok", true)));
+	CHECK_FALSE(bool(capture.get("available", true)));
 }
 
 static bool _schema_has_tool(const Array &p_schemas, const String &p_name) {
