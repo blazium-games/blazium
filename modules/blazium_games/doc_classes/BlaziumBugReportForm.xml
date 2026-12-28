@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BlaziumBugReportForm" inherits="CanvasLayer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A ready form with which a player reports a bug.
+	</brief_description>
+	<description>
+		The player writes what happened, sees a picture of the game and decides what goes along. The form sends the report with [method BlaziumGames.report_bug].
+		[codeblock]
+		var form = BlaziumBugReportForm.new()
+		add_child(form)
+		form.open()
+		[/codeblock]
+		The picture is taken before the form is drawn. The picture and the technical details are off until the player ticks them, and nothing is sent before the player presses the send button. The technical details are the scene, the time, the engine, the operating system and its version, the size of the window, the language, the last lines of the log and the note from [method open].
+		The log lines start where the game starts, and lose names of the computer and the user, user folders, IDs, email and network addresses, and what looks like a token or a password. This filter cannot know every format, so do not write personal data into the log. Lines are sent only when the project writes a log file, see [member ProjectSettings.debug/file_logging/enable_file_logging].
+		Without a connection, the report is kept and sent later if [member ProjectSettings.blazium_games/keep_unsent_bug_reports] is [code]true[/code]. The form then tells the player and shows a button that deletes what waits.
+		In a school or child session, a report is sent only for a signed-in player, and the service decides whether that player may report.
+		Every text goes through the translation of the project, with the English text as its key. The form works with a mouse, touch, a keyboard and a gamepad.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the form. A report that is on its way still arrives, but [signal finished] is not emitted for it.
+			</description>
+		</method>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="text" type="int" enum="BlaziumBugReportForm.FormText" />
+			<description>
+				Returns one of the texts of the form.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] from the call of [method open] until the form is closed.
+			</description>
+		</method>
+		<method name="open">
+			<return type="void" />
+			<param index="0" name="note" type="String" default="&quot;&quot;" />
+			<description>
+				Takes a picture of the game and opens the form. The form must be in the scene tree. [param note] is a text of your own, such as the last things the player did. It is sent only when the player ticks the technical details.
+			</description>
+		</method>
+		<method name="set_text">
+			<return type="void" />
+			<param index="0" name="text" type="int" enum="BlaziumBugReportForm.FormText" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Changes one of the texts of the form. Call it before [method open].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="cancel_text" type="String" setter="set_text" getter="get_text" default="&quot;Cancel&quot;">
+			The button that closes the form before the report is sent.
+		</member>
+		<member name="close_text" type="String" setter="set_text" getter="get_text" default="&quot;Close&quot;">
+			The same button after the report was sent or kept.
+		</member>
+		<member name="delete_saved_text" type="String" setter="set_text" getter="get_text" default="&quot;Delete waiting reports&quot;">
+			The button that deletes the reports that wait on this device. It is shown only while there are some.
+		</member>
+		<member name="details_note_text" type="String" setter="set_text" getter="get_text" default="&quot;Send technical details (scene, time, engine, operating system and its version, window size, language, last log lines, and a note from the game)&quot;">
+			Shown instead of [member details_text] when [method open] gets a note.
+		</member>
+		<member name="details_text" type="String" setter="set_text" getter="get_text" default="&quot;Send technical details (scene, time, engine, operating system and its version, window size, language, last log lines)&quot;">
+			The tick box for the technical details. It names each detail that is sent. If you change it, keep all of them.
+		</member>
+		<member name="form_theme" type="Theme" setter="set_form_theme" getter="get_form_theme">
+			The look of the form. Without it, the form uses the theme of the project.
+		</member>
+		<member name="hint_text" type="String" setter="set_text" getter="get_text" default="&quot;What happened, and what did you expect?&quot;">
+			Shown in the empty text field, and as the answer when the player presses the send button without a text.
+		</member>
+		<member name="layer" type="int" setter="set_layer" getter="get_layer" overrides="CanvasLayer" default="120" />
+		<member name="no_connection_text" type="String" setter="set_text" getter="get_text" default="&quot;There is no connection. The report was not sent. Please try again.&quot;">
+			Shown when there was no connection and the report is not kept. The text of the player stays.
+		</member>
+		<member name="no_picture_saved_text" type="String" setter="set_text" getter="get_text" default="&quot;The picture could not be kept. The report is sent without it.&quot;">
+			Added to [member saved_text] when the picture was not kept.
+		</member>
+		<member name="no_picture_text" type="String" setter="set_text" getter="get_text" default="&quot;The picture could not be sent. The report was sent without it.&quot;">
+			Added to [member sent_text] when the picture did not go along.
+		</member>
+		<member name="not_available_text" type="String" setter="set_text" getter="get_text" default="&quot;This version of the game cannot send reports.&quot;">
+			Shown when this build cannot send reports, for example because the game id or the build id is missing.
+		</member>
+		<member name="pause_game" type="bool" setter="set_pause_game" getter="is_pause_game" default="true">
+			If [code]true[/code], the game is paused while the form is open. Closing the form brings back the state from before.
+		</member>
+		<member name="picture_text" type="String" setter="set_text" getter="get_text" default="&quot;Send this picture&quot;">
+			The tick box for the picture.
+		</member>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+		<member name="restricted_text" type="String" setter="set_text" getter="get_text" default="&quot;Bug reports are off in this session.&quot;">
+			Shown in a school or child session when nobody is signed in.
+		</member>
+		<member name="saved_deleted_text" type="String" setter="set_text" getter="get_text" default="&quot;The reports that waited on this device were deleted.&quot;">
+			Shown after the waiting reports were deleted.
+		</member>
+		<member name="saved_text" type="String" setter="set_text" getter="get_text" default="&quot;There is no connection. The report is kept on this device and is sent later.&quot;">
+			Shown when there was no connection and the report is kept. See [member ProjectSettings.blazium_games/keep_unsent_bug_reports].
+		</member>
+		<member name="send_text" type="String" setter="set_text" getter="get_text" default="&quot;Send&quot;">
+			The send button.
+		</member>
+		<member name="sending_text" type="String" setter="set_text" getter="get_text" default="&quot;Sending...&quot;">
+			Shown while the report is on its way.
+		</member>
+		<member name="sent_text" type="String" setter="set_text" getter="get_text" default="&quot;Thank you. The report was sent.&quot;">
+			Shown when the report arrived.
+		</member>
+		<member name="title_text" type="String" setter="set_text" getter="get_text" default="&quot;Report a bug&quot;">
+			The title of the form.
+		</member>
+		<member name="too_many_saved_text" type="String" setter="set_text" getter="get_text" default="&quot;There is no connection, and five reports are already waiting on this device. The report was not sent.&quot;">
+			Shown when there was no connection and five reports wait already.
+		</member>
+		<member name="visible" type="bool" setter="set_visible" getter="is_visible" overrides="CanvasLayer" default="false" />
+	</members>
+	<signals>
+		<signal name="closed">
+			<description>
+				Emitted when the form was closed.
+			</description>
+		</signal>
+		<signal name="finished">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted with the answer to the report of the form, also when it failed. [param result] is the same as in [signal BlaziumGames.bug_report_finished].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="TEXT_TITLE" value="0" enum="FormText">
+			See [member title_text].
+		</constant>
+		<constant name="TEXT_HINT" value="1" enum="FormText">
+			See [member hint_text].
+		</constant>
+		<constant name="TEXT_PICTURE" value="2" enum="FormText">
+			See [member picture_text].
+		</constant>
+		<constant name="TEXT_DETAILS" value="3" enum="FormText">
+			See [member details_text].
+		</constant>
+		<constant name="TEXT_DETAILS_NOTE" value="4" enum="FormText">
+			See [member details_note_text].
+		</constant>
+		<constant name="TEXT_SEND" value="5" enum="FormText">
+			See [member send_text].
+		</constant>
+		<constant name="TEXT_CANCEL" value="6" enum="FormText">
+			See [member cancel_text].
+		</constant>
+		<constant name="TEXT_CLOSE" value="7" enum="FormText">
+			See [member close_text].
+		</constant>
+		<constant name="TEXT_SENDING" value="8" enum="FormText">
+			See [member sending_text].
+		</constant>
+		<constant name="TEXT_SENT" value="9" enum="FormText">
+			See [member sent_text].
+		</constant>
+		<constant name="TEXT_SAVED" value="10" enum="FormText">
+			See [member saved_text].
+		</constant>
+		<constant name="TEXT_NO_PICTURE" value="11" enum="FormText">
+			See [member no_picture_text].
+		</constant>
+		<constant name="TEXT_NO_PICTURE_SAVED" value="12" enum="FormText">
+			See [member no_picture_saved_text].
+		</constant>
+		<constant name="TEXT_NO_CONNECTION" value="13" enum="FormText">
+			See [member no_connection_text].
+		</constant>
+		<constant name="TEXT_TOO_MANY_SAVED" value="14" enum="FormText">
+			See [member too_many_saved_text].
+		</constant>
+		<constant name="TEXT_NOT_AVAILABLE" value="15" enum="FormText">
+			See [member not_available_text].
+		</constant>
+		<constant name="TEXT_RESTRICTED" value="16" enum="FormText">
+			See [member restricted_text].
+		</constant>
+		<constant name="TEXT_DELETE_SAVED" value="17" enum="FormText">
+			See [member delete_saved_text].
+		</constant>
+		<constant name="TEXT_SAVED_DELETED" value="18" enum="FormText">
+			See [member saved_deleted_text].
+		</constant>
+		<constant name="TEXT_MAX" value="19" enum="FormText">
+			Represents the size of the [enum FormText] enum.
+		</constant>
+	</constants>
+</class>
