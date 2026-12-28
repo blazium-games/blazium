@@ -1538,6 +1538,20 @@ void BlaziumGames::_poll_analytics() {
 	}
 }
 
+static bool bg_addon_owns_web_events() {
+	// The addon may create a shared service at runtime instead of using its autoload.
+	SceneTree *tree = SceneTree::get_singleton();
+	return ProjectSettings::get_singleton()->has_setting("autoload/BlaziumBridge") || (tree && tree->get_first_node_in_group(SNAME("blazium_service")));
+}
+
+void BlaziumGames::_stop_web_lobby() {
+	if (web_lobby_listening) {
+		web_lobby_listening = false;
+		web_lobby_generation++;
+		BlaziumGamesWeb::stop_lobby_events();
+	}
+}
+
 Dictionary BlaziumGames::_web_start(const WebCall &p_call, const String &p_params_json) {
 	WebCall call = p_call;
 	if (call.method == "lobby.create" || call.method == "lobby.join") {
@@ -1545,13 +1559,17 @@ Dictionary BlaziumGames::_web_start(const WebCall &p_call, const String &p_param
 		if (version.size() < 2 || !version[0].is_valid_int() || !version[1].is_valid_int() || version[0].to_int() < 1 || (version[0].to_int() == 1 && version[1].to_int() < 7)) {
 			return BlaziumGamesWeb::refused("NOT_SUPPORTED", "Browser lobbies require web SDK 1.7 or newer");
 		}
+		if (bg_addon_owns_web_events()) {
+			_stop_web_lobby();
+			return BlaziumGamesWeb::refused("NOT_SUPPORTED", "Use the addon for lobbies while its page bridge is active");
+		}
 		if (!web_lobby_listening && !BlaziumGamesWeb::listen_for_lobby()) {
 			return BlaziumGamesWeb::refused("NOT_SUPPORTED", "The page lobby listener is unavailable");
 		}
 		web_lobby_listening = true;
 		call.lobby_generation = web_lobby_generation;
 	} else if (call.method == "auth.logout" || call.method == "lobby.forget") {
-		web_lobby_generation++;
+		_stop_web_lobby();
 	}
 	call.id = BlaziumGamesWeb::start_call(call.method, p_params_json);
 	if (call.id == 0) {
@@ -1637,7 +1655,7 @@ void BlaziumGames::_finish_web_call(const WebCall &p_call, const Dictionary &p_r
 		_ask_web_player();
 	}
 	if (p_call.announce) {
-		if ((p_call.method == "lobby.create" || p_call.method == "lobby.join") && p_call.lobby_generation != web_lobby_generation) {
+		if ((p_call.method == "lobby.create" || p_call.method == "lobby.join") && (p_call.lobby_generation != web_lobby_generation || bg_addon_owns_web_events())) {
 			emit_signal(SNAME("web_call_finished"), p_call.method, BlaziumGamesWeb::refused("CANCELLED"));
 		} else {
 			emit_signal(SNAME("web_call_finished"), p_call.method, p_reply);
@@ -1648,6 +1666,9 @@ void BlaziumGames::_finish_web_call(const WebCall &p_call, const Dictionary &p_r
 }
 
 void BlaziumGames::_poll_web() {
+	if (web_lobby_listening && bg_addon_owns_web_events()) {
+		_stop_web_lobby();
+	}
 	if (!web_lobby_listening && web_calls.is_empty()) {
 		return;
 	}
@@ -1680,6 +1701,11 @@ void BlaziumGames::_poll_web() {
 		_finish_web_call(finished[i], replies[i]);
 	}
 	for (int i = 0; i < events.size() && generation == web_lobby_generation; i++) {
+		// An earlier signal handler can add the addon bridge while this batch is being delivered.
+		if (bg_addon_owns_web_events()) {
+			_stop_web_lobby();
+			break;
+		}
 		const Array event = events[i];
 		if (event.size() == 2 && event[0].get_type() == Variant::STRING && event[1].get_type() == Variant::DICTIONARY) {
 			emit_signal(SNAME("web_lobby_event"), event[0], event[1]);
@@ -1688,8 +1714,7 @@ void BlaziumGames::_poll_web() {
 }
 
 void BlaziumGames::_forget_web() {
-	web_lobby_listening = false;
-	web_lobby_generation++;
+	_stop_web_lobby();
 	web_calls.clear();
 	web_answers.clear();
 	web_player = Dictionary();

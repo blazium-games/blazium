@@ -50,6 +50,7 @@ void set_fake_host(FakeHost p_host, const String &p_version, const String &p_ses
 void fake_reply(int p_id, const Dictionary &p_reply);
 // Starts a call the page answers later. Returns 0 when there is no page.
 bool listen_for_lobby();
+void stop_lobby_events();
 Array take_lobby_events();
 void fake_lobby_event(const String &p_name, const Dictionary &p_data);
 int start_call(const String &p_method, const String &p_params_json);
