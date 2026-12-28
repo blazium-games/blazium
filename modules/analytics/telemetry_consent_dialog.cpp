@@ -237,7 +237,7 @@ void TelemetryConsentDialog::_update_texts() {
 	errors_desc->set_text(tr("Send script error reports with the recent scene. They can include the same details about your computer."));
 
 	performance_toggle->set_text(tr("Performance metrics"));
-	performance_desc->set_text(tr("Send summaries of frame rate, memory and other measurements of the game, with your graphics card family and driver version, to help find slowdowns. If you also allow play sessions, the measurements carry the number of the play session."));
+	performance_desc->set_text(tr("Send summaries of frame rate, memory and other measurements of the game, with your graphics card family and driver version, to help find slowdowns. If you also allow usage and launch health, the measurements carry the number of the play session and can carry the random ID of this installation."));
 
 	usage_toggle->set_text(tr("Usage & launch health"));
 	usage_desc->set_text(tr("Send play sessions, launch health, and gameplay events with a random ID for this installation. Crash reports you send get the same ID, so a crash can be matched to its play session. If you are signed in, the game can also count your launch for its store page."));
