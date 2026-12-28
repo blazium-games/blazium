@@ -985,6 +985,7 @@ TEST_CASE("[BlaziumGames] waiting reports are few, end after seven days and go w
 	const Dictionary sixth = scope.report("Report 5", 0);
 	CHECK_FALSE(bool(sixth["saved"]));
 	CHECK_FALSE(String(sixth["not_saved"]).is_empty());
+	CHECK(String(sixth["not_saved_code"]) == "too_many_saved");
 	CHECK(scope.games->saved_bug_report_count() == 5);
 
 	// One that the service refuses later goes too, and the others stay when it does not answer.
@@ -1020,6 +1021,7 @@ TEST_CASE("[BlaziumGames] waiting reports are few, end after seven days and go w
 	TelemetryConsent::set_restricted_session(false);
 	CHECK_FALSE(bool(restricted["saved"]));
 	CHECK_FALSE(String(restricted["not_saved"]).is_empty());
+	CHECK(String(restricted["not_saved_code"]) == "restricted");
 
 	// A game that turned it off again deletes what is left.
 	CHECK(bool(scope.report("Left", 0)["saved"]));
@@ -1112,6 +1114,7 @@ TEST_CASE("[BlaziumGames] the library keeps a report only when the game turned i
 	result = scope.games->report_bug("m", "1", "Linux", "x86_64", "", "b");
 	CHECK_FALSE(bool(result["saved"]));
 	CHECK(String(result["not_saved"]) == "only a standalone game keeps reports for later");
+	CHECK(String(result["not_saved_code"]) == "not_standalone");
 
 	sent_calls.clear();
 	fake_bug_reply = "{\"ok\":false,\"code\":\"bad_request\",\"error\":\"no\"}";
