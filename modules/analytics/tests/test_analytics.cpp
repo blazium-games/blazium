@@ -1420,6 +1420,26 @@ void test_analytics_performance_session() {
 	CHECK(!a->is_play_session_agreed());
 	CHECK(a->get_performance_session_id(run).is_empty());
 
+	// A run that begins with an earlier no to usage events. The crash report takes the number
+	// of the run, and performance data has it too. A yes must not turn it into a play session.
+	for (const bool from_code : { false, true }) {
+		answer(false, 3);
+		a->_reset_for_testing();
+		const String before = a->get_session_id();
+		CHECK(a->get_performance_session_id(before) == before);
+		if (from_code) {
+			a->set_consent(true);
+		} else {
+			answer(true, 3);
+		}
+		const String agreed = a->get_session_id();
+		CHECK(agreed.length() == 32);
+		CHECK(agreed != before);
+		a->start_session();
+		CHECK(a->get_session_id() == agreed); // What happens after the yes belongs to the session.
+		CHECK(a->get_performance_session_id(agreed) == (from_code ? String() : agreed));
+	}
+
 	Dictionary no;
 	no[TelemetryConsent::CATEGORY_USAGE] = false;
 	no[TelemetryConsent::CATEGORY_PERFORMANCE] = false;
