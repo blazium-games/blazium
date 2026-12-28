@@ -1243,6 +1243,7 @@ TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricte
 
 	// The library remembers the last value after a shutdown, so a new start always tells it.
 	TelemetryConsent::set_restricted_session(false);
+	scope.games->load_fake_library(symbols); // The shutdown has unloaded it.
 	sent_calls.clear();
 	CHECK(scope.games->init() == "OK");
 	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
