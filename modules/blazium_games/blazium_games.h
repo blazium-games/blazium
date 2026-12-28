@@ -32,6 +32,7 @@
 #pragma once
 
 #include "blazium_games_loader.h"
+#include "blazium_games_saved_bugs.h"
 
 #include "core/object/class_db.h"
 #include "core/object/object.h"
@@ -51,6 +52,10 @@ class BlaziumGames : public Object {
 	bool server_ready = false;
 	bool frame_hooked = false;
 
+public:
+	using BugSender = Dictionary (*)(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel);
+
+private:
 	// The bug report being sent. The thread only reads path, headers and body, and writes result
 	// before it sets done.
 	struct BugUpload {
@@ -61,15 +66,26 @@ class BlaziumGames : public Object {
 		Vector<String> headers;
 		PackedByteArray body;
 		Dictionary result;
+		BugSender send = nullptr; // Null: over the network.
 	};
 	BugUpload bug_upload;
 	bool bug_pending = false;
 	int bug_call = 0;
 	uint64_t bug_call_deadline = 0;
 	String bug_missing;
-	// A report to the play page keeps its id until it arrived, so sending the same one again makes no second ticket.
+	// A report keeps its id until it arrived, so sending the same one again makes no second ticket.
 	String bug_id;
 	String bug_id_text;
+	BlaziumGamesBug bug_to_keep; // Kept when the report being sent finds no connection. No key: not kept.
+	String bug_keep_missing;
+
+	// A report that waited on this device is sent beside a new one, so the player never waits for it.
+	BugUpload saved_upload;
+	bool saved_sending = false;
+	bool saved_due = true; // Look for reports: at the start, after a sign-in and after a report that arrived.
+	String saved_key;
+	String saved_jwt;
+	PackedStringArray saved_queue;
 
 	// What was last told to the library or the play page, or -1.
 	int consent_sent = -1;
@@ -115,6 +131,9 @@ class BlaziumGames : public Object {
 	Dictionary _bug_started();
 	String _bug_report_id(const String &p_message, const String &p_build_id);
 	String _bug_page_session() const;
+	bool _fill_bug_upload(BugUpload &r_upload, const BlaziumGamesBug &p_bug, const String &p_jwt, const String &p_session);
+	void _start_bug_upload(BugUpload &r_upload);
+	void _poll_saved_bugs();
 	void _emit_bug(const Dictionary &p_result);
 
 	Dictionary _refused(const String &p_error) const;
@@ -137,6 +156,8 @@ public:
 
 	void poll();
 	void frame();
+	// Runs in every frame of a game, also before it has called init.
+	static void idle();
 
 	// The play page answers later. An action is sent each time, and web_call_finished has the outcome.
 	Dictionary web_call(const String &p_method, const String &p_params_json = "{}");
@@ -144,6 +165,18 @@ public:
 	Dictionary web_ask(const String &p_method, const String &p_params_json = "{}");
 
 	bool is_library_loaded();
+	// Tests stand a function in for the network. It runs on the upload thread. Null removes it.
+	void set_fake_bug_sender(BugSender p_send) {
+		bug_upload.send = p_send;
+		saved_upload.send = p_send;
+	}
+	bool is_bug_pending() const { return bug_pending; }
+	bool is_saved_bug_pending() const;
+	void fake_next_start() {
+		bug_id = String();
+		saved_due = true;
+	}
+	void poll_saved_bugs() { _poll_saved_bugs(); }
 	void load_fake_library(const HashMap<String, void *> &p_symbols) { loader.load_fake(p_symbols); }
 	PackedStringArray symbol_names() const;
 	Dictionary probe_symbols();
@@ -178,6 +211,9 @@ public:
 	Dictionary leave_lobby();
 
 	Dictionary report_bug(const String &p_message, const String &p_client_version, const String &p_os, const String &p_arch, const String &p_log, const String &p_build_id = String(), const String &p_screenshot_path = String());
+	// Reports that wait on this device for a connection.
+	int saved_bug_report_count();
+	void clear_saved_bug_reports();
 	// Reads a PNG, JPEG or WebP. r_type stays empty and r_reason says why when it cannot be sent.
 	static PackedByteArray read_screenshot(const String &p_path, uint64_t p_most, String &r_type, String &r_reason);
 	// The play session the engine's own analytics may name in a report: only after a yes to usage events.
