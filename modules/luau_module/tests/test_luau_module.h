@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -43,6 +44,8 @@
 #include "tests/test_utils.h"
 
 #include "modules/luau_module/analysis/luau_typecheck.h"
+#include "modules/luau_module/bindings/callable.h"
+#include "modules/luau_module/lua_state.h"
 #include "modules/luau_module/luau.h"
 #include "modules/luau_module/luau_bytecode_format.h"
 #include "modules/luau_module/luau_class_info.h"
@@ -62,6 +65,87 @@
 #endif
 
 namespace TestLuauModule {
+
+// Turns the project setting on for one test.
+struct StopOnInvalidCalls {
+	StopOnInvalidCalls() { luau_module::set_stop_on_invalid_calls(true); }
+	~StopOnInvalidCalls() { luau_module::set_stop_on_invalid_calls(false); }
+};
+
+TEST_CASE("[Modules][LuauModule] engine call errors report the method and Luau source line") {
+	StopOnInvalidCalls stop;
+	using luau_module::LuaState;
+	Ref<LuaState> state;
+	state.instantiate();
+	state->open_libs();
+	Ref<RefCounted> target;
+	target.instantiate();
+	state->push_object(target.ptr());
+	state->set_global("obj");
+
+	auto check_error = [&](const String &p_source, const String &p_reason, bool p_colon) {
+		const LuaState::Status status = state->do_string("-- line one\n" + p_source, "@bad_call.luau");
+		CHECK(status == LuaState::STATUS_ERRRUN);
+		if (status == LuaState::STATUS_ERRRUN) {
+			const String message = state->to_string_inplace(-1);
+			CHECK_MESSAGE(message.contains("bad_call.luau:2:"), message);
+			CHECK_MESSAGE(message.contains("set_meta"), message);
+			CHECK_MESSAGE(message.contains(p_reason), message);
+			CHECK_MESSAGE(message.contains("dot instead of a colon") == p_colon, message);
+		}
+		state->set_top(0);
+	};
+
+	check_error("obj.set_meta('step', 1, 2)", "expected 2", false);
+	check_error("obj.set_meta('step')", "expected 2", false);
+	check_error("obj.set_meta(true, 1)", "argument 1", false);
+	check_error("obj:set_meta('step', 1)", "expected 2", true);
+	CHECK_FALSE(target->has_meta("step"));
+	CHECK(state->do_string("obj.set_meta('step', 7)\nreturn obj.get_meta('step')", "@good_call.luau") == LuaState::STATUS_OK);
+	CHECK(int(target->get_meta("step", 0)) == 7);
+	CHECK(state->to_number(-1) == 7);
+	state->set_top(0);
+	CHECK(state->do_string("obj.call('set_meta', 'step', 8)", "@vararg.luau") == LuaState::STATUS_OK);
+	CHECK(int(target->get_meta("step", 0)) == 8);
+	state->close();
+	CHECK(target->get_reference_count() == 1);
+}
+
+TEST_CASE("[SceneTree][Modules][LuauModule] reject wrong object classes before changing native properties") {
+	StopOnInvalidCalls stop;
+	using luau_module::LuaState;
+	Ref<LuaState> state;
+	state.instantiate();
+	state->open_libs();
+	Node2D *parent = memnew(Node2D);
+	Node *child = memnew(Node);
+	parent->add_child(child);
+	Ref<RefCounted> wrong;
+	wrong.instantiate();
+	state->push_object(parent);
+	state->set_global("parent");
+	state->push_object(child);
+	state->set_global("child");
+	state->push_object(wrong.ptr());
+	state->set_global("wrong");
+
+	CHECK(state->do_string("child.set_owner(parent)", "@owner.luau") == LuaState::STATUS_OK);
+	CHECK(child->get_owner() == parent);
+	const LuaState::Status status = state->do_string("child.set_owner(wrong)", "@owner.luau");
+	CHECK(status == LuaState::STATUS_ERRRUN);
+	if (status == LuaState::STATUS_ERRRUN) {
+		const String message = state->to_string_inplace(-1);
+		CHECK_MESSAGE(message.contains("owner.luau:1:"), message);
+		CHECK_MESSAGE(message.contains("set_owner"), message);
+		CHECK_MESSAGE(message.contains("argument 1 expects Node, got RefCounted"), message);
+	}
+	CHECK(child->get_owner() == parent);
+	state->set_top(0);
+	CHECK(state->do_string("child.set_owner(nil)", "@owner.luau") == LuaState::STATUS_OK);
+	CHECK(child->get_owner() == nullptr);
+	state->close();
+	memdelete(parent);
+}
 
 TEST_CASE("[Modules][LuauModule] compile simple expression") {
 	PackedByteArray bytecode = luau_module::Luau::compile("return 1 + 1");
@@ -487,7 +571,7 @@ function Bad:get_callback()
 	end
 end
 function Bad:engine_error()
-	self.self:get_child(99)
+	self.self.get_child(99)
 end
 function Bad:forever()
 	return 1 + self:forever()
@@ -497,6 +581,86 @@ function Bad:fine()
 end
 return gdclass(Bad)
 )";
+
+#ifdef DEBUG_ENABLED
+TEST_CASE("[Modules][LuauModule] an invalid call goes on with a warning until the project asks for an error") {
+	using luau_module::LuaState;
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	CHECK_FALSE(bool(GLOBAL_GET("luau_module/runtime/stop_on_invalid_calls")));
+
+	Ref<LuaState> state;
+	state.instantiate();
+	state->open_libs();
+	Ref<RefCounted> target;
+	target.instantiate();
+	state->push_object(target.ptr());
+	state->set_global("obj");
+	const String colon = "local before = 1\nobj:set_meta('step', 1)\nreturn 'after'";
+	{
+		ErrorCollector errors;
+		CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_OK);
+		CHECK(state->to_string_inplace(-1) == "after");
+		CHECK_FALSE(target->has_meta("step"));
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_WARNING);
+		CHECK(errors.entries[0].place.begins_with("res://luau_colon_test.luau:2 "));
+	}
+	state->set_top(0);
+	{
+		ErrorCollector errors;
+		CHECK(state->do_string("obj.set_meta('step', 7)\nreturn obj.get_meta('step')", "@good.luau") == LuaState::STATUS_OK);
+		CHECK(state->to_number(-1) == 7);
+		CHECK(errors.entries.is_empty());
+		// This was an error before, too.
+		CHECK(state->do_string("obj.set_meta('step')", "@few.luau") == LuaState::STATUS_ERRRUN);
+	}
+	state->set_top(0);
+
+	// The same line warns once, however often it runs. A reload of the script makes it warn again.
+	{
+		const String path = "res://luau_repeat_test.luau";
+		const String loop = "for i = 1, 50 do\nobj:set_meta('step', i)\nend\nobj:set_meta('step', 1)";
+		ErrorCollector errors;
+		CHECK(state->do_string(loop, "@" + path) == LuaState::STATUS_OK);
+		CHECK(state->do_string(loop, "@" + path) == LuaState::STATUS_OK);
+		CHECK(errors.entries.size() == 2); // Line 2 and line 4.
+
+		Ref<LuauScript> script;
+		script.instantiate();
+		script->set_path(path, true);
+		script->set_source_code("local Repeat = { extends = 'Node' }\nreturn gdclass(Repeat)\n");
+		CHECK(script->reload() == OK);
+		CHECK(state->do_string(loop, "@" + path) == LuaState::STATUS_OK);
+		CHECK(errors.entries.size() == 4);
+	}
+	// A script that makes ever new invalid calls can't fill the output.
+	{
+		String many;
+		for (int i = 0; i < 400; i++) {
+			many += "obj:set_meta('step', 1)\n";
+		}
+		ErrorCollector errors;
+		CHECK(state->do_string(many, "@res://luau_many_test.luau") == LuaState::STATUS_OK);
+		CHECK(errors.entries.size() > 200);
+		CHECK(errors.entries.size() <= 256);
+		luau_module::forget_invalid_calls("res://luau_many_test.luau");
+	}
+	state->set_top(0);
+
+	ProjectSettings::get_singleton()->set_setting("luau_module/runtime/stop_on_invalid_calls", true);
+	lang->init();
+	CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_ERRRUN);
+	ProjectSettings::get_singleton()->set_setting("luau_module/runtime/stop_on_invalid_calls", false);
+	lang->init();
+	state->set_top(0);
+	CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_OK);
+	state->close();
+	luau_module::forget_invalid_calls("res://luau_colon_test.luau");
+	luau_module::forget_invalid_calls("res://luau_repeat_test.luau");
+}
+#endif
 
 TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed") {
 	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
