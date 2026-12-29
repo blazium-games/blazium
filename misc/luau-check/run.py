@@ -4,7 +4,6 @@ import http.server, threading, subprocess, sys, os, shutil, tempfile, json
 
 root = Path(__file__).parent.resolve()
 editor, win, web, out = map(lambda arg: Path(arg).resolve(), sys.argv[1:5])
-control = "--old-control" in sys.argv
 failures = []
 out.mkdir(parents=True, exist_ok=True)
 
@@ -47,15 +46,15 @@ def browser(folder, evidence):
             server.shutdown()
     return "\n".join(lines)
 
-def check(text, enabled):
-    n = 17 if enabled else 9
-    result = f"RESULT PASS {n}/{n} enabled={str(enabled).lower()}"
+def check(text, enabled, strict):
+    n = 17 if enabled else 11
+    result = f"RESULT PASS {n}/{n} enabled={str(enabled).lower()} strict={str(strict).lower()}"
     if "ERROR:" in text or "FAIL  " in text or text.count(result)!=1 or text.count("PASS  ")!=n:
         raise AssertionError(text[-1400:])
     return result
 
-def trial(enabled):
-    dest = out/("enabled" if enabled else "defaults")
+def trial(enabled,strict):
+    dest = out/("both" if enabled and strict else "inherit" if enabled else "strict" if strict else "defaults")
     dest.mkdir()
     with tempfile.TemporaryDirectory(prefix="parent-check-") as tmp:
         wd = Path(tmp)
@@ -63,7 +62,9 @@ def trial(enabled):
         shutil.copytree(root/"project",project)
         cfg = project/"project.godot"
         if not enabled:
-            cfg.write_text(cfg.read_text().replace("classes/inherit_parent_methods=true","").replace("runtime/stop_on_invalid_calls=true",""))
+            cfg.write_text(cfg.read_text().replace("classes/inherit_parent_methods=true",""))
+        if not strict:
+            cfg.write_text(cfg.read_text().replace("runtime/stop_on_invalid_calls=true",""))
         env = {**os.environ,"APPDATA":tmp,"LOCALAPPDATA":tmp,"HOME":tmp,"USERPROFILE":tmp}
         for k in ("GH_TOKEN","GITHUB_TOKEN","ACTIONS_RUNTIME_TOKEN"):
             env.pop(k,None)
@@ -99,16 +100,13 @@ variant/extensions_support=false
 variant/thread_support=false
 html/experimental_virtual_keyboard=false
 """)
-        if control:
-            presets = project/"export_presets.cfg"
-            presets.write_text(presets.read_text().replace("runnable=true","runnable=true\nscript_export_mode=0"))
         base=[editor,"--headless","--path",project]
         run(base+["--import"], dest/"import.log",env,wd)
         try:
-            print("Editor",check(run(base,dest/"editor.log",env,wd,45),enabled),flush=True)
+            print("Editor",check(run(base,dest/"editor.log",env,wd,45),enabled,strict),flush=True)
         except Exception as exc:
             print("Editor failed",repr(exc),flush=True)
-            failures.append((enabled,"Editor"))
+            failures.append((enabled,strict,"Editor"))
         for label,preset,target in [("win","Windows Desktop",exe),("web","Web",www/"index.html")]:
             try:
                 run(base+["--export-release",preset,target],dest/(label+"-export.log"),env,wd)
@@ -119,12 +117,12 @@ html/experimental_virtual_keyboard=false
                     text=log.read_text(encoding="utf-8")
                 else:
                     text=browser(www,dest)
-                print(label,check(text,enabled),flush=True)
+                print(label,check(text,enabled,strict),flush=True)
             except Exception as exc:
                 print(label,"failed",repr(exc),flush=True)
-                failures.append((enabled,label))
+                failures.append((enabled,strict,label))
 
 if __name__=="__main__":
-    trial(False)
-    if not control: trial(True)
+    for enabled in (False,True):
+        for strict in (False,True): trial(enabled,strict)
     if failures: raise SystemExit(str(failures))

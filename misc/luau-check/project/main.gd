@@ -19,6 +19,7 @@ func _ready() -> void:
 	screen.text = "Luau parent methods   /   " + OS.get_name() + "\n\n"
 	add_child(screen)
 	var enabled: bool = ProjectSettings.get_setting("luau_module/classes/inherit_parent_methods", false) == true
+	var strict: bool = ProjectSettings.get_setting("luau_module/runtime/stop_on_invalid_calls", false) == true
 	for level in ["middle", "leaf"]:
 		var script: Script = load("res://" + level + ".luau")
 		var node := Node.new()
@@ -31,19 +32,19 @@ func _ready() -> void:
 		if enabled:
 			check(level + " GD call", node.call("hello", "world") if found else null, "hello world")
 			check(level + " Luau call", node.call("from_" + level) if found else null, "hello " + level)
-			check(level + " inherited ready", int(node.call("count_visits")) if node.has_method("count_visits") else -1, 1)
+		check(level + " parent ready", int(node.call(level + "_visits")), 1 if enabled else 0)
 		if enabled and found:
 			check(level + " override", node.call("who"), "base middle" if level == "middle" else "base middle leaf")
 		node.free()
 	var calls := Node.new()
 	calls.set_script(load("res://calls.luau"))
 	add_child(calls)
-	check("colon call", calls.call("check_call", self), "strict" if enabled else "continued")
+	check("colon call", calls.call("check_call", self), "strict" if strict else "continued")
 	check("valid dot call", get_meta("step", 0), 7)
 	calls.free()
-	var expected := 16 if enabled else 8
+	var expected := 16 if enabled else 10
 	check("check count", checks, expected)
-	var result := "RESULT %s %d/%d enabled=%s" % ["PASS" if errors == 0 else "FAIL", checks - errors, checks, str(enabled)]
+	var result := "RESULT %s %d/%d enabled=%s strict=%s" % ["PASS" if errors == 0 else "FAIL", checks - errors, checks, str(enabled), str(strict)]
 	screen.text += "\n" + result
 	print(result)
 	if DisplayServer.get_name() == "headless":
