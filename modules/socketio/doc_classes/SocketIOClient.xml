@@ -17,11 +17,10 @@
 		[codeblocks]
 		[gdscript]
 		# Connect to server
-		var socketio = SocketIOClient.get_singleton()
-		socketio.connect_to_url("ws://localhost:3000")
+		SocketIOClient.connect_to_url("ws://localhost:3000")
 
 		# Get main namespace and set up event handlers
-		var main_ns = socketio.get_namespace("/")
+		var main_ns = SocketIOClient.get_namespace("/")
 		main_ns.on("welcome", func(data): print("Welcome: ", data))
 		main_ns.on("message", func(data): handle_message(data))
 
@@ -35,7 +34,7 @@
 
 		# Poll in _process
 		func _process(delta):
-		    socketio.poll()
+		    SocketIOClient.poll()
 		[/gdscript]
 		[/codeblocks]
 		For more information about the Socket.IO protocol, see: https://socket.io/docs/v4/socket-io-protocol/
@@ -72,7 +71,7 @@
 				After creating a namespace, you must call [method SocketIONamespace.connect_to_namespace] to actually connect to it on the server.
 				[codeblocks]
 				[gdscript]
-				var admin_ns = socketio.create_namespace("/admin")
+				var admin_ns = SocketIOClient.create_namespace("/admin")
 				admin_ns.connect_to_namespace({"token": "secret123"})
 				admin_ns.on("admin_event", func(data): process_admin(data))
 				[/gdscript]

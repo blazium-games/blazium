@@ -14,7 +14,7 @@
 		[codeblocks]
 		[gdscript]
 		# Get or create namespace
-		var chat_ns = SocketIOClient.get_singleton().create_namespace("/chat")
+		var chat_ns = SocketIOClient.create_namespace("/chat")
 
 		# Connect with authentication
 		chat_ns.connect_to_namespace({"token": "user_token_here"})
@@ -71,14 +71,14 @@
 				[codeblocks]
 				[gdscript]
 				# Simple event
-				namespace.emit("hello", [])
+				chat_ns.emit("hello", [])
 
 				# Event with data
-				namespace.emit("chat_message", ["Hello!", {"timestamp": Time.get_unix_time_from_system()}])
+				chat_ns.emit("chat_message", ["Hello!", {"timestamp": Time.get_unix_time_from_system()}])
 
 				# Event with binary data
 				var image_data = load_image_as_bytes()
-				namespace.emit("upload_avatar", [image_data, "avatar.png"])
+				chat_ns.emit("upload_avatar", [image_data, "avatar.png"])
 				[/gdscript]
 				[/codeblocks]
 			</description>
@@ -96,7 +96,7 @@
 				[codeblocks]
 				[gdscript]
 				# Request user profile with 10 second timeout
-				namespace.emit_with_ack("get_profile", [user_id], func(response):
+				chat_ns.emit_with_ack("get_profile", [user_id], func(response):
 				    if response[0] == "timeout":
 				        print("Request timed out")
 				    else:
@@ -140,9 +140,9 @@
 				[codeblocks]
 				[gdscript]
 				var message_handler = func(data): print(data)
-				namespace.on("message", message_handler)
+				chat_ns.on("message", message_handler)
 				# Later...
-				namespace.off("message", message_handler)
+				chat_ns.off("message", message_handler)
 				[/gdscript]
 				[/codeblocks]
 			</description>
@@ -156,7 +156,7 @@
 				Multiple callbacks can be registered for the same event. They will all be called in the order they were registered.
 				[codeblocks]
 				[gdscript]
-				namespace.on("player_moved", func(data):
+				chat_ns.on("player_moved", func(data):
 				    var player_id = data[0]
 				    var position = data[1]
 				    update_player_position(player_id, position)
