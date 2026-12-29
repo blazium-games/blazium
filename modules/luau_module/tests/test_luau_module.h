@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -659,11 +660,23 @@ struct LuauClassChain {
 	}
 };
 
+// Turns the project setting on for one test.
+struct LuauParentMethods {
+	LuauParentMethods() {
+		CHECK_FALSE(bool(GLOBAL_GET("luau_module/classes/inherit_parent_methods"))); // Off in every project that does not ask for it.
+		ProjectSettings::get_singleton()->set_setting("luau_module/classes/inherit_parent_methods", true);
+	}
+	~LuauParentMethods() {
+		ProjectSettings::get_singleton()->set_setting("luau_module/classes/inherit_parent_methods", false);
+	}
+};
+
 TEST_CASE("[SceneTree][Modules][LuauModule] a child class has the methods of its parents") {
 	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
 	REQUIRE(lang != nullptr);
 	lang->init();
 
+	LuauParentMethods parent_methods;
 	LuauClassChain chain;
 	chain.add("TestLuauChainBase", R"(
 local Base = {
@@ -789,6 +802,89 @@ return gdclass(Leaf)
 		CHECK(String(node->call("call_hello")) == "hello you");
 	}
 
+	memdelete(node);
+}
+
+// Uses only what also worked before a class could inherit methods, so it has to pass without that feature too.
+TEST_CASE("[SceneTree][Modules][LuauModule] a child class without inherited methods works as before") {
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+
+	LuauClassChain chain;
+	chain.add("TestLuauPlainBase", R"(
+local Base = {
+	extends = "Node",
+	class_name = "TestLuauPlainBase",
+	speed = 7,
+	_ready = function(self)
+		self.base_ready = (self.base_ready or 0) + 1
+	end,
+	_process = function(self, _delta)
+		self.base_process = (self.base_process or 0) + 1
+	end,
+	hurt = function(self, amount, source)
+		self.damage = (self.damage or 0) + amount
+		self.source = source
+	end,
+	hidden = function(self)
+		return 1
+	end,
+}
+return gdclass(Base)
+)");
+	chain.add("TestLuauPlainChild", R"(
+local Child = {
+	extends = "TestLuauPlainBase",
+	class_name = "TestLuauPlainChild",
+	_ready = function(self)
+		self.super._ready()
+		self.child_ready = (self.child_ready or 0) + 1
+	end,
+	hurt = function(self, amount, source)
+		self.super.hurt(amount * 2, source)
+		self.child_hurt = (self.child_hurt or 0) + 1
+	end,
+	sees_hidden = function(self)
+		return self.hidden ~= nil
+	end,
+	super_has_hidden = function(self)
+		return self.super.hidden ~= nil
+	end,
+	count = function(self, key)
+		return self[key] or 0
+	end,
+}
+return gdclass(Child)
+)");
+
+	Ref<LuauScript> child = ResourceLoader::load(chain.paths[1]);
+	REQUIRE(child.is_valid());
+	Node *node = memnew(Node);
+	node->set_script(child);
+	ErrorCollector errors;
+
+	CHECK(int(node->get("speed")) == 7);
+	CHECK_FALSE(node->has_method("hidden"));
+	CHECK_FALSE(node->has_method("_process"));
+	CHECK_FALSE(bool(node->call("sees_hidden")));
+	CHECK(bool(node->call("super_has_hidden")));
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_child(node);
+	CHECK(int(node->call("count", "base_ready")) == 1);
+	CHECK(int(node->call("count", "child_ready")) == 1);
+	CHECK_FALSE(node->is_processing());
+	SceneTree::get_singleton()->process(0.1);
+	CHECK(int(node->call("count", "base_process")) == 0);
+	root->remove_child(node);
+
+	node->call("hurt", 3, "trap");
+	CHECK(int(node->call("count", "damage")) == 6);
+	CHECK(String(node->call("count", "source")) == "trap");
+	CHECK(int(node->call("count", "child_hurt")) == 1);
+
+	CHECK(errors.entries.is_empty());
 	memdelete(node);
 }
 

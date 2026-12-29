@@ -38,6 +38,7 @@
 using luau_module::LuaState;
 using luau_module::LuauBytecodeFormat;
 
+#include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -82,17 +83,20 @@ void LuauScript::inherit_methods(LuauClassInfo &r_info, const Ref<LuauScript> &p
 
 		lua_getref(L, p_class_ref);
 		lua_getref(L, p_parent->class_table_ref);
-		for (const KeyValue<StringName, LuauClassMethod> &pair : p_parent->class_info.methods) {
-			const CharString method_name = String(pair.key).utf8();
-			const bool defined = lua_rawgetfield(L, -2, method_name.get_data()) != LUA_TNIL;
-			lua_pop(L, 1);
-			if (!defined && lua_rawgetfield(L, -1, method_name.get_data()) == LUA_TFUNCTION) {
-				lua_rawsetfield(L, -3, method_name.get_data());
-				LuauClassMethod method = pair.value;
-				method.inherited = true;
-				r_info.methods[pair.key] = method;
-			} else if (!defined) {
+		// Without the setting only `self.super` reaches the methods of the parent.
+		if (bool(GLOBAL_GET("luau_module/classes/inherit_parent_methods"))) {
+			for (const KeyValue<StringName, LuauClassMethod> &pair : p_parent->class_info.methods) {
+				const CharString method_name = String(pair.key).utf8();
+				const bool defined = lua_rawgetfield(L, -2, method_name.get_data()) != LUA_TNIL;
 				lua_pop(L, 1);
+				if (!defined && lua_rawgetfield(L, -1, method_name.get_data()) == LUA_TFUNCTION) {
+					lua_rawsetfield(L, -3, method_name.get_data());
+					LuauClassMethod method = pair.value;
+					method.inherited = true;
+					r_info.methods[pair.key] = method;
+				} else if (!defined) {
+					lua_pop(L, 1);
+				}
 			}
 		}
 		lua_pushvalue(L, -1);

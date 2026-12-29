@@ -5612,6 +5612,10 @@
 		<member name="llama_cpp/runtime/verify_sha256" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], verifies llama.cpp runtime libraries against [code]llama-cpp.sha256[/code] before loading.
 		</member>
+		<member name="luau_module/classes/inherit_parent_methods" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a Luau class that extends another Luau class has every method of its parents that it does not define itself, as in GDScript. This includes methods that the engine calls, such as [method Node._ready] and [method Node._process].
+			If [code]false[/code], a class only has its own methods and reaches the methods of its parent with [code]self.super[/code].
+		</member>
 		<member name="luau_module/package/path" type="String" setter="" getter="" default="&quot;res://?.luau;res://?.lua;res://?.mod.luau;res://?/init.luau&quot;">
 		</member>
 		<member name="memory/limits/message_queue/max_size_mb" type="int" setter="" getter="" default="32">
