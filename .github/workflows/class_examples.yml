@@ -24,7 +24,18 @@ jobs:
           unzip -q editor.zip -d editor
           app=$(find editor -type f -name '*x86_64')
           chmod +x "$app"
-          python3 misc/scripts/check_class_examples.py "$app"
+          sudo unshare --net -- runuser -u "$(id -un)" -- python3 misc/scripts/check_class_examples.py "$app"
+      - name: Parse C# using Roslyn
+        if: always()
+        shell: pwsh
+        run: |
+          $roslyn = Join-Path $env:DOTNET_ROOT "sdk/$(dotnet --version)/Roslyn/bincore"
+          Add-Type -Path "$roslyn/Microsoft.CodeAnalysis.dll"
+          Add-Type -Path "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
+          $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content sample-report/Example.cs -Raw))
+          foreach ($diagnostic in $tree.GetDiagnostics()) {
+            if ($diagnostic.Severity -eq 'Error') { throw $diagnostic.ToString() }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:

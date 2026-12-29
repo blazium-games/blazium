@@ -1,11 +1,12 @@
-from pathlib import Path
+import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import textwrap
 import xml.etree.ElementTree as ET
-import json
-import subprocess
-import tempfile
-import sys
+from pathlib import Path
 
 MODULES = """
 ai_context ai_controller analytics anticheat assettags autowork blazium_games clickertools
@@ -66,7 +67,12 @@ def wrap(name, text):
         "ENetServerPeer": ["is_valid(data) -> bool: return false"],
         "RCONServer": ["_on_client_auth(id)", "_handle_kick(id, args, request)", "_on_kick_command(id, args, request)"],
         "SocketIOClient": ["handle_message(data)", "process_admin(data)"],
-        "SocketIONamespace": ["display_message(msg)", "display_profile(profile)", "load_image_as_bytes() -> PackedByteArray: return PackedByteArray()", "update_player_position(id, pos)"],
+        "SocketIONamespace": [
+            "display_message(msg)",
+            "display_profile(profile)",
+            "load_image_as_bytes() -> PackedByteArray: return PackedByteArray()",
+            "update_player_position(id, pos)",
+        ],
     }
     for signature in helpers.get(name, []):
         method = signature.split("(")[0]
@@ -78,6 +84,9 @@ def wrap(name, text):
     if name in ("RCONServer", "SocketIOClient") and text.startswith("#") and "\nfunc " in text:
         statements, functions = text.split("\nfunc ", 1)
         text = "func _ready():\n" + textwrap.indent(statements, "    ") + "\nfunc " + functions
+    if name == "JustAMCPRuntime":
+        # The singleton only exists when hosting is enabled. Type-check without starting a server.
+        return decl + "func example(JustAMCPRuntime: JustAMCPRuntime):\n" + textwrap.indent(text, "    ")
     if text.startswith("var a = 0:"):
         member, text = text.split("\n\n", 1)
         decl += member + "\n"
@@ -86,15 +95,91 @@ def wrap(name, text):
     return decl + "func example():\n" + textwrap.indent(text, "    ")
 
 
+def runtime(path, index, text):
+    name = path.stem
+    if name == "AutoworkTest":
+        if re.match(
+            r"assert_(almost_|between|not_between|dir_|file_|does_not_have|eq|has\(|ne\(|not_typeof|string_|typeof)",
+            text,
+        ):
+            return "example"
+        return "needs a test scene, spy, signal or test runner"
+    if name in ("BlaziumGoapAction", "BlaziumGoapGoal"):
+        return "construct"
+    if name in ("Analytics", "YouTube"):
+        return "_ready" if text.startswith("func _ready") else "example"
+    if name in (
+        "BlaziumBigNum",
+        "BlaziumBugReportForm",
+        "BlaziumGoapWorldState",
+        "BlaziumGoapAgent",
+        "YAML",
+        "YAMLParseResult",
+        "JWT",
+        "JWTBuilder",
+        "ENetPacketUtils",
+        "RCONPacket",
+        "TelemetryConsentDialog",
+        "JustAMCPPrompt",
+        "JustAMCPResource",
+        "JustAMCPResourceExecutor",
+        "JustAMCPPromptExecutor",
+        "JustAMCPToolExecutor",
+    ):
+        return "example"
+    return {
+        "steam": "Steam client and app ID",
+        "ircclient": "IRC server or scene node",
+        "socketio": "Socket.IO server and game callbacks",
+        "rcon": "connected client or listening server",
+        "justamcp": "MCP server",
+        "obsclient": "OBS Studio session",
+        "socialexports": "embedded platform host",
+        "yaml": "imported story resource",
+        "autowork": "input replay target",
+        "dragonbones": "armature and animation",
+        "navimesh_export": "navigation scene",
+        "crash_reporter": "saved freeze and confirmation UI",
+        "blazium_games": "browser player and achievement",
+        "enet_server": "live ENet session",
+        "httpserver": "HTTP listener or request",
+        "jwttool": "existing token",
+        "kickapi": "Kick account",
+        "twitchapi": "Twitch account",
+        "crowdcontrol": "Crowd Control session",
+    }[path.parts[-3]]
+
+
+SETUP = {
+    "TelemetryConsentDialog": "consent_dialog = TelemetryConsentDialog.new(); add_child(consent_dialog)",
+    "ENetPacketUtils": 'raw_byte_array = ENetPacketUtils.encode_auto({"type":"chat"})',
+    "BlaziumGoapAgent": "actor = self",
+    "YAMLParseResult": 'path = "res://save.yaml"',
+    "YAML": 'text = "scene: intro"',
+}
+
+
 DRIVER = """
 extends SceneTree
 
 func _initialize():
+    check.call_deferred()
+
+func check():
     for id in FileAccess.get_file_as_string("res://ids").split("\\n", false):
         print("BEGIN ", id)
         var source = GDScript.new()
         source.source_code = FileAccess.get_file_as_string("res://" + id + ".txt")
         var status = source.reload()
+        var method = FileAccess.get_file_as_string("res://" + id + ".mode")
+        if status == OK and not method.is_empty():
+            var instance = source.new()
+            root.add_child(instance)
+            if method == "example":
+                instance.example()
+            if instance is AutoworkTest and instance.get_fail_count() != 0:
+                status = FAILED
+            instance.free()
         print("END ", id, " ", status)
     quit()
 """
@@ -108,6 +193,9 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         project = Path(directory)
         (project / "project.godot").write_text("config_version=5\n")
+        (project / "scripts").mkdir()
+        (project / "scripts/player.gd").write_text("extends Node\n")
+        (project / "save.yaml").write_text("scene: intro\n")
         (project / "driver.gd").write_text(DRIVER)
         for path, index, lang, text in examples(Path(".")):
             key = f"{path.stem}-{index}"
@@ -124,14 +212,40 @@ def main():
             else:
                 assert lang in ("gdscript", "codeblock")
                 ids.append(key)
+                mode = runtime(path, index, text)
+                if mode not in ("construct", "example", "_ready"):
+                    row["reason"] = mode
+                    mode = ""
+                (project / (key + ".mode")).write_text(mode)
+                setup = SETUP.get(path.stem, "")
+                if path.stem == "RCONPacket":
+                    if "received_data" in text:
+                        setup = (
+                            'received_data = RCONPacket.create_source_command(1, "status")'
+                            if "parse_source" in text
+                            else 'received_data = RCONPacket.create_battleye_command(1, "players")'
+                        )
+                    elif "verify_battleye" in text:
+                        setup = 'packet = RCONPacket.create_battleye_command(1, "players")'
+                if setup and setup.split()[0] in text and "var " + setup.split()[0] not in text:
+                    text = setup + "\n" + text
                 script = wrap(path.stem, text) + "\n"
                 if script.startswith("class_name "):
                     (project / (script.split()[1] + ".gd")).write_text(script)
                 (project / (key + ".txt")).write_text(script, encoding="utf-8")
         assert ids and len(ids) == len(set(ids))
         (project / "ids").write_text("\n".join(ids))
-        proc = subprocess.run([str(Path(sys.argv[1]).resolve()), "--headless", "--path", directory, "--script", "driver.gd"],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, text=True)
+        home = project / "home"
+        home.mkdir()
+        env = {"PATH": os.environ["PATH"], "HOME": str(home), "LANG": "C.UTF-8"}
+        proc = subprocess.run(
+            [str(Path(sys.argv[1]).resolve()), "--headless", "--path", directory, "--script", "driver.gd"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=90,
+            text=True,
+            env=env,
+        )
         (out / "editor.log").write_text(proc.stdout)
         assert proc.returncode == 0
         for row in rows:
@@ -140,12 +254,12 @@ def main():
             key = row["sample"]
             result = proc.stdout.split("BEGIN " + key + "\n", 1)[1]
             log, tail = result.split("END " + key + " ", 1)
-            if tail.splitlines()[0] != "0":
+            if tail.splitlines()[0] != "0" or "ERROR:" in log:
                 row["status"] = "failed"
                 row["reason"] = log.strip()
                 print(key, log.strip()[:180])
             else:
-                row["status"] = "parsed"
+                row["status"] = "parsed" if "reason" in row else "ran"
     (out / "samples.json").write_text(json.dumps(rows, indent=2))
     print(len(rows), "examples")
     return int(any(r["status"] == "failed" for r in rows))
