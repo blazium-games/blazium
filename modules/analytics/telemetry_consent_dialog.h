@@ -51,6 +51,8 @@ private:
 	String privacy_policy_url;
 	bool allow_cancel = false;
 	int max_panel_width = 560;
+	bool detached = false; // From a parent without a size, such as a Node2D.
+	bool follows_view = false;
 
 	ColorRect *backdrop = nullptr;
 	PanelContainer *panel = nullptr;
@@ -79,6 +81,7 @@ private:
 	void _build_ui();
 	void _update_texts();
 	void _update_layout();
+	void _cover_view();
 	void _update_focus_chain();
 	void _sync_from_saved();
 	void _on_privacy_link_pressed();
@@ -110,6 +113,7 @@ public:
 
 	void open_dialog(bool p_settings_mode = false);
 	void open_for_settings();
+	bool is_answer_outdated() const;
 
 	Dictionary get_selected_choices() const;
 	void set_selected_choices(const Dictionary &p_choices);

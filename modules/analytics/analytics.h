@@ -85,6 +85,8 @@ private:
 	uint64_t session_start_msec = 0;
 	int64_t session_start_unix = 0;
 	uint64_t last_heartbeat_msec = 0;
+	uint64_t next_alive_msec = 0;
+	uint64_t errors_before_session = 0;
 	bool app_paused = false;
 	int64_t paused_at_unix = 0;
 	uint64_t paused_at_msec = 0;
@@ -95,6 +97,7 @@ private:
 	bool editor_launched_sent = false;
 	bool session_start_sent = false;
 	bool session_id_used = false;
+	String started_session_id; // The last session that was started, also after the player ended it with a no.
 	bool session_active_after_reset = false;
 	bool boot_sent = false;
 	bool input_pending = false;
@@ -163,6 +166,7 @@ private:
 	bool _can_flush() const;
 	bool _install_health_enabled() const;
 	void _apply_consent_side_effects();
+	void _renew_unstarted_session();
 	void _warn_consent_setting_if_needed() const;
 	void _warn_missing_app_id_if_needed();
 	String _install_id() const;
@@ -217,6 +221,7 @@ public:
 	void set_consent(const Variant &p_consent);
 	Dictionary get_telemetry_consent() const;
 	Error set_telemetry_consent(const Dictionary &p_choices);
+	Error set_consent_from_window(const Dictionary &p_choices, int p_window_text);
 	String get_category_consent(const String &p_category) const;
 	Error set_category_consent(const String &p_category, bool p_accepted);
 	bool has_consent_choice() const;
@@ -235,6 +240,13 @@ public:
 	String get_device_uid() const;
 	String get_install_id() const;
 	String get_session_id() const;
+	// True after a yes in the window to the text that names play sessions and the random ID. An older yes is not enough.
+	bool is_play_session_agreed() const;
+	// The running session, or an empty text when the player did not agree to a record of it.
+	String get_agreed_session_id() const;
+	// The number that performance data shares with p_crash_session, the number in a crash report.
+	// Empty when it needs a number of its own.
+	String get_performance_session_id(const String &p_crash_session) const;
 	Error reset_install_id();
 	Error delete_my_data();
 	String get_endpoint() const;
@@ -292,6 +304,13 @@ public:
 
 #ifdef TESTS_ENABLED
 	void _reset_for_testing();
+	// Returns the one that was there, which the caller has to put back.
+	PerformanceMetrics *_swap_performance_for_testing(PerformanceMetrics *p_performance) {
+		PerformanceMetrics *before = performance;
+		performance = p_performance;
+		return before;
+	}
+	void _alive_due_for_testing() { next_alive_msec = 0; }
 	uint64_t _get_next_flush_msec() const { return next_flush; }
 	int _get_max_batch_events_override() const { return max_batch_events_override; }
 #endif

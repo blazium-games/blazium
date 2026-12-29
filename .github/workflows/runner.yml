@@ -67,3 +67,82 @@ jobs:
     needs: static-checks
     if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/visionos_builds.yml
+
+  # Third stage: Tests that need the results of more than one build.
+
+  mini-games:
+    name: 🎮 Mini games / Export, start, draw and touch
+    needs: [linux-build, web-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/actions
+            misc/dist
+            platform/web/export
+
+      - name: Download the editor
+        uses: ./.github/actions/download-artifact
+        with:
+          name: linux-editor
+          path: ./editor
+
+      - name: Download the template
+        uses: ./.github/actions/download-artifact
+        with:
+          name: web-blazium-host-template
+          path: ./template
+
+      - name: Test the scripts
+        run: node misc/dist/blazium_host/test/runtime.test.mjs
+
+      - name: Test the package sizes and the platform names
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          chmod +x "$editor"
+          node misc/dist/blazium_host/test/size.test.mjs "$editor"
+          node misc/dist/blazium_host/test/features.test.mjs "$editor"
+
+      - name: Start a game exported for WeChat, Douyin and TikTok
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          template=$(find template -maxdepth 1 -name '*.zip' | head -n 1)
+          chmod +x "$editor"
+          npm install --no-save --prefix misc/dist/blazium_host/test playwright-core@1.49.1
+          node misc/dist/blazium_host/test/start.test.mjs "$editor" "$template"
+
+  web-analytics:
+    name: 📈 Web / Performance data of a game in the browser
+    needs: [linux-build, web-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/actions
+            modules/analytics/tests/web
+
+      - name: Download the editor
+        uses: ./.github/actions/download-artifact
+        with:
+          name: linux-editor
+          path: ./editor
+
+      - name: Download the template
+        uses: ./.github/actions/download-artifact
+        with:
+          name: web-nothreads-template
+          path: ./template
+
+      - name: Play a game and check what it sends
+        run: |
+          editor=$(find editor -maxdepth 1 -name 'blazium.linuxbsd.editor*' | head -n 1)
+          template=$(find template -maxdepth 1 -name '*.zip' | head -n 1)
+          chmod +x "$editor"
+          npm install --no-save --prefix modules/analytics/tests/web playwright-core@1.49.1
+          node modules/analytics/tests/web/start.test.mjs "$editor" "$template"

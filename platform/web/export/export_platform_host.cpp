@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/shared_object.h"
+#include "core/string/char_utils.h"
 
 #include "modules/modules_enabled.gen.h"
 
@@ -112,11 +113,12 @@ String orientation_of(const Ref<EditorExportPreset> &p_preset) {
 	return orientation;
 }
 
-void measure_tree(const String &p_dir, int64_t &r_total, int64_t &r_main) {
+int64_t measure_tree(const String &p_dir) {
 	Ref<DirAccess> dir = DirAccess::open(p_dir);
 	if (dir.is_null()) {
-		return;
+		return 0;
 	}
+	int64_t total = 0;
 	dir->list_dir_begin();
 	for (String name = dir->get_next(); !name.is_empty(); name = dir->get_next()) {
 		if (name == "." || name == "..") {
@@ -124,24 +126,31 @@ void measure_tree(const String &p_dir, int64_t &r_total, int64_t &r_main) {
 		}
 		const String path = p_dir.path_join(name);
 		if (dir->current_is_dir()) {
-			measure_tree(path, r_total, r_main);
+			total += measure_tree(path);
 			continue;
 		}
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
-		if (file.is_null()) {
-			continue;
-		}
-		const int64_t size = file->get_length();
-		r_total += size;
-		const String normalized = path.replace("\\", "/");
-		if (!normalized.contains("/engine/")) {
-			r_main += size;
-		}
-		if (name.ends_with(".js")) {
-			// Scanned by the caller when it needs the eval token check.
+		if (file.is_valid()) {
+			total += file->get_length();
 		}
 	}
 	dir->list_dir_end();
+	return total;
+}
+
+// Rounded up, so that a package just above a limit does not show the limit itself.
+String megabytes(int64_t p_bytes) {
+	return String::num(Math::ceil(p_bytes * 10.0 / (1024 * 1024)) / 10.0, 1);
+}
+
+// A longer name that ends in "eval", such as "_godot_js_eval(", is not a call of eval().
+bool has_eval_call(const String &p_text) {
+	for (int at = p_text.find("eval("); at != -1; at = p_text.find("eval(", at + 1)) {
+		if (at == 0 || (!is_ascii_identifier_char(p_text[at - 1]) && p_text[at - 1] != '$')) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool tree_contains_eval(const String &p_dir) {
@@ -166,7 +175,7 @@ bool tree_contains_eval(const String &p_dir) {
 			continue;
 		}
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
-		if (file.is_valid() && file->get_as_text().contains("eval(")) {
+		if (file.is_valid() && has_eval_call(file->get_as_text())) {
 			dir->list_dir_end();
 			return true;
 		}
@@ -267,6 +276,11 @@ String EditorExportPlatformHost::_export_third_party_scripts(const Ref<EditorExp
 
 void EditorExportPlatformHost::get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
 	EditorExportPlatformWeb::get_preset_features(p_preset, r_features);
+	get_runtime_features(p_preset, r_features);
+}
+
+void EditorExportPlatformHost::get_runtime_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
+	(void)p_preset;
 	r_features->push_back(host_id);
 	if (folder) {
 		r_features->push_back("minigame");
@@ -622,25 +636,33 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 
 	const char *runtime[][2] = {
 		{ "blazium_adapter.js", "js/blazium_adapter.js" },
+		{ "blazium_audio.js", "js/blazium_audio.js" },
 		{ "blazium_fetch.js", "js/blazium_fetch.js" },
+		{ "blazium_keyboard.js", "js/blazium_keyboard.js" },
+		{ "blazium_network.js", "js/blazium_network.js" },
+		{ "blazium_storage.js", "js/blazium_storage.js" },
 		{ "blazium_runtime.js", "js/blazium_runtime.js" },
 		{ "blazium_loader.js", "js/blazium_loader.js" },
 		{ "blazium_host.js", "js/libs/blazium_host.js" },
 	};
-	for (int i = 0; i < 5; i++) {
-		const char *body = script_body(runtime[i][0]);
+	for (const char *(&file)[2] : runtime) {
+		const char *body = script_body(file[0]);
 		if (body == nullptr) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Missing host runtime script."));
 			return ERR_FILE_NOT_FOUND;
 		}
-		err = write_text(root.path_join(runtime[i][1]), String::utf8(body));
+		err = write_text(root.path_join(file[1]), String::utf8(body));
 		if (err != OK) {
 			return err;
 		}
 	}
 
 	const String game_js = String("require(\"./js/blazium_adapter.js\");\n") +
+			"require(\"./js/blazium_audio.js\");\n" +
 			"require(\"./js/blazium_fetch.js\");\n" +
+			"require(\"./js/blazium_keyboard.js\");\n" +
+			"require(\"./js/blazium_network.js\");\n" +
+			"require(\"./js/blazium_storage.js\");\n" +
 			"require(\"./js/blazium_runtime.js\");\n" +
 			"require(\"./js/libs/blazium_host.js\");\n" +
 			"require(\"./js/blazium_loader.js\");\n" +
@@ -747,21 +769,23 @@ Error EditorExportPlatformHost::export_folder(const Ref<EditorExportPreset> &p_p
 	}
 
 	if (tree_contains_eval(root)) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("The host package contains the eval( token."));
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("A script of the package calls eval(), which the mini-game platforms forbid."));
 		return FAILED;
 	}
 	add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("Mini-game hosts draw fonts that are packed in the game. System fonts are not available."));
 	if (host_id == "tiktok") {
 		add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("TikTok clients before 43.4.0 cannot run this package."));
-		int64_t total = 0;
-		int64_t main_size = 0;
-		measure_tree(root, total, main_size);
-		if (main_size > 4 * 1024 * 1024) {
-			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("The main package is larger than 4 MB."));
-		}
-		if (total > 30 * 1024 * 1024) {
-			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("The package is larger than 30 MB."));
-		}
+	}
+	// The platforms refuse the upload above these sizes. The main package is everything outside of the engine's folder.
+	const int64_t main_limit = 4;
+	const int64_t total_limit = host_id == "douyin" ? 20 : 30;
+	const int64_t total = measure_tree(root);
+	const int64_t main_size = total - measure_tree(root.path_join("engine"));
+	if (main_size > main_limit * 1024 * 1024) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("The files outside of the \"engine\" folder have %s MB. %s allows %d MB."), megabytes(main_size), get_name(), main_limit));
+	}
+	if (total > total_limit * 1024 * 1024) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("The package has %s MB. %s allows %d MB."), megabytes(total), get_name(), total_limit));
 	}
 	return OK;
 }

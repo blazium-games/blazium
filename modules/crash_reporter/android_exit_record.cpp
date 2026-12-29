@@ -263,8 +263,7 @@ String report_kind(Kind p_kind) {
 		case KIND_FREEZE:
 			return "hang";
 		case KIND_LOW_MEMORY:
-			// The service shows a kind that it does not know as a crash. Until it
-			// knows "out_of_memory", such an end is not reported.
+			return "out_of_memory";
 		case KIND_NONE:
 			break;
 	}
@@ -466,7 +465,14 @@ String save_report(const String &p_crash_dir, const Dictionary &p_run, const Exi
 	// Cleaning can make a text longer, and only the end of a long log is sent.
 	const int limit = p_max_log_bytes / 8 * 7;
 	String trace;
-	String title = kind == KIND_JAVA_CRASH ? "Java crash" : (kind == KIND_FREEZE ? "Not responding" : "Native crash");
+	String title = "Native crash";
+	if (kind == KIND_JAVA_CRASH) {
+		title = "Java crash";
+	} else if (kind == KIND_FREEZE) {
+		title = "Not responding";
+	} else if (kind == KIND_LOW_MEMORY) {
+		title = "Out of memory";
+	}
 	if (kind == KIND_NATIVE_CRASH) {
 		trace = native_trace_to_text(p_exit.trace, limit, &title);
 	} else if (kind == KIND_FREEZE && !p_exit.trace.is_empty()) {
@@ -474,8 +480,11 @@ String save_report(const String &p_crash_dir, const Dictionary &p_run, const Exi
 	}
 	details["message"] = CrashReporterUtil::redact_text(title);
 	data["metadata"] = details;
+	// In a file of its own, as for the crashes of the other systems.
+	const Dictionary player = p_run.get("player", Dictionary());
 	// The marker comes last, because it makes the report visible.
 	if ((trace.is_empty() || CrashReporterUtil::write_text_file(base + ".log", CrashReporterUtil::redact_text(trace)) == OK) &&
+			(player.is_empty() || CrashReporterUtil::write_text_file(CrashReporterUtil::player_path_for_dump(base + ".exit"), CrashReporterUtil::metadata_to_json(player)) == OK) &&
 			CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK &&
 			CrashReporterUtil::write_text_file(base + ".exit", String()) == OK) {
 		return id;

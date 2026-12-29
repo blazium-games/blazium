@@ -79,12 +79,30 @@
 #include <android/api-level.h>
 #endif
 
+#ifdef IOS_ENABLED
+#include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
+#endif
+
 // Where a report can carry what the game was doing.
 #if defined(USE_BREAKPAD) || defined(ANDROID_ENABLED)
 #define CRASH_CONTEXT_ENABLED
 #endif
 
 CrashReporter *CrashReporter::singleton = nullptr;
+
+#ifdef IOS_ENABLED
+// The user folder is part of the device backup. A memory dump must not leave the
+// device that way, or come back on another one.
+static void _exclude_from_backup(const String &p_dir) {
+	const CharString path = p_dir.utf8();
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(path.get_data()), path.length(), true);
+	if (url) {
+		CFURLSetResourcePropertyForKey(url, kCFURLIsExcludedFromBackupKey, kCFBooleanTrue, nullptr);
+		CFRelease(url);
+	}
+}
+#endif
 
 CrashReporter *CrashReporter::get_singleton() {
 	return singleton;
@@ -121,6 +139,12 @@ void CrashReporter::shutdown() {
 	watch_stop.set();
 	_stop_watchdog();
 	_sync_exit_record(); // The run ends in the normal way.
+	exits_cancel.set();
+	if (exits_thread.is_started()) {
+		exits_thread.wait_to_finish();
+	}
+	exits_sending = false;
+	_close_run();
 	if (problem_handler_added) {
 		remove_error_handler(&problem_handler);
 		problem_handler_added = false;
@@ -337,6 +361,12 @@ bool CrashReporter::is_crashes_allowed() const {
 	return TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, _setting_bool("application/crash_reporter/require_user_consent", true));
 }
 
+// Android's record of the last run always needs the player's yes, also when the
+// project does not ask for one before a crash report.
+bool CrashReporter::is_exit_record_allowed() const {
+	return is_enabled() && is_crashes_allowed() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, true);
+}
+
 bool CrashReporter::is_errors_allowed() const {
 	if (TelemetryConsent::is_restricted_session()) {
 		return false;
@@ -403,10 +433,17 @@ void CrashReporter::_sync_breakpad_handler() {
 		if (da.is_valid()) {
 			da->make_dir_recursive(get_crash_directory());
 		}
+#ifdef IOS_ENABLED
+		_exclude_from_backup(get_crash_directory());
+#endif
 		_cache_breakpad_identity();
 		breakpad_set_dump_path(get_crash_directory().utf8().get_data());
 #if defined(WINDOWS_ENABLED) && defined(_MSC_VER) && !defined(TOOLS_ENABLED)
 		// The exception handler around main cannot see unhandled exceptions on other threads.
+		initialize_breakpad(true);
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+		// Mach exceptions arrive before signals, so the engine's own signal
+		// handler still prints its trace afterwards.
 		initialize_breakpad(true);
 #elif !defined(WINDOWS_ENABLED) && (!defined(DEBUG_ENABLED) || !defined(CRASH_HANDLER_ENABLED))
 		// Linux release templates omit the engine's debug signal handler.
@@ -421,7 +458,113 @@ void CrashReporter::_sync_breakpad_handler() {
 #endif
 }
 
+// Both need a yes to the text that names them. A setting that asks nobody is not
+// an agreement. They go only to Blazium Games, never to an address of the developer.
+void CrashReporter::_get_player_ids(String &r_install, String &r_play_session) const {
+#ifdef MODULE_ANALYTICS_ENABLED
+	const Analytics *analytics = Analytics::get_singleton();
+	if (!analytics || !is_enabled() || analytics->get_app_id() != get_app_id() ||
+			get_endpoint() != "https://api.blazium.online/api/v1/public/crashes" || !analytics->is_play_session_agreed()) {
+		return;
+	}
+	r_install = analytics->get_install_id();
+	r_play_session = analytics->get_agreed_session_id();
+#endif
+}
+
+// The content of the file that lies beside a report.
+Dictionary CrashReporter::_get_player_fields() const {
+	String install;
+	String play_session;
+	_get_player_ids(install, play_session);
+	Dictionary fields;
+	if (!install.is_empty()) {
+		fields["install_id"] = install;
+	}
+	if (!play_session.is_empty()) {
+		fields["play_session_id"] = play_session;
+	}
+	return fields;
+}
+
+void CrashReporter::update_player_ids() {
+#ifdef USE_BREAKPAD
+	String install;
+	String play_session;
+	_get_player_ids(install, play_session);
+	breakpad_cache_player(install.utf8().get_data(), play_session.utf8().get_data());
+#endif
+#ifdef ANDROID_ENABLED
+	// Android ends a run without a word to the engine. The file about the run has
+	// to hold the IDs before that, and has to lose them as soon as the player says no.
+	if (!run_id.is_empty()) {
+		run_record["player"] = _get_player_fields();
+		_save_run_record();
+	}
+#endif
+}
+
+void CrashReporter::clean_player_ids(bool p_forget) {
+	update_player_ids();
+	bool agreed = false;
+	bool ids_agreed = false;
+	String install;
+#ifdef MODULE_ANALYTICS_ENABLED
+	const Analytics *analytics = Analytics::get_singleton();
+	if (analytics && !p_forget && !TelemetryConsent::is_restricted_session()) {
+		agreed = analytics->get_consent() == "accepted";
+		ids_agreed = analytics->is_play_session_agreed();
+		install = ids_agreed ? analytics->get_install_id() : String();
+	}
+#endif
+	bool changed = false;
+	{
+		MutexLock lock(sidecar_mutex);
+		const String crash_dir = get_crash_directory();
+		Ref<DirAccess> dir = DirAccess::open(crash_dir);
+		if (dir.is_null()) {
+			return;
+		}
+		for (const String &name : dir->get_files()) {
+			const String path = crash_dir.path_join(name);
+			const String extension = name.get_extension().to_lower();
+			if (extension == "json" && !agreed) {
+				Dictionary report = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(path));
+				const Dictionary details = report.get("metadata", Dictionary());
+				Dictionary context = details.get("context", Dictionary());
+				if (context.erase("session_id")) {
+					changed = true;
+					CrashReporterUtil::write_text_file(path, CrashReporterUtil::metadata_to_json(report));
+				}
+			} else if (extension == "player") {
+				Dictionary ids = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(path));
+				bool erased = false;
+				if (ids.has("install_id") && (install.is_empty() || String(ids["install_id"]) != install)) {
+					erased = ids.erase("install_id");
+				}
+				if (!ids_agreed) {
+					erased = ids.erase("play_session_id") || erased;
+				}
+				// An older crash window removes a report without knowing this file.
+				// A report that was sent does not need it any more.
+				if ((!ids.has("install_id") && !ids.has("play_session_id")) || !FileAccess::exists(path.get_basename() + ".json") ||
+						CrashReporterUtil::read_state(path) == CrashReporterUtil::STATE_SUBMITTED) {
+					changed = true;
+					dir->remove(name);
+				} else if (erased) {
+					changed = true;
+					CrashReporterUtil::write_text_file(path, CrashReporterUtil::metadata_to_json(ids));
+				}
+			}
+		}
+	}
+	if (changed && uploading) {
+		cancel_upload(); // The next start sends it without the IDs.
+	}
+}
+
 void CrashReporter::apply_telemetry_consent() {
+	clean_player_ids();
 	const bool restricted = TelemetryConsent::is_restricted_session();
 	const bool crashes_declined = restricted || (has_enabled_override && !enabled_override) ||
 			TelemetryConsent::get_category(TelemetryConsent::CATEGORY_CRASHES) == TelemetryConsent::STATE_DECLINED;
@@ -439,6 +582,9 @@ void CrashReporter::apply_telemetry_consent() {
 		if (crashes_declined) {
 			clear_pending_reports(true, false);
 		}
+	}
+	if (uploading && job.id.begins_with("exit-") && !is_exit_record_allowed()) {
+		cancel_upload();
 	}
 	if (!errors_ok) {
 		capture_script_errors = false;
@@ -459,6 +605,10 @@ void CrashReporter::apply_telemetry_consent() {
 			run_hash = 0;
 			_save_run_record();
 		}
+	}
+	exits_tick_ms = 0; // The next frame closes or opens the file about this run.
+	if (exits_sending && !_may_report_exits()) {
+		exits_cancel.set();
 	}
 	_sync_breakpad_handler();
 	if (crashes_ok || errors_ok) {
@@ -588,7 +738,9 @@ String CrashReporter::_resolve_reporter_path() const {
 }
 
 String CrashReporter::_compute_reporter_path() const {
-#ifdef TOOLS_ENABLED
+#ifdef IOS_ENABLED
+	return String(); // An app cannot start another program.
+#elif defined(TOOLS_ENABLED)
 	const String window_env = "BLAZIUM_CRASH_REPORTER_WINDOW";
 	String path = AppIdentity::cmdline_flag_value("crash-reporter");
 	if (path.is_empty()) {
@@ -896,6 +1048,13 @@ void CrashReporter::_save_script_report() {
 	data["id"] = id;
 	data["crashed_at"] = Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
 	const String base = get_crash_directory().path_join(id);
+	const Dictionary ids = _get_player_fields();
+	const String ids_path = CrashReporterUtil::player_path_for_dump(base + ".script");
+	if (!ids.is_empty()) {
+		CrashReporterUtil::write_text_file(ids_path, CrashReporterUtil::metadata_to_json(ids));
+	} else if (FileAccess::exists(ids_path)) {
+		DirAccess::remove_absolute(ids_path);
+	}
 	if (CrashReporterUtil::write_text_file(base + ".json", CrashReporterUtil::metadata_to_json(data)) == OK) {
 		CrashReporterUtil::write_text_file(base + ".script", String());
 	}
@@ -942,6 +1101,9 @@ Error CrashReporter::upload_report(const String &p_id) {
 	if (is_script ? !is_errors_allowed() : !is_crashes_allowed()) {
 		return ERR_UNAUTHORIZED;
 	}
+	if (p_id.begins_with("exit-") && !is_exit_record_allowed()) {
+		return ERR_UNAUTHORIZED;
+	}
 	if (get_endpoint().is_empty()) {
 		return ERR_UNCONFIGURED;
 	}
@@ -958,6 +1120,9 @@ Error CrashReporter::upload_report(const String &p_id) {
 	}
 	if (CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_SUBMITTED) {
 		return ERR_ALREADY_EXISTS;
+	}
+	if (CrashReporterUtil::is_unfinished_report(dump)) {
+		return ERR_FILE_CORRUPT;
 	}
 	// Resolve configuration on the main thread. The worker only handles files
 	// and HTTP, and never touches the scene tree, project settings or signals.
@@ -1025,6 +1190,15 @@ CrashReporterHTTPResult CrashReporter::_send_report() {
 	{
 		MutexLock lock(sidecar_mutex);
 		meta = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(meta_path));
+		const String ids_path = CrashReporterUtil::player_path_for_dump(job.dump);
+		if (FileAccess::exists(ids_path)) {
+			const Dictionary ids = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(ids_path));
+			for (const char *key : { "install_id", "play_session_id" }) {
+				if (ids.has(key)) {
+					meta[key] = ids[key];
+				}
+			}
+		}
 	}
 	meta.erase("dump_path");
 	if (meta.has("metadata")) {
@@ -1234,6 +1408,11 @@ void CrashReporter::_begin_context() {
 	include_system = _setting_bool("application/crash_reporter/include_system_info", true);
 	watch_hangs = is_crashes_allowed() && _setting_bool("application/crash_reporter/detect_hangs", false) &&
 			_setting_bool("application/crash_reporter/require_user_consent", true);
+#ifdef MACOS_ENABLED
+	// An open menu, a system dialog and a covered window can stop the frames of a
+	// healthy game. Off until each of them is checked on a real Mac.
+	watch_hangs = false;
+#endif
 	// With the analytics setting on, script errors are counted and sent in batches
 	// without a report the player has to look at.
 	capture_script_errors = is_errors_allowed() && !_setting_bool("application/analytics/script_errors", false) && capture_context && _setting_bool("application/crash_reporter/capture_script_errors", false) && _setting_bool("application/crash_reporter/require_user_consent", true);
@@ -1282,15 +1461,46 @@ void CrashReporter::_begin_context() {
 #endif
 }
 
+#ifdef IOS_ENABLED
+static SafeFlag main_thread_asked;
+
+void CrashReporter::_main_thread_answers(void *p_data) {
+	main_thread_asked.clear();
+	if (singleton && singleton->last_frame_ms.get()) {
+		singleton->last_frame_ms.set(OS::get_singleton()->get_ticks_msec());
+	}
+}
+#endif
+
 void CrashReporter::_watchdog(void *p_data) {
 #ifdef USE_BREAKPAD
 	CrashReporter *self = static_cast<CrashReporter *>(p_data);
 	uint64_t last_report = 0;
+#ifdef IOS_ENABLED
+	uint64_t last_heartbeat = 0;
+	uint64_t last_look = OS::get_singleton()->get_ticks_msec();
+	uint64_t silent = 0;
+#endif
 	while (!self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
 		OS::get_singleton()->delay_usec(100000);
 		const uint64_t heartbeat = self->last_frame_ms.get();
 		const uint64_t now = OS::get_singleton()->get_ticks_msec();
-		if (heartbeat && heartbeat != last_report && now > heartbeat + 5000 && !self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
+#ifdef IOS_ENABLED
+		// iOS stops the frames of a healthy game, for example when it goes to the
+		// background. So ask the main thread itself. The time in which iOS suspends
+		// the whole game does not count.
+		silent = heartbeat == last_heartbeat ? silent + MIN(now - last_look, uint64_t(200)) : 0;
+		last_heartbeat = heartbeat;
+		last_look = now;
+		if (heartbeat && silent >= 1000 && !main_thread_asked.is_set()) {
+			main_thread_asked.set();
+			dispatch_async_f(dispatch_get_main_queue(), nullptr, _main_thread_answers);
+		}
+		const bool frozen = silent > 5000;
+#else
+		const bool frozen = now > heartbeat + 5000;
+#endif
+		if (heartbeat && heartbeat != last_report && frozen && !self->watch_stop.is_set() && !self->watchdog_stop.is_set()) {
 			// Never call the renderer, SceneTree or a script on this thread.
 			last_report = heartbeat;
 			breakpad_write_hang();
@@ -1389,11 +1599,16 @@ void CrashReporter::update_reporter_language() {
 #endif
 }
 
+void CrashReporter::pause_freeze_check() {
+	last_frame_ms.set(0);
+}
+
 void CrashReporter::process_frame() {
 	if (watch_stop.is_set()) {
 		return;
 	}
 	_poll_upload();
+	_process_exits(OS::get_singleton()->get_ticks_msec());
 	update_reporter_language(); // The player can change it at any time.
 	// Let the game finish its first frame before touching a pending queue.
 	if (startup_frames > 0 && --startup_frames == 0 && !uploading) {
@@ -1425,7 +1640,11 @@ void CrashReporter::process_frame() {
 		return;
 	}
 #ifdef USE_BREAKPAD
-	if (watch_hangs) {
+	// A game can load for a long time in its first two frames. This runs at the start of a frame, so the freeze check starts when they are finished.
+	static int slow_start_frames = 2;
+	if (watch_hangs && slow_start_frames > 0) {
+		slow_start_frames--;
+	} else if (watch_hangs) {
 		DisplayServer *display = DisplayServer::get_singleton();
 		const bool background = display && display->get_name() != "headless" && display->window_get_mode() == DisplayServerEnums::WINDOW_MODE_MINIMIZED;
 		// A debugger stop is intentional, not a frozen game.
@@ -1461,13 +1680,15 @@ void CrashReporter::set_log_path(const String &p_path) {
 // The player can also agree while the game runs, so this runs again after every choice.
 void CrashReporter::_use_log() {
 #ifdef USE_BREAKPAD
-	if (!log_file.is_empty() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true)) {
+	const bool use_log = !log_file.is_empty() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/include_logs", true);
+	// Release templates keep the last lines in memory. A crash would lose them,
+	// and a crash handler cannot write them out. This has its own switch, because
+	// the project setting for stdout is applied after set_log_path().
+	Logger::set_flush_log_file(use_log);
+	if (use_log) {
 		const String full_path = ProjectSettings::get_singleton()->globalize_path(log_file);
 		const int limit = CLAMP(_setting_int("application/crash_reporter/log_tail_kb", 64), 1, 1024);
 		breakpad_set_log(full_path.utf8().get_data(), limit * 1024);
-		// Release templates keep the last lines in memory. A crash would lose them,
-		// and a crash handler cannot write them out.
-		Logger::set_flush_stdout_on_print(true);
 		context_data["log_filename"] = full_path.get_file();
 		_publish_context();
 	}
@@ -1476,6 +1697,7 @@ void CrashReporter::_use_log() {
 
 void CrashReporter::_startup_actions() {
 	TelemetryConsent::reload();
+	clean_player_ids(); // Before the crash window or an upload reads the reports.
 	if (TelemetryConsent::is_restricted_session()) {
 		clear_pending_reports(true, true);
 		_sync_breakpad_handler();
@@ -1528,10 +1750,13 @@ void CrashReporter::report_user_data_dir_ready() {
 	TelemetryConsent::reload();
 	_begin_context();
 	user_data_ready = true;
+#ifdef IOS_ENABLED
+	freeze_frames = 2;
+#endif
 	_startup_actions();
 }
 
-// Freezes that wait for the player's answer. On desktop the reporter program asks.
+// Freezes on Android and iOS that wait for the player's answer. On desktop the reporter program asks.
 TypedArray<Dictionary> CrashReporter::get_freeze_reports() const {
 	TypedArray<Dictionary> freezes;
 	if (!is_enabled() || !is_crashes_allowed()) {
@@ -1542,7 +1767,12 @@ TypedArray<Dictionary> CrashReporter::get_freeze_reports() const {
 		const Dictionary row = pending[i];
 		const Dictionary meta = row.get("metadata", Dictionary());
 		const Dictionary details = meta.get("metadata", Dictionary());
-		if (String(row["id"]).begins_with("exit-") && String(details.get("kind", String())) == "hang" && String(row["state"]) != "refused") {
+#ifdef IOS_ENABLED
+		const bool ask = !String(row["id"]).begins_with("script-"); // There is no reporter program that asks.
+#else
+		const bool ask = is_exit_record_allowed() && String(row["id"]).begins_with("exit-");
+#endif
+		if (ask && String(details.get("kind", String())) == "hang" && String(row["state"]) != "refused") {
 			freezes.push_back(row);
 		}
 	}
@@ -1557,7 +1787,7 @@ void CrashReporter::_sync_exit_record() {
 		return;
 	}
 	// Android 10 and older keep no record, so there is nothing to look up later.
-	const bool allowed = !watch_stop.is_set() && android_get_device_api_level() >= 30 && !OS::get_singleton()->is_disable_crash_handler() && is_enabled() && is_crashes_allowed() && _setting_bool("application/crash_reporter/android_exit_record", false);
+	const bool allowed = !watch_stop.is_set() && android_get_device_api_level() >= 30 && !OS::get_singleton()->is_disable_crash_handler() && is_exit_record_allowed() && _setting_bool("application/crash_reporter/android_exit_record", false);
 	const String path = get_crash_directory().path_join(AndroidExitRecord::RUN_FILE);
 	if (!allowed) {
 		run_id = String();
@@ -1582,6 +1812,7 @@ void CrashReporter::_sync_exit_record() {
 	run_record["pid"] = OS::get_singleton()->get_process_id();
 	run_record["started_ms"] = String::num_int64(int64_t(Time::get_singleton()->get_unix_time_from_system() * 1000.0));
 	run_record["report"] = _describe_build();
+	run_record["player"] = _get_player_fields();
 	run_hash = 0;
 	_save_run_record();
 #endif
@@ -1598,6 +1829,7 @@ void CrashReporter::_save_run_record() {
 	Dictionary steady = context_data.duplicate();
 	steady.erase("uptime_ms");
 	steady.erase("metrics");
+	steady["player"] = run_record.get("player", Dictionary());
 	const uint32_t hash = steady.recursive_hash(0);
 	if (hash == run_hash) {
 		return;
@@ -1624,12 +1856,146 @@ void CrashReporter::_read_last_exit() {
 			if (AndroidExitRecord::has_trace(AndroidExitRecord::kind_from_reason(last.reason, last.importance))) {
 				last.trace = OS_Android::get_singleton()->get_past_exit_trace(int(run.get("pid", 0)), last.time_ms);
 			}
-			AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
+			(void)AndroidExitRecord::save_report(dir, run, last, _setting_int("application/crash_reporter/log_tail_kb", 64) * 1024);
+			clean_player_ids(); // The answer of the player may be another one now.
 		}
 		// After saving: a report has the name of its run, so a second try cannot double it.
 		DirAccess::remove_absolute(path);
 	}
 	freeze_frames = 2;
+#endif
+}
+
+String CrashReporter::_get_runs_directory() const {
+	return get_crash_directory().path_join("runs");
+}
+
+// It opens no window, so it always needs a yes, also when the project does not
+// ask for one before a crash report.
+bool CrashReporter::_may_report_exits() const {
+#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED) && !defined(IOS_ENABLED) // iOS ends apps in the background as a matter of course.
+	return is_enabled() && TelemetryConsent::is_category_allowed(TelemetryConsent::CATEGORY_CRASHES, true) &&
+			_setting_bool("application/crash_reporter/report_unclean_exits", false) && _setting_bool("application/crash_reporter/upload_on_startup", true) &&
+			get_upload_mode() != UPLOAD_DISABLED && !UncleanExit::errors_endpoint(get_endpoint()).is_empty();
+#else
+	return false;
+#endif
+}
+
+void CrashReporter::_close_run() {
+#ifdef USE_BREAKPAD
+	if (open_run_id.is_empty()) {
+		return;
+	}
+	breakpad_set_run_file("");
+	UncleanExit::remove_run(_get_runs_directory(), open_run_id);
+	open_run_id = String();
+#endif
+}
+
+void CrashReporter::_exits_worker(void *p_data) {
+	CrashReporter *self = static_cast<CrashReporter *>(p_data);
+	const UncleanExit::Report &report = self->exits_report;
+	self->exits_result = CrashReporterHTTP::upload_report(self->exits_endpoint, report.app_id, report.build_id, self->exits_agent, report.body, "application/json", self->exits_timeout, self->exits_verify_tls, 0, 1, &self->exits_cancel);
+	self->exits_done.set();
+}
+
+void CrashReporter::_process_exits(uint64_t p_now) {
+#if defined(USE_BREAKPAD) && !defined(TOOLS_ENABLED) && !defined(IOS_ENABLED)
+	if (!user_data_ready || p_now < exits_tick_ms) {
+		return;
+	}
+	exits_tick_ms = p_now + 1000;
+	const String dir = _get_runs_directory();
+	if (exits_sending && exits_done.is_set()) {
+		exits_thread.wait_to_finish();
+		exits_sending = false;
+		if (exits_result.error == OK || (exits_result.error != ERR_SKIP && !CrashReporterHTTP::may_retry(exits_result))) {
+			// Stored, or an answer that will not change.
+			UncleanExit::remove_run(dir, exits_report.id);
+			exits_sent++;
+			exits_retries = 0;
+			exits_next_ms = p_now + 1000;
+		} else {
+			exits_next_ms = p_now + (uint64_t(30000) << MIN(exits_retries, 6));
+			exits_retries++;
+		}
+	}
+	if (!_may_report_exits()) {
+		if (!exits_forgotten && !exits_sending) {
+			_close_run();
+			UncleanExit::forget_all(dir);
+			exits_looks.clear();
+			exits_forgotten = true;
+			exits_next_ms = 0;
+		}
+		return;
+	}
+	exits_forgotten = false;
+
+	const int64_t time = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	if (EngineDebugger::is_active() || OS::get_singleton()->is_disable_crash_handler()) {
+		// A stop from the editor is intentional. Without the crash handler a crash would look the same.
+		_close_run();
+	} else if (!breakpad_has_crashed()) {
+		const SceneTree *tree = SceneTree::get_singleton();
+		const Node *scene = tree ? tree->get_current_scene() : nullptr;
+		const String scene_path = scene ? scene->get_scene_file_path() : String();
+		const bool opened = !open_run_id.is_empty();
+		if (!opened) {
+			uint8_t random[16];
+			if (CryptoCore::generate_random(random, sizeof(random)) == OK) {
+				open_run_id = String::hex_encode_buffer(random, sizeof(random));
+			}
+		}
+		if (!open_run_id.is_empty() && (!opened || scene_path != open_run_scene || p_now - open_run_saved_ms >= uint64_t(UncleanExit::BEAT_SEC) * 1000)) {
+			open_run_scene = scene_path;
+			open_run_saved_ms = p_now;
+			Dictionary build;
+			build["os"] = OS::get_singleton()->get_name();
+			build["arch"] = Engine::get_singleton()->get_architecture_name();
+			build["build_channel"] = get_build_channel();
+			build["engine_version"] = String(GODOT_VERSION_FULL_CONFIG);
+#ifdef DEBUG_ENABLED
+			build["debug_build"] = true;
+#endif
+			if (!DisplayServer::get_singleton() || DisplayServer::get_singleton()->get_name() == "headless") {
+				build["origin"] = "server";
+			} else if (AppIdentity::is_own_computer(get_app_id())) {
+				build["origin"] = "developer";
+			}
+			Dictionary run;
+			run["app_id"] = get_app_id();
+			run["build_id"] = get_build_id();
+			run["build"] = build;
+			if (UncleanExit::save_run(dir, open_run_id, run, scene_path, time) == OK && !opened) {
+				breakpad_set_run_file(UncleanExit::run_path(dir, open_run_id).utf8().get_data());
+			}
+		}
+	}
+
+	if (exits_next_ms == 0) {
+		exits_next_ms = p_now + 2000; // Let the game start first.
+	}
+	if (exits_sending || p_now < exits_next_ms) {
+		return;
+	}
+	bool later = false;
+	if (exits_sent >= UncleanExit::MAX_REPORTS || !UncleanExit::find_gone(dir, open_run_id, get_app_id(), time, p_now, exits_looks, exits_report, later)) {
+		exits_next_ms = later && exits_sent < UncleanExit::MAX_REPORTS ? p_now + UncleanExit::LOOK_AGAIN_MSEC + 1000 : UINT64_MAX;
+		return;
+	}
+	exits_endpoint = UncleanExit::errors_endpoint(get_endpoint());
+	exits_agent = "BlaziumCrashReporter/" + String(GODOT_VERSION_FULL_NAME);
+	exits_timeout = _setting_int("application/crash_reporter/timeout_sec", 30);
+	exits_verify_tls = _setting_bool("application/crash_reporter/verify_tls", true);
+	exits_cancel.clear();
+	exits_done.clear();
+	exits_thread.start(_exits_worker, this);
+	exits_sending = exits_thread.is_started();
+	if (!exits_sending) {
+		exits_next_ms = UINT64_MAX;
+	}
 #endif
 }
 

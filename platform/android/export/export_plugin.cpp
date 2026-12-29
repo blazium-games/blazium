@@ -314,6 +314,7 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 
 	EditorExportPlatformAndroid *ea = static_cast<EditorExportPlatformAndroid *>(ud);
 
+	// `cleanup()` joins this thread while the editor and its settings still exist.
 	while (!ea->quit_request.is_set()) {
 #ifndef DISABLE_DEPRECATED
 		// Check for android plugins updates
@@ -465,17 +466,6 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 				break;
 			}
 		}
-	}
-
-	if (ea->has_runnable_preset.is_set() && EDITOR_GET("export/android/shutdown_adb_on_exit")) {
-		String adb = AndroidSDKManager::get_adb_path();
-		if (!FileAccess::exists(adb)) {
-			return; //adb not configured
-		}
-
-		List<String> args;
-		args.push_back("kill-server");
-		OS::get_singleton()->execute(adb, args);
 	}
 }
 
@@ -2476,6 +2466,11 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 	args.push_back("-s");
 	args.push_back(devices[p_device - 1].id);
 	args.push_back("install");
+	// Incremental ADB installs can trigger SIGBUS in the linker on 16 KB devices.
+	// Android 15 and newer can use 16 KB pages.
+	if (devices[p_device - 1].api_level >= 35) {
+		args.push_back("--no-incremental");
+	}
 	if ((bool)EDITOR_GET("export/android/force_system_user") && devices[p_device - 1].api_level >= 17) {
 		args.push_back("--user");
 		args.push_back("0");
@@ -4402,6 +4397,22 @@ void EditorExportPlatformAndroid::initialize() {
 		android_editor_gradle_runner = memnew(AndroidEditorGradleRunner);
 #endif // ANDROID_ENABLED
 	}
+}
+
+void EditorExportPlatformAndroid::cleanup() {
+#ifndef ANDROID_ENABLED
+	const bool was_polling = check_for_changes_thread.is_started();
+	_stop_check_for_changes_poll_thread();
+
+	if (was_polling && has_runnable_preset.is_set() && EDITOR_GET("export/android/shutdown_adb_on_exit")) {
+		const String adb = AndroidSDKManager::get_adb_path();
+		if (FileAccess::exists(adb)) {
+			List<String> args;
+			args.push_back("kill-server");
+			OS::get_singleton()->execute(adb, args);
+		}
+	}
+#endif // ANDROID_ENABLED
 }
 
 EditorExportPlatformAndroid::~EditorExportPlatformAndroid() {

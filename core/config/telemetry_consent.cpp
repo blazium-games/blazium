@@ -49,6 +49,8 @@ TelemetryConsent::State g_states[4] = {
 	TelemetryConsent::STATE_UNSET,
 	TelemetryConsent::STATE_UNSET,
 };
+int g_window_text[4] = { 0, 0, 0, 0 };
+int g_window_answers = 0; // An add-on with an answer of its own sees by it which one is newer.
 bool g_has_restricted_override = false;
 bool g_restricted_override = false;
 
@@ -67,6 +69,14 @@ int _category_index(const String &p_category) {
 		return 3;
 	}
 	return -1;
+}
+
+// An answer from code that changes nothing leaves the player's own answer in place.
+void _set_state_unlocked(int p_index, TelemetryConsent::State p_state, int p_window_text) {
+	if (p_window_text > 0 || g_states[p_index] != p_state) {
+		g_window_text[p_index] = p_window_text;
+	}
+	g_states[p_index] = p_state;
 }
 
 bool _env_truthy(const String &p_name) {
@@ -120,8 +130,10 @@ void _ensure_loaded_unlocked() {
 	g_loaded = true;
 	g_loaded_path = path;
 	g_has_saved = false;
+	g_window_answers = 0;
 	for (int i = 0; i < 4; i++) {
 		g_states[i] = TelemetryConsent::STATE_UNSET;
+		g_window_text[i] = 0;
 	}
 	if (path.is_empty() || !FileAccess::exists(path)) {
 		return;
@@ -141,7 +153,12 @@ void _ensure_loaded_unlocked() {
 		TelemetryConsent::CATEGORY_PERFORMANCE,
 		TelemetryConsent::CATEGORY_USAGE,
 	};
+	g_window_answers = MAX(int(data.get("window_answers", 0)), 0);
+	const Variant window_text = data.get("window_text", Variant());
 	for (int i = 0; i < 4; i++) {
+		if (window_text.get_type() == Variant::DICTIONARY) {
+			g_window_text[i] = MAX(int(Dictionary(window_text).get(keys[i], 0)), 0);
+		}
 		if (data.has(keys[i])) {
 			const Variant val = data[keys[i]];
 			if (val.get_type() == Variant::BOOL) {
@@ -178,6 +195,14 @@ Error _save_unlocked() {
 	data[TelemetryConsent::CATEGORY_ERRORS] = TelemetryConsent::state_to_string(g_states[1]);
 	data[TelemetryConsent::CATEGORY_PERFORMANCE] = TelemetryConsent::state_to_string(g_states[2]);
 	data[TelemetryConsent::CATEGORY_USAGE] = TelemetryConsent::state_to_string(g_states[3]);
+
+	Dictionary window_text;
+	window_text[TelemetryConsent::CATEGORY_CRASHES] = g_window_text[0];
+	window_text[TelemetryConsent::CATEGORY_ERRORS] = g_window_text[1];
+	window_text[TelemetryConsent::CATEGORY_PERFORMANCE] = g_window_text[2];
+	window_text[TelemetryConsent::CATEGORY_USAGE] = g_window_text[3];
+	data["window_text"] = window_text;
+	data["window_answers"] = g_window_answers;
 
 	const String tmp = path + ".tmp";
 	Ref<FileAccess> file = FileAccess::open(tmp, FileAccess::WRITE);
@@ -283,8 +308,10 @@ void TelemetryConsent::clear_runtime_cache() {
 	g_loaded = false;
 	g_loaded_path = String();
 	g_has_saved = false;
+	g_window_answers = 0;
 	for (int i = 0; i < 4; i++) {
 		g_states[i] = STATE_UNSET;
+		g_window_text[i] = 0;
 	}
 	g_has_restricted_override = false;
 	g_restricted_override = false;
@@ -324,14 +351,14 @@ Error TelemetryConsent::set_category(const String &p_category, State p_state) {
 	}
 	MutexLock lock(g_consent_mutex);
 	_ensure_loaded_unlocked();
-	g_states[idx] = p_state;
+	_set_state_unlocked(idx, p_state, 0);
 	if (p_state != STATE_UNSET) {
 		g_has_saved = true;
 	}
 	return _save_unlocked();
 }
 
-Error TelemetryConsent::set_choices(const Dictionary &p_choices) {
+Error TelemetryConsent::set_choices(const Dictionary &p_choices, int p_window_text) {
 	MutexLock lock(g_consent_mutex);
 	_ensure_loaded_unlocked();
 	bool changed = false;
@@ -349,14 +376,22 @@ Error TelemetryConsent::set_choices(const Dictionary &p_choices) {
 		} else {
 			next = parse_state(String(val));
 		}
-		g_states[idx] = next;
+		_set_state_unlocked(idx, next, p_window_text);
 		changed = true;
 	}
 	if (!changed) {
 		return ERR_INVALID_PARAMETER;
 	}
+	g_window_answers += p_window_text > 0 ? 1 : 0;
 	g_has_saved = true;
 	return _save_unlocked();
+}
+
+int TelemetryConsent::get_window_text(const String &p_category) {
+	const int idx = _category_index(p_category);
+	MutexLock lock(g_consent_mutex);
+	_ensure_loaded_unlocked();
+	return idx < 0 ? 0 : g_window_text[idx];
 }
 
 Dictionary TelemetryConsent::get_choices() {

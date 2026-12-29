@@ -584,6 +584,19 @@ String blazium_connect_jwt() {
 	return session().jwt;
 }
 
+String blazium_connect_owner() {
+#if defined(WEB_ENABLED)
+	return String();
+#else
+	const String &jwt = session().jwt;
+	if (jwt.is_empty()) {
+		return String();
+	}
+	const String user = user_from_jwt(jwt);
+	return ("login:" + (user.is_empty() ? jwt : user)).sha256_text();
+#endif
+}
+
 Dictionary blazium_connect_upload(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel) {
 	Dictionary out;
 #if defined(WEB_ENABLED)
@@ -653,6 +666,42 @@ Dictionary blazium_connect_api(const String &p_method, const String &p_path, con
 	}
 	return parsed;
 #endif
+}
+
+Dictionary blazium_connect_token_answer(const Dictionary &p_answer) {
+	Dictionary out;
+	const Variant data = p_answer.get("data", p_answer);
+	const Dictionary source = data.get_type() == Variant::DICTIONARY ? Dictionary(data) : p_answer;
+	const String token = source.get("token", String());
+	if (bool(p_answer.get("ok", false)) && !token.is_empty()) {
+		out["ok"] = true;
+		out["token"] = token;
+		for (const char *key : { "audience", "game_uid", "expires_at", "expires_in" }) {
+			if (source.has(key)) {
+				out[key] = source[key];
+			}
+		}
+		return out;
+	}
+	String code = p_answer.get("code", "refused");
+	String message;
+	const Variant error = p_answer.get("error", String());
+	if (error.get_type() == Variant::DICTIONARY) {
+		const Dictionary refusal = error;
+		message = refusal.get("message", String());
+		if (int(refusal.get("code", 0)) != 0) {
+			code = itos(int(refusal["code"]));
+		}
+	} else {
+		message = error;
+	}
+	if (int(p_answer.get("status", 0)) == 401) {
+		code = "not_logged_on";
+	}
+	out["ok"] = false;
+	out["code"] = code;
+	out["error"] = message.is_empty() ? String("the token was refused") : message;
+	return out;
 }
 
 Dictionary blazium_connect_lobby(const String &p_op, const String &p_payload_json, const String &p_lobby_id) {

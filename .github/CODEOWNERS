@@ -433,6 +433,10 @@
 /modules/crash_reporter/**/SCsub              @blazium-games @godotengine/buildsystem
 /modules/crash_reporter/doc_classes/          @blazium-games @godotengine/documentation
 /modules/crash_reporter/tests/                @blazium-games @godotengine/tests
+/modules/crash_reporter_stub/                 @blazium-games
+/modules/crash_reporter_stub/**/*.py          @blazium-games @godotengine/buildsystem
+/modules/crash_reporter_stub/**/SCsub         @blazium-games @godotengine/buildsystem
+/modules/crash_reporter_stub/tests/           @blazium-games @godotengine/tests
 /modules/crowdcontrol/                        @blazium-games
 /modules/dddbrowser/                          @blazium-games
 /modules/dddbrowser/**/*.py                   @blazium-games @godotengine/buildsystem
@@ -496,6 +500,7 @@
 /modules/multiuser_editor/                    @blazium-games
 /modules/navimesh_export/                     @blazium-games
 /modules/obsclient/                           @blazium-games
+/modules/obsclient/doc_classes/               @blazium-games @godotengine/documentation
 /modules/obfuscation/                         @blazium-games
 /modules/obfuscation/editor/                  @blazium-games @godotengine/editor
 /modules/obfuscation/tests/                   @blazium-games @godotengine/tests
@@ -520,7 +525,9 @@
 /modules/sherpa_onnx/editor/                  @blazium-games @godotengine/editor
 /modules/sherpa_onnx/tests/                   @blazium-games @godotengine/tests
 /modules/socialexports/                       @blazium-games
+/modules/socialexports/doc_classes/           @blazium-games @godotengine/documentation
 /modules/socketio/                            @blazium-games
+/modules/socketio/doc_classes/                @blazium-games @godotengine/documentation
 /modules/sqlite3/                             @blazium-games
 /modules/steam/                               @blazium-games
 /modules/tiled_importer/                      @blazium-games

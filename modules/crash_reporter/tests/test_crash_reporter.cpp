@@ -34,6 +34,7 @@
 #include "modules/crash_reporter/crash_reporter.h"
 #include "modules/crash_reporter/crash_reporter_http.h"
 #include "modules/crash_reporter/crash_reporter_util.h"
+#include "modules/crash_reporter/unclean_exit.h"
 #include "modules/modules_enabled.gen.h"
 
 #ifdef MODULE_ANALYTICS_ENABLED
@@ -47,6 +48,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/logger.h"
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/tcp_server.h"
 #include "core/os/os.h"
@@ -82,6 +84,7 @@ void test_crash_reporter_state_and_scan() {
 		REQUIRE(f.is_valid());
 		f->store_buffer((const uint8_t *)"MDMP", 4);
 	}
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::sidecar_path_for_dump(dump), R"({"metadata":{"kind":"crash"}})") == OK);
 	CHECK(CrashReporterUtil::report_id_from_dump_path(dump) == "2026-01-01T000000_test");
 	CHECK(CrashReporterUtil::read_state(dump) == CrashReporterUtil::STATE_PENDING);
 	const String log = dump.get_basename() + ".log";
@@ -151,6 +154,7 @@ static void _write_test_report(const String &p_path) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());
 	f->store_buffer((const uint8_t *)"MDMP", 4);
+	CHECK(CrashReporterUtil::write_text_file(CrashReporterUtil::sidecar_path_for_dump(p_path), R"({"metadata":{"kind":"crash"}})") == OK);
 }
 
 void test_crash_reporter_cleans_game_texts() {
@@ -207,6 +211,114 @@ void test_crash_reporter_cleans_game_texts() {
 	CHECK(inner["password"] == Variant("letmein"));
 }
 
+// Puts names of our own in place of the ones of this computer.
+struct KnownNamesForTest {
+	const char *const keys[8] = { "USERPROFILE", "HOME", "USERNAME", "USER", "LOGNAME", "COMPUTERNAME", "HOSTNAME", "USERDOMAIN" };
+	bool existed[8] = {};
+	String previous[8];
+
+	explicit KnownNamesForTest(const String &p_home, const String &p_login = "Marigold", const String &p_computer = "MARI-DESKTOP") {
+		// Only Windows has the first one.
+		const String values[8] = { p_home.begins_with("/") ? String() : p_home, p_home, p_login, p_login, "al", p_computer, "root", "user" };
+		for (int i = 0; i < 8; i++) {
+			existed[i] = OS::get_singleton()->has_environment(keys[i]);
+			previous[i] = OS::get_singleton()->get_environment(keys[i]);
+			OS::get_singleton()->set_environment(keys[i], values[i]);
+		}
+		CrashReporterUtil::free_redact_rules(); // They are read again with the next text.
+	}
+
+	~KnownNamesForTest() {
+		for (int i = 0; i < 8; i++) {
+			if (existed[i]) {
+				OS::get_singleton()->set_environment(keys[i], previous[i]);
+			} else {
+				OS::get_singleton()->unset_environment(keys[i]);
+			}
+		}
+		CrashReporterUtil::free_redact_rules();
+	}
+};
+
+void test_crash_reporter_cleans_known_names() {
+	{
+		const KnownNamesForTest names("D:\\Profiles\\Mari Gold");
+		const char *const texts[][2] = {
+			// The names of the user and the computer outside a path, as whole words.
+			{ "Hello marigold, on Mari-Desktop.", "Hello <user>, on <computer>." },
+			{ "marigolds grow, Marigold_2 too", "marigolds grow, <user>_2 too" },
+			{ "marigold@example.org", "<redacted>" },
+			// Two letters, and names that nobody is called by, stay.
+			{ "al /root/Main user://logs/game.log", "al /root/Main user://logs/game.log" },
+			// A home folder in another place, with both kinds of slashes.
+			{ "open D:\\Profiles\\Mari Gold\\save.dat", "open D:\\Profiles\\<user>\\save.dat" },
+			{ "open d:/profiles/mari gold/save.dat", "open d:/profiles/<user>/save.dat" },
+			{ "{\"p\":\"D:\\\\Profiles\\\\Mari Gold\\\\x\"}", "{\"p\":\"D:\\\\Profiles\\\\<user>\\\\x\"}" },
+			{ "D:/Profiles/Mari Golden/x", "D:/Profiles/Mari Golden/x" },
+		};
+		for (const char *const *text : texts) {
+			CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+		}
+	}
+	{
+		const KnownNamesForTest names("/Users/Mari Gold");
+		CHECK(CrashReporterUtil::redact_text("no file /Users/Mari Gold") == "no file /Users/<user>");
+		CHECK(CrashReporterUtil::redact_text("Hello Mari Gold") == "Hello <user>");
+	}
+	{
+		// The folder of a service has an ordinary name. It goes from paths, but the word stays.
+		const KnownNamesForTest names("/srv/tetra", "game", "server");
+		const char *const texts[][2] = {
+			{ "open /srv/tetra/save.dat", "open /srv/<user>/save.dat" },
+			{ "copy /mnt/tetra/a /mnt/Game/b", "copy /mnt/<user>/a /mnt/<user>/b" },
+			{ "in C:\\old\\game", "in C:\\old\\<user>" },
+			{ "game/save.dat", "<user>/save.dat" },
+			{ "The game Tetra waits for the server", "The game Tetra waits for the server" },
+			{ "Cannot load res://game/tetra.tscn", "Cannot load res://game/tetra.tscn" },
+			{ "\"res://a/game\" /b/game", "\"res://a/game\" /b/<user>" },
+			{ "res://a.png,/mnt/game/x;/mnt/game", "res://a.png,/mnt/<user>/x;/mnt/<user>" },
+			{ "//server/share", "//<computer>/share" },
+		};
+		for (const char *const *text : texts) {
+			CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+		}
+	}
+	{
+		// The name of a person is hidden everywhere, also when the folder alone would not say so.
+		const KnownNamesForTest names("/srv/marigold");
+		CHECK(CrashReporterUtil::redact_text("Hello marigold") == "Hello <user>");
+		CHECK(CrashReporterUtil::redact_text("res://marigold/a.tscn") == "res://<user>/a.tscn");
+	}
+	{
+		const KnownNamesForTest names("/home/CORP/samlee", "al");
+		CHECK(CrashReporterUtil::redact_text("Hello samlee") == "Hello <user>");
+	}
+	for (const char *home : { "/nfs/staff/Jane Doe", "/var/home/Jane Doe", "/homes/Jane Doe" }) {
+		// The login is another name, so only the folder tells this one.
+		const KnownNamesForTest names(home, "jdoe");
+		CHECK(CrashReporterUtil::redact_text("Hello Jane Doe") == "Hello <user>");
+		CHECK(CrashReporterUtil::redact_text("Hello jdoe") == "Hello <user>");
+	}
+
+	const char *const texts[][2] = {
+		// The second word of a name on a Mac that is not this one.
+		{ "/Users/Sam Lee/Library/x", "/Users/<user>/Library/x" },
+		{ "copy /home/sam to /tmp/x", "copy /home/<user> to /tmp/x" },
+		// Start options.
+		{ "game --password hunter2 --level 3", "game --password <redacted> --level 3" },
+		{ "game --token abc -secret def", "game --token <redacted> -secret <redacted>" },
+		{ "--api-key 'a b' --auth_token \"c d\"", "--api-key <redacted> --auth_token <redacted>" },
+		{ "[\"--token\", \"abc\", \"--fullscreen\"]", "[\"--token\", <redacted>, \"--fullscreen\"]" },
+		{ "--password=hunter2", "--password=<redacted>" },
+		{ "--token --fullscreen", "--token --fullscreen" },
+		{ "--keyboard fr --monkey 2", "--keyboard fr --monkey 2" },
+		{ "Unexpected token - password reset failed", "Unexpected token - password reset failed" },
+	};
+	for (const char *const *text : texts) {
+		CHECK(CrashReporterUtil::redact_text(text[0]) == String(text[1]));
+	}
+}
+
 void test_crash_reporter_keeps_the_newest() {
 	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_queue_test");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -234,6 +346,34 @@ void test_crash_reporter_keeps_the_newest() {
 	}
 	CHECK(newest_crash);
 	CHECK(script_error);
+
+	// A dump without its header was never finished. It is not offered or sent.
+	const String broken = dir.path_join("77777777-broken.dmp");
+	Ref<FileAccess> unfinished = FileAccess::open(broken, FileAccess::WRITE);
+	REQUIRE(unfinished.is_valid());
+	unfinished->store_64(0);
+	unfinished->store_64(1);
+	unfinished.unref();
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::prune_old_reports(dir, 10, 0);
+	CHECK(FileAccess::exists(broken)); // It may still be written right now.
+	CrashReporterUtil::discard_report_files(broken);
+
+	// Without complete details nobody knows that it is a freeze, which the player
+	// has to agree to first.
+	const String unknown = dir.path_join("66666666-unknown.dmp");
+	_write_test_report(unknown);
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 4);
+	const String details = CrashReporterUtil::sidecar_path_for_dump(unknown);
+	for (const char *text : { "", "{", R"({"metadata": {"kind": "hang")", "[]", "{}", R"({"metadata":"crash"})", R"({"metadata":{"context":{}}})" }) {
+		CHECK(CrashReporterUtil::write_text_file(details, text) == OK);
+		CHECK(CrashReporterUtil::is_unfinished_report(unknown));
+		CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	}
+	DirAccess::remove_absolute(details);
+	CHECK(CrashReporterUtil::is_unfinished_report(unknown));
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CrashReporterUtil::discard_report_files(unknown);
 
 	CrashReporterUtil::prune_old_reports(dir, 2, 0);
 	CHECK(FileAccess::exists(newer));
@@ -438,6 +578,30 @@ void test_crash_reporter_dump_apis() {
 	CHECK(String(fields.get("build_id", String())) == cr->get_build_id());
 	if (!path.is_empty() && path.get_base_dir() == dir) {
 		CrashReporterUtil::discard_report_files(path);
+		// The dump of a freeze can fail half way. The report is still there, and as
+		// a freeze it is never sent before the player was asked.
+		breakpad_watchdog_enable(true);
+		breakpad_fail_next_dump();
+		breakpad_write_hang();
+		breakpad_watchdog_enable(false);
+#ifdef WINDOWS_ENABLED
+		// Stopping right after a start must never hang.
+		for (int i = 0; i < 1000; i++) {
+			breakpad_watchdog_enable(true);
+			breakpad_watchdog_enable(false);
+		}
+#endif
+		const TypedArray<Dictionary> waiting = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
+		CHECK(waiting.size() == 1);
+		for (int i = 0; i < waiting.size(); i++) {
+			const Dictionary row = waiting[i];
+			const Dictionary report = row["metadata"];
+			CHECK(FileAccess::exists(String(row["dump_path"]).get_basename() + ".json"));
+			CHECK(String(report.get("build_id", String())) == cr->get_build_id());
+			CHECK(String(Dictionary(report.get("metadata", Dictionary())).get("kind", String())) == "hang");
+			CrashReporterUtil::discard_report_files(row["dump_path"]);
+		}
+		CHECK(cr->get_last_dump_path() == path); // It is no crash.
 		DirAccess::remove_absolute(dir);
 	}
 	Engine::get_singleton()->set_editor_hint(original_hint);
@@ -530,6 +694,85 @@ void test_crash_reporter_consent_and_cleanup() {
 	CHECK(cr->write_minidump().is_empty());
 
 	// Clean up test environment overrides.
+	OS::get_singleton()->unset_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
+	Engine::get_singleton()->set_editor_hint(original_hint);
+	OS::get_singleton()->unset_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
+	TelemetryConsent::clear_runtime_cache();
+#ifdef TOOLS_ENABLED
+	cr->set_enabled(true);
+#endif
+}
+
+// Without an answer a project can still allow crash reports. The record of
+// Android is stricter: it needs a yes in every case.
+void test_crash_reporter_android_record_needs_a_yes() {
+	CrashReporter *cr = CrashReporter::get_singleton();
+	REQUIRE(cr != nullptr);
+
+#ifdef TOOLS_ENABLED
+	const String dir = OS::get_singleton()->get_cache_path().path_join("crash_reporter_exit_record_test");
+#else
+	CrashTemplateTestSettings test_settings(false);
+	const String dir = cr->get_crash_directory();
+	REQUIRE(dir.get_file() == test_settings.name);
+#endif
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	REQUIRE(da.is_valid());
+	da->make_dir_recursive(dir);
+	const String consent_path = dir.path_join("telemetry_consent.json");
+	if (FileAccess::exists(consent_path)) {
+		DirAccess::remove_absolute(consent_path);
+	}
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true); // The editor itself does not ask before a crash report.
+	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
+	TelemetryConsent::clear_runtime_cache();
+#ifdef TOOLS_ENABLED
+	cr->set_enabled(true);
+#endif
+
+	const String freeze = "exit-0123456789abcdef0123456789abcdef";
+	const String details = "{\"id\":\"%s\",\"metadata\":{\"kind\":\"%s\"}}";
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join(freeze + ".json"), vformat(details, freeze, "hang")) == OK);
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join(freeze + ".exit"), String()) == OK);
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join("native.json"), vformat(details, "native", "crash")) == OK);
+	CHECK(CrashReporterUtil::write_text_file(dir.path_join("native.dmp"), "MDMP") == OK);
+
+	// No answer: other crash reports may go, this one may not. It waits on the device.
+	cr->apply_telemetry_consent();
+	CHECK(cr->is_crashes_allowed());
+	CHECK(!cr->is_exit_record_allowed());
+#ifndef IOS_ENABLED
+	CHECK(cr->get_freeze_reports().is_empty()); // The game has nothing to ask about.
+#endif
+	CHECK(FileAccess::exists(dir.path_join(freeze + ".exit")));
+#ifndef TOOLS_ENABLED
+	REQUIRE(cr->get_endpoint().is_empty()); // Nothing may really be sent. The answer names the first thing in the way.
+	CHECK(cr->upload_report(freeze) == ERR_UNAUTHORIZED);
+	CHECK(cr->upload_report("native") == ERR_UNCONFIGURED);
+#endif
+
+	// A yes that the game passes on.
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_ACCEPTED) == OK);
+	cr->apply_telemetry_consent();
+	CHECK(cr->is_exit_record_allowed());
+#ifndef IOS_ENABLED
+	CHECK(cr->get_freeze_reports().size() == 1);
+#endif
+#ifndef TOOLS_ENABLED
+	CHECK(cr->upload_report(freeze) == ERR_UNCONFIGURED);
+#endif
+
+	// The answer is taken back without a no, then the player says no.
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_UNSET) == OK);
+	CHECK(!cr->is_exit_record_allowed());
+	CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_DECLINED) == OK);
+	cr->apply_telemetry_consent();
+	CHECK(!cr->is_exit_record_allowed());
+	CHECK(!FileAccess::exists(dir.path_join(freeze + ".exit")));
+	CHECK(!FileAccess::exists(dir.path_join("native.dmp")));
+
 	OS::get_singleton()->unset_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR");
 	Engine::get_singleton()->set_editor_hint(original_hint);
 	OS::get_singleton()->unset_environment("BLAZIUM_TELEMETRY_CONSENT_PATH");
@@ -641,6 +884,66 @@ DALVIK THREADS (3):
 ----- end 100 -----
 )";
 
+void test_crash_reporter_log_is_written() {
+#ifdef USE_BREAKPAD
+	CrashReporter *cr = CrashReporter::get_singleton();
+	REQUIRE(cr != nullptr);
+	const bool original_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	const bool original_backup = FileAccess::is_backup_save_enabled();
+	FileAccess::set_backup_save(false); // It would hide the log until it is closed.
+#ifdef TOOLS_ENABLED
+	const String dir = OS::get_singleton()->get_cache_path().path_join("log_test_" + itos(OS::get_singleton()->get_process_id()) + "_" + itos(OS::get_singleton()->get_ticks_usec()));
+	ScopedCrashTestPath crash_dir("BLAZIUM_CRASH_REPORTER_CRASH_DIR", dir);
+#else
+	CrashTemplateTestSettings test_settings(true);
+	const String dir = OS::get_singleton()->get_user_data_dir().path_join(test_settings.name);
+#endif
+	DirAccess::make_dir_recursive_absolute(dir);
+	const String consent_path = dir.path_join("telemetry_consent.json");
+	const String log_path = dir + "_game.log"; // Not in the folder that a "no" cleans.
+	{
+		ScopedCrashTestPath consent("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
+		RotatedFileLogger log(log_path, 1);
+		cr->set_enabled(true);
+
+		// The player agreed in an earlier start. Then the engine applies the
+		// project setting, which is off in a release build.
+		CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_ACCEPTED) == OK);
+		cr->set_log_path(log_path);
+		Logger::set_flush_stdout_on_print(false);
+		log.logf("%s", "agreed\n");
+		CHECK(FileAccess::get_file_as_string(log_path) == "agreed\n");
+
+		// The player takes it back while the game runs.
+		CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_DECLINED) == OK);
+		cr->apply_telemetry_consent();
+		log.logf("%s", "declined\n");
+		CHECK(FileAccess::get_file_as_string(log_path) == "agreed\n");
+
+		// The project setting works without the crash reporter.
+		Logger::set_flush_stdout_on_print(true);
+		log.logf("%s", "setting\n");
+		CHECK(FileAccess::get_file_as_string(log_path) == "agreed\ndeclined\nsetting\n");
+
+		// The player agrees again.
+		Logger::set_flush_stdout_on_print(false);
+		CHECK(TelemetryConsent::set_category(TelemetryConsent::CATEGORY_CRASHES, TelemetryConsent::STATE_ACCEPTED) == OK);
+		cr->apply_telemetry_consent();
+		log.logf("%s", "again\n");
+		CHECK(FileAccess::get_file_as_string(log_path).ends_with("again\n"));
+
+		cr->set_log_path(String());
+		Logger::set_flush_stdout_on_print(true); // As at the start of the tests.
+	}
+	DirAccess::remove_absolute(log_path);
+	DirAccess::remove_absolute(consent_path);
+	DirAccess::remove_absolute(dir);
+	FileAccess::set_backup_save(original_backup);
+	Engine::get_singleton()->set_editor_hint(original_hint);
+#endif
+}
+
 void test_crash_reporter_android_exit_kinds() {
 	using namespace AndroidExitRecord;
 	// The number of the reason, the importance, what it is, and the kind of the report.
@@ -653,7 +956,7 @@ void test_crash_reporter_android_exit_kinds() {
 		{ 0, 100, KIND_NONE, "" }, // Unknown.
 		{ 1, 100, KIND_NONE, "" }, // The game closed itself.
 		{ 2, 100, KIND_NONE, "" }, // A signal from outside.
-		{ 3, 100, KIND_LOW_MEMORY, "" }, // Known, but not sent until the service knows it.
+		{ 3, 100, KIND_LOW_MEMORY, "out_of_memory" },
 		{ 3, 400, KIND_NONE, "" }, // Closed in the background to make room.
 		{ 3, 0, KIND_NONE, "" },
 		{ 4, 100, KIND_JAVA_CRASH, "crash" },
@@ -717,6 +1020,112 @@ void test_crash_reporter_android_freeze_trace() {
 	CHECK(AndroidExitRecord::freeze_trace_to_text(_android_freeze, 200).utf8().length() <= 200);
 }
 
+void test_crash_reporter_unclean_exits() {
+	CHECK(UncleanExit::errors_endpoint("https://api.blazium.online/api/v1/public/crashes") == "https://api.blazium.online/api/v1/public/errors");
+	CHECK(UncleanExit::errors_endpoint("https://example.com/my-crashes").is_empty());
+	CHECK(UncleanExit::errors_endpoint(String()).is_empty());
+	CHECK(!bool(GLOBAL_GET("application/crash_reporter/report_unclean_exits")));
+
+	const String dir = TestUtils::get_temp_path("crash_reporter_runs");
+	UncleanExit::forget_all(dir);
+	const int64_t now = 1798279200;
+	Dictionary build;
+	build["os"] = "Linux";
+	build["arch"] = "x86_64";
+	Dictionary run;
+	run["app_id"] = "the-app";
+	run["build_id"] = "old-build";
+	run["build"] = build;
+	const String own = String("0123456789abcdef").repeat(2);
+	const String lost = String("fedcba9876543210").repeat(2);
+	UncleanExit::Report report;
+	bool later = true;
+	UncleanExit::Looks looks;
+	uint64_t ticks = 5000;
+	// Two looks with enough time between them. Only a file that did not change belongs to a run that is gone.
+	const auto find_gone = [&](const String &p_app_id, int64_t p_now, UncleanExit::Report &r_report) {
+		looks.clear();
+		CHECK(!UncleanExit::find_gone(dir, own, p_app_id, p_now, ticks, looks, r_report, later));
+		ticks += UncleanExit::LOOK_AGAIN_MSEC;
+		return UncleanExit::find_gone(dir, own, p_app_id, p_now, ticks, looks, r_report, later);
+	};
+	CHECK(!find_gone("the-app", now, report)); // No folder yet.
+	CHECK(!later);
+
+	// The run itself, and one that was still renewed a moment ago.
+	CHECK(UncleanExit::save_run(dir, own, run, "res://main.tscn", now - 1000) == OK);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
+	CHECK(!find_gone("the-app", now, report));
+	CHECK(later);
+
+	// Now it is gone. The report has the build of that run and nothing about a player.
+	REQUIRE(find_gone("the-app", now + 1, report));
+	CHECK(!later);
+	CHECK(report.id == lost);
+	CHECK(report.build_id == "old-build");
+	const Dictionary batch = JSON::parse_string(String::utf8((const char *)report.body.ptr(), report.body.size()));
+	CHECK(batch.size() == 4);
+	CHECK(String(batch["id"]) == lost);
+	CHECK(String(batch["os"]) == "Linux");
+	CHECK(String(batch["arch"]) == "x86_64");
+	const Array errors = batch["errors"];
+	REQUIRE(errors.size() == 1);
+	const Dictionary entry = errors[0];
+	CHECK(entry.size() == 6);
+	CHECK(String(entry["type"]) == "UNCLEAN_EXIT");
+	CHECK(String(entry["scene"]) == "res://level_2.tscn");
+	CHECK(int64_t(entry["time"]) == now - UncleanExit::GONE_SEC + 1);
+	CHECK(int(entry["count"]) == 1);
+
+	// A second copy of the game stood still, for example while it loaded a level. It renews its file before the second look.
+	const int64_t slept = now + 3600;
+	looks.clear();
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept, ticks, looks, report, later));
+	CHECK(later);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 29, ticks + UncleanExit::LOOK_AGAIN_MSEC - 1, looks, report, later));
+	CHECK(later);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", slept + 20) == OK);
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 30, ticks + UncleanExit::LOOK_AGAIN_MSEC, looks, report, later));
+	CHECK(later);
+	CHECK(looks.is_empty());
+	// It stands still once more. The time of the first look does not count for the new file.
+	CHECK(!UncleanExit::find_gone(dir, own, "the-app", slept + 100, ticks + 100000, looks, report, later));
+	CHECK(later);
+	CHECK(UncleanExit::save_run(dir, lost, run, "res://level_2.tscn", now - UncleanExit::GONE_SEC + 1) == OK);
+
+	// It stays until it was stored, with the same ID. After that it is not told again.
+	UncleanExit::Report again;
+	REQUIRE(find_gone("the-app", now + 60, again));
+	CHECK(again.id == report.id);
+	CHECK(again.body == report.body);
+	UncleanExit::remove_run(dir, lost);
+	CHECK(!find_gone("the-app", now + 60, again));
+
+	// What can never be sent is deleted: too old, from the future, another game, no build, damaged.
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - UncleanExit::MAX_AGE_SEC) == OK);
+	CHECK(!find_gone("the-app", now, report));
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now + 10) == OK);
+	CHECK(!find_gone("the-app", now, report));
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
+	CHECK(!find_gone("another-app", now, report));
+	run["build_id"] = String();
+	CHECK(UncleanExit::save_run(dir, lost, run, String(), now - 100) == OK);
+	CHECK(!find_gone("the-app", now, report));
+	CHECK(CrashReporterUtil::write_text_file(UncleanExit::run_path(dir, lost), "{\"seen\": 1") == OK);
+	CHECK(!find_gone("the-app", now, report));
+	CHECK(!FileAccess::exists(UncleanExit::run_path(dir, lost)));
+	CHECK(FileAccess::exists(UncleanExit::run_path(dir, own)));
+
+	// The name of a folder outside the project never gets into the file.
+	run["build_id"] = "old-build";
+	CHECK(UncleanExit::save_run(dir, lost, run, "/home/jane/level.tscn", now - 100) == OK);
+	CHECK(!CrashReporterUtil::read_text_file(UncleanExit::run_path(dir, lost)).contains("jane"));
+
+	// A no deletes everything.
+	UncleanExit::forget_all(dir);
+	CHECK(!DirAccess::dir_exists_absolute(dir));
+}
+
 void test_crash_reporter_android_reports() {
 	const String dir = TestUtils::get_temp_path("crash_reporter_android");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -741,7 +1150,9 @@ void test_crash_reporter_android_reports() {
 	end.reason = 10;
 	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
 	end.reason = 3;
+	end.importance = 400;
 	CHECK(AndroidExitRecord::save_report(dir, run, end, 65536).is_empty());
+	end.importance = 100;
 	end.reason = 5;
 	CHECK(AndroidExitRecord::save_report(dir, Dictionary(), end, 65536).is_empty());
 	Dictionary bad = run.duplicate();
@@ -775,15 +1186,25 @@ void test_crash_reporter_android_reports() {
 	CHECK(String(meta["crashed_at"]).begins_with("2026-12-26T"));
 	CHECK(CrashReporterUtil::read_text_file(dir.path_join(id + ".log")).contains("induce_crash"));
 	CHECK(!build.has("id")); // The caller's data stays as it was.
+	CHECK(!FileAccess::exists(dir.path_join(id + ".player"))); // The player agreed to no IDs.
 
 	// A freeze, with a name in a thread name that must not stay.
 	run["id"] = String("fedcba9876543210").repeat(2);
 	end.reason = 6;
 	end.trace = String(_android_freeze).to_utf8_buffer();
+	Dictionary player;
+	player["install_id"] = String("a1").repeat(16);
+	player["play_session_id"] = String("b2").repeat(16);
+	run["player"] = player;
 	const String freeze = AndroidExitRecord::save_report(dir, run, end, 65536);
 	const String log = CrashReporterUtil::read_text_file(dir.path_join(freeze + ".log"));
 	CHECK(log.contains("Thread \"main\" Blocked"));
 	CHECK(!log.contains("player@example.com"));
+	// The IDs lie beside the report, never in it.
+	const Dictionary ids = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(dir.path_join(freeze + ".player")));
+	CHECK(ids.recursive_equal(player, 0));
+	CHECK(!CrashReporterUtil::read_text_file(dir.path_join(freeze + ".json")).contains("a1a1"));
+	run.erase("player");
 
 	// Android keeps no trace for a Java crash. The report says what it is.
 	run["id"] = String("00112233aabbccdd").repeat(2);
@@ -793,8 +1214,20 @@ void test_crash_reporter_android_reports() {
 	CHECK(!java.is_empty());
 	CHECK(!FileAccess::exists(dir.path_join(java + ".log")));
 
+	// Too little memory while the player saw the game is a kind of its own, never a crash.
+	run["id"] = String("8899aabbccddeeff").repeat(2);
+	end.reason = 3;
+	const String memory = AndroidExitRecord::save_report(dir, run, end, 65536);
+	const Dictionary memory_report = CrashReporterUtil::parse_metadata_json(CrashReporterUtil::read_text_file(dir.path_join(memory + ".json")));
+	const Dictionary memory_details = memory_report["metadata"];
+	CHECK(String(memory_details["kind"]) == "out_of_memory");
+	CHECK(String(memory_details["exit_reason"]) == "low_memory");
+	CHECK(String(memory_details["message"]) == "Out of memory");
+	CHECK(String(Dictionary(memory_details["context"])["scene"]) == "Level2");
+	CHECK(!FileAccess::exists(dir.path_join(memory + ".log")));
+
 	// The same limit and the same clearing as for the other reports.
-	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 3);
+	CHECK(CrashReporterUtil::scan_pending_reports(dir, 10, 0).size() == 4);
 	CrashReporterUtil::prune_old_reports(dir, 1, 0);
 	pending = CrashReporterUtil::scan_pending_reports(dir, 10, 0);
 	CHECK(pending.size() == 1);
@@ -1043,7 +1476,7 @@ void test_crash_reporter_retries_only_what_can_pass() {
 	CHECK(reason == "HTTP 400");
 }
 
-void test_crash_reporter_crash_time() {
+void test_crash_reporter_player_ids() {
 	CrashReporter *cr = CrashReporter::get_singleton();
 	REQUIRE(cr != nullptr);
 #ifdef TOOLS_ENABLED
@@ -1061,6 +1494,8 @@ void test_crash_reporter_crash_time() {
 	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", consent_path);
 	TelemetryConsent::clear_runtime_cache();
 	cr->set_enabled(true);
+	const String install = "0123456789abcdef0123456789abcdef";
+	const String play_session = "fedcba9876543210fedcba9876543210";
 
 #ifdef USE_BREAKPAD
 	const struct {
@@ -1082,20 +1517,56 @@ void test_crash_reporter_crash_time() {
 		CHECK(String(text) == sample.text);
 	}
 
-	// The report names the time, and no ID of the player or the installation.
-	const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
-	const String path = cr->write_minidump();
-	REQUIRE(!path.is_empty());
-	const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
-	const String crashed = fields.get("crashed_at", String());
-	CHECK(crashed.length() == 20);
-	CHECK(crashed.ends_with("Z"));
-	CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
-	CHECK(fields.has("metadata"));
-	CHECK(!fields.has("install_id"));
-	CHECK(!fields.has("play_session_id"));
-	CrashReporterUtil::discard_report_files(path);
+	// The report names the time, and the IDs only while the player agrees.
+	for (const bool agreed : { true, false }) {
+		breakpad_cache_player(agreed ? install.utf8().get_data() : "", agreed ? play_session.utf8().get_data() : "");
+		const int64_t before = int64_t(OS::get_singleton()->get_unix_time());
+		const String path = cr->write_minidump();
+		REQUIRE(!path.is_empty());
+		const Dictionary fields = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(path.get_basename() + ".json"));
+		const String crashed = fields.get("crashed_at", String());
+		CHECK(crashed.length() == 20);
+		CHECK(crashed.ends_with("Z"));
+		CHECK(Math::abs(Time::get_singleton()->get_unix_time_from_datetime_string(crashed.trim_suffix("Z")) - before) <= 30);
+		CHECK(fields.has("metadata"));
+		// Older crash windows send all of the report, so the IDs are not in it.
+		CHECK(!fields.has("install_id"));
+		CHECK(!fields.has("play_session_id"));
+		const String ids_path = CrashReporterUtil::player_path_for_dump(path);
+		CHECK(FileAccess::exists(ids_path) == agreed);
+		if (agreed) {
+			const Dictionary ids = CrashReporterUtil::parse_metadata_json(FileAccess::get_file_as_string(ids_path));
+			CHECK(String(ids.get("install_id", String())) == install);
+			CHECK(String(ids.get("play_session_id", String())) == play_session);
+		}
+		CrashReporterUtil::discard_report_files(path);
+		CHECK(!FileAccess::exists(ids_path));
+	}
+	// An ID of another length is never written.
+	breakpad_cache_player("short", nullptr);
+	const String plain = cr->write_minidump();
+	CHECK(!FileAccess::exists(CrashReporterUtil::player_path_for_dump(plain)));
+	CrashReporterUtil::discard_report_files(plain);
+#endif
 
+	// A "no" that comes later also counts for a report that still waits.
+	const String waiting = dir.path_join("2026-12-26T000000_waiting.dmp");
+	const String json = waiting.get_basename() + ".json";
+	CHECK(CrashReporterUtil::write_text_file(waiting, "MDMP") == OK);
+	CHECK(CrashReporterUtil::write_text_file(json, vformat(R"({"id":"w","crashed_at":"2026-12-26T00:00:00Z","metadata":{"kind":"crash","context":{"scene":"Menu","session_id":"%s"}}})", play_session)) == OK);
+	const String ids_path = CrashReporterUtil::player_path_for_dump(waiting);
+	CHECK(CrashReporterUtil::write_text_file(ids_path, vformat(R"({"install_id":"%s","play_session_id":"%s"})", install, play_session)) == OK);
+	cr->clean_player_ids(true);
+	const String left = FileAccess::get_file_as_string(json);
+	CHECK(!FileAccess::exists(ids_path));
+	CHECK(!left.contains(play_session));
+	const Dictionary report = CrashReporterUtil::parse_metadata_json(left);
+	CHECK(String(report.get("crashed_at", String())) == "2026-12-26T00:00:00Z");
+	const Dictionary details = report.get("metadata", Dictionary());
+	const Dictionary context = details.get("context", Dictionary());
+	CHECK(String(context.get("scene", String())) == "Menu");
+	CHECK(CrashReporterUtil::discard_report_files(waiting) == OK);
+#ifdef USE_BREAKPAD
 	// A dump that could not be written does not return the path of an older one.
 #ifdef TOOLS_ENABLED
 	OS::get_singleton()->set_environment("BLAZIUM_CRASH_REPORTER_CRASH_DIR", consent_path.path_join("not_a_folder"));

@@ -6,6 +6,8 @@
 	<description>
 		[TelemetryConsentDialog] presents the four independent Blazium telemetry choices ([code]crashes[/code], [code]errors[/code], [code]performance[/code], and [code]usage[/code]) using standard [Control] nodes so games can restyle it with their own [Theme], translate every string, navigate with a controller or keyboard, and display cleanly on narrow mobile viewports.
 		Drop it into a startup scene to ask on first launch via [method open_dialog], and reuse the same node from a settings menu via [method open_for_settings].
+		Under a [Control], the dialog fills that control. Under any other node, for example a [Node2D], it covers the whole view, also when a [Camera2D] moves it. Add the dialog to a [CanvasLayer] to keep it above everything else in the game.
+		The dialog remembers which version of its text the player answered. An answer to an older text, or one set from code, keeps its old meaning and does not count for what a newer text added. See [method is_answer_outdated].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -32,6 +34,17 @@
 			<return type="Dictionary" />
 			<description>
 				Returns a dictionary mapping [code]crashes[/code], [code]errors[/code], [code]performance[/code], and [code]usage[/code] to their current boolean toggle states.
+			</description>
+		</method>
+		<method name="is_answer_outdated" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the player accepted a category without having seen the current text of this dialog. Data that only the current text names is not sent until the player answers again, so open the dialog once more:
+				[codeblock]
+				if consent_dialog.is_answer_outdated():
+					consent_dialog.open_dialog()
+				[/codeblock]
+				[b]Note:[/b] It is also [code]true[/code] when your game asks with a window of its own and passes a yes to [method Analytics.set_telemetry_consent].
 			</description>
 		</method>
 		<method name="open_dialog">

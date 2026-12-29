@@ -31,12 +31,15 @@
 
 #include "register_types.h"
 
+#include "blazium_bug_report_form.h"
 #include "blazium_games.h"
+#include "blazium_games_log_text.h"
 #include "blazium_games_pack.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "scene/main/scene_tree.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/blazium_games_editor_plugin.h"
@@ -49,11 +52,18 @@ void initialize_blazium_games_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(BlaziumGames);
 		GDREGISTER_CLASS(BlaziumGamesPackHost);
+		GDREGISTER_CLASS(BlaziumBugReportForm);
 		blazium_games_singleton = memnew(BlaziumGames);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("BlaziumGames", blazium_games_singleton));
 
 		GLOBAL_DEF_BASIC("blazium_games/redistributable", "");
 		GLOBAL_DEF_BASIC("blazium_games/chauffeur", "chauffeur");
+		GLOBAL_DEF("blazium_games/keep_unsent_bug_reports", false);
+		SceneTree::add_idle_callback(&BlaziumGames::idle);
+		// The display and the sound are ready by now, and no scene or autoload has run yet.
+		if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_project_manager_hint()) {
+			BlaziumGamesLogText::mark_start();
+		}
 	}
 
 #ifdef TOOLS_ENABLED

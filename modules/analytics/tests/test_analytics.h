@@ -55,11 +55,14 @@ void test_analytics_reset_install_id_preserves_session_end();
 void test_analytics_pause_resume_and_unclean_recovery();
 void test_analytics_tiered_queue_eviction();
 void test_analytics_http_403_429_and_refused_events();
+void test_analytics_play_session_needs_the_new_text();
+void test_analytics_performance_session();
 void test_analytics_endpoint_address();
 void test_analytics_clock_changes();
 #ifdef TOOLS_ENABLED
 void test_analytics_editor_export();
 void test_analytics_endpoint_warning();
+void test_analytics_template_modules();
 void test_analytics_debugger_panel();
 #endif
 
@@ -147,9 +150,21 @@ TEST_CASE("[Modules][Analytics] HTTP 202 partial rejections, 403 retry halt, 429
 	test_analytics_http_403_429_and_refused_events();
 }
 
+TEST_CASE("[Modules][Analytics] a play session is recorded only after a yes to the text that names it") {
+	test_analytics_play_session_needs_the_new_text();
+}
+
+TEST_CASE("[Modules][Analytics] performance data has the play session only after a yes to the text that names it") {
+	test_analytics_performance_session();
+}
+
 #ifdef TOOLS_ENABLED
 TEST_CASE("[Modules][Analytics] registered game manifest, crash reporter bundling, test report inputs, and export failure status") {
 	test_analytics_editor_export();
+}
+
+TEST_CASE("[Modules][Analytics] export finds crash reports in the templates for macOS, Android and iOS") {
+	test_analytics_template_modules();
 }
 
 TEST_CASE("[Modules][Analytics] export warns when analytics is on without an address") {

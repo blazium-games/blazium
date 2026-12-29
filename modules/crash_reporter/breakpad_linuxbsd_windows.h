@@ -52,12 +52,22 @@ const char *breakpad_cached_language();
 void breakpad_handle_exception_pointers(void *p_exinfo);
 void breakpad_write_minidump();
 void breakpad_cache_health(const char *p_path, const char *p_event);
+// What the player agreed to send with a crash. Empty texts take both back.
+void breakpad_cache_player(const char *p_install_id, const char *p_play_session_id);
 // Writes "2026-12-26T04:05:06Z" without memory, locks or time zones.
 void breakpad_utc_text(int64_t p_unix, char r_text[21]);
 void breakpad_watchdog_enable(bool p_enable);
 void breakpad_write_hang();
 void breakpad_cache_context(const char *p_json, const char *p_hang);
 void breakpad_set_log(const char *p_path, int p_bytes);
+// The file that says a run is not over. A saved crash removes it, because the
+// crash itself tells how the run ended. An empty path takes it back.
+void breakpad_set_run_file(const char *p_path);
+bool breakpad_has_crashed();
 const char *breakpad_last_dump_path();
+#ifdef TESTS_ENABLED
+// The next dump is written, but counts as one that failed half way.
+void breakpad_fail_next_dump();
+#endif
 
 #endif

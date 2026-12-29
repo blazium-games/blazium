@@ -51,7 +51,14 @@ static IPAddress _sockaddr2ip(struct sockaddr *p_addr) {
 	return ip;
 }
 
-void IPWindows::_resolve_hostname(List<IPAddress> &r_addresses, const String &p_hostname, Type p_type) const {
+// May still run while the engine ends, so it must not use anything of the engine.
+bool IPWindows::_lookup(const char *p_hostname, Type p_type, std::vector<LookupAddress> &r_addresses) {
+	// The engine closes Winsock when it ends. Without a hold of its own, a lookup that still runs would then use freed memory.
+	WSADATA data;
+	if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+		return false;
+	}
+
 	struct addrinfo hints;
 	struct addrinfo *result = nullptr;
 
@@ -67,35 +74,33 @@ void IPWindows::_resolve_hostname(List<IPAddress> &r_addresses, const String &p_
 	}
 	hints.ai_flags &= ~AI_NUMERICHOST;
 
-	int s = getaddrinfo(p_hostname.utf8().get_data(), nullptr, &hints, &result);
+	int s = getaddrinfo(p_hostname, nullptr, &hints, &result);
 	if (s != 0) {
-		print_verbose("getaddrinfo failed! Cannot resolve hostname.");
-		return;
+		WSACleanup();
+		return false;
 	}
 
-	if (result == nullptr || result->ai_addr == nullptr) {
-		print_verbose("Invalid response from getaddrinfo.");
-		if (result) {
-			freeaddrinfo(result);
-		}
-		return;
-	}
-
-	struct addrinfo *next = result;
-
-	do {
+	for (const struct addrinfo *next = result; next; next = next->ai_next) {
 		if (next->ai_addr == nullptr) {
-			next = next->ai_next;
 			continue;
 		}
-		IPAddress ip = _sockaddr2ip(next->ai_addr);
-		if (ip.is_valid() && !r_addresses.find(ip)) {
-			r_addresses.push_back(ip);
+		LookupAddress address;
+		if (next->ai_addr->sa_family == AF_INET) {
+			memcpy(address.bytes, &((const struct sockaddr_in *)next->ai_addr)->sin_addr, 4);
+		} else if (next->ai_addr->sa_family == AF_INET6) {
+			address.ipv6 = true;
+			memcpy(address.bytes, &((const struct sockaddr_in6 *)next->ai_addr)->sin6_addr, 16);
+		} else {
+			continue;
 		}
-		next = next->ai_next;
-	} while (next);
+		r_addresses.push_back(address);
+	}
 
-	freeaddrinfo(result);
+	if (result) {
+		freeaddrinfo(result);
+	}
+	WSACleanup();
+	return true;
 }
 
 void IPWindows::get_local_interfaces(HashMap<String, Interface_Info> *r_interfaces) const {

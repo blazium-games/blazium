@@ -53,6 +53,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "main/performance.h"
 #include "scene/3d/skeleton_3d.h"
 #include "scene/gui/control.h"
@@ -1103,12 +1104,13 @@ Dictionary JustAMCPAgentGapTools::execute(const String &p_tool_name, const Dicti
 		if (!_xr_enabled()) {
 			return _xr_disabled();
 		}
+		if (!EditorInterface::get_singleton() || !Node3DEditor::get_singleton()) {
+			return _xr_unavailable("3D editor viewport unavailable");
+		}
 		Ref<Image> image;
-		if (EditorInterface::get_singleton()) {
-			SubViewport *viewport = EditorInterface::get_singleton()->get_editor_viewport_3d(0);
-			if (viewport && viewport->get_texture().is_valid()) {
-				image = viewport->get_texture()->get_image();
-			}
+		SubViewport *viewport = EditorInterface::get_singleton()->get_editor_viewport_3d(0);
+		if (viewport && viewport->get_texture().is_valid()) {
+			image = viewport->get_texture()->get_image();
 		}
 		if ((image.is_null() || image->is_empty()) && DisplayServer::get_singleton()) {
 			image = DisplayServer::get_singleton()->screen_get_image(DisplayServer::get_singleton()->get_primary_screen());

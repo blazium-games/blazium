@@ -25,7 +25,7 @@ There are two engine lines. They are not interchangeable. A project opened on on
 
 [`blazium-dev`](https://github.com/blazium-games/blazium/tree/blazium-dev) is the Godot 4.3 line, released as 0.6.x, for projects that stay on the Godot 4.3 base. It does not have the AI, Anticheat, ColdStorage or Warcry modules.
 
-The last published release write-up is [0.6.725](https://blazium.app/changelog?v=release_0.6.725) (2026-07-01). Download current builds from the [download page](https://blazium.app/download), or with the [Blazium CLI](https://blazium.app/download/cli): `blazium-cli install 0.9.83`.
+See the [latest release notes](https://github.com/blazium-games/blazium/releases/latest) and [download current builds](https://blazium.app/download/editor). To install a specific version with the [Blazium CLI](https://blazium.app/download/cli), run `blazium-cli install 0.9.198`.
 
 ## What Blazium adds
 

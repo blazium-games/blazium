@@ -11,6 +11,21 @@
 			});
 		}
 	}
+	// YouTube refuses with a rejected promise or with an exception, and its error can be undefined.
+	function requestAd(method, request, answer) {
+		new Promise(function (resolve) {
+			const game = api();
+			if (!game || !game.ads || typeof game.ads[method] !== 'function') {
+				throw new Error('Ads are not available');
+			}
+			resolve(request(game.ads));
+		}).then(answer).catch(function (err) {
+			return { error: String((err && err.message) || err || 'The request for an ad failed') };
+		}).then(function (payload) {
+			P.emitResult(method, payload);
+		});
+		return '';
+	}
 	// YouTube takes no file over 30 MiB, so the export packs the WebAssembly file and it is unpacked here.
 	const load = root.fetch;
 	root.fetch = function (url, options) {
@@ -81,6 +96,25 @@
 				return game.system.isAudioEnabled() ? 'true' : 'false';
 			}
 			return 'true';
+		},
+		requestInterstitialAd: function () {
+			return requestAd('requestInterstitialAd', function (ads) {
+				return ads.requestInterstitialAd();
+			}, function () {
+				// YouTube does not tell whether it showed an ad.
+				return {};
+			});
+		},
+		requestRewardedAd: function (args) {
+			const id = String(args.rewardId || '');
+			return requestAd('requestRewardedAd', function (ads) {
+				if (!id) {
+					throw new Error('The reward needs an ID');
+				}
+				return ads.requestRewardedAd(id);
+			}, function (rewarded) {
+				return { rewarded: rewarded === true };
+			});
 		},
 	};
 	root.YoutubePlayables ||= {};
