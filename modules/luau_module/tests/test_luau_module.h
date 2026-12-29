@@ -618,6 +618,37 @@ TEST_CASE("[Modules][LuauModule] an invalid call goes on with a warning until th
 	}
 	state->set_top(0);
 
+	// The same line warns once, however often it runs. A reload of the script makes it warn again.
+	{
+		const String path = "res://luau_repeat_test.luau";
+		const String loop = "for i = 1, 50 do\nobj:set_meta('step', i)\nend\nobj:set_meta('step', 1)";
+		ErrorCollector errors;
+		CHECK(state->do_string(loop, "@" + path) == LuaState::STATUS_OK);
+		CHECK(state->do_string(loop, "@" + path) == LuaState::STATUS_OK);
+		CHECK(errors.entries.size() == 2); // Line 2 and line 4.
+
+		Ref<LuauScript> script;
+		script.instantiate();
+		script->set_path(path, true);
+		script->set_source_code("local Repeat = { extends = 'Node' }\nreturn gdclass(Repeat)\n");
+		CHECK(script->reload() == OK);
+		CHECK(state->do_string(loop, "@" + path) == LuaState::STATUS_OK);
+		CHECK(errors.entries.size() == 4);
+	}
+	// A script that makes ever new invalid calls can't fill the output.
+	{
+		String many;
+		for (int i = 0; i < 400; i++) {
+			many += "obj:set_meta('step', 1)\n";
+		}
+		ErrorCollector errors;
+		CHECK(state->do_string(many, "@res://luau_many_test.luau") == LuaState::STATUS_OK);
+		CHECK(errors.entries.size() > 200);
+		CHECK(errors.entries.size() <= 256);
+		luau_module::forget_invalid_calls("res://luau_many_test.luau");
+	}
+	state->set_top(0);
+
 	ProjectSettings::get_singleton()->set_setting("luau_module/runtime/stop_on_invalid_calls", true);
 	lang->init();
 	CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_ERRRUN);
@@ -626,6 +657,8 @@ TEST_CASE("[Modules][LuauModule] an invalid call goes on with a warning until th
 	state->set_top(0);
 	CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_OK);
 	state->close();
+	luau_module::forget_invalid_calls("res://luau_colon_test.luau");
+	luau_module::forget_invalid_calls("res://luau_repeat_test.luau");
 }
 #endif
 
