@@ -1,0 +1,13 @@
+config_version=5
+[application]
+config/name="Parent method checks"
+run/main_scene="res://main.tscn"
+[luau_module]
+classes/inherit_parent_methods=true
+runtime/stop_on_invalid_calls=true
+[display]
+window/size/viewport_width=900
+window/size/viewport_height=640
+[rendering]
+renderer/rendering_method="gl_compatibility"
+

@@ -1,0 +1,14 @@
+{
+  "windows-editor": {
+    "id": 18142273415,
+    "digest": "sha256:4f1ddd1225784b7ec5e6e4b445105cb9b5d65f0d52f6b9991726f51ffd9903eb"
+  },
+  "windows-template": {
+    "id": 18141310851,
+    "digest": "sha256:be4ef0bd5f654013916ca62362cb90502ab7bc4597d12d98cf711de4f2cf50e2"
+  },
+  "web-nothreads-template": {
+    "id": 18138831532,
+    "digest": "sha256:68804b55a10ec89a63089a8ca1dbefb47042eee3936cd91348a62ca90d1afee7"
+  }
+}

@@ -1,0 +1,38 @@
+name: Verify exported Luau inheritance and call settings
+on:
+  push:
+    branches: [verify/luau-exports-bc12029b]
+    paths: [".github/workflows/luau-exports.yml", "misc/luau-check/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exports:
+    if: github.repository == 'blazium-games/blazium'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: misc/luau-check
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: misc/luau-check
+      - name: Verify the completed branch build and three artifact pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python artifacts.py
+      - name: Use preinstalled Edge for the Web export
+        run: python -m pip install playwright==1.56.0
+      - name: Run both settings in the editor, Windows game and Web game
+        run: python run.py editor.exe windows.exe web.zip results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: luau-export-results
+          path: |
+            misc/luau-check/verified.json
+            misc/luau-check/results
+          if-no-files-found: error
+          retention-days: 7
