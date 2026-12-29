@@ -46,6 +46,7 @@
 #include "editor/gui/editor_version_button.h"
 #include "editor/plugins/asset_library_editor_plugin.h"
 #include "editor/project_manager/project_dialog.h"
+#include "editor/project_manager/project_import_plugin.h"
 #include "editor/project_manager/project_list.h"
 #include "editor/project_manager/project_tag.h"
 #include "editor/project_manager/quick_settings_dialog.h"
@@ -686,7 +687,38 @@ void ProjectManager::_install_project(const String &p_zip_path, const String &p_
 	project_dialog->show_dialog();
 }
 
-void ProjectManager::_import_project() {
+void ProjectManager::_import_project(Button *p_from) {
+	ProjectImportPluginRegistry::load_external_plugins();
+
+	const Vector<ProjectImportPlugin *> &plugins = ProjectImportPluginRegistry::get_plugins();
+	if (plugins.is_empty()) {
+		project_dialog->set_import_plugin(nullptr);
+		project_dialog->set_mode(ProjectDialog::MODE_IMPORT);
+		project_dialog->ask_for_path_and_show();
+		return;
+	}
+
+	import_menu->clear();
+	import_menu->add_item(TTR("Blazium / Godot Project"), 0);
+	import_menu->add_separator();
+	for (int i = 0; i < plugins.size(); i++) {
+		import_menu->add_item(plugins[i]->get_file_filter_description(), i + 1);
+	}
+
+	Rect2 rect = p_from ? p_from->get_screen_rect() : Rect2();
+	rect.position.y += rect.size.y;
+	import_menu->set_position(rect.position);
+	import_menu->reset_size();
+	import_menu->popup();
+}
+
+void ProjectManager::_import_type_pressed(int p_id) {
+	ProjectImportPlugin *plugin = nullptr;
+	const Vector<ProjectImportPlugin *> &plugins = ProjectImportPluginRegistry::get_plugins();
+	if (p_id > 0 && p_id <= plugins.size()) {
+		plugin = plugins[p_id - 1];
+	}
+	project_dialog->set_import_plugin(plugin);
 	project_dialog->set_mode(ProjectDialog::MODE_IMPORT);
 	project_dialog->ask_for_path_and_show();
 }
@@ -1392,7 +1424,7 @@ ProjectManager::ProjectManager(bool p_custom_res) {
 			import_btn = memnew(Button);
 			import_btn->set_text(TTR("Import"));
 			import_btn->set_shortcut(ED_SHORTCUT("project_manager/import_project", TTRC("Import Project"), KeyModifierMask::CMD_OR_CTRL | Key::I));
-			import_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_project));
+			import_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_project).bind(import_btn));
 			hb->add_child(import_btn);
 
 			scan_btn = memnew(Button);
@@ -1483,7 +1515,7 @@ ProjectManager::ProjectManager(bool p_custom_res) {
 				empty_list_import_project->set_text(TTR("Import Existing Project"));
 				empty_list_import_project->set_theme_type_variation("PanelBackgroundButton");
 				empty_list_actions->add_child(empty_list_import_project);
-				empty_list_import_project->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_project));
+				empty_list_import_project->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_project).bind(empty_list_import_project));
 
 				empty_list_open_assetlib = memnew(Button);
 				empty_list_open_assetlib->set_text(TTR("Open Asset Library"));
@@ -1678,6 +1710,10 @@ ProjectManager::ProjectManager(bool p_custom_res) {
 		ask_convert_to_blazium->connect(SceneStringName(confirmed), callable_mp(this, &ProjectManager::_convert_selected_project_to_blazium_and_open));
 		ask_convert_to_blazium->add_button(TTR("Open as Godot Project"), false)->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_open_selected_project_as_godot));
 		add_child(ask_convert_to_blazium);
+
+		import_menu = memnew(PopupMenu);
+		import_menu->connect(SceneStringName(id_pressed), callable_mp(this, &ProjectManager::_import_type_pressed));
+		add_child(import_menu);
 
 		project_dialog = memnew(ProjectDialog);
 		project_dialog->connect("projects_updated", callable_mp(this, &ProjectManager::_on_projects_updated));

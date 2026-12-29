@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/dir_access.h"
+#include "core/variant/callable.h"
 #include "editor/file_info.h"
 #include "scene/gui/dialogs.h"
 #include "scene/property_list_helper.h"
@@ -280,6 +281,10 @@ private:
 
 	bool _is_open_should_be_disabled();
 
+	// Import dialogs set this so a project folder opens instead of being entered.
+	Callable selectable_directory_callback;
+	bool _directory_is_selectable(const String &p_path) const;
+
 	void _update_side_menu_visibility(bool p_native_dlg);
 
 	void _native_popup();
@@ -311,6 +316,8 @@ public:
 	void _file_submitted(const String &p_file);
 
 	void popup_file_dialog();
+	void set_selectable_directory_callback(const Callable &p_callback);
+	bool has_selectable_directory_callback() const;
 	void clear_filters();
 	void add_filter(const String &p_filter, const String &p_description = "");
 	void set_filters(const Vector<String> &p_filters);
