@@ -25,7 +25,7 @@ There are two engine lines. They are not interchangeable. A project opened on on
 
 [`blazium_4.8`](https://github.com/blazium-games/blazium/tree/blazium_4.8) is the Godot 4.8 line, released as 0.9.x. It has everything here plus AI Context, AI Controller, llama.cpp, sherpa-onnx, Anticheat, ColdStorage and Warcry voice. Hub, the crash reporter, and the skills and subagents track that line.
 
-The last published release write-up is [0.6.725](https://blazium.app/changelog?v=release_0.6.725) (2026-07-01). Download current builds from the [download page](https://blazium.app/download), or with the [Blazium CLI](https://blazium.app/download/cli): `blazium-cli install 0.6.927`.
+See the [latest release notes](https://github.com/blazium-games/blazium/releases/latest) and [download current builds](https://blazium.app/download/editor). To install a specific version with the [Blazium CLI](https://blazium.app/download/cli), run `blazium-cli install 0.6.927`.
 
 ## What Blazium adds
 
