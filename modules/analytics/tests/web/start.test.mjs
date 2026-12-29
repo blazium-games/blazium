@@ -1,5 +1,6 @@
 // Exports a small game for the browser and checks the performance data that it sends.
 // Everything goes to a receiver on this computer.
+// It also presses the Back button of an LG and of a Samsung TV remote.
 //
 //   npm install --no-save playwright-core
 //   node start.test.mjs <editor> <web template .zip, built with analytics=yes threads=no>
@@ -66,6 +67,8 @@ fs.mkdirSync(page);
 
 // Values of the engine's own monitors, printed by the game.
 const drawn = {};
+// Keys that reached the game: whether it is the Back key, and whether it is pressed.
+const keys = [];
 let browser = null;
 let failed = false;
 try {
@@ -78,6 +81,14 @@ try {
 		args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
 	});
 	const tab = await browser.newPage({ viewport: { width: 640, height: 360 } });
+	const remote = await tab.context().newCDPSession(tab);
+	const pressBack = async () => {
+		await tab.focus("canvas");
+		for (const windowsVirtualKeyCode of [461, 10009]) {
+			await remote.send("Input.dispatchKeyEvent", { type: "rawKeyDown", windowsVirtualKeyCode });
+			await remote.send("Input.dispatchKeyEvent", { type: "keyUp", windowsVirtualKeyCode });
+		}
+	};
 	const end = new Promise((resolve) => {
 		tab.on("pageerror", (error) => log.push(`error: ${error.message}`));
 		tab.on("console", (message) => {
@@ -85,6 +96,10 @@ try {
 			log.push(`${message.type()}: ${line}`);
 			if (line.includes("WEB-TEST drawn ")) {
 				Object.assign(drawn, JSON.parse(line.split("WEB-TEST drawn ")[1]));
+			} else if (line.includes("WEB-TEST started")) {
+				pressBack().catch((error) => log.push(`error: ${error.message}`));
+			} else if (line.includes("WEB-TEST key ")) {
+				keys.push(line.split("WEB-TEST key ")[1].trim());
 			} else if (line.includes("WEB-TEST agreed")) {
 				stage = "after a yes";
 			} else if (line.includes("WEB-TEST declined")) {
@@ -100,6 +115,7 @@ try {
 		setTimeout(resolve, 400000, "the game did not reach its end");
 	})]);
 	assert.equal(outcome, "end");
+	assert.deepEqual(keys, ["true true", "true false", "true true", "true false"], "Back on a TV remote did not reach the game");
 
 	const of = (when) => received.filter((item) => item.stage === when);
 	assert.deepEqual(of("before the choice"), [], "something was sent before the player chose");
