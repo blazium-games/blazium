@@ -398,6 +398,16 @@ String ProjectSettings::globalize_path(const String &p_path) const {
 	return p_path;
 }
 
+// Without a resource folder, a `res://` file that no pack has is looked up in the
+// folder the game was started from. Such a file is not part of the game.
+// Android has a resource folder of its own ("/"), although `resource_path` is empty there.
+bool ProjectSettings::has_own_file(const String &p_path) const {
+	if (!resource_path.is_empty() || !OS::get_singleton()->get_resource_dir().is_empty()) {
+		return true;
+	}
+	return PackedData::get_singleton() && PackedData::get_singleton()->has_path(p_path);
+}
+
 bool ProjectSettings::_set(const StringName &p_name, const Variant &p_value) {
 	// Keep CallQueue/MessageQueue acquisition out of the ProjectSettings mutex to
 	// avoid ThreadSanitizer lock-order inversion (settings M0 -> call_deferred M1).
@@ -774,7 +784,9 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
 			if (err == OK && !p_ignore_override) {
 				// Load overrides from the PCK and the executable location.
 				// Optional, we don't mind if either fails.
-				_load_settings_text("res://override.cfg");
+				if (has_own_file("res://override.cfg")) {
+					_load_settings_text("res://override.cfg");
+				}
 				_load_settings_text(exec_path.get_base_dir().path_join("override.cfg"));
 			}
 #endif // OVERRIDE_ENABLED

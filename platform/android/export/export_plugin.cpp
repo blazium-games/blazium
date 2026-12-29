@@ -233,11 +233,14 @@ static const String ICON_XML_TEMPLATE =
 static const String ICON_XML_PATH = "res/mipmap-anydpi-v26/icon.xml";
 static const String THEMED_ICON_XML_PATH = "res/mipmap-anydpi-v26/themed_icon.xml";
 
+static const String ANDROID_TV_BANNER_PATH = "res/drawable-xhdpi/tv_banner.png";
+
 static const int ICON_DENSITIES_COUNT = 6;
 static const char *LAUNCHER_ICON_OPTION = PNAME("launcher_icons/main_192x192");
 static const char *LAUNCHER_ADAPTIVE_ICON_FOREGROUND_OPTION = PNAME("launcher_icons/adaptive_foreground_432x432");
 static const char *LAUNCHER_ADAPTIVE_ICON_BACKGROUND_OPTION = PNAME("launcher_icons/adaptive_background_432x432");
 static const char *LAUNCHER_ADAPTIVE_ICON_MONOCHROME_OPTION = PNAME("launcher_icons/adaptive_monochrome_432x432");
+static const char *LAUNCHER_TV_BANNER_OPTION = PNAME("launcher_icons/tv_banner_320x180");
 
 static const LauncherIcon LAUNCHER_ICONS[ICON_DENSITIES_COUNT] = {
 	{ "res/mipmap-xxxhdpi-v4/icon.png", 192 },
@@ -283,12 +286,13 @@ static const char *AAB_ASSETS_DIRECTORY = "assetPacks/installTime/src/main/asset
 
 static const int OPENGL_MIN_SDK_VERSION = 21; // Should match the value in 'platform/android/java/app/config.gradle#minSdk'
 static const int VULKAN_MIN_SDK_VERSION = 24;
-static const int DEFAULT_TARGET_SDK_VERSION = 34; // Should match the value in 'platform/android/java/app/config.gradle#targetSdk'
+static const int DEFAULT_TARGET_SDK_VERSION = 36; // Should match the value in 'platform/android/java/app/config.gradle#targetSdk'
 
 #ifndef ANDROID_ENABLED
 void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 	EditorExportPlatformAndroid *ea = static_cast<EditorExportPlatformAndroid *>(ud);
 
+	// `cleanup()` joins this thread while the editor and its settings still exist.
 	while (!ea->quit_request.is_set()) {
 #ifndef DISABLE_DEPRECATED
 		// Check for android plugins updates
@@ -441,16 +445,12 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 			}
 		}
 	}
+}
 
-	if (ea->has_runnable_preset.is_set() && EDITOR_GET("export/android/shutdown_adb_on_exit")) {
-		String adb = get_adb_path();
-		if (!FileAccess::exists(adb)) {
-			return; //adb not configured
-		}
-
-		List<String> args;
-		args.push_back("kill-server");
-		OS::get_singleton()->execute(adb, args);
+void EditorExportPlatformAndroid::_stop_check_for_changes_poll_thread() {
+	quit_request.set();
+	if (check_for_changes_thread.is_started()) {
+		check_for_changes_thread.wait_to_finish();
 	}
 }
 
@@ -964,8 +964,23 @@ void EditorExportPlatformAndroid::_write_tmp_manifest(const Ref<EditorExportPres
 			"<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
 			"    xmlns:tools=\"http://schemas.android.com/tools\">\n";
 
+	String plugin_contents;
+	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
+	for (int i = 0; i < export_plugins.size(); i++) {
+		if (export_plugins[i]->supports_platform(Ref<EditorExportPlatform>(this))) {
+			const String contents = export_plugins[i]->get_android_manifest_element_contents(Ref<EditorExportPlatform>(this), p_debug);
+			if (!contents.is_empty()) {
+				plugin_contents += contents;
+				plugin_contents += "\n";
+			}
+		}
+	}
+
 	manifest_text += _get_screen_sizes_tag(p_preset);
 	manifest_text += _get_gles_tag();
+	if (bool(p_preset->get("package/show_in_android_tv"))) {
+		manifest_text += _get_tv_features_tag(plugin_contents);
+	}
 
 	Vector<String> perms;
 	_get_permissions(p_preset, p_give_internet, perms);
@@ -983,16 +998,7 @@ void EditorExportPlatformAndroid::_write_tmp_manifest(const Ref<EditorExportPres
 		manifest_text += "    <uses-feature tools:node=\"replace\" android:name=\"android.hardware.vulkan.version\" android:required=\"true\" android:version=\"0x400003\" />\n";
 	}
 
-	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
-	for (int i = 0; i < export_plugins.size(); i++) {
-		if (export_plugins[i]->supports_platform(Ref<EditorExportPlatform>(this))) {
-			const String contents = export_plugins[i]->get_android_manifest_element_contents(Ref<EditorExportPlatform>(this), p_debug);
-			if (!contents.is_empty()) {
-				manifest_text += contents;
-				manifest_text += "\n";
-			}
-		}
-	}
+	manifest_text += plugin_contents;
 
 	manifest_text += _get_application_tag(Ref<EditorExportPlatform>(this), p_preset, _has_read_write_storage_permission(perms), p_debug);
 	manifest_text += "</manifest>\n";
@@ -1855,8 +1861,8 @@ String EditorExportPlatformAndroid::get_export_option_warning(const EditorExport
 			}
 		} else if (p_name == "gradle_build/use_gradle_build") {
 			bool gradle_build_enabled = p_preset->get("gradle_build/use_gradle_build");
-			String enabled_plugins_names = _get_plugins_names(Ref<EditorExportPreset>(p_preset));
-			if (!enabled_plugins_names.is_empty() && !gradle_build_enabled) {
+			String enabled_deprecated_plugins_names = _get_deprecated_plugins_names(Ref<EditorExportPreset>(p_preset));
+			if (!enabled_deprecated_plugins_names.is_empty() && !gradle_build_enabled) {
 				return TTR("\"Use Gradle Build\" must be enabled to use the plugins.");
 			}
 		} else if (p_name == "xr_features/xr_mode") {
@@ -1919,6 +1925,14 @@ String EditorExportPlatformAndroid::get_export_option_warning(const EditorExport
 			bool gradle_build_enabled = p_preset->get("gradle_build/use_gradle_build");
 			if (bool(p_preset->get("package/show_in_android_tv")) && !gradle_build_enabled) {
 				return TTR("\"Use Gradle Build\" must be enabled to enable \"Show In Android Tv\".");
+			}
+			if (bool(p_preset->get("package/show_in_android_tv")) && int(p_preset->get("gradle_build/export_format")) == EXPORT_FORMAT_AAB &&
+					!(bool(p_preset->get("architectures/armeabi-v7a")) && bool(p_preset->get("architectures/arm64-v8a")))) {
+				return TTR("Google Play needs both \"armeabi-v7a\" and \"arm64-v8a\" for apps on Android TV.");
+			}
+		} else if (p_name == LAUNCHER_TV_BANNER_OPTION) {
+			if (bool(p_preset->get("package/show_in_android_tv")) && String(p_preset->get(LAUNCHER_TV_BANNER_OPTION)).strip_edges().is_empty()) {
+				return TTR("Google Play needs a TV banner for apps on Android TV.");
 			}
 		} else if (p_name == "package/show_as_launcher_app") {
 			bool gradle_build_enabled = p_preset->get("gradle_build/use_gradle_build");
@@ -1985,7 +1999,7 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "package/app_category", PROPERTY_HINT_ENUM, "Accessibility,Audio,Game,Image,Maps,News,Productivity,Social,Video,Undefined"), APP_CATEGORY_GAME));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/retain_data_on_uninstall"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/exclude_from_recents"), false));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_in_android_tv"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_in_android_tv"), false, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_in_app_library"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "package/show_as_launcher_app"), false));
 
@@ -1993,6 +2007,7 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_ADAPTIVE_ICON_FOREGROUND_OPTION, PROPERTY_HINT_FILE, "*.png"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_ADAPTIVE_ICON_BACKGROUND_OPTION, PROPERTY_HINT_FILE, "*.png"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_ADAPTIVE_ICON_MONOCHROME_OPTION, PROPERTY_HINT_FILE, "*.png"), ""));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LAUNCHER_TV_BANNER_OPTION, PROPERTY_HINT_FILE, "*.png,*.webp,*.svg"), ""));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "graphics/opengl_debug"), false));
 
@@ -2041,6 +2056,9 @@ bool EditorExportPlatformAndroid::get_export_option_visibility(const EditorExpor
 			p_option == "apk_expansion/SALT" ||
 			p_option == "apk_expansion/public_key") {
 		return advanced_options_enabled;
+	}
+	if (p_option == LAUNCHER_TV_BANNER_OPTION) {
+		return bool(p_preset->get("package/show_in_android_tv"));
 	}
 	if (p_option == "gradle_build/gradle_build_directory" || p_option == "gradle_build/android_source_template") {
 		return advanced_options_enabled && bool(p_preset->get("gradle_build/use_gradle_build"));
@@ -2210,6 +2228,11 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 	args.push_back("-s");
 	args.push_back(devices[p_device].id);
 	args.push_back("install");
+	// Incremental ADB installs can trigger SIGBUS in the linker on 16 KB devices.
+	// Android 15 and newer can use 16 KB pages.
+	if (devices[p_device].api_level >= 35) {
+		args.push_back("--no-incremental");
+	}
 	if ((bool)EDITOR_GET("export/android/force_system_user") && devices[p_device].api_level >= 17) {
 		args.push_back("--user");
 		args.push_back("0");
@@ -3096,6 +3119,17 @@ String EditorExportPlatformAndroid::join_abis(const Vector<EditorExportPlatformA
 	return ret;
 }
 
+String EditorExportPlatformAndroid::_get_deprecated_plugins_names(const Ref<EditorExportPreset> &p_preset) const {
+	Vector<String> names;
+
+#ifndef DISABLE_DEPRECATED
+	PluginConfigAndroid::get_plugins_names(get_enabled_plugins(p_preset), names);
+#endif // DISABLE_DEPRECATED
+
+	String plugins_names = String("|").join(names);
+	return plugins_names;
+}
+
 String EditorExportPlatformAndroid::_get_plugins_names(const Ref<EditorExportPreset> &p_preset) const {
 	Vector<String> names;
 
@@ -3272,6 +3306,20 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		}
 		// Copies the project icon files into the appropriate Gradle project directory.
 		_copy_icons_to_gradle_project(p_preset, main_image, foreground, background, monochrome);
+		// The manifest names the TV banner when one is set, see _get_application_tag().
+		const String tv_banner_path = String(p_preset->get(LAUNCHER_TV_BANNER_OPTION)).strip_edges();
+		if (bool(p_preset->get("package/show_in_android_tv")) && !tv_banner_path.is_empty()) {
+			Ref<Image> tv_banner = _load_icon_or_splash_image(tv_banner_path, &err);
+			if (err != OK || tv_banner.is_null() || tv_banner->is_empty()) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Unable to load the TV banner \"%s\"."), tv_banner_path));
+				return ERR_FILE_CANT_READ;
+			}
+			if (tv_banner->get_size() != Size2i(320, 180)) {
+				tv_banner = tv_banner->duplicate();
+				tv_banner->resize(320, 180, Image::INTERPOLATE_LANCZOS);
+			}
+			store_file_at_path(gradle_build_directory.path_join(ANDROID_TV_BANNER_PATH), tv_banner->save_png_to_buffer());
+		}
 		// Write an AndroidManifest.xml file into the Gradle project directory.
 		_write_tmp_manifest(p_preset, p_give_internet, p_debug);
 		// Modify res/values/themes.xml file.
@@ -3765,6 +3813,7 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 	// Let's zip-align (must be done before signing)
 
 	static const int ZIP_ALIGNMENT = 4;
+	static const int LIBRARY_ALIGNMENT = 16 * 1024;
 
 	// If we're not signing the apk, then the next step should be the last.
 	const int next_step = should_sign ? 103 : 105;
@@ -3792,10 +3841,12 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		memset(&info, 0, sizeof(info));
 
 		char fname[16384];
-		char extra[16384];
-		ret = unzGetCurrentFileInfo(tmp_unaligned, &info, fname, 16384, extra, 16384 - ZIP_ALIGNMENT, nullptr, 0);
-		if (ret != UNZ_OK) {
-			break;
+		char extra[16384 + LIBRARY_ALIGNMENT];
+		ret = unzGetCurrentFileInfo(tmp_unaligned, &info, fname, 16384, extra, 16384, nullptr, 0);
+		if (ret != UNZ_OK || info.size_file_extra > 16384) {
+			zipClose(final_apk, nullptr);
+			unzClose(tmp_unaligned);
+			CLEANUP_AND_RETURN(ERR_FILE_CORRUPT);
 		}
 
 		String file = String::utf8(fname);
@@ -3815,7 +3866,9 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		if (!info.compression_method) {
 			// Uncompressed file => Align
 			long new_offset = file_offset + bias;
-			padding = (ZIP_ALIGNMENT - (new_offset % ZIP_ALIGNMENT)) % ZIP_ALIGNMENT;
+			// Native libraries may be mapped directly from an uncompressed APK.
+			const int alignment = file.ends_with(".so") ? LIBRARY_ALIGNMENT : ZIP_ALIGNMENT;
+			padding = (alignment - (new_offset % alignment)) % alignment;
 		}
 
 		memset(extra + info.size_file_extra, 0, padding);
@@ -3887,11 +3940,24 @@ EditorExportPlatformAndroid::EditorExportPlatformAndroid() {
 	}
 }
 
+void EditorExportPlatformAndroid::cleanup() {
+#ifndef ANDROID_ENABLED
+	const bool was_polling = check_for_changes_thread.is_started();
+	_stop_check_for_changes_poll_thread();
+
+	if (was_polling && has_runnable_preset.is_set() && EDITOR_GET("export/android/shutdown_adb_on_exit")) {
+		const String adb = get_adb_path();
+		if (FileAccess::exists(adb)) {
+			List<String> args;
+			args.push_back("kill-server");
+			OS::get_singleton()->execute(adb, args);
+		}
+	}
+#endif // ANDROID_ENABLED
+}
+
 EditorExportPlatformAndroid::~EditorExportPlatformAndroid() {
 #ifndef ANDROID_ENABLED
-	quit_request.set();
-	if (check_for_changes_thread.is_started()) {
-		check_for_changes_thread.wait_to_finish();
-	}
+	_stop_check_for_changes_poll_thread();
 #endif
 }

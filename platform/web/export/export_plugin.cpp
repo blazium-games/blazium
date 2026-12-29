@@ -142,7 +142,36 @@ void EditorExportPlatformWeb::_replace_strings(const HashMap<String, String> &p_
 	}
 }
 
-void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name) {
+String EditorExportPlatformWeb::_make_engine_config(const Ref<EditorExportPreset> &p_preset, const String &p_name, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> &p_shared_objects, const Dictionary &p_file_sizes) {
+	Dictionary engine_config;
+	engine_config["canvasResizePolicy"] = p_preset->get("html/canvas_resize_policy");
+	engine_config["experimentalVK"] = p_preset->get("html/experimental_virtual_keyboard");
+	engine_config["focusCanvas"] = p_preset->get("html/focus_canvas_on_start");
+	engine_config["executable"] = p_name;
+	engine_config["fileSizes"] = p_file_sizes;
+	engine_config["ensureCrossOriginIsolationHeaders"] = (bool)p_preset->get("progressive_web_app/ensure_cross_origin_isolation_headers");
+
+	Array libs;
+	for (int i = 0; i < p_shared_objects.size(); i++) {
+		libs.push_back(p_shared_objects[i].path.get_file());
+	}
+	engine_config["gdextensionLibs"] = libs;
+
+	Array args;
+	Vector<String> flags = gen_export_flags(p_flags & (~DEBUG_FLAG_DUMB_CLIENT));
+	for (int i = 0; i < flags.size(); i++) {
+		args.push_back(flags[i]);
+	}
+	engine_config["args"] = args;
+
+	if (_export_pwa_enabled(p_preset)) {
+		engine_config["serviceWorker"] = p_name + ".service.worker.js";
+	}
+
+	return Variant(engine_config).to_json_string();
+}
+
+void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, const String &p_engine_config) {
 	String head_include;
 	if (p_preset->get("html/export_icon")) {
 		head_include += "<link id=\"-gd-engine-icon\" rel=\"icon\" type=\"image/png\" href=\"" + p_name + ".icon.png\" />\n";
@@ -203,6 +232,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	replaces["$BLAZIUM_HEADER_EMBEDS"] = blazium_header_embeds;
 	replaces["$BLAZIUM_ENGINE_STARTER"] = p_name + ".engine.starter.js";
 
+	// The page from the template gets these two through the engine starter. A custom page can use them directly.
+	replaces["$GODOT_CONFIG"] = p_engine_config;
+	replaces["$GODOT_THREADS_ENABLED"] = _export_threads_enabled(p_preset) ? "true" : "false";
+
 	replaces["$GODOT_URL"] = p_name + ".js";
 	replaces["$GODOT_PROJECT_NAME"] = GLOBAL_GET("application/config/name");
 	replaces["$GODOT_HEAD_INCLUDE"] = head_include + custom_head_include;
@@ -251,7 +284,7 @@ Error EditorExportPlatformWeb::_add_manifest_icon(const String &p_path, const St
 	return err;
 }
 
-Error EditorExportPlatformWeb::_build_js_files(const Ref<EditorExportPreset> &p_preset, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes) {
+Error EditorExportPlatformWeb::_build_js_files(const Ref<EditorExportPreset> &p_preset, const String &p_path, const String &p_engine_config) {
 	Vector<uint8_t> third_party_js;
 	const String dir = p_path.get_base_dir();
 	const String name = p_path.get_file().get_basename();
@@ -314,33 +347,8 @@ Error EditorExportPlatformWeb::_build_js_files(const Ref<EditorExportPreset> &p_
 		f->get_buffer(engine_starter_js.ptrw(), engine_starter_js.size());
 	}
 
-	Dictionary engine_config;
-	engine_config["canvasResizePolicy"] = p_preset->get("html/canvas_resize_policy");
-	engine_config["experimentalVK"] = p_preset->get("html/experimental_virtual_keyboard");
-	engine_config["focusCanvas"] = p_preset->get("html/focus_canvas_on_start");
-	engine_config["executable"] = name;
-	engine_config["fileSizes"] = p_file_sizes;
-	engine_config["ensureCrossOriginIsolationHeaders"] = (bool)p_preset->get("progressive_web_app/ensure_cross_origin_isolation_headers");
-
-	Array libs;
-	for (int i = 0; i < p_shared_objects.size(); i++) {
-		libs.push_back(p_shared_objects[i].path.get_file());
-	}
-	engine_config["gdextensionLibs"] = libs;
-
-	Array args;
-	Vector<String> flags = gen_export_flags(p_flags & (~DEBUG_FLAG_DUMB_CLIENT));
-	for (int i = 0; i < flags.size(); i++) {
-		args.push_back(flags[i]);
-	}
-	engine_config["args"] = args;
-
-	if (_export_pwa_enabled(p_preset)) {
-		engine_config["serviceWorker"] = name + ".service.worker.js";
-	}
-
 	HashMap<String, String> replaces;
-	replaces["$GODOT_CONFIG"] = Variant(engine_config).to_json_string();
+	replaces["$GODOT_CONFIG"] = p_engine_config;
 	if (_export_threads_enabled(p_preset)) {
 		replaces["$GODOT_THREADS_ENABLED"] = "true";
 	} else {
@@ -722,7 +730,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	}
 	f = FileAccess::open(wasm_path, FileAccess::READ);
 	if (f.is_valid()) {
-		file_sizes[wasm_path] = (uint64_t)f->get_length();
+		file_sizes[wasm_path.get_file()] = (uint64_t)f->get_length();
 	}
 
 	// Read the HTML shell file (custom or from template).
@@ -738,7 +746,8 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	f.unref(); // close file.
 
 	// Generate HTML file with replaced strings.
-	_fix_html(html, p_preset, base_name);
+	const String engine_config = _make_engine_config(p_preset, base_name, p_flags, shared_objects, file_sizes);
+	_fix_html(html, p_preset, base_name, engine_config);
 	Error err = _write_or_error(html.ptr(), html.size(), p_path, "Export", false);
 	if (err != OK) {
 		// Message is supplied by the subroutine method.
@@ -747,7 +756,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	html.resize(0);
 
 	// Build main JavaScript file.
-	err = _build_js_files(p_preset, p_path, p_flags, shared_objects, file_sizes);
+	err = _build_js_files(p_preset, p_path, engine_config);
 	if (err != OK) {
 		return err;
 	}

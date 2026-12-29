@@ -34,14 +34,23 @@
 void test_crash_reporter_multipart();
 void test_crash_reporter_state_and_scan();
 void test_crash_reporter_cleans_game_texts();
+void test_crash_reporter_cleans_known_names();
 void test_crash_reporter_keeps_the_newest();
 void test_crash_reporter_metadata_json();
+void test_crash_reporter_log_is_written();
 void test_crash_reporter_shared_identity();
 void test_crash_reporter_own_computer();
 void test_crash_reporter_sidecar_sha256();
 void test_crash_reporter_dump_apis();
-void test_crash_reporter_crash_time();
+void test_crash_reporter_player_ids();
+void test_crash_reporter_window_language();
 void test_crash_reporter_consent_and_cleanup();
+void test_crash_reporter_unclean_exits();
+void test_crash_reporter_android_exit_kinds();
+void test_crash_reporter_android_native_trace();
+void test_crash_reporter_android_freeze_trace();
+void test_crash_reporter_android_reports();
+void test_crash_reporter_android_record_needs_a_yes();
 void test_crash_reporter_two_step_upload();
 void test_crash_reporter_two_step_incomplete_answer();
 void test_crash_reporter_retries_only_what_can_pass();
@@ -57,6 +66,11 @@ TEST_CASE("[Modules][CrashReporter] state files and pending scan") {
 
 TEST_CASE("[Modules][CrashReporter] tags, steps and custom data lose personal data") {
 	test_crash_reporter_cleans_game_texts();
+	test_crash_reporter_cleans_known_names();
+}
+
+TEST_CASE("[Modules][CrashReporter] the log file is written at once while reports are allowed") {
+	test_crash_reporter_log_is_written();
 }
 
 TEST_CASE("[Modules][CrashReporter] metadata JSON") {
@@ -76,12 +90,30 @@ TEST_CASE("[Modules][CrashReporter] dump APIs") {
 	test_crash_reporter_dump_apis();
 }
 
-TEST_CASE("[Modules][CrashReporter] reports have the time of the crash, and no old path when none was written") {
-	test_crash_reporter_crash_time();
+TEST_CASE("[Modules][CrashReporter] crash time, and IDs only with the player's agreement") {
+	test_crash_reporter_player_ids();
 }
 
 TEST_CASE("[Modules][CrashReporter] consent gating and per-category local cleanup") {
 	test_crash_reporter_consent_and_cleanup();
+}
+
+TEST_CASE("[Modules][CrashReporter] a run that did not end in the normal way is told once, without a player") {
+	test_crash_reporter_unclean_exits();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: the record of the last run always needs a yes") {
+	test_crash_reporter_android_record_needs_a_yes();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: only a crash, a freeze and too little memory become a report") {
+	test_crash_reporter_android_exit_kinds();
+	test_crash_reporter_android_reports();
+}
+
+TEST_CASE("[Modules][CrashReporter] Android: a trace keeps the calls and nothing else") {
+	test_crash_reporter_android_native_trace();
+	test_crash_reporter_android_freeze_trace();
 }
 
 TEST_CASE("[Modules][CrashReporter] two-step upload sends the files to the offered addresses") {
@@ -94,4 +126,8 @@ TEST_CASE("[Modules][CrashReporter] an incomplete answer keeps the report") {
 
 TEST_CASE("[Modules][CrashReporter] only a failure that can pass is tried again") {
 	test_crash_reporter_retries_only_what_can_pass();
+}
+
+TEST_CASE("[Modules][CrashReporter] the crash window gets the current language") {
+	test_crash_reporter_window_language();
 }

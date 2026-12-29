@@ -84,6 +84,28 @@ def dex_classes(data: bytes) -> Set[str]:
     return classes
 
 
+def supports_16k_pages(data: bytes) -> bool:
+    # Android arm64 and x86_64 use little-endian ELF64. The loader maps each
+    # PT_LOAD segment directly, so a single misaligned segment breaks startup.
+    if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+        return False
+    table = struct.unpack_from("<Q", data, 32)[0]
+    size, count = struct.unpack_from("<HH", data, 54)
+    if size < 56 or table + size * count > len(data):
+        return False
+    found = False
+    for i in range(count):
+        pos = table + size * i
+        if struct.unpack_from("<I", data, pos)[0] != 1:
+            continue
+        found = True
+        offset, address = struct.unpack_from("<QQ", data, pos + 8)
+        alignment = struct.unpack_from("<Q", data, pos + 48)[0]
+        if alignment < 16384 or alignment & (alignment - 1) or (address - offset) % 16384:
+            return False
+    return found
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print(__doc__)
@@ -96,6 +118,10 @@ def main() -> int:
             for entry in apk.namelist():
                 if re.fullmatch(r"classes\d*\.dex", entry):
                     defined |= dex_classes(apk.read(entry))
+                if re.fullmatch(r"lib/(arm64-v8a|x86_64)/[^/]+\.so", entry):
+                    if not supports_16k_pages(apk.read(entry)):
+                        print(f"{path}: {entry} cannot load on Android with 16 KB pages")
+                        failed = True
         if not any(tag == "activity" for tag, _ in named) or not defined:
             print(f"{path}: found no activity or no code. Is this an app?")
             failed = True

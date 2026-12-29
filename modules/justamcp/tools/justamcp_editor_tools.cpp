@@ -924,6 +924,12 @@ Dictionary JustAMCPEditorTools::editor_state(const Dictionary &p_args) {
 	(void)p_args;
 	static int64_t g_last_error_cursor = 0;
 	Dictionary result;
+	// Standalone scripts can have an EditorInterface without an EditorNode.
+	if (!EditorNode::get_singleton()) {
+		result["ok"] = false;
+		result["error"] = "not_ready: EditorNode is unavailable.";
+		return result;
+	}
 	result["ok"] = true;
 
 	bool is_playing = false;
@@ -1477,12 +1483,17 @@ Dictionary JustAMCPEditorTools::execute_tool(const String &p_tool_name, const Di
 			return editor_open_scene(open_args);
 		}
 		Dictionary open_result;
-		if (!EditorInterface::get_singleton()) {
+		if (!EditorInterface::get_singleton() || !EditorNode::get_singleton()) {
 			open_result["ok"] = false;
-			open_result["error"] = "EditorInterface unavailable.";
+			open_result["error"] = "Editor unavailable.";
 			return open_result;
 		}
 		if (ext == "gd" || ext == "cs" || ext == "luau" || ext == "lua" || ext == "gdshader" || ext == "gdshaderinc") {
+			if (!EditorInterface::get_singleton()->get_script_editor()) {
+				open_result["ok"] = false;
+				open_result["error"] = "Script editor is unavailable.";
+				return open_result;
+			}
 			Ref<Script> script_res = ResourceLoader::load(path);
 			if (script_res.is_valid()) {
 				EditorInterface::get_singleton()->edit_script(script_res, line > 0 ? line : -1);
@@ -1495,7 +1506,7 @@ Dictionary JustAMCPEditorTools::execute_tool(const String &p_tool_name, const Di
 		}
 		const String file_lower = path.get_file().to_lower();
 		const bool is_text_or_json = ext == "json" || ext == "jsonc" || ext == "jsonl" || ext == "yml" || ext == "yaml" || ext == "toml" || ext == "xml" || ext == "ini" || ext == "cfg" || ext == "blazium" || ext == "godot" || ext == "env" || ext == "fgd" || ext == "csv" || ext == "tsv" || ext == "psv" || ext == "md" || ext == "txt" || ext == "log" || file_lower == ".env" || file_lower.begins_with(".env.");
-		if (is_text_or_json && EditorNode::get_singleton() && FileAccess::exists(path)) {
+		if (is_text_or_json && FileAccess::exists(path)) {
 			if (EditorNode::get_singleton()->load_resource(path) == OK) {
 				open_result["ok"] = true;
 				open_result["path"] = path;

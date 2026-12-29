@@ -1,0 +1,536 @@
+The macOS files come from https://github.com/google/breakpad, commit 676e50e8a63a224e94df938c5c6823798ff41a49.
+Changes: a time limit for writing a report, no memory requests while other threads
+are stopped, the process ends with its normal signal, and it builds with our headers.
+breakpad_nlist_64.cc and .h are left out: Apple Public Source License 2.0, only for
+macOS before 10.6.
+
+diff --git a/src/client/mac/handler/dynamic_images.cc b/src/client/mac/handler/dynamic_images.cc
+--- a/src/client/mac/handler/dynamic_images.cc
++++ b/src/client/mac/handler/dynamic_images.cc
+@@ -50,7 +50,6 @@ extern "C" { // needed to compile on Leopard
+ #include <string>
+ #include <vector>
+ 
+-#include "breakpad_nlist_64.h"
+ #include "common/memory_allocator.h"
+ 
+ #if !TARGET_OS_IPHONE
+@@ -193,7 +192,7 @@ kern_return_t ReadTaskMemory(task_port_t target_task,
+   mach_vm_address_t page_address = address & (-systemPageSize);
+ 
+   mach_vm_address_t last_page_address =
+-      PageAllocator::AlignUp(address + length, systemPageSize);
++      (address + length + systemPageSize - 1) & (-systemPageSize);
+ 
+   mach_vm_size_t page_size = last_page_address - page_address;
+   uint8_t* local_start;
+@@ -346,67 +345,17 @@ DynamicImages::DynamicImages(mach_port_t task)
+   ReadImageInfoForTask();
+ }
+ 
+-template<typename MachBits>
+-static uint64_t LookupSymbol(const char* symbol_name,
+-                             const char* filename,
+-                             cpu_type_t cpu_type) {
+-  typedef typename MachBits::nlist_type nlist_type;
+-
+-  nlist_type symbol_info[8] = {};
+-  const char* symbolNames[2] = { symbol_name, "\0" };
+-  nlist_type& list = symbol_info[0];
+-  int invalidEntriesCount = breakpad_nlist(filename,
+-                                           &list,
+-                                           symbolNames,
+-                                           cpu_type);
+-
+-  if(invalidEntriesCount != 0) {
++// Blazium: only the way for macOS 10.6 and later. The older one needed code under
++// another license (breakpad_nlist_64), which is left out.
++uint64_t DynamicImages::GetDyldAllImageInfosPointer() {
++  task_dyld_info_data_t task_dyld_info;
++  mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
++  if (task_info(task_, TASK_DYLD_INFO, (task_info_t)&task_dyld_info,
++                &count) != KERN_SUCCESS) {
+     return 0;
+   }
+ 
+-  assert(list.n_value);
+-  return list.n_value;
+-}
+-
+-#if TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_6
+-static bool HasTaskDyldInfo() {
+-  return true;
+-}
+-#else
+-static SInt32 GetOSVersionInternal() {
+-  SInt32 os_version = 0;
+-  Gestalt(gestaltSystemVersion, &os_version);
+-  return os_version;
+-}
+-
+-static SInt32 GetOSVersion() {
+-  static SInt32 os_version = GetOSVersionInternal();
+-  return os_version;
+-}
+-
+-static bool HasTaskDyldInfo() {
+-  return GetOSVersion() >= 0x1060;
+-}
+-#endif  // TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= 10_6
+-
+-uint64_t DynamicImages::GetDyldAllImageInfosPointer() {
+-  if (HasTaskDyldInfo()) {
+-    task_dyld_info_data_t task_dyld_info;
+-    mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
+-    if (task_info(task_, TASK_DYLD_INFO, (task_info_t)&task_dyld_info,
+-                  &count) != KERN_SUCCESS) {
+-      return 0;
+-    }
+-
+-    return (uint64_t)task_dyld_info.all_image_info_addr;
+-  } else {
+-    const char* imageSymbolName = "_dyld_all_image_infos";
+-    const char* dyldPath = "/usr/lib/dyld";
+-
+-    if (Is64Bit())
+-      return LookupSymbol<MachO64>(imageSymbolName, dyldPath, cpu_type_);
+-    return LookupSymbol<MachO32>(imageSymbolName, dyldPath, cpu_type_);
+-  }
++  return (uint64_t)task_dyld_info.all_image_info_addr;
+ }
+ 
+ //==============================================================================
+diff --git a/src/client/mac/handler/dynamic_images.h b/src/client/mac/handler/dynamic_images.h
+index 68a5069..da14dbe 100644
+--- a/src/client/mac/handler/dynamic_images.h
++++ b/src/client/mac/handler/dynamic_images.h
+@@ -36,6 +36,7 @@
+ #ifndef CLIENT_MAC_HANDLER_DYNAMIC_IMAGES_H__
+ #define CLIENT_MAC_HANDLER_DYNAMIC_IMAGES_H__
+ 
++#include <AvailabilityMacros.h>
+ #include <mach/mach.h>
+ #include <mach-o/dyld.h>
+ #include <mach-o/loader.h>
+diff --git a/src/client/mac/handler/exception_handler.cc b/src/client/mac/handler/exception_handler.cc
+index 1c08e58..e363349 100644
+--- a/src/client/mac/handler/exception_handler.cc
++++ b/src/client/mac/handler/exception_handler.cc
+@@ -33,10 +33,14 @@
+ #include <assert.h>
+ #include <mach/exc.h>
+ #include <mach/mig.h>
++#include <mach/semaphore.h>
++#include <mach/task.h>
+ #include <pthread.h>
+ #include <signal.h>
+ #include <TargetConditionals.h>
++#include <unistd.h>
+ 
++#include <atomic>
+ #include <map>
+ #include <memory>
+ 
+@@ -91,6 +95,99 @@ static union {
+ 
+ using std::map;
+ 
++// Blazium: a time limit for writing a report. The writer runs while all other
++// threads are stopped. If one of them holds a lock that the writer needs, for
++// example the one of malloc, a crash would become a frozen game. This thread is
++// never stopped. It lets the others run again after some seconds, which frees
++// such a lock, and ends a crashed process that is still not done after that.
++// Only Mach calls are used, no locks and no memory allocation.
++static const unsigned int kReportWaitSeconds = 5;
++// How often a crashed process may use that time again before it is ended. A
++// slow disk is no lock: ending it too early loses the report.
++static const int kFatalWaits = 3;
++static std::atomic<thread_act_t> gGuardThread{MACH_PORT_NULL};
++static std::atomic<bool> gGuardFatal{false};
++static semaphore_t gGuardStart = MACH_PORT_NULL;
++static semaphore_t gGuardDone = MACH_PORT_NULL;
++
++static void ResumeOtherThreads() {
++  thread_act_port_array_t threads;
++  mach_msg_type_number_t count;
++  if (task_threads(mach_task_self(), &threads, &count))
++    return;
++  const thread_act_t self = mach_thread_self();
++  for (unsigned int i = 0; i < count; ++i) {
++    // A thread that is not stopped answers with an error. Go on with the next.
++    if (threads[i] != self)
++      thread_resume(threads[i]);
++  }
++  mach_port_deallocate(mach_task_self(), self);
++}
++
++static bool GuardWait() {
++  const mach_timespec_t limit = {kReportWaitSeconds, 0};
++  kern_return_t result;
++  do {
++    result = semaphore_timedwait(gGuardDone, limit);
++  } while (result == KERN_ABORTED);
++  return result == KERN_SUCCESS;
++}
++
++static void* GuardMain(void*) {
++  gGuardThread.store(mach_thread_self());
++  while (true) {
++    if (semaphore_wait(gGuardStart) != KERN_SUCCESS)
++      continue;
++    if (GuardWait())
++      continue;
++    ResumeOtherThreads();
++    int waits = 0;
++    while (!GuardWait()) {
++      // Count from the crash on. It can begin while another report is written.
++      if (!gGuardFatal.load())
++        continue;
++      if (++waits >= kFatalWaits)
++        kill(getpid(), SIGKILL);
++      ResumeOtherThreads();
++    }
++  }
++  return nullptr;
++}
++
++static void StartGuard() {
++  static std::atomic<bool> started{false};
++  if (started.exchange(true))
++    return;
++  if (semaphore_create(mach_task_self(), &gGuardStart, SYNC_POLICY_FIFO, 0) ||
++      semaphore_create(mach_task_self(), &gGuardDone, SYNC_POLICY_FIFO, 0))
++    return;
++  pthread_t thread;
++  if (pthread_create(&thread, nullptr, &GuardMain, nullptr) == 0) {
++    pthread_detach(thread);
++    // A report must not begin before the guard is known, or it is stopped too.
++    while (gGuardThread.load() == MACH_PORT_NULL)
++      usleep(100);
++  }
++}
++
++// Only the first crash is written, and nothing else after it has begun. The
++// other threads run again when a report takes long. Then a second one, or the
++// freeze check, would stop the writer and both files would stay unfinished.
++static bool CrashBegins() {
++  return !gGuardFatal.exchange(true);
++}
++
++static void ReportBegins() {
++  if (gGuardThread.load() == MACH_PORT_NULL)
++    return;
++  semaphore_signal(gGuardStart);
++}
++
++static void ReportEnds() {
++  if (gGuardThread.load() != MACH_PORT_NULL)
++    semaphore_signal(gGuardDone);
++}
++
+ // These structures and techniques are illustrated in
+ // Mac OS X Internals, Amit Singh, ch 9.7
+ struct ExceptionMessage {
+@@ -125,7 +222,7 @@ struct ExceptionReplyMessage {
+ exception_mask_t s_exception_mask = EXC_MASK_BAD_ACCESS |
+ EXC_MASK_BAD_INSTRUCTION | EXC_MASK_ARITHMETIC | EXC_MASK_BREAKPOINT;
+ 
+-#if !TARGET_OS_IPHONE
++#if 0  // Blazium: exc_server looks up a function by name, see below.
+ extern "C" {
+   // Forward declarations for functions that need "C" style compilation
+   boolean_t exc_server(mach_msg_header_t* request,
+@@ -149,7 +246,7 @@ kern_return_t ForwardException(mach_port_t task,
+                                exception_data_t code,
+                                mach_msg_type_number_t code_count);
+ 
+-#if TARGET_OS_IPHONE
++#if 1  // Blazium: also on macOS. It works in a stripped program.
+ // Implementation is based on the implementation generated by mig.
+ boolean_t breakpad_exc_server(mach_msg_header_t* InHeadP,
+                               mach_msg_header_t* OutHeadP) {
+@@ -197,7 +294,13 @@ boolean_t breakpad_exc_server(mach_msg_header_t* InHeadP,
+   Reply* OutP = (Reply*)OutHeadP;
+ 
+   if (In0P->task.name != mach_task_self()) {
+-    return FALSE;
++    // Blazium: a program started by the game inherits its exception port. Say
++    // no, so that the system ends that program. The game goes on.
++    mach_port_deallocate(mach_task_self(), In0P->thread.name);
++    mach_port_deallocate(mach_task_self(), In0P->task.name);
++    OutP->NDR = NDR_record;
++    OutP->RetCode = KERN_FAILURE;
++    return TRUE;
+   }
+   OutP->RetCode = ForwardException(In0P->task.name,
+                                    In0P->thread.name,
+@@ -281,7 +384,7 @@ ExceptionHandler::~ExceptionHandler() {
+ 
+ bool ExceptionHandler::WriteMinidump(bool write_exception_stream) {
+   // If we're currently writing, just return
+-  if (use_minidump_write_mutex_)
++  if (use_minidump_write_mutex_ || gGuardFatal.load())
+     return false;
+ 
+   use_minidump_write_mutex_ = true;
+@@ -296,12 +399,15 @@ bool ExceptionHandler::WriteMinidump(bool write_exception_stream) {
+                                                kWriteDumpMessage);
+     if (!result) {
+       pthread_mutex_unlock(&minidump_write_mutex_);
++      use_minidump_write_mutex_ = false;
+       return false;
+     }
+ 
+     // Wait for the minidump writer to complete its writing.  It will unlock
+     // the mutex when completed
+     pthread_mutex_lock(&minidump_write_mutex_);
++    // Blazium: or the next report of the same handler waits forever.
++    pthread_mutex_unlock(&minidump_write_mutex_);
+   }
+ 
+   use_minidump_write_mutex_ = false;
+@@ -461,11 +567,13 @@ kern_return_t ForwardException(mach_port_t task, mach_port_t failed_thread,
+ 
+   // Nothing to forward
+   if (found == current.count) {
+-    fprintf(stderr, "** No previous ports for forwarding!! \n");
+-    exit(KERN_FAILURE);
++    // Blazium: the system then ends the process with the normal signal.
++    return KERN_FAILURE;
+   }
+ 
+   mach_port_t target_port = current.ports[found];
++  if (target_port == MACH_PORT_NULL)
++    return KERN_FAILURE;
+   exception_behavior_t target_behavior = current.behaviors[found];
+ 
+   kern_return_t result;
+@@ -520,6 +628,7 @@ void* ExceptionHandler::WaitForMessage(void* exception_handler_class) {
+         if (receive.header.msgh_id == kShutdownMessage)
+           return nullptr;
+ 
++        ReportBegins();
+         self->SuspendThreads();
+ 
+ #if USE_PROTECTED_ALLOCATIONS
+@@ -556,6 +665,7 @@ void* ExceptionHandler::WaitForMessage(void* exception_handler_class) {
+ #endif
+ 
+         self->ResumeThreads();
++        ReportEnds();
+ 
+         if (self->use_minidump_write_mutex_)
+           pthread_mutex_unlock(&self->minidump_write_mutex_);
+@@ -568,7 +678,13 @@ void* ExceptionHandler::WaitForMessage(void* exception_handler_class) {
+         // still need to call into the exception server and have it return
+         // KERN_FAILURE (see catch_exception_raise) in order for the kernel
+         // to move onto the host exception handler for the child task
+-        if (receive.task.name == mach_task_self()) {
++        if (receive.task.name == mach_task_self() && !CrashBegins()) {
++          // Blazium: abort() is being reported. It ends the process.
++          while (*static_cast<ExceptionHandler* volatile*>(
++              &gProtectedData.handler))
++            usleep(1000);
++        } else if (receive.task.name == mach_task_self()) {
++          ReportBegins();
+           self->SuspendThreads();
+ 
+ #if USE_PROTECTED_ALLOCATIONS
+@@ -599,13 +715,18 @@ void* ExceptionHandler::WaitForMessage(void* exception_handler_class) {
+         if (gBreakpadAllocator)
+           gBreakpadAllocator->Protect();
+ #endif
++        // Blazium: the crashed thread is stopped as well. Without this the
++        // process would stay instead of ending with its signal.
++        self->ResumeThreads();
++        ReportEnds();
+         }
+         // Pass along the exception to the server, which will setup the
+         // message and call catch_exception_raise() and put the return
+         // code into the reply.
+         ExceptionReplyMessage reply;
+-        if (!breakpad_exc_server(&receive.header, &reply.header))
+-          exit(1);
++        // Blazium: an unknown message gets an error as its answer. Never call
++        // exit() here, it would run the clean-up of the game in this thread.
++        breakpad_exc_server(&receive.header, &reply.header);
+ 
+         // Send a reply and exit
+         mach_msg(&(reply.header), MACH_SEND_MSG,
+@@ -615,7 +736,7 @@ void* ExceptionHandler::WaitForMessage(void* exception_handler_class) {
+     }
+   }
+ 
+-  unreachable();
++  __builtin_unreachable();
+ }
+ 
+ // static
+@@ -624,7 +745,21 @@ void ExceptionHandler::SignalHandler(int sig, siginfo_t* info, void* uc) {
+   if (gBreakpadAllocator)
+     gBreakpadAllocator->Unprotect();
+ #endif
+-  gProtectedData.handler->WriteMinidumpWithException(
++  // Blazium: only the first thread writes a report. Others that abort at the
++  // same time wait for it and then end the process too.
++  ExceptionHandler* handler = gProtectedData.handler;
++  if (!handler || !CrashBegins()) {
++    while (*static_cast<ExceptionHandler* volatile*>(&gProtectedData.handler))
++      usleep(1000);
++    raise(sig);
++    return;
++  }
++  ReportBegins();
++  // Blazium: abort() blocks signals in every thread for a moment. A second
++  // thread in abort() can miss this handler, set the default action and end the
++  // process while the report is written. So stop the others until it is done.
++  handler->SuspendThreads();
++  handler->WriteMinidumpWithException(
+       EXC_SOFTWARE,
+       MD_EXCEPTION_CODE_MAC_ABORT,
+       0,
+@@ -632,6 +767,12 @@ void ExceptionHandler::SignalHandler(int sig, siginfo_t* info, void* uc) {
+       mach_thread_self(),
+       true,
+       true);
++  handler->ResumeThreads();
++  // Blazium: abort() ends the process by itself, but raise() and a signal from
++  // another program do not. Send it again to the handler that was there before.
++  handler->UninstallHandler(true);
++  ReportEnds();
++  raise(sig);
+ #if USE_PROTECTED_ALLOCATIONS
+   if (gBreakpadAllocator)
+     gBreakpadAllocator->Protect();
+@@ -643,6 +784,8 @@ bool ExceptionHandler::InstallHandler() {
+   if (gProtectedData.handler != nullptr) {
+     return false;
+   }
++  // Blazium: a program can survive abort() with a handler of its own.
++  gGuardFatal.store(false);
+   if (!IsOutOfProcess()) {
+     struct sigaction sa;
+     memset(&sa, 0, sizeof(sa));
+@@ -706,7 +849,11 @@ bool ExceptionHandler::UninstallHandler(bool in_exception) {
+     mprotect(gProtectedData.protected_buffer, PAGE_SIZE,
+         PROT_READ | PROT_WRITE);
+ #endif
+-    old_handler_.reset();
++    // Blazium: do not free memory while a crash is handled.
++    if (in_exception)
++      (void)old_handler_.release();
++    else
++      old_handler_.reset();
+     gProtectedData.handler = nullptr;
+   }
+ 
+@@ -742,6 +889,7 @@ bool ExceptionHandler::UninstallHandler(bool in_exception) {
+ bool ExceptionHandler::Setup(bool install_handler) {
+   if (pthread_mutex_init(&minidump_write_mutex_, nullptr))
+     return false;
++  StartGuard();
+ 
+   // Create a receive right
+   mach_port_t current_task = mach_task_self();
+@@ -834,32 +982,21 @@ bool ExceptionHandler::SuspendThreads() {
+   if (task_threads(mach_task_self(), &threads_for_task, &thread_count))
+     return false;
+ 
++  const thread_act_t self = mach_thread_self();
+   // suspend all of the threads except for this one
+   for (unsigned int i = 0; i < thread_count; ++i) {
+-    if (threads_for_task[i] != mach_thread_self()) {
+-      if (thread_suspend(threads_for_task[i]))
+-        return false;
+-    }
++    // Blazium: a thread that just ended must not leave the rest running.
++    if (threads_for_task[i] != self &&
++        threads_for_task[i] != gGuardThread.load())
++      thread_suspend(threads_for_task[i]);
+   }
++  mach_port_deallocate(mach_task_self(), self);
+ 
+   return true;
+ }
+ 
+ bool ExceptionHandler::ResumeThreads() {
+-  thread_act_port_array_t   threads_for_task;
+-  mach_msg_type_number_t    thread_count;
+-
+-  if (task_threads(mach_task_self(), &threads_for_task, &thread_count))
+-    return false;
+-
+-  // resume all of the threads except for this one
+-  for (unsigned int i = 0; i < thread_count; ++i) {
+-    if (threads_for_task[i] != mach_thread_self()) {
+-      if (thread_resume(threads_for_task[i]))
+-        return false;
+-    }
+-  }
+-
++  ResumeOtherThreads();
+   return true;
+ }
+ 
+diff --git a/src/client/mac/handler/minidump_generator.h b/src/client/mac/handler/minidump_generator.h
+index efddfa9..6e58664 100644
+--- a/src/client/mac/handler/minidump_generator.h
++++ b/src/client/mac/handler/minidump_generator.h
+@@ -31,6 +31,7 @@
+ #ifndef CLIENT_MAC_GENERATOR_MINIDUMP_GENERATOR_H__
+ #define CLIENT_MAC_GENERATOR_MINIDUMP_GENERATOR_H__
+ 
++#include <AvailabilityMacros.h>
+ #include <mach/mach.h>
+ #include <TargetConditionals.h>
+ 
+diff --git a/src/common/mac/MachIPC.mm b/src/common/mac/MachIPC.mm
+index e2e7332..96a66c8 100644
+--- a/src/common/mac/MachIPC.mm
++++ b/src/common/mac/MachIPC.mm
+@@ -78,7 +78,7 @@ mach_msg_size_t MachMessage::CalculateSize() {
+   size_t size = sizeof(mach_msg_header_t) + sizeof(mach_msg_body_t);
+   
+   // add space for MessageDataPacket
+-  size_t alignedDataLength = PageAllocator::AlignUp(GetDataLength(), 4);
++  size_t alignedDataLength = (GetDataLength() + 3) & ~size_t(3);
+   size += 2*sizeof(int32_t) + alignedDataLength;
+   
+   // add space for descriptors
+diff --git a/src/common/mac/file_id.cc b/src/common/mac/file_id.cc
+index f080a21..7c79f6f 100644
+--- a/src/common/mac/file_id.cc
++++ b/src/common/mac/file_id.cc
+@@ -42,8 +42,6 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
+-#include <memory>
+-
+ #include "common/mac/macho_id.h"
+ 
+ using MacFileUtilities::MachoID;
+@@ -62,16 +60,15 @@ FileID::FileID(void* memory, size_t size)
+ bool FileID::MachoIdentifier(cpu_type_t cpu_type,
+                              cpu_subtype_t cpu_subtype,
+                              unsigned char identifier[16]) {
+-  std::unique_ptr<MachoID> macho;
++  // Blazium: on the stack. A stopped thread may hold the lock of malloc.
+   if (memory_) {
+-    macho.reset(new MachoID(memory_, size_));
+-  } else {
+-    macho.reset(new MachoID(path_));
++    MachoID macho(memory_, size_);
++    return macho.UUIDCommand(cpu_type, cpu_subtype, identifier) ||
++           macho.MD5(cpu_type, cpu_subtype, identifier);
+   }
+-  if (macho->UUIDCommand(cpu_type, cpu_subtype, identifier))
+-    return true;
+-
+-  return macho->MD5(cpu_type, cpu_subtype, identifier);
++  MachoID macho(path_);
++  return macho.UUIDCommand(cpu_type, cpu_subtype, identifier) ||
++         macho.MD5(cpu_type, cpu_subtype, identifier);
+ }
+ 
+ // static

@@ -205,6 +205,10 @@ jobs:
           dotnet --info
           ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=linuxbsd --werror
 
+      - name: Check Windows export wrappers in the shared editor API
+        if: matrix.build-mono
+        run: dotnet run --project .github/scripts/verify_export_platforms/Verify.csproj -- "$PWD/bin/GodotSharp/Api/Debug"
+
       - name: Prepare artifact
         if: matrix.artifact
         run: |
@@ -250,6 +254,11 @@ jobs:
         if: matrix.proj-test
         with:
           bin: ${{ matrix.bin }}
+
+      - name: Test failed .NET export
+        if: matrix.build-mono
+        run: |
+          ./misc/scripts/check_dotnet_export.py ${{ matrix.bin }}
 
       # Test the project converter
       - name: Test project converter

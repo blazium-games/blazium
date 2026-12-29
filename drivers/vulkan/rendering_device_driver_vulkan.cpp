@@ -512,6 +512,7 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 
 	_register_requested_device_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true);
 	_register_requested_device_extension(VK_KHR_MULTIVIEW_EXTENSION_NAME, false);
+	_register_requested_device_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, false);
@@ -810,6 +811,7 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities() {
 		VkPhysicalDeviceMultiviewProperties multiview_properties = {};
 		VkPhysicalDeviceSubgroupProperties subgroup_properties = {};
 		VkPhysicalDeviceSubgroupSizeControlProperties subgroup_size_control_properties = {};
+		VkPhysicalDeviceDriverPropertiesKHR driver_properties = {};
 		VkPhysicalDeviceProperties2 physical_device_properties_2 = {};
 
 		const bool use_1_1_properties = physical_device_properties.apiVersion >= VK_API_VERSION_1_1;
@@ -838,9 +840,19 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities() {
 			next_properties = &vrs_properties;
 		}
 
+		const bool use_driver_properties = enabled_device_extension_names.has(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+		if (use_driver_properties) {
+			driver_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES_KHR;
+			driver_properties.pNext = next_properties;
+			next_properties = &driver_properties;
+		}
+
 		physical_device_properties_2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 		physical_device_properties_2.pNext = next_properties;
 		functions.GetPhysicalDeviceProperties2(physical_device, &physical_device_properties_2);
+		if (use_driver_properties) {
+			driver_info = String::utf8(driver_properties.driverInfo);
+		}
 
 		subgroup_capabilities.size = subgroup_properties.subgroupSize;
 		subgroup_capabilities.min_size = subgroup_properties.subgroupSize;
@@ -5212,6 +5224,10 @@ String RenderingDeviceDriverVulkan::get_api_name() const {
 String RenderingDeviceDriverVulkan::get_api_version() const {
 	uint32_t api_version = physical_device_properties.apiVersion;
 	return vformat("%d.%d.%d", VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version), VK_API_VERSION_PATCH(api_version));
+}
+
+String RenderingDeviceDriverVulkan::get_driver_version() const {
+	return driver_info;
 }
 
 String RenderingDeviceDriverVulkan::get_pipeline_cache_uuid() const {

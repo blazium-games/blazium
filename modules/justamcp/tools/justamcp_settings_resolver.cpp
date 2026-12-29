@@ -192,6 +192,10 @@ bool JustAMCPSettingsResolver::resolve_server_enabled() {
 }
 
 bool JustAMCPSettingsResolver::resolve_runtime_enabled() {
+#ifdef WEB_ENABLED
+	// Browser exports cannot listen for local TCP connections.
+	return false;
+#else
 	if (JustAMCPCliArgs::disable_game_mcp() || resolve_bool("blazium/justamcp/disable_game_mcp", false)) {
 		return false;
 	}
@@ -207,6 +211,7 @@ bool JustAMCPSettingsResolver::resolve_runtime_enabled() {
 		return true;
 	}
 	return resolve_bool("blazium/justamcp/game_control_enabled", false);
+#endif
 }
 
 bool JustAMCPSettingsResolver::should_instantiate_editor_server() {

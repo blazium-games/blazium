@@ -30,6 +30,7 @@
 
 #include "gdextension_manager.h"
 
+#include "core/config/project_settings.h"
 #include "core/extension/gdextension_library_loader.h"
 #include "core/extension/gdextension_special_compat_hashes.h"
 #include "core/io/dir_access.h"
@@ -283,7 +284,11 @@ void GDExtensionManager::load_extensions() {
 		return;
 	}
 
-	Ref<FileAccess> f = FileAccess::open(GDExtension::get_extension_list_config_file(), FileAccess::READ);
+	// The list names native libraries, so it must come from the game itself.
+	Ref<FileAccess> f;
+	if (ProjectSettings::get_singleton()->has_own_file(GDExtension::get_extension_list_config_file())) {
+		f = FileAccess::open(GDExtension::get_extension_list_config_file(), FileAccess::READ);
+	}
 	while (f.is_valid() && !f->eof_reached()) {
 		String s = f->get_line().strip_edges();
 		if (!s.is_empty()) {

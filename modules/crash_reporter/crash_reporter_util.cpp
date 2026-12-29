@@ -33,6 +33,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/mutex.h"
+#include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/templates/local_vector.h"
 #include "modules/modules_enabled.gen.h"
@@ -42,10 +43,18 @@
 
 #include <cstring>
 
+#ifdef UNIX_ENABLED
+#include <unistd.h>
+#endif
+
 namespace CrashReporterUtil {
 
 String report_id_from_dump_path(const String &p_dump_path) {
 	return p_dump_path.get_file().get_basename();
+}
+
+bool is_exit_marker(const String &p_file) {
+	return p_file.begins_with("exit-") && p_file.get_extension() == "exit";
 }
 
 String sidecar_path_for_dump(const String &p_dump_path) {
@@ -54,6 +63,11 @@ String sidecar_path_for_dump(const String &p_dump_path) {
 
 String state_path_for_dump(const String &p_dump_path) {
 	return p_dump_path.get_basename() + ".state";
+}
+
+// The IDs that the player agreed to send with this report.
+String player_path_for_dump(const String &p_dump_path) {
+	return p_dump_path.get_basename() + ".player";
 }
 
 String state_to_string(ReportState p_state) {
@@ -198,6 +212,7 @@ struct LocalReport {
 	uint64_t modified = 0;
 	bool is_script = false;
 	bool submitted = false;
+	bool unfinished = false;
 };
 
 // Waiting reports come before sent ones, then the newest first. Dump names are
@@ -227,11 +242,12 @@ Vector<LocalReport> list_local_reports(const String &p_crash_dir) {
 		}
 		LocalReport report;
 		report.is_script = fname.begins_with("script-") && fname.get_extension() == "script";
-		if (!report.is_script && fname.get_extension().to_lower() != "dmp") {
+		if (!report.is_script && !is_exit_marker(fname) && fname.get_extension().to_lower() != "dmp") {
 			continue;
 		}
 		report.path = p_crash_dir.path_join(fname);
 		report.modified = _file_mtime(report.path);
+		report.unfinished = is_unfinished_report(report.path);
 		report.submitted = read_state(report.path) == STATE_SUBMITTED;
 		reports.push_back(report);
 	}
@@ -246,6 +262,11 @@ bool is_expired(const LocalReport &p_report, int p_retain_days) {
 	return retain_sec > 0 && p_report.modified > 0 && now > p_report.modified && now - p_report.modified > retain_sec;
 }
 
+bool is_older_than(const LocalReport &p_report, uint64_t p_seconds) {
+	const uint64_t now = Time::get_singleton() ? Time::get_singleton()->get_unix_time_from_system() : 0;
+	return p_report.modified > 0 && now > p_report.modified + p_seconds;
+}
+
 } //namespace
 
 // The limit counts crashes and script errors apart, so that a script error
@@ -254,7 +275,7 @@ TypedArray<Dictionary> scan_pending_reports(const String &p_crash_dir, int p_max
 	TypedArray<Dictionary> out;
 	int found[2] = { 0, 0 };
 	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
-		if (report.submitted || is_expired(report, p_retain_days)) {
+		if (report.submitted || report.unfinished || is_expired(report, p_retain_days)) {
 			continue;
 		}
 		if (p_max_pending > 0 && found[report.is_script] >= p_max_pending) {
@@ -302,12 +323,35 @@ bool has_unseen_crash(const TypedArray<Dictionary> &p_pending) {
 void prune_old_reports(const String &p_crash_dir, int p_max_pending, int p_retain_days) {
 	int kept[2] = { 0, 0 };
 	for (const LocalReport &report : list_local_reports(p_crash_dir)) {
+		if (report.unfinished) {
+			// Another copy of the game may be writing it right now.
+			if (is_older_than(report, 60)) {
+				discard_report_files(report.path);
+			}
+			continue;
+		}
 		if (is_expired(report, p_retain_days) || (p_max_pending > 0 && kept[report.is_script] >= p_max_pending)) {
 			discard_report_files(report.path);
 			continue;
 		}
 		kept[report.is_script]++;
 	}
+}
+
+// The header of a dump is written last. Without it nobody can read the dump, for
+// example after the system ended the game while the report was written. The
+// details say whether it is a freeze, which the player has to agree to first.
+// Without complete details a freeze would look like a crash, so never send it.
+bool is_unfinished_report(const String &p_path) {
+	if (p_path.get_extension().to_lower() == "dmp") {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_valid() && (f->get_length() < 4 || f->get_32() == 0)) {
+			return true;
+		}
+	}
+	const Dictionary report = parse_metadata_json(read_text_file(sidecar_path_for_dump(p_path)));
+	const Dictionary details = report.get("metadata", Dictionary());
+	return String(details.get("kind", String())).is_empty();
 }
 
 Error discard_report_files(const String &p_dump_path) {
@@ -320,6 +364,7 @@ Error discard_report_files(const String &p_dump_path) {
 	dir->remove(sidecar_path_for_dump(p_dump_path).get_file());
 	dir->remove(state_path_for_dump(p_dump_path).get_file());
 	dir->remove(p_dump_path.get_file().get_basename() + ".log");
+	dir->remove(player_path_for_dump(p_dump_path).get_file());
 	return err;
 }
 
@@ -361,6 +406,8 @@ static const RedactRule redact_rules[] = {
 	{ R"((?i)bearer\s+[A-Za-z0-9._\-+/=]{8,})", "<redacted>" },
 	{ R"((?i)(?:api[_-]?key|x-api-key|x-server-key|x-crash-authorization|x-ingest-secret)\s*[:=]\s*\S+)", "<redacted>" },
 	{ R"((?i)(?:session|connect\.sid|auth_token|jwt)=[^;\s]+)", "<redacted>" },
+	// A start option without "=", also as an item of a printed list.
+	{ R"re((?i)((?:^|[^\w\-])--?(?:[a-z0-9]+[_\-])*(?:password|passwd|passphrase|pwd|secret|token|key|credentials?|cookie|otp)["']?(?:[ \t]*[=,][ \t]*|[ \t]+))(?:"[^"\r\n]*"|'[^'\r\n]*'|-?[^\s"',\-][^\s"',]*))re", "$1<redacted>" },
 	{ R"re((?i)((?:password|passwd|secret)"?\s*[=:]\s*"?)[^\s"]+)re", "$1<redacted>" },
 	// "Unexpected token: X" is how a parser reports an error, so a bare "token:" stays.
 	{ R"re((?i)(token\s*=\s*"?)[^\s"&;]+)re", "$1<redacted>" },
@@ -371,7 +418,8 @@ static const RedactRule redact_rules[] = {
 	{ R"((?i)(?<![\w\-])[BCDFGHJKMNPQRSTVWXZ2-9]{4}-[BCDFGHJKMNPQRSTVWXZ2-9]{4}(?![\w\-]))", "<code>" },
 	{ R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", "<redacted>" },
 	{ R"re((?i)([a-z]:[\\/]+users[\\/]+)[^\\/\r\n"'<>|:*?]+)re", "$1<user>" },
-	{ R"re((/(?:home|Users)/)[^/\s"':]+)re", "$1<user>" },
+	// The name of a folder on a Mac can have spaces. More than one word counts only when a slash follows.
+	{ R"re((/(?:home|Users)/)[^/\s"':<>]+(?:(?: [^/\s"':<>]+){1,3}(?=/))?)re", "$1<user>" },
 	// Numbers after "v", "version", "build", "driver" or "engine" are a version, not an address.
 	{ R"re((?i)(?:\bv|version|build|driver|engine)["']?\s*[:=]?\s*["']?v?\d+(?:\.\d+)+(*SKIP)(*FAIL)|(?<![\w.\-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w\-]|\.\w))re", "<ip>" },
 	// Needs a digit, and "::" or eight groups, so that class names and times stay.
@@ -382,18 +430,164 @@ static const RedactRule redact_rules[] = {
 // cleans the log at the same time as the main thread cleans tags.
 static Mutex redact_mutex;
 static LocalVector<Ref<RegEx>> redact_compiled;
-#endif
+
+// What this computer knows about its user. No pattern finds a name in the middle of a text.
+struct KnownName {
+	String name;
+	const char *replacement = nullptr;
+	bool only_in_paths = false; // Next to a slash. Anywhere else it is more likely an ordinary word.
+};
+static LocalVector<String> known_homes;
+static LocalVector<KnownName> known_names; // The longest first, so that "sam-pc" goes before "sam".
 
 void free_redact_rules() {
-#ifdef MODULE_REGEX_ENABLED
 	MutexLock lock(redact_mutex);
 	redact_compiled.reset();
+	known_homes.reset();
+	known_names.reset();
+}
+
+// Accounts and computers have such names too, mostly on servers. They say nothing about a person.
+static bool _is_ordinary_word(const String &p_name) {
+	static const char *const words[] = { "admin", "administrator", "app", "client", "computer", "container", "data", "deck", "default", "desktop", "game", "games", "gamer", "guest", "home", "host", "laptop", "main", "node", "player", "public", "server", "steam", "system", "test", "users", "web", "windows", "worker" };
+	for (const char *word : words) {
+		if (p_name.nocasecmp_to(word) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _add_known_name(const String &p_name, const char *p_replacement, bool p_only_in_paths = false) {
+	const String name = p_name.strip_edges();
+	// A very short name is part of too many words. The others name nobody, and stand in "/root/Main" and "user://".
+	if (name.length() < 3 || name.nocasecmp_to("root") == 0 || name.nocasecmp_to("user") == 0 || name.nocasecmp_to("localhost") == 0) {
+		return;
+	}
+	const bool only_in_paths = p_only_in_paths || _is_ordinary_word(name);
+	uint32_t at = known_names.size();
+	for (uint32_t i = 0; i < known_names.size(); i++) {
+		if (known_names[i].name.nocasecmp_to(name) == 0) {
+			known_names[i].only_in_paths = known_names[i].only_in_paths && only_in_paths;
+			return;
+		}
+		if (at == known_names.size() && known_names[i].name.length() < name.length()) {
+			at = i;
+		}
+	}
+	known_names.insert(at, { name, p_replacement, only_in_paths });
+}
+
+static void _read_known_names() {
+	const OS *os = OS::get_singleton();
+	for (const char *key : { "USERPROFILE", "HOME" }) {
+		const String home = os->get_environment(key).strip_edges().replace("\\", "/").trim_suffix("/");
+		// Not a folder right below the root, such as "/root".
+		if (home.rfind_char('/') > 0) {
+			known_homes.push_back(home);
+			// A folder such as "/srv/game" belongs to a service. Any other can have the name of a person,
+			// also "/var/home/jane" or "/nfs/staff/jane".
+			const String above = home.get_base_dir().to_lower() + "/";
+			bool of_a_service = false;
+			for (const char *start : { "/srv/", "/opt/", "/var/", "/usr/", "/app/" }) {
+				of_a_service = of_a_service || above.begins_with(start);
+			}
+			of_a_service = of_a_service && !above.contains("/users/") && !above.contains("/home/");
+			_add_known_name(home.get_file(), "<user>", of_a_service);
+		}
+	}
+	for (const char *key : { "USERNAME", "USER", "LOGNAME" }) {
+		_add_known_name(os->get_environment(key), "<user>");
+	}
+	for (const char *key : { "COMPUTERNAME", "HOSTNAME", "USERDOMAIN" }) {
+		_add_known_name(os->get_environment(key), "<computer>");
+	}
+#ifdef UNIX_ENABLED
+	char host[256] = {};
+	if (gethostname(host, sizeof(host) - 1) == 0) {
+		_add_known_name(String::utf8(host), "<computer>");
+		_add_known_name(String::utf8(host).get_slicec('.', 0), "<computer>");
+	}
 #endif
 }
+
+static bool _is_letter_or_digit(char32_t p_char) {
+	return is_ascii_alphanumeric_char(p_char) || String::char_lowercase(p_char) != String::char_uppercase(p_char);
+}
+
+static bool _is_slash(char32_t p_char) {
+	return p_char == '/' || p_char == '\\';
+}
+
+// Keeps the folders above the home folder, as the rule for "Users" does.
+static String _replace_home(const String &p_text, const String &p_home) {
+	const int last = p_home.rfind_char('/') + 1;
+	String out;
+	int copied = 0;
+	for (int start = 0; start < p_text.length(); start++) {
+		int at = start;
+		int name_at = start;
+		bool same = true;
+		for (int i = 0; i < p_home.length() && same; i++) {
+			if (i == last) {
+				name_at = at;
+			}
+			same = at < p_text.length() && (p_home[i] == '/' ? _is_slash(p_text[at]) : String::char_lowercase(p_text[at]) == String::char_lowercase(p_home[i]));
+			at++;
+			// A path in JSON has every backslash twice.
+			while (same && p_home[i] == '/' && at < p_text.length() && _is_slash(p_text[at])) {
+				at++;
+			}
+		}
+		if (!same || (at < p_text.length() && _is_letter_or_digit(p_text[at]))) {
+			continue;
+		}
+		out += p_text.substr(copied, name_at - copied) + "<user>";
+		copied = at;
+		start = at - 1;
+	}
+	return copied == 0 ? p_text : out + p_text.substr(copied);
+}
+
+// Whether the name from p_at to p_end stands next to a slash. A path inside the project
+// holds only what the developer called it.
+static bool _is_in_path(const String &p_text, int p_at, int p_end) {
+	if (!(p_at > 0 && _is_slash(p_text[p_at - 1])) && !(p_end < p_text.length() && _is_slash(p_text[p_end]))) {
+		return false;
+	}
+	int start = p_at;
+	while (start > 0 && p_at - start < 1024 && !is_whitespace(p_text[start - 1]) && p_text[start - 1] != '"' && p_text[start - 1] != '\'' && p_text[start - 1] != '(' && p_text[start - 1] != '[' && p_text[start - 1] != ',' && p_text[start - 1] != ';') {
+		start--;
+	}
+	return p_text.substr(start, 6) != "res://";
+}
+
+static String _replace_name(const String &p_text, const KnownName &p_known) {
+	const int length = p_known.name.length();
+	String out;
+	int copied = 0;
+	for (int at = p_text.findn(p_known.name); at >= 0; at = p_text.findn(p_known.name, at + 1)) {
+		// Only the whole word: "sam" stays in "sample".
+		if (at < copied || (at > 0 && _is_letter_or_digit(p_text[at - 1])) || (at + length < p_text.length() && _is_letter_or_digit(p_text[at + length]))) {
+			continue;
+		}
+		if (p_known.only_in_paths && !_is_in_path(p_text, at, at + length)) {
+			continue;
+		}
+		out += p_text.substr(copied, at - copied) + p_known.replacement;
+		copied = at + length;
+	}
+	return copied == 0 ? p_text : out + p_text.substr(copied);
+}
+#else
+void free_redact_rules() {}
+#endif
 
 static bool _redact(String &r_text) {
 #ifdef MODULE_REGEX_ENABLED
 	LocalVector<Ref<RegEx>> compiled;
+	LocalVector<String> homes;
+	LocalVector<KnownName> names;
 	{
 		// Only the list is shared. A long log must not hold up the main thread.
 		MutexLock lock(redact_mutex);
@@ -406,11 +600,21 @@ static bool _redact(String &r_text) {
 				}
 				redact_compiled.push_back(regex);
 			}
+			_read_known_names();
 		}
 		compiled = redact_compiled;
+		homes = known_homes;
+		names = known_names;
+	}
+	for (const String &home : homes) {
+		r_text = _replace_home(r_text, home);
 	}
 	for (uint32_t i = 0; i < compiled.size(); i++) {
 		r_text = compiled[i]->sub(r_text, redact_rules[i].replacement, true);
+	}
+	// Last, so that a name in an email address or a token goes with all of it.
+	for (const KnownName &known : names) {
+		r_text = _replace_name(r_text, known);
 	}
 	return true;
 #else

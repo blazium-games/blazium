@@ -46,7 +46,7 @@
             android:excludeFromRecents="false"
             android:exported="true"
             android:screenOrientation="landscape"
-            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode|mcc|mnc|touchscreen|fontScale|fontWeightAdjustment|colorMode|grammaticalGender"
+            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode|mcc|mnc|touchscreen|fontScale|fontWeightAdjustment|colorMode|grammaticalGender|assetsPaths"
             android:resizeableActivity="false"
             tools:ignore="UnusedAttribute" >
 

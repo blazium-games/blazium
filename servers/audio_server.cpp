@@ -1608,10 +1608,30 @@ void AudioServer::load_default_bus_layout() {
 	}
 }
 
+void AudioServer::release_playbacks_and_effects() {
+	// The mixer runs under the same lock, so it cannot be inside one of them now.
+	lock();
+	for (AudioStreamPlaybackListNode *playback : playback_list) {
+		_delete_stream_playback_list_node(playback);
+	}
+	playback_list.maybe_cleanup();
+
+	for (Bus *bus : buses) {
+		for (Bus::Channel &channel : bus->channels) {
+			channel.effect_instances.clear();
+		}
+		bus->effects.clear();
+	}
+	unlock();
+}
+
 void AudioServer::finish() {
 	for (int i = 0; i < AudioDriverManager::get_driver_count(); i++) {
 		AudioDriverManager::get_driver(i)->finish();
 	}
+
+	// The mixer cannot retire active or fading playbacks after the drivers stop.
+	release_playbacks_and_effects();
 
 	for (int i = 0; i < buses.size(); i++) {
 		memdelete(buses[i]);

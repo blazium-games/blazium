@@ -31,19 +31,30 @@
 
 #pragma once
 
-#include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
-
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+
+#include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
+#if __has_include("core/object/callable_mp.h")
+#include "core/object/callable_mp.h"
+#else
+#include "core/object/callable_method_pointer.h"
+#endif
 #include "core/os/os.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 
 #include "modules/blazium_games/blazium_games.h"
 #include "modules/blazium_games/blazium_games_analytics.h"
+#include "modules/blazium_games/blazium_games_connect.h"
 #include "modules/blazium_games/blazium_games_loader.h"
+#include "modules/blazium_games/blazium_games_saved_bugs.h"
 #include "modules/blazium_games/blazium_games_web.h"
 
 namespace TestBlaziumGames {
@@ -144,6 +155,34 @@ TEST_CASE("[BlaziumGames] a bug report is a form with its picture") {
 	CHECK_FALSE(reason.is_empty());
 }
 
+TEST_CASE("[BlaziumGames] a token without the library has the form of the library") {
+	Dictionary answer = JSON::parse_string("{\"success\":true,\"data\":{\"ok\":true,\"token\":\"placeholder\",\"audience\":\"server\",\"expires_in\":899}}");
+	answer["ok"] = true;
+	Dictionary out = blazium_connect_token_answer(answer);
+	CHECK(bool(out["ok"]));
+	CHECK(String(out["token"]) == "placeholder");
+	CHECK(String(out["audience"]) == "server");
+	CHECK(int(out["expires_in"]) == 899);
+
+	// blazium_connect_api() adds ok, code and status to a refusal of the service.
+	Dictionary refused = JSON::parse_string("{\"success\":false,\"error\":{\"code\":4097,\"message\":\"Lobbies are off for this game\"}}");
+	refused["ok"] = false;
+	refused["code"] = "request_failed";
+	refused["status"] = 409;
+	out = blazium_connect_token_answer(refused);
+	CHECK_FALSE(bool(out["ok"]));
+	CHECK(String(out["code"]) == "4097");
+	CHECK(String(out["error"]) == "Lobbies are off for this game");
+
+	Dictionary signed_out;
+	signed_out["ok"] = false;
+	signed_out["code"] = "not_logged_on";
+	signed_out["error"] = "sign in before this call";
+	out = blazium_connect_token_answer(signed_out);
+	CHECK(String(out["code"]) == "not_logged_on");
+	CHECK(String(out["error"]) == "sign in before this call");
+}
+
 TEST_CASE("[BlaziumGames] redaction hides tokens") {
 	const String raw = "token=supersecret ticket=abc Authorization: Bearer eyJhbGciOi.secret.sig";
 	const String hidden = BlaziumGames::redact(raw);
@@ -229,6 +268,44 @@ static const char *S_CALLTYPE fake_error_event(const char *p_severity, const cha
 	return FAKE_OK;
 }
 
+static const char *fake_bug_reply = FAKE_OK;
+static const char *fake_save_reply = FAKE_OK;
+
+static const char *S_CALLTYPE fake_set_user_dir(const char *p_path) {
+	sent("SetUserDir", sent_args(String::utf8(p_path)));
+	return FAKE_OK;
+}
+
+static const char *S_CALLTYPE fake_report_bug(const char *p_message, const char *, const char *, const char *, const char *, const char *p_build, const char *p_picture) {
+	sent("ReportInGameBug", sent_args(String::utf8(p_message), String::utf8(p_build), String::utf8(p_picture)));
+	return fake_bug_reply;
+}
+
+static const char *S_CALLTYPE fake_save_bug(const char *p_message, const char *, const char *, const char *, const char *, const char *p_build, const char *p_picture) {
+	sent("SaveBugReport", sent_args(String::utf8(p_message), String::utf8(p_build), String::utf8(p_picture)));
+	return fake_save_reply;
+}
+
+static const char *S_CALLTYPE fake_saved_bugs() {
+	return "{\"ok\":true,\"waiting\":2}";
+}
+
+static const char *S_CALLTYPE fake_hold_bugs(int32_t p_hold) {
+	sent("HoldSavedBugReports", sent_args(p_hold));
+	return FAKE_OK;
+}
+
+static void S_CALLTYPE fake_run_callbacks() {
+	sent("RunCallbacks", Array());
+}
+
+static const char *fake_clear_reply = FAKE_OK;
+
+static const char *S_CALLTYPE fake_clear_bugs() {
+	sent("ClearSavedBugReports", Array());
+	return fake_clear_reply;
+}
+
 static int fake_page(const String &p_method, const String &p_params) {
 	sent(p_method, sent_args(p_params));
 	return int(sent_calls.size());
@@ -277,6 +354,7 @@ struct AnalyticsScope {
 		old_queue = OS::get_singleton()->get_environment("BLAZIUM_ANALYTICS_QUEUE_DIR");
 		set_env("BLAZIUM_TELEMETRY_CONSENT_PATH", dir.path_join("consent.json"));
 		set_env("BLAZIUM_ANALYTICS_QUEUE_DIR", dir);
+		BlaziumGamesSavedBugs::set_test_folder(dir.path_join("bugs"));
 		TelemetryConsent::clear_runtime_cache();
 		old_usage = ProjectSettings::get_singleton()->get_setting("application/analytics/require_user_consent", true);
 		old_crash = ProjectSettings::get_singleton()->get_setting("application/crash_reporter/require_user_consent", true);
@@ -288,6 +366,7 @@ struct AnalyticsScope {
 	~AnalyticsScope() {
 		BlaziumGamesWeb::set_fake_host(nullptr, String());
 		games->shutdown();
+		BlaziumGamesSavedBugs::set_test_folder(String());
 		ProjectSettings::get_singleton()->set_setting("application/analytics/require_user_consent", old_usage);
 		ProjectSettings::get_singleton()->set_setting("application/crash_reporter/require_user_consent", old_crash);
 		Ref<DirAccess> files = DirAccess::open(dir);
@@ -515,6 +594,848 @@ TEST_CASE("[BlaziumGames] the play page gets events through its analytics calls"
 	scope.games->delete_my_data();
 	scope.games->track_event("door");
 	CHECK(sent_names() == "analytics.deleteMyData analytics.setConsent analytics.track");
+}
+
+static Dictionary page_answer(const Dictionary &p_data) {
+	Dictionary reply;
+	reply["ok"] = true;
+	reply["data"] = p_data;
+	return reply;
+}
+
+// What the signal watcher keeps of one emitted signal.
+static Array one_signal(const Variant &p_a, const Variant &p_b = Variant()) {
+	Array args;
+	args.push_back(p_a);
+	if (p_b.get_type() != Variant::NIL) {
+		args.push_back(p_b);
+	}
+	Array out;
+	out.push_back(args);
+	return out;
+}
+
+TEST_CASE("[BlaziumGames] questions to the play page get its answer") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+
+	CHECK(bool(scope.games->login_state()["pending"]));
+	CHECK(bool(scope.games->login_state()["pending"]));
+	scope.games->poll();
+	CHECK(bool(scope.games->login_state()["pending"]));
+	REQUIRE(sent_names() == "auth.getState"); // Asked once while the answer is on its way.
+
+	Dictionary player;
+	player["signed_in"] = true;
+	player["user_id"] = "u1";
+	player["display_name"] = "Ada";
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	SIGNAL_WATCH(scope.games, "user_changed");
+	BlaziumGamesWeb::fake_reply(1, page_answer(player));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("auth.getState", page_answer(player)));
+	SIGNAL_CHECK("user_changed", one_signal(true));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+	SIGNAL_UNWATCH(scope.games, "user_changed");
+
+	const Dictionary answer = scope.games->login_state();
+	CHECK_FALSE(answer.has("pending"));
+	CHECK(bool(Dictionary(answer["data"])["signed_in"]));
+	CHECK(scope.games->logged_on());
+	CHECK(scope.games->user_uid() == "u1");
+	CHECK(scope.games->display_name() == "Ada");
+
+	// The answer is handed out once, so the next call asks again.
+	const uint32_t asked = sent_calls.size();
+	CHECK(bool(scope.games->login_state()["pending"]));
+	CHECK(sent_calls.size() == asked + 1);
+
+	// Lobbies are kept apart.
+	scope.games->lobby_status("a");
+	scope.games->lobby_status("b");
+	Dictionary lobby;
+	lobby["name"] = "b";
+	BlaziumGamesWeb::fake_reply(sent_calls.size(), page_answer(lobby));
+	scope.games->poll();
+	CHECK(bool(scope.games->lobby_status("a")["pending"]));
+	CHECK(String(Dictionary(scope.games->lobby_status("b")["data"])["name"]) == "b");
+}
+
+TEST_CASE("[BlaziumGames] an old browser page refuses lobby entry") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+
+	const Dictionary created = scope.games->create_lobby("");
+	CHECK_FALSE(bool(created["ok"]));
+	CHECK(String(created["code"]) == "NOT_SUPPORTED");
+	CHECK(String(Dictionary(created["error"])["message"]) == "Browser lobbies require web SDK 1.7 or newer");
+	const Dictionary joined = scope.games->join_lobby("a");
+	CHECK_FALSE(bool(joined["ok"]));
+	CHECK(String(joined["code"]) == "NOT_SUPPORTED");
+	CHECK(String(Dictionary(joined["error"])["message"]) == "Browser lobbies require web SDK 1.7 or newer");
+	CHECK(sent_names().is_empty()); // Nothing reaches the page.
+
+	// Other refusals keep their code as the message.
+	CHECK(String(Dictionary(BlaziumGamesWeb::refused("NO_HOST")["error"])["message"]) == "NO_HOST");
+}
+
+TEST_CASE("[BlaziumGames] browser lobby entry waits for the server and relays page events") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.7.1");
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->create_lobby("relay")["pending"]));
+	REQUIRE(sent_names() == "lobby.create");
+	CHECK(sent_json(0).is_empty());
+	scope.games->poll();
+	Dictionary lobby;
+	lobby["lobby_id"] = "room";
+	BlaziumGamesWeb::fake_reply(1, page_answer(lobby));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.create", page_answer(lobby)));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+
+	SIGNAL_WATCH(scope.games, "web_lobby_event");
+	BlaziumGamesWeb::fake_lobby_event("lobby.message", lobby);
+	scope.games->poll();
+	scope.games->poll();
+	SIGNAL_CHECK("web_lobby_event", one_signal("lobby.message", lobby));
+	SIGNAL_UNWATCH(scope.games, "web_lobby_event");
+	SIGNAL_WATCH(scope.games, "web_lobby_event");
+	BlaziumGamesWeb::fake_lobby_event("lobby.closed", Dictionary());
+	scope.games->poll();
+	SIGNAL_CHECK("web_lobby_event", one_signal("lobby.closed", Dictionary()));
+	SIGNAL_UNWATCH(scope.games, "web_lobby_event");
+
+	const String room = "a\"b";
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->join_lobby(room)["pending"]));
+	REQUIRE(sent_names() == "lobby.create lobby.join");
+	CHECK(String(sent_json(1)["lobby_id"]) == room);
+	const Dictionary refusal = BlaziumGamesWeb::refused("AUTH_REJECTED");
+	BlaziumGamesWeb::fake_reply(2, refusal);
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.join", refusal));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+}
+
+TEST_CASE("[BlaziumGames] stale lobby answers cannot join a new player") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.10.0");
+	const Dictionary cancelled = BlaziumGamesWeb::refused("CANCELLED");
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->join_lobby("room")["pending"]));
+	BlaziumGamesWeb::fake_reply(1, page_answer(Dictionary()));
+	BlaziumGamesWeb::fake_lobby_event("lobby.credentials_invalidated", Dictionary());
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.join", cancelled));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->create_lobby("")["pending"]));
+	CHECK(bool(scope.games->logout()["pending"]));
+	BlaziumGamesWeb::fake_reply(2, page_answer(Dictionary()));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.create", cancelled));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+}
+
+TEST_CASE("[BlaziumGames] leaving cancels a pending browser join") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.7.0");
+	CHECK(bool(scope.games->join_lobby("room")["pending"]));
+	SIGNAL_WATCH(scope.games, "web_lobby_event");
+	BlaziumGamesWeb::fake_lobby_event("lobby.message", Dictionary());
+	CHECK(bool(scope.games->leave_lobby()["pending"]));
+	REQUIRE(sent_names() == "lobby.join lobby.forget");
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	BlaziumGamesWeb::fake_reply(1, page_answer(Dictionary()));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.join", BlaziumGamesWeb::refused("CANCELLED")));
+	CHECK(bool(scope.games->join_lobby("new-room")["pending"]));
+	scope.games->poll();
+	SIGNAL_CHECK_FALSE("web_lobby_event");
+	SIGNAL_UNWATCH(scope.games, "web_lobby_event");
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+}
+
+TEST_CASE("[SceneTree][BlaziumGames] a shared addon bridge owns browser events in either registration order") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.7.1");
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_to_group("blazium_service");
+	CHECK(String(scope.games->join_lobby("room")["code"]) == "NOT_SUPPORTED");
+	CHECK(sent_names().is_empty());
+	root->remove_from_group("blazium_service");
+
+	CHECK(bool(scope.games->create_lobby("")["pending"]));
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	BlaziumGamesWeb::fake_reply(1, page_answer(Dictionary()));
+	root->add_to_group("blazium_service");
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.create", BlaziumGamesWeb::refused("CANCELLED")));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+	CHECK(String(scope.games->create_lobby("")["code"]) == "NOT_SUPPORTED");
+	root->remove_from_group("blazium_service");
+}
+
+TEST_CASE("[BlaziumGames] actions on the play page are sent each time") {
+	AnalyticsScope scope;
+	CHECK(scope.games->init() != "OK");
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
+	CHECK(scope.games->init() == "OK");
+	CHECK(scope.games->is_ready());
+	REQUIRE(sent_names() == "lifecycle.ready auth.getState");
+
+	CHECK(bool(scope.games->unlock_achievement("first")["pending"]));
+	CHECK(bool(scope.games->send_action("jump", "{}")["pending"]));
+	CHECK(bool(scope.games->send_action("jump", "{}")["pending"]));
+	REQUIRE(sent_names() == "lifecycle.ready auth.getState player.achievement lobby.send lobby.send");
+	CHECK(String(sent_json(2)["slug"]) == "first");
+
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	const Dictionary refused = BlaziumGamesWeb::refused("NOT_FOUND");
+	BlaziumGamesWeb::fake_reply(3, refused);
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("player.achievement", refused));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+
+	// Who is signed in is asked again after signing out.
+	scope.games->logout();
+	BlaziumGamesWeb::fake_reply(6, page_answer(Dictionary()));
+	scope.games->poll();
+	CHECK(sent_names().ends_with("auth.logout auth.getState"));
+}
+
+TEST_CASE("[BlaziumGames] a report to the play page keeps its id and names the session only after a yes") {
+	const String session = "0123456789abcdef0123456789abcdef";
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0", session);
+	const auto report = [&](const String &p_text, bool p_arrives) {
+		sent_calls.clear();
+		CHECK(bool(scope.games->report_bug(p_text, "1.0", "Web", "wasm32", "", "build-1")["pending"]));
+		REQUIRE(sent_names() == "bugs.report");
+		const Dictionary params = sent_json(0);
+		Dictionary answer;
+		answer["ok"] = p_arrives;
+		BlaziumGamesWeb::fake_reply(1, answer);
+		scope.games->poll();
+		return params;
+	};
+
+	const Dictionary first = report("The door is stuck", false);
+	const String id = first["report_id"];
+	CHECK(id.length() == 32);
+	CHECK(String(first["build_id"]) == "build-1");
+	CHECK_FALSE(first.has("session_id"));
+	CHECK(String(report("The door is stuck", true)["report_id"]) == id); // It did not arrive, so it is the same report.
+	const String next = report("The door is stuck", false)["report_id"];
+	CHECK(next != id);
+	CHECK(String(report("The lamp is dark", true)["report_id"]) != next);
+
+	// The project asks for no consent, but the player did not agree.
+	scope.require_consent(false);
+	scope.games->record_event("door");
+	CHECK_FALSE(report("a", true).has("session_id"));
+	scope.require_consent(true);
+
+	scope.games->set_consent("{\"usage\":true}");
+	CHECK(String(report("b", true)["session_id"]) == session);
+	scope.games->set_consent("{\"usage\":false}");
+	CHECK_FALSE(report("c", true).has("session_id"));
+}
+
+#ifndef WEB_ENABLED
+struct BugPost {
+	String path;
+	String key;
+	String token;
+	String body; // With a "?" for each byte that is no letter.
+	int size = 0;
+};
+// The upload thread writes these, and the test reads them only after it has ended.
+static LocalVector<BugPost> bug_posts;
+static int bug_status = 200;
+
+static Dictionary fake_bug_sender(const String &p_path, const Vector<String> &p_headers, const PackedByteArray &p_body, uint64_t p_timeout_ms, const SafeFlag &p_cancel) {
+	BugPost post;
+	post.path = p_path;
+	for (const String &header : p_headers) {
+		if (header.begins_with("Idempotency-Key: ")) {
+			post.key = header.trim_prefix("Idempotency-Key: ");
+		} else if (header.begins_with("Authorization: Bearer ")) {
+			post.token = header.trim_prefix("Authorization: Bearer ");
+		}
+	}
+	PackedByteArray text = p_body;
+	for (int i = 0; i < text.size(); i++) {
+		if (text[i] < 32 || text[i] > 126) {
+			text.write[i] = '?';
+		}
+	}
+	post.body = String::utf8((const char *)text.ptr(), text.size());
+	post.size = p_body.size();
+	bug_posts.push_back(post);
+	Dictionary answer;
+	answer["ok"] = bug_status == 200;
+	answer["status"] = bug_status;
+	if (bug_status == 0) {
+		answer["code"] = "NETWORK"; // As blazium_connect_upload() says it.
+	}
+	return answer;
+}
+
+static LocalVector<Dictionary> bug_results;
+static LocalVector<Dictionary> saved_bug_results;
+
+static void note_bug_result(const Dictionary &p_result) {
+	bug_results.push_back(p_result);
+}
+
+static void note_saved_bug_result(const Dictionary &p_result) {
+	saved_bug_results.push_back(p_result);
+}
+
+// The engine sends the reports of a game with an id, and nothing reaches the network.
+struct BugScope {
+	AnalyticsScope base;
+	BlaziumGames *games = base.games;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	String folder = base.dir.path_join("bugs");
+	Variant old_game;
+
+	explicit BugScope(bool p_keep) {
+		old_game = settings->has_setting("blazium/game/game_uid") ? settings->get_setting("blazium/game/game_uid") : Variant();
+		settings->set_setting("blazium/game/game_uid", "game-1");
+		settings->set_setting("blazium_games/keep_unsent_bug_reports", p_keep);
+		BlaziumGamesSavedBugs::set_test_folder(folder);
+		games->set_fake_bug_sender(&fake_bug_sender);
+		blazium_connect_restore("");
+		games->connect("bug_report_finished", callable_mp_static(&note_bug_result));
+		games->connect("saved_bug_report_finished", callable_mp_static(&note_saved_bug_result));
+		start();
+		bug_posts.clear();
+		bug_results.clear();
+		saved_bug_results.clear();
+		bug_status = 200;
+	}
+
+	~BugScope() {
+		games->disconnect("bug_report_finished", callable_mp_static(&note_bug_result));
+		games->disconnect("saved_bug_report_finished", callable_mp_static(&note_saved_bug_result));
+		blazium_connect_restore("");
+		BlaziumGamesSavedBugs::clear();
+		start();
+		games->set_fake_bug_sender(nullptr);
+		BlaziumGamesSavedBugs::set_test_folder(String());
+		settings->set_setting("blazium_games/keep_unsent_bug_reports", false);
+		settings->set_setting("blazium/game/game_uid", old_game);
+	}
+
+	// Sends what waits, as the first frames of a game do.
+	void saved() {
+		for (int i = 0; i < 5000; i++) {
+			games->poll_saved_bugs();
+			if (!games->is_saved_bug_pending()) {
+				return;
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
+		FAIL("the waiting reports did not end");
+	}
+
+	void start() {
+		games->fake_next_start();
+		saved();
+	}
+
+	Dictionary report(const String &p_text, int p_status, const String &p_picture = String(), const String &p_build = "build-1") {
+		bug_status = p_status;
+		bug_results.clear();
+		const Dictionary started = games->report_bug(p_text, "1.0", "Linux", "x86_64", "token=supersecret", p_build, p_picture);
+		CHECK(bool(started["ok"]));
+		for (int i = 0; i < 5000 && games->is_bug_pending(); i++) {
+			OS::get_singleton()->delay_usec(1000);
+			games->poll();
+		}
+		CHECK_FALSE(games->is_bug_pending());
+		CHECK(bug_results.size() == 1);
+		return bug_results.is_empty() ? Dictionary() : bug_results[0];
+	}
+
+	// A token that names a player. Its signature is not checked here.
+	void sign_in(const String &p_user) {
+		const CharString claims = ("{\"sub\":\"" + p_user + "\"}").utf8();
+		blazium_connect_restore("e30." + CryptoCore::b64_encode_str((const uint8_t *)claims.get_data(), claims.length()).trim_suffix("=").trim_suffix("=") + ".x");
+	}
+};
+
+TEST_CASE("[BlaziumGames] a report that the engine sends keeps its key until it arrived") {
+	BugScope scope(false);
+	if (scope.games->is_library_loaded()) {
+		return; // The library sends the report itself.
+	}
+	const auto report = [&](const String &p_text, const String &p_build, bool p_arrives) {
+		const uint32_t before = bug_posts.size();
+		const Dictionary result = scope.report(p_text, p_arrives ? 200 : 0, String(), p_build);
+		CHECK_FALSE(bool(result["saved"]));
+		REQUIRE(bug_posts.size() == before + 1);
+		return bug_posts[before].key;
+	};
+
+	const String key = report("The door is stuck", "build-1", false);
+	CHECK(key.length() == 32);
+	CHECK(report("The door is stuck", "build-1", false) == key); // The answer was lost, so it is the same report.
+	CHECK(report("The door is stuck", "build-1", true) == key);
+	const String next = report("The door is stuck", "build-1", false);
+	CHECK(next != key); // The first one arrived.
+	CHECK(report("The door is stuck", "build-2", false) != next);
+	const String other = report("The lamp is dark", "build-2", true);
+	CHECK(other != key);
+	CHECK(other != next);
+
+	// The game did not turn it on, so nothing was written.
+	CHECK_FALSE(DirAccess::dir_exists_absolute(scope.folder));
+	CHECK(scope.games->saved_bug_report_count() == 0);
+}
+
+TEST_CASE("[BlaziumGames] a restricted session sends no report that waits and keeps none") {
+	BugScope scope(true);
+	if (scope.games->is_library_loaded()) {
+		return;
+	}
+	CHECK(bool(scope.report("The door is stuck", 0)["saved"]));
+	REQUIRE(bug_posts.size() == 1);
+	const String key = bug_posts[0].key;
+
+	bug_status = 200;
+	TelemetryConsent::set_restricted_session(true);
+	scope.start();
+	scope.sign_in("ann");
+	scope.saved();
+	CHECK(bug_posts.size() == 1);
+	CHECK(scope.games->saved_bug_report_count() == 1);
+	blazium_connect_restore("");
+	TelemetryConsent::set_restricted_session(false);
+	scope.start();
+	REQUIRE(bug_posts.size() == 2);
+	CHECK(bug_posts[1].key == key);
+	CHECK(scope.games->saved_bug_report_count() == 0);
+
+	// The session becomes restricted while a report is on its way.
+	bug_status = 0;
+	bug_results.clear();
+	CHECK(bool(scope.games->report_bug("The lamp is dark", "1.0", "Linux", "x86_64", "", "build-1", "")["ok"]));
+	TelemetryConsent::set_restricted_session(true);
+	for (int i = 0; i < 5000 && scope.games->is_bug_pending(); i++) {
+		OS::get_singleton()->delay_usec(1000);
+		scope.games->poll();
+	}
+	TelemetryConsent::set_restricted_session(false);
+	REQUIRE(bug_results.size() == 1);
+	CHECK_FALSE(bool(bug_results[0]["saved"]));
+	CHECK(String(bug_results[0]["not_saved_code"]) == "restricted");
+	CHECK(scope.games->saved_bug_report_count() == 0);
+}
+
+TEST_CASE("[BlaziumGames] a report without a connection is sent at the next start with its key") {
+	BugScope scope(true);
+	if (scope.games->is_library_loaded()) {
+		return;
+	}
+	const String picture = scope.base.dir.path_join("shot.png");
+	const PackedByteArray png = String("89504e470d0a1a0a00ff").hex_decode();
+	{
+		Ref<FileAccess> file = FileAccess::open(picture, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(png.ptr(), png.size());
+	}
+	const Dictionary result = scope.report("The door is stuck", 0, picture);
+	CHECK_FALSE(bool(result["ok"]));
+	CHECK(bool(result["saved"]));
+	CHECK(String(result["not_saved"]).is_empty());
+	CHECK(String(result["screenshot_missing"]).is_empty());
+	CHECK(scope.games->saved_bug_report_count() == 1);
+	REQUIRE(bug_posts.size() == 1);
+	const BugPost first = bug_posts[0];
+	CHECK(first.path == "/public/bugs");
+	CHECK_FALSE(first.body.contains("supersecret"));
+
+	// Still no connection: it stays.
+	scope.start();
+	REQUIRE(bug_posts.size() == 2);
+	CHECK(scope.games->saved_bug_report_count() == 1);
+	CHECK(saved_bug_results.is_empty());
+
+	bug_status = 200;
+	scope.start();
+	REQUIRE(bug_posts.size() == 3);
+	CHECK(bug_posts[2].key == first.key);
+	CHECK(bug_posts[2].path == first.path);
+	CHECK(bug_posts[2].body == first.body);
+	CHECK(bug_posts[2].size == first.size);
+	CHECK(scope.games->saved_bug_report_count() == 0);
+	REQUIRE(saved_bug_results.size() == 1);
+	CHECK(bool(saved_bug_results[0]["ok"]));
+	CHECK(String(saved_bug_results[0]["report_id"]) == first.key);
+	scope.start();
+	CHECK(bug_posts.size() == 3);
+
+	// Sent again by the player before the next start, it is the same report and waits no longer.
+	scope.report("The lamp is dark", 503);
+	CHECK(scope.games->saved_bug_report_count() == 1);
+	CHECK(bool(scope.report("The lamp is dark", 200)["ok"]));
+	CHECK(bug_posts[3].key == bug_posts[4].key);
+	CHECK(scope.games->saved_bug_report_count() == 0);
+	scope.start();
+	CHECK(bug_posts.size() == 5);
+
+	// A report that arrived takes along what waited.
+	scope.report("One", 0);
+	scope.report("Two", 200);
+	scope.saved();
+	REQUIRE(bug_posts.size() == 8);
+	CHECK(bug_posts[7].key == bug_posts[5].key);
+	CHECK(scope.games->saved_bug_report_count() == 0);
+}
+
+TEST_CASE("[BlaziumGames] a waiting report goes only with the player who wrote it") {
+	BugScope scope(true);
+	if (scope.games->is_library_loaded()) {
+		return;
+	}
+	scope.sign_in("player-ada");
+	const String token = blazium_connect_jwt();
+	CHECK(bool(scope.report("The door is stuck", 0)["saved"]));
+	REQUIRE(bug_posts.size() == 1);
+	CHECK(bug_posts[0].path == "/games/" + blazium_connect_game_uid() + "/bugs");
+	CHECK(bug_posts[0].token == token);
+	const PackedStringArray names = DirAccess::get_files_at(scope.folder);
+	REQUIRE(names.size() == 1);
+	const String stored = FileAccess::get_file_as_string(scope.folder.path_join(names[0]));
+	CHECK(stored.contains("The door is stuck"));
+	CHECK_FALSE(stored.contains(token));
+	CHECK_FALSE(stored.contains("player-ada"));
+	CHECK_FALSE(stored.contains("supersecret"));
+
+	bug_status = 200;
+	blazium_connect_restore("");
+	scope.start(); // Nobody.
+	scope.sign_in("bob");
+	scope.start(); // Somebody else.
+	CHECK(bug_posts.size() == 1);
+	CHECK(scope.games->saved_bug_report_count() == 1);
+
+	scope.sign_in("player-ada");
+	scope.games->poll_saved_bugs(); // The sign-in alone is enough.
+	scope.saved();
+	REQUIRE(bug_posts.size() == 2);
+	CHECK(bug_posts[1].key == bug_posts[0].key);
+	CHECK(bug_posts[1].token == token);
+	CHECK(scope.games->saved_bug_report_count() == 0);
+
+	// The report of a guest stays one after a sign-in.
+	blazium_connect_restore("");
+	CHECK(bool(scope.report("The lamp is dark", 0)["saved"]));
+	bug_status = 200;
+	scope.sign_in("bob");
+	scope.start();
+	REQUIRE(bug_posts.size() == 4);
+	CHECK(bug_posts[3].path == "/public/bugs");
+	CHECK(bug_posts[3].token.is_empty());
+}
+
+TEST_CASE("[BlaziumGames] waiting reports are few, end after seven days and go when the player says no") {
+	BugScope scope(true);
+	if (scope.games->is_library_loaded()) {
+		return;
+	}
+	// The service refused it, so it is not kept.
+	const Dictionary refused = scope.report("Refused", 400);
+	CHECK_FALSE(bool(refused["saved"]));
+	CHECK(scope.games->saved_bug_report_count() == 0);
+
+	for (int i = 0; i < 5; i++) {
+		CHECK(bool(scope.report("Report " + itos(i), 0)["saved"]));
+	}
+	const Dictionary sixth = scope.report("Report 5", 0);
+	CHECK_FALSE(bool(sixth["saved"]));
+	CHECK_FALSE(String(sixth["not_saved"]).is_empty());
+	CHECK(String(sixth["not_saved_code"]) == "too_many_saved");
+	CHECK(scope.games->saved_bug_report_count() == 5);
+
+	// One that the service refuses later goes too, and the others stay when it does not answer.
+	bug_status = 400;
+	const uint32_t before = bug_posts.size();
+	scope.start();
+	CHECK(bug_posts.size() == before + 5);
+	CHECK(saved_bug_results.size() == 5);
+	CHECK_FALSE(bool(saved_bug_results[0]["ok"]));
+	CHECK(scope.games->saved_bug_report_count() == 0);
+
+	CHECK(bool(scope.report("Old", 0)["saved"]));
+	BlaziumGamesSavedBugs::set_test_folder(scope.folder, 7 * 24 * 60 * 60 - 60);
+	CHECK(scope.games->saved_bug_report_count() == 1);
+	BlaziumGamesSavedBugs::set_test_folder(scope.folder, 7 * 24 * 60 * 60 + 60);
+	const uint32_t posts = bug_posts.size();
+	bug_status = 200;
+	scope.start();
+	CHECK(bug_posts.size() == posts);
+	CHECK(DirAccess::get_files_at(scope.folder).is_empty());
+	BlaziumGamesSavedBugs::set_test_folder(scope.folder);
+
+	CHECK(bool(scope.report("No", 0)["saved"]));
+	scope.games->clear_saved_bug_reports();
+	CHECK(scope.games->saved_bug_report_count() == 0);
+	CHECK(bool(scope.report("Delete", 0)["saved"]));
+	scope.games->delete_my_data();
+	CHECK(scope.games->saved_bug_report_count() == 0);
+	// A template can be built without analytics.
+	if (Engine::get_singleton()->has_singleton("Analytics")) {
+		CHECK(bool(scope.report("Delete all", 0)["saved"]));
+		CHECK(int(Engine::get_singleton()->get_singleton_object("Analytics")->call("delete_my_data")) == OK);
+		CHECK(scope.games->saved_bug_report_count() == 0);
+	}
+
+	// A session with restrictions keeps nothing.
+	TelemetryConsent::set_restricted_session(true);
+	const Dictionary restricted = scope.report("Restricted", 0);
+	TelemetryConsent::set_restricted_session(false);
+	CHECK_FALSE(bool(restricted["saved"]));
+	CHECK_FALSE(String(restricted["not_saved"]).is_empty());
+	CHECK(String(restricted["not_saved_code"]) == "restricted");
+
+	// A game that turned it off again deletes what is left.
+	CHECK(bool(scope.report("Left", 0)["saved"]));
+	scope.settings->set_setting("blazium_games/keep_unsent_bug_reports", false);
+	const uint32_t last = bug_posts.size();
+	bug_status = 200;
+	scope.start();
+	CHECK(bug_posts.size() == last);
+	CHECK_FALSE(DirAccess::dir_exists_absolute(scope.folder));
+}
+#endif
+
+TEST_CASE("[BlaziumGames] the launcher learns the folder of the game and tells why a picture is missing") {
+	AnalyticsScope scope;
+	HashMap<String, void *> symbols;
+	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+	symbols["BlaziumAPI_ReportInGameBug"] = (void *)&fake_report_bug;
+
+	// An older library has no function for the folder, and nothing else changes.
+	scope.games->load_fake_library(symbols);
+	REQUIRE(scope.games->init() == "OK");
+	CHECK_FALSE(sent_names().contains("SetUserDir"));
+	scope.games->shutdown();
+	sent_calls.clear();
+
+	symbols["BlaziumAPI_SetUserDir"] = (void *)&fake_set_user_dir;
+	scope.games->load_fake_library(symbols);
+	REQUIRE(scope.games->init() == "OK");
+	REQUIRE(sent_names().begins_with("Init SetUserDir"));
+	CHECK(String(sent_calls[1].args[0]) == OS::get_singleton()->get_user_data_dir());
+
+	const String picture = scope.dir.path_join("shot.png");
+	const PackedByteArray png = String("89504e470d0a1a0a00ff").hex_decode();
+	{
+		Ref<FileAccess> file = FileAccess::open(picture, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(png.ptr(), png.size());
+	}
+	fake_bug_reply = "{\"ok\":true,\"screenshot_sent\":false,\"screenshot_missing\":\"the folder is not allowed\"}";
+	Dictionary result = scope.games->report_bug("m", "1", "Windows", "x86_64", "", "b", picture);
+	CHECK(bool(result["ok"]));
+	CHECK(String(result["screenshot_missing"]) == "the folder is not allowed");
+	CHECK(String(sent_calls[sent_calls.size() - 1].args[2]) == picture);
+
+	fake_bug_reply = "{\"ok\":true,\"screenshot_sent\":true,\"screenshot_missing\":\"\"}";
+	result = scope.games->report_bug("m", "1", "Windows", "x86_64", "", "b", picture);
+	CHECK(String(result["screenshot_missing"]).is_empty());
+
+	// The engine's own reason stays: it did not hand the picture over.
+	fake_bug_reply = FAKE_OK;
+	result = scope.games->report_bug("m", "1", "Windows", "x86_64", "", "b", scope.dir.path_join("none.png"));
+	CHECK_FALSE(String(result["screenshot_missing"]).is_empty());
+	CHECK(String(sent_calls[sent_calls.size() - 1].args[2]).is_empty());
+	result = scope.games->report_bug("m", "1", "Windows", "x86_64", "", "b");
+	CHECK(String(result["screenshot_missing"]).is_empty());
+}
+
+TEST_CASE("[BlaziumGames] the library keeps a report only when the game turned it on") {
+	AnalyticsScope scope;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	HashMap<String, void *> symbols;
+	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+	symbols["BlaziumAPI_ReportInGameBug"] = (void *)&fake_report_bug;
+	symbols["BlaziumAPI_SaveBugReport"] = (void *)&fake_save_bug;
+	symbols["BlaziumAPI_SavedBugReports"] = (void *)&fake_saved_bugs;
+	symbols["BlaziumAPI_ClearSavedBugReports"] = (void *)&fake_clear_bugs;
+	scope.games->load_fake_library(symbols);
+	REQUIRE(scope.games->init() == "OK");
+	CHECK(sent_names().begins_with("Init ClearSavedBugReports")); // What an earlier version of the game kept.
+	sent_calls.clear();
+
+	fake_bug_reply = "{\"ok\":false,\"code\":\"service_unavailable\",\"error\":\"no connection\"}";
+	Dictionary result = scope.games->report_bug("m", "1", "Linux", "x86_64", "", "b");
+	CHECK_FALSE(bool(result["saved"]));
+	CHECK(sent_names() == "ReportInGameBug");
+
+	settings->set_setting("blazium_games/keep_unsent_bug_reports", true);
+	sent_calls.clear();
+	fake_save_reply = "{\"ok\":true,\"saved\":true,\"waiting\":1,\"screenshot_saved\":false}";
+	result = scope.games->report_bug("m", "1", "Linux", "x86_64", "", "b");
+	CHECK(bool(result["saved"]));
+	CHECK_FALSE(bool(result["ok"]));
+	CHECK(sent_names() == "ReportInGameBug SaveBugReport");
+	CHECK(sent_calls[0].args == sent_calls[1].args);
+
+	fake_save_reply = "{\"ok\":false,\"code\":\"not_standalone\",\"error\":\"only a standalone game keeps reports for later\"}";
+	result = scope.games->report_bug("m", "1", "Linux", "x86_64", "", "b");
+	CHECK_FALSE(bool(result["saved"]));
+	CHECK(String(result["not_saved"]) == "only a standalone game keeps reports for later");
+	CHECK(String(result["not_saved_code"]) == "not_standalone");
+
+	sent_calls.clear();
+	fake_bug_reply = "{\"ok\":false,\"code\":\"bad_request\",\"error\":\"no\"}";
+	result = scope.games->report_bug("m", "1", "Linux", "x86_64", "", "b");
+	CHECK_FALSE(bool(result["saved"]));
+	CHECK(sent_names() == "ReportInGameBug");
+
+	CHECK(scope.games->saved_bug_report_count() == 2);
+	sent_calls.clear();
+	scope.games->clear_saved_bug_reports();
+	CHECK(sent_names() == "ClearSavedBugReports");
+	settings->set_setting("blazium_games/keep_unsent_bug_reports", false);
+	fake_bug_reply = FAKE_OK;
+	fake_save_reply = FAKE_OK;
+}
+
+TEST_CASE("[BlaziumGames] reports of the library are deleted at its next start when it does not run") {
+	AnalyticsScope scope;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	settings->set_setting("blazium_games/keep_unsent_bug_reports", true);
+	HashMap<String, void *> symbols;
+	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+	symbols["BlaziumAPI_ClearSavedBugReports"] = (void *)&fake_clear_bugs;
+	const auto start = [&]() {
+		scope.games->shutdown();
+		scope.games->load_fake_library(symbols); // The shutdown has unloaded it.
+		sent_calls.clear();
+		CHECK(scope.games->init() == "OK");
+		return sent_names();
+	};
+
+	// Before the first start, and only once.
+	scope.games->delete_my_data();
+	CHECK(start() == "Init ClearSavedBugReports");
+	CHECK(start() == "Init");
+
+	// After a shutdown.
+	scope.games->shutdown();
+	scope.games->delete_my_data();
+	CHECK(start() == "Init ClearSavedBugReports");
+	CHECK(start() == "Init");
+
+	// The game closes before the library starts again. Then only the disk knows it.
+	scope.games->shutdown();
+	scope.games->delete_my_data();
+	BlaziumGamesSavedBugs::set_test_folder(scope.dir.path_join("bugs"));
+	CHECK(start() == "Init ClearSavedBugReports");
+	BlaziumGamesSavedBugs::set_test_folder(scope.dir.path_join("bugs"));
+	CHECK(start() == "Init");
+
+	// With a launcher the library refuses it, so it is asked again until it has done it.
+	fake_clear_reply = "{\"ok\":false,\"code\":\"not_standalone\"}";
+	sent_calls.clear();
+	scope.games->clear_saved_bug_reports();
+	CHECK(sent_names() == "ClearSavedBugReports");
+	CHECK(start() == "Init ClearSavedBugReports");
+	fake_clear_reply = FAKE_OK;
+	CHECK(start() == "Init ClearSavedBugReports");
+	CHECK(start() == "Init");
+
+	// While it runs it is done at once.
+	sent_calls.clear();
+	scope.games->clear_saved_bug_reports();
+	CHECK(sent_names() == "ClearSavedBugReports");
+	CHECK(start() == "Init");
+	settings->set_setting("blazium_games/keep_unsent_bug_reports", false);
+}
+
+TEST_CASE("[BlaziumGames] the library holds the reports that wait in a restricted session") {
+	AnalyticsScope scope;
+	const bool before = TelemetryConsent::is_restricted_session();
+	HashMap<String, void *> symbols;
+	symbols["BlaziumAPI_InitFlat"] = (void *)&fake_init;
+	symbols["BlaziumAPI_Shutdown"] = (void *)&fake_shutdown;
+	symbols["BlaziumAPI_RunCallbacks"] = (void *)&fake_run_callbacks;
+
+	// An older library has no such function, and nothing else changes.
+	TelemetryConsent::set_restricted_session(true);
+	scope.games->load_fake_library(symbols);
+	CHECK(scope.games->init() == "OK");
+	CHECK_FALSE(sent_names().contains("HoldSavedBugReports"));
+	scope.games->shutdown();
+
+	// It is told before init, so nothing can go out before it knows.
+	symbols["BlaziumAPI_HoldSavedBugReports"] = (void *)&fake_hold_bugs;
+	scope.games->load_fake_library(symbols);
+	sent_calls.clear();
+	CHECK(scope.games->init() == "OK");
+	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
+	CHECK(int(sent_calls[0].args[0]) == 1);
+	sent_calls.clear();
+	scope.games->poll();
+	CHECK(sent_names() == "RunCallbacks"); // Only a change is told again.
+
+	// The session changes while the game runs. The library hears it before it can send.
+	TelemetryConsent::set_restricted_session(false);
+	sent_calls.clear();
+	scope.games->poll();
+	CHECK(sent_names() == "HoldSavedBugReports RunCallbacks");
+	CHECK(int(sent_calls[0].args[0]) == 0);
+	TelemetryConsent::set_restricted_session(true);
+	sent_calls.clear();
+	scope.games->poll();
+	CHECK(sent_names() == "HoldSavedBugReports RunCallbacks");
+	CHECK(int(sent_calls[0].args[0]) == 1);
+	scope.games->shutdown();
+
+	// The library remembers the last value after a shutdown, so a new start always tells it.
+	TelemetryConsent::set_restricted_session(false);
+	symbols["BlaziumAPI_SetConsent"] = (void *)&fake_set_consent;
+	scope.games->load_fake_library(symbols); // The shutdown has unloaded it.
+	sent_calls.clear();
+	CHECK(scope.games->init() == "OK");
+	CHECK(sent_names().begins_with("HoldSavedBugReports Init"));
+	CHECK(int(sent_calls[0].args[0]) == 0);
+
+	// A change after the last callbacks counts too, because the library can still send while it shuts down. It comes
+	// before everything else that the shutdown does.
+	scope.games->set_consent("{\"usage\":true,\"errors\":true}");
+	TelemetryConsent::set_restricted_session(true);
+	sent_calls.clear();
+	scope.games->shutdown();
+	CHECK(sent_names() == "HoldSavedBugReports SetConsent Shutdown");
+	CHECK(int(sent_calls[0].args[0]) == 1);
+	TelemetryConsent::set_restricted_session(before);
+}
+
+TEST_CASE("[BlaziumGames] a report names the engine's session only after a yes") {
+	Dictionary analytics;
+	analytics["session_id"] = "abc";
+	analytics["enabled"] = true;
+	for (const char *consent : { "unset", "declined", "" }) {
+		analytics["consent"] = consent;
+		CHECK_MESSAGE(BlaziumGames::bug_session(analytics).is_empty(), consent);
+	}
+	analytics["consent"] = "accepted";
+	CHECK(BlaziumGames::bug_session(analytics) == "abc");
+	analytics["enabled"] = false;
+	CHECK(BlaziumGames::bug_session(analytics).is_empty());
+	CHECK(BlaziumGames::bug_session(Dictionary()).is_empty());
 }
 
 TEST_CASE("[BlaziumGames] an older play page gets no events") {

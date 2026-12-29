@@ -11,9 +11,11 @@ if env["tests"]:
 
 env_crash.add_source_files(env.modules_sources, "register_types.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter.cpp")
+env_crash.add_source_files(env.modules_sources, "android_exit_record.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_project_settings.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_util.cpp")
 env_crash.add_source_files(env.modules_sources, "crash_reporter_http.cpp")
+env_crash.add_source_files(env.modules_sources, "unclean_exit.cpp")
 
 if (
     env.get("use_breakpad")
@@ -34,6 +36,9 @@ if env.get("crash_reporter") and not env.editor_build:
 if env.get("editor_crash_reporter") and env.editor_build:
     use_breakpad = True
 
+if env["platform"] == "android":
+    use_breakpad = False
+
 if use_breakpad:
     env_crash.Prepend(CPPPATH=["#thirdparty/breakpad/src"])
     env_crash.add_source_files(env.modules_sources, "breakpad_linuxbsd_windows.cpp")
@@ -48,11 +53,51 @@ if use_breakpad:
     if env["platform"] == "windows":
         # Breakpad Windows sources pass wchar_t* to TCHAR-mapped APIs.
         env_bp.Append(CPPDEFINES=["UNICODE", "_UNICODE"])
+        # Let the handler's thread return by itself. Ending it by force can leave a
+        # system lock taken, and the game then hangs after crash capture was stopped.
+        env_bp.Append(CPPDEFINES=["BREAKPAD_NO_TERMINATE_THREAD"])
         thirdparty_sources = [
             "src/client/windows/handler/exception_handler.cc",
             "src/client/windows/crash_generation/crash_generation_client.cc",
             "src/common/windows/guid_string.cc",
             "src/common/windows/string_utils.cc",
+        ]
+    elif env["platform"] == "macos":
+        thirdparty_sources = [
+            "src/common/convert_UTF.cc",
+            "src/common/md5.cc",
+            "src/common/string_conversion.cc",
+            "src/client/minidump_file_writer.cc",
+            "src/client/mac/handler/dynamic_images.cc",
+            "src/client/mac/handler/exception_handler.cc",
+            "src/client/mac/handler/minidump_generator.cc",
+            "src/client/mac/crash_generation/crash_generation_client.cc",
+            "src/common/mac/MachIPC.mm",
+            "src/common/mac/arch_utilities.cc",
+            "src/common/mac/bootstrap_compat.cc",
+            "src/common/mac/file_id.cc",
+            "src/common/mac/macho_id.cc",
+            "src/common/mac/macho_utilities.cc",
+            "src/common/mac/macho_walker.cc",
+            "src/common/mac/string_utilities.cc",
+        ]
+    elif env["platform"] == "ios":
+        # The handler uses this for memory that only Breakpad's own iOS wrapper sets up.
+        env_bp.Append(CPPDEFINES=[("USE_PROTECTED_ALLOCATIONS", 0)])
+        thirdparty_sources = [
+            "src/common/convert_UTF.cc",
+            "src/common/md5.cc",
+            "src/common/string_conversion.cc",
+            "src/client/minidump_file_writer.cc",
+            "src/client/mac/handler/dynamic_images.cc",
+            "src/client/mac/handler/exception_handler.cc",
+            "src/client/mac/handler/minidump_generator.cc",
+            "src/common/mac/arch_utilities.cc",
+            "src/common/mac/file_id.cc",
+            "src/common/mac/macho_id.cc",
+            "src/common/mac/macho_utilities.cc",
+            "src/common/mac/macho_walker.cc",
+            "src/common/mac/string_utilities.cc",
         ]
     else:
         thirdparty_sources = [

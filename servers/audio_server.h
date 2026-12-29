@@ -441,6 +441,8 @@ public:
 
 	virtual void init();
 	virtual void finish();
+	// Lets go of everything that scripts and extensions can implement. Call it before they are finished.
+	void release_playbacks_and_effects();
 	virtual void update();
 	virtual void load_default_bus_layout();
 

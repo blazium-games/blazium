@@ -61,6 +61,8 @@ void YouTube::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load_data"), &YouTube::load_data);
 	ClassDB::bind_method(D_METHOD("get_language"), &YouTube::get_language);
 	ClassDB::bind_method(D_METHOD("is_audio_enabled"), &YouTube::is_audio_enabled);
+	ClassDB::bind_method(D_METHOD("request_interstitial_ad"), &YouTube::request_interstitial_ad);
+	ClassDB::bind_method(D_METHOD("request_rewarded_ad", "reward_id"), &YouTube::request_rewarded_ad);
 	ADD_SIGNAL(MethodInfo("audio_enabled", PropertyInfo(Variant::BOOL, "enabled")));
 }
 
@@ -103,6 +105,16 @@ String YouTube::get_language() {
 
 bool YouTube::is_audio_enabled() {
 	return host_call("isAudioEnabled") == "true";
+}
+
+void YouTube::request_interstitial_ad() {
+	(void)host_call("requestInterstitialAd");
+}
+
+void YouTube::request_rewarded_ad(const String &p_reward_id) {
+	Dictionary args;
+	args["rewardId"] = p_reward_id;
+	(void)host_call("requestRewardedAd", args);
 }
 
 Telegram::Telegram() {

@@ -56,6 +56,8 @@ public:
 	void load_data();
 	String get_language();
 	bool is_audio_enabled();
+	void request_interstitial_ad();
+	void request_rewarded_ad(const String &p_reward_id);
 };
 
 class Telegram : public Object, public PortalApi<Telegram> {
