@@ -91,11 +91,17 @@ const GodotIME = {
 			GodotIME.ime.style.top = `${cly}px`;
 		},
 
+		// TV remotes send "Back" only as a number: 461 on LG webOS, 10009 on Samsung Tizen.
+		isRemoteBack: function (evt) {
+			return evt.keyCode === 461 || evt.keyCode === 10009;
+		},
+
 		init: function (ime_cb, key_cb, code, key) {
 			function key_event_cb(pressed, evt) {
 				const modifiers = GodotIME.getModifiers(evt);
-				GodotRuntime.stringToHeap(evt.code, code, 32);
-				GodotRuntime.stringToHeap(evt.key, key, 32);
+				const back = GodotIME.isRemoteBack(evt);
+				GodotRuntime.stringToHeap(back ? 'BrowserBack' : evt.code, code, 32);
+				GodotRuntime.stringToHeap(back ? 'BrowserBack' : evt.key, key, 32);
 				key_cb(pressed, evt.repeat, modifiers);
 				evt.preventDefault();
 			}
@@ -474,7 +480,8 @@ const GodotInput = {
 			}
 
 			const modifiers = GodotInput.getModifiers(pEvent);
-			GodotInput.setInputKeyData(pEvent.code, pEvent.key);
+			const back = GodotIME.isRemoteBack(pEvent);
+			GodotInput.setInputKeyData(back ? 'BrowserBack' : pEvent.code, back ? 'BrowserBack' : pEvent.key);
 			GodotInput.inputKeyCallback(pIsPressed ? 1 : 0, pEvent.repeat, modifiers);
 			pEvent.preventDefault();
 		},

@@ -19,6 +19,7 @@ func _ready() -> void:
 		label.position = Vector2(i * 30, 0)
 		add_child(label)
 
+	print("WEB-TEST started")
 	# Something that is sent too early would arrive after 10 seconds.
 	await get_tree().create_timer(15.0).timeout
 	_choose(true)
@@ -38,6 +39,11 @@ func _ready() -> void:
 	# Longer than the two minutes between two requests.
 	await get_tree().create_timer(130.0).timeout
 	print("WEB-TEST end")
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		print("WEB-TEST key ", event.keycode == KEY_BACK and event.physical_keycode == KEY_BACK, " ", event.pressed)
 
 
 func _choose(yes: bool) -> void:
