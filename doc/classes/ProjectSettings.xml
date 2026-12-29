@@ -5614,6 +5614,10 @@
 		</member>
 		<member name="luau_module/package/path" type="String" setter="" getter="" default="&quot;res://?.luau;res://?.lua;res://?.mod.luau;res://?/init.luau&quot;">
 		</member>
+		<member name="luau_module/runtime/stop_on_invalid_calls" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a call from Luau with invalid arguments stops the script with an error at that line. This applies to methods of the engine and of other scripts, for example [code]node:set_meta("step", 1)[/code] with a colon instead of a dot.
+			If [code]false[/code], the script goes on, and the editor and debug builds print a warning with the file and line.
+		</member>
 		<member name="memory/limits/message_queue/max_size_mb" type="int" setter="" getter="" default="32">
 			Godot uses a message queue to defer some function calls. If you run out of space on it (you will see an error), you can increase the size here.
 		</member>

@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -43,6 +44,7 @@
 #include "tests/test_utils.h"
 
 #include "modules/luau_module/analysis/luau_typecheck.h"
+#include "modules/luau_module/bindings/callable.h"
 #include "modules/luau_module/lua_state.h"
 #include "modules/luau_module/luau.h"
 #include "modules/luau_module/luau_bytecode_format.h"
@@ -64,7 +66,14 @@
 
 namespace TestLuauModule {
 
+// Turns the project setting on for one test.
+struct StopOnInvalidCalls {
+	StopOnInvalidCalls() { luau_module::set_stop_on_invalid_calls(true); }
+	~StopOnInvalidCalls() { luau_module::set_stop_on_invalid_calls(false); }
+};
+
 TEST_CASE("[Modules][LuauModule] engine call errors report the method and Luau source line") {
+	StopOnInvalidCalls stop;
 	using luau_module::LuaState;
 	Ref<LuaState> state;
 	state.instantiate();
@@ -103,6 +112,7 @@ TEST_CASE("[Modules][LuauModule] engine call errors report the method and Luau s
 }
 
 TEST_CASE("[SceneTree][Modules][LuauModule] reject wrong object classes before changing native properties") {
+	StopOnInvalidCalls stop;
 	using luau_module::LuaState;
 	Ref<LuaState> state;
 	state.instantiate();
@@ -571,6 +581,53 @@ function Bad:fine()
 end
 return gdclass(Bad)
 )";
+
+#ifdef DEBUG_ENABLED
+TEST_CASE("[Modules][LuauModule] an invalid call goes on with a warning until the project asks for an error") {
+	using luau_module::LuaState;
+	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
+	REQUIRE(lang != nullptr);
+	lang->init();
+	CHECK_FALSE(bool(GLOBAL_GET("luau_module/runtime/stop_on_invalid_calls")));
+
+	Ref<LuaState> state;
+	state.instantiate();
+	state->open_libs();
+	Ref<RefCounted> target;
+	target.instantiate();
+	state->push_object(target.ptr());
+	state->set_global("obj");
+	const String colon = "local before = 1\nobj:set_meta('step', 1)\nreturn 'after'";
+	{
+		ErrorCollector errors;
+		CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_OK);
+		CHECK(state->to_string_inplace(-1) == "after");
+		CHECK_FALSE(target->has_meta("step"));
+		REQUIRE(errors.entries.size() == 1);
+		CHECK(errors.entries[0].type == ERR_HANDLER_WARNING);
+		CHECK(errors.entries[0].place.begins_with("res://luau_colon_test.luau:2 "));
+	}
+	state->set_top(0);
+	{
+		ErrorCollector errors;
+		CHECK(state->do_string("obj.set_meta('step', 7)\nreturn obj.get_meta('step')", "@good.luau") == LuaState::STATUS_OK);
+		CHECK(state->to_number(-1) == 7);
+		CHECK(errors.entries.is_empty());
+		// This was an error before, too.
+		CHECK(state->do_string("obj.set_meta('step')", "@few.luau") == LuaState::STATUS_ERRRUN);
+	}
+	state->set_top(0);
+
+	ProjectSettings::get_singleton()->set_setting("luau_module/runtime/stop_on_invalid_calls", true);
+	lang->init();
+	CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_ERRRUN);
+	ProjectSettings::get_singleton()->set_setting("luau_module/runtime/stop_on_invalid_calls", false);
+	lang->init();
+	state->set_top(0);
+	CHECK(state->do_string(colon, "@res://luau_colon_test.luau") == LuaState::STATUS_OK);
+	state->close();
+}
+#endif
 
 TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed") {
 	LuauScriptLanguage *lang = LuauScriptLanguage::get_singleton();
