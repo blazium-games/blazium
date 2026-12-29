@@ -1,0 +1,32 @@
+name: Class reference examples
+on:
+  push:
+    branches: [check-reference-examples]
+permissions:
+  contents: read
+jobs:
+  examples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            modules/*/doc_classes/*
+            misc/scripts/check_class_examples.py
+          sparse-checkout-cone-mode: false
+      - name: Check examples with the published editor
+        run: |
+          archive=BlaziumEditor_v0.9.198_linux.x86_64.zip
+          curl --retry 3 -fsSL "https://github.com/blazium-games/blazium/releases/download/v0.9.198/$archive" -o editor.zip
+          echo '14cca612122cffe41d5570ce496f6593e9815fea2f7f3cc9ba06790ac86d2911  editor.zip' | sha256sum -c -
+          unzip -q editor.zip -d editor
+          app=$(find editor -type f -name '*x86_64')
+          chmod +x "$app"
+          python3 misc/scripts/check_class_examples.py "$app"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: class-examples
+          path: sample-report/
