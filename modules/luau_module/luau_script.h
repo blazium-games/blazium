@@ -58,6 +58,7 @@ class LuauScript : public Script {
 	String settings; // From a compiled file, used when there is no source.
 	LuauClassInfo class_info;
 	int class_table_ref = LUA_NOREF;
+	int super_classes_ref = LUA_NOREF; // The class table of the parent, for each script of the class chain.
 	Ref<luau_module::LuaState> class_vm;
 	Ref<LuauScript> parent; // Runs in the same class VM, so it has to stay loaded.
 
@@ -70,6 +71,8 @@ class LuauScript : public Script {
 
 protected:
 	static void _bind_methods();
+
+	void inherit_methods(LuauClassInfo &r_info, const Ref<LuauScript> &p_parent, const Ref<luau_module::LuaState> &p_vm, int p_class_ref);
 
 	Variant _new(const Variant **p_args, int p_argcount, Callable::CallError &r_error);
 
@@ -131,6 +134,7 @@ public:
 	const LuauClassInfo &get_class_info() const { return class_info; }
 	const PackedByteArray &get_bytecode() const { return bytecode; }
 	int get_class_table_ref() const { return class_table_ref; }
+	int get_super_classes_ref() const { return super_classes_ref; }
 	Ref<luau_module::LuaState> get_class_vm() const { return class_vm; }
 
 	void unref_class_table(const Ref<luau_module::LuaState> &p_state);

@@ -39,6 +39,7 @@
 using luau_module::LuaState;
 using luau_module::LuauBytecodeFormat;
 
+#include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -63,6 +64,55 @@ void merge_inherited_class_metadata(LuauClassInfo &r_info, const LuauClassInfo &
 }
 
 } //namespace
+
+// Copies what the class does not define itself, so the child also works when the parent is reloaded into another VM.
+void LuauScript::inherit_methods(LuauClassInfo &r_info, const Ref<LuauScript> &p_parent, const Ref<LuaState> &p_vm, int p_class_ref) {
+	lua_State *L = p_vm->get_lua_state();
+	const CharString chunk_name = get_path().is_empty() ? CharString("@luau_script") : ("@" + get_path()).utf8(); // As in LuauClassInfo::parse_from_source().
+	lua_newtable(L); // The new table of parents.
+
+	const bool has_parent = p_parent.is_valid() && p_parent->class_vm == p_vm && p_parent->class_table_ref != LUA_NOREF && p_parent->super_classes_ref != LUA_NOREF;
+	if (has_parent) {
+		lua_getref(L, p_parent->super_classes_ref);
+		lua_pushnil(L);
+		while (lua_next(L, -2) != 0) {
+			lua_pushvalue(L, -2);
+			lua_insert(L, -2);
+			lua_rawset(L, -5);
+		}
+		lua_pop(L, 1);
+
+		lua_getref(L, p_class_ref);
+		lua_getref(L, p_parent->class_table_ref);
+		// Without the setting only `self.super` reaches the methods of the parent.
+		// A script can load before the language registered its settings.
+		const String setting = "luau_module/classes/inherit_parent_methods";
+		if (ProjectSettings::get_singleton()->has_setting(setting) && bool(GLOBAL_GET(setting))) {
+			for (const KeyValue<StringName, LuauClassMethod> &pair : p_parent->class_info.methods) {
+				const CharString method_name = String(pair.key).utf8();
+				const bool defined = lua_rawgetfield(L, -2, method_name.get_data()) != LUA_TNIL;
+				lua_pop(L, 1);
+				if (!defined && lua_rawgetfield(L, -1, method_name.get_data()) == LUA_TFUNCTION) {
+					lua_rawsetfield(L, -3, method_name.get_data());
+					LuauClassMethod method = pair.value;
+					method.inherited = true;
+					r_info.methods[pair.key] = method;
+				} else if (!defined) {
+					lua_pop(L, 1);
+				}
+			}
+		}
+		lua_pushvalue(L, -1);
+		lua_rawsetfield(L, -4, chunk_name.get_data());
+		lua_rawseti(L, -3, 1); // For functions that are not written in a script of the chain.
+		lua_pop(L, 1);
+	} else {
+		lua_pushboolean(L, false);
+		lua_rawsetfield(L, -2, chunk_name.get_data());
+	}
+	super_classes_ref = lua_ref(L, -1);
+	lua_pop(L, 1);
+}
 
 void LuauScript::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load_source_code", "path"), &LuauScript::load_source_code);
@@ -361,6 +411,8 @@ Error LuauScript::reload(bool p_keep_state) {
 		}
 	}
 
+	inherit_methods(class_info, new_parent, new_class_vm, new_table_ref);
+
 	class_vm = new_class_vm;
 	parent = new_parent;
 	class_table_ref = new_table_ref;
@@ -432,6 +484,9 @@ Vector<DocData::ClassDoc> LuauScript::get_documentation() const {
 	}
 
 	for (const KeyValue<StringName, LuauClassMethod> &pair : class_info.methods) {
+		if (pair.value.inherited) {
+			continue;
+		}
 		DocData::MethodDoc method_doc;
 		method_doc.name = pair.key;
 		method_doc.description = pair.value.description;
@@ -551,8 +606,10 @@ void LuauScript::unref_class_table(const Ref<LuaState> &p_state) {
 	if (class_table_ref != LUA_NOREF && class_vm.is_valid() && class_vm->is_valid()) {
 		lua_State *L = class_vm->get_lua_state();
 		lua_unref(L, class_table_ref);
+		lua_unref(L, super_classes_ref);
 	}
 	class_table_ref = LUA_NOREF;
+	super_classes_ref = LUA_NOREF;
 	class_vm.unref();
 }
 

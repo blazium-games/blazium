@@ -108,6 +108,7 @@ void LuauScriptLanguage::ensure_load_state() {
 
 void LuauScriptLanguage::init() {
 	luau_module::LuauPackagePath::register_project_settings();
+	GLOBAL_DEF_RST("luau_module/classes/inherit_parent_methods", false);
 	ensure_load_state();
 	luau_module::set_stop_on_invalid_calls(GLOBAL_DEF_RST("luau_module/runtime/stop_on_invalid_calls", false));
 }
