@@ -1,3 +1,10 @@
+"""Parse Blazium reference snippets in a disposable project using the published editor.
+
+Run from the repository root with the editor path as the only argument.
+Statements need function scope. Supply only the scene variables and game callbacks
+assumed by each fragment. Execute offline examples and record dependencies for the rest.
+"""
+
 import json
 import os
 import re
@@ -86,7 +93,11 @@ def wrap(name, text):
         text = "func _ready():\n" + textwrap.indent(statements, "    ") + "\nfunc " + functions
     if name == "JustAMCPRuntime":
         # The singleton only exists when hosting is enabled. Type-check without starting a server.
-        return decl + "func example(JustAMCPRuntime: JustAMCPRuntime):\n" + textwrap.indent(text, "    ")
+        return (
+            decl
+            + "func example(runtime: JustAMCPRuntime):\n"
+            + textwrap.indent(text.replace("JustAMCPRuntime.", "runtime."), "    ")
+        )
     if text.startswith("var a = 0:"):
         member, text = text.split("\n\n", 1)
         decl += member + "\n"
@@ -147,7 +158,7 @@ def runtime(path, index, text):
         "kickapi": "Kick account",
         "twitchapi": "Twitch account",
         "crowdcontrol": "Crowd Control session",
-    }[path.parts[-3]]
+    }.get(path.parts[-3], "no offline fixture defined")
 
 
 SETUP = {
@@ -163,6 +174,9 @@ DRIVER = """
 extends SceneTree
 
 func _initialize():
+    var save = FileAccess.open("user://save.yaml", FileAccess.WRITE)
+    save.store_line("scene: intro")
+    save.close()
     check.call_deferred()
 
 func check():
@@ -189,6 +203,7 @@ def main():
     out = Path("sample-report")
     out.mkdir(exist_ok=True)
     rows = []
+    csharp = []
     ids = []
     with tempfile.TemporaryDirectory() as directory:
         project = Path(directory)
@@ -205,10 +220,12 @@ def main():
                 json.loads(text)
                 row["status"] = "JSON"
             elif text.startswith("blazium --"):
-                row["status"] = "CLI"
+                row.update(status="not run", reason="CLI needs the referenced navigation project")
             elif lang == "csharp":
-                (out / "Example.cs").write_text("class Example { void Run() {\n" + text + "\n} }\n")
-                row["status"] = "C#"
+                csharp.append(f"class Example{len(csharp)} {{ void Run() {{\n{text}\n}} }}\n")
+                row.update(
+                    status="C# syntax only", reason="Roslyn step checks syntax, binding requires GodotSharpEditor"
+                )
             else:
                 assert lang in ("gdscript", "codeblock")
                 ids.append(key)
@@ -233,6 +250,7 @@ def main():
                 if script.startswith("class_name "):
                     (project / (script.split()[1] + ".gd")).write_text(script)
                 (project / (key + ".txt")).write_text(script, encoding="utf-8")
+        (out / "Examples.cs").write_text("\n".join(csharp), encoding="utf-8")
         assert ids and len(ids) == len(set(ids))
         (project / "ids").write_text("\n".join(ids))
         home = project / "home"
