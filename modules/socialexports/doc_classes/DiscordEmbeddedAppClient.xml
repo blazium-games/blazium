@@ -76,11 +76,7 @@
 				Discord docs [url=Discord docs [url=https://discord.com/developers/docs/developer-tools/embedded-app-sdk#close]discord.com/developers/docs/developer-tools/embedded-app-sdk#close[/url]
 				[codeblocks]
 				[gdscript]
-				var res :DiscordEmbeddedAppResult = await close(1000, "You exited app.").finished
-				if res.has_error():
-				    print(res.error)
-				else:
-				    print(res.data)
+				close(1000, "You exited app.")
 				[/gdscript]
 				[/codeblocks]
 			</description>
@@ -294,7 +290,7 @@
 				Discord docs [url=Discord docs [url=https://discord.com/developers/docs/developer-tools/embedded-app-sdk#opensharemomentdialog]discord.com/developers/docs/developer-tools/embedded-app-sdk#opensharemomentdialog[/url]
 				[codeblocks]
 				[gdscript]
-				var res :DiscordEmbeddedAppResult = await open_share_moment_dialog().finished
+				var res :DiscordEmbeddedAppResult = await open_share_moment_dialog(media_url).finished
 				if res.has_error():
 				    print(res.error)
 				else:

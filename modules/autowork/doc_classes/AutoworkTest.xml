@@ -160,7 +160,7 @@
 			<description>
 				Asserts that a directory at [param dir_path] does exist.
 				[codeblock]
-				assert_dir_exists("res://scripts/player.gd")
+				assert_dir_exists("res://scripts")
 				[/codeblock]
 			</description>
 		</method>
@@ -242,7 +242,7 @@
 			<description>
 				Asserts a file exist at the specified [param file_path].
 				[codeblock]
-				assert_file__exist("res://scripts/player.gd")
+				assert_file_exists("res://scripts/player.gd")
 				[/codeblock]
 			</description>
 		</method>
@@ -403,7 +403,7 @@
 			<description>
 				Asserts that [param got] is not between [param expect_low] and [param expect_high].
 				[codeblock]
-				assert_not_between(5, 1, 10, "15 is not between 1 and 10")
+				assert_not_between(15, 1, 10, "15 is not between 1 and 10")
 				[/codeblock]
 			</description>
 		</method>

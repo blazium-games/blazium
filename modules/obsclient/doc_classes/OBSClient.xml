@@ -8,28 +8,28 @@
 		The client must be connected to an OBS instance running obs-websocket 5.x or later. Use [method connect_to_obs] to establish a connection, and call [method poll] regularly (typically in [code]_process[/code]) to receive and process messages.
 		[codeblocks]
 		[gdscript]
-		        func _ready():
-		            # Connect to OBS with password
-		            var error = OBSClient.connect_to_obs("ws://localhost:4455", "my_password")
-		            if error != OK:
+		func _ready():
+		    # Connect to OBS with password
+		    var error = OBSClient.connect_to_obs("ws://localhost:4455", "my_password")
+		    if error != OK:
 		        print("Failed to connect to OBS")
-		                return
+		        return
 
-		            # Subscribe to scene change events
-		OBSClient.current_program_scene_changed.connect(_on_scene_changed)
+		    # Subscribe to scene change events
+		    OBSClient.current_program_scene_changed.connect(_on_scene_changed)
 
-		            # Get OBS version
-		OBSClient.get_version(func(status, data):
-		    if status.result:
-		        print("OBS Version: ", data.obsVersion)
-		)
+		    # Get OBS version
+		    OBSClient.get_version(func(status, data):
+		        if status.result:
+		            print("OBS Version: ", data.obsVersion)
+		    )
 
-		        func _process(delta):
-		            # Poll must be called regularly to receive messages
-		OBSClient.poll()
+		func _process(delta):
+		    # Poll must be called regularly to receive messages
+		    OBSClient.poll()
 
-		        func _on_scene_changed(scene_name: String, scene_uuid: String):
-		        print("Scene changed to: ", scene_name)
+		func _on_scene_changed(scene_name: String, scene_uuid: String):
+		    print("Scene changed to: ", scene_name)
 		[/gdscript]
 		[/codeblocks]
 	</description>
@@ -65,7 +65,7 @@
 
 				                # Connect with specific event subscriptions
 				OBSClient.connect_to_obs("ws://localhost:4455", "",
-				                    OBSEventSubscription.SCENES | OBSEventSubscription.OUTPUTS)
+				                    OBSClient.OBS_EVENT_SUBSCRIPTION_SCENES | OBSClient.OBS_EVENT_SUBSCRIPTION_OUTPUTS)
 				[/codeblock]
 			</description>
 		</method>
@@ -81,7 +81,7 @@
 				Creates a new input source in the specified scene. The [param input_kind] specifies the type of input (e.g., "browser_source", "image_source"). The [param input_settings] dictionary contains input-specific configuration. If [param scene_item_enabled] is [code]true[/code], the input will be visible immediately. The [param callback] receives the input UUID and scene item ID.
 
 				[codeblock]
-				OBSClient.create_input("scene_name_value", "input_name_value", "input_kind_value", func(status, data):
+				OBSClient.create_input("scene_name_value", "input_name_value", "input_kind_value", {}, true, func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -146,7 +146,7 @@
 				Adds an existing source to a scene as a scene item. The [param source_name] must reference an existing input or scene. If [param scene_item_enabled] is [code]true[/code], the item will be visible. The [param callback] receives the new scene item ID.
 
 				[codeblock]
-				OBSClient.create_scene_item("scene_name_value", "source_name_value", func(status, data):
+				OBSClient.create_scene_item("scene_name_value", "source_name_value", true, func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -187,7 +187,7 @@
 				Duplicates a scene item to the same scene or a different scene. If [param destination_scene_name] is empty, the item is duplicated in the same scene. The [param callback] receives the new scene item ID.
 
 				[codeblock]
-				OBSClient.duplicate_scene_item("scene_name_value", 0, func(status, data):
+				OBSClient.duplicate_scene_item("scene_name_value", 0, "", func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -316,7 +316,7 @@
 				Gets a list of all available input kinds. If [param unversioned] is [code]true[/code], returns input kinds without version suffixes. The [param callback] receives an array of input kind strings like "browser_source", "image_source", etc.
 
 				[codeblock]
-				OBSClient.get_input_kind_list(func(status, data):
+				OBSClient.get_input_kind_list(false, func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -331,7 +331,7 @@
 				Gets a list of all inputs (sources). If [param input_kind] is specified, only returns inputs of that type. The [param callback] receives an array of input objects containing names, UUIDs, kinds, and other properties.
 
 				[codeblock]
-				OBSClient.get_input_list(func(status, data):
+				OBSClient.get_input_list("", func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -580,7 +580,7 @@
 				Gets the scene item ID for a source in a scene. Use [param search_offset] to find subsequent items if the same source appears multiple times. The [param callback] receives the scene item ID.
 
 				[codeblock]
-				OBSClient.get_scene_item_id("scene_name_value", "source_name_value", func(status, data):
+				OBSClient.get_scene_item_id("scene_name_value", "source_name_value", 0, func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -790,7 +790,7 @@
 				Takes a screenshot of a source and returns it as a base64-encoded image. The [param image_format] can be "png", "jpg", etc. Optional parameters control the dimensions and quality. The [param callback] receives the base64-encoded image data.
 
 				[codeblock]
-				OBSClient.get_source_screenshot("source_name_value", "example_string", func(status, data):
+				OBSClient.get_source_screenshot("source_name_value", "example_string", -1, -1, -1, func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -1019,8 +1019,8 @@
 			<description>
 				Polls the WebSocket connection to process incoming and outgoing messages. This method must be called regularly (typically in [code]_process[/code]) for the client to function properly. Without regular polling, messages will not be received and the connection will not complete its handshake.
 				[codeblock]
-				                func _process(delta):
-				OBSClient.poll()
+				func _process(delta):
+				    OBSClient.poll()
 				[/codeblock]
 			</description>
 		</method>
@@ -1032,7 +1032,7 @@
 				[codeblock]
 				                # Change to only receive scene and output events
 				OBSClient.reidentify(
-				                    OBSEventSubscription.SCENES | OBSEventSubscription.OUTPUTS
+				                    OBSClient.OBS_EVENT_SUBSCRIPTION_SCENES | OBSClient.OBS_EVENT_SUBSCRIPTION_OUTPUTS
 				)
 				[/codeblock]
 			</description>
@@ -1156,7 +1156,7 @@
 				Sends a batch of requests to OBS. If [param halt_on_failure] is [code]true[/code], processing stops at the first failed request. The [param execution_type] determines how requests are processed (serial realtime, serial frame, or parallel).
 
 				[codeblock]
-				OBSClient.send_request_batch([], func(status, data):
+				OBSClient.send_request_batch([], false, 0, func(status, data):
 				    if status.result:
 				        pass
 				)
@@ -1642,7 +1642,7 @@
 				Subscribes to specific event categories using a callback function. The [param event_mask] is a bitmask of [code]OBSEventSubscription[/code] flags. The [param callback] will be called for matching events with the event type and event data.
 				[codeblock]
 				OBSClient.subscribe_to_events(
-				                    OBSEventSubscription.SCENES | OBSEventSubscription.OUTPUTS,
+				                    OBSClient.OBS_EVENT_SUBSCRIPTION_SCENES | OBSClient.OBS_EVENT_SUBSCRIPTION_OUTPUTS,
 				                    func(event_type, event_data):
 				        print("Event: ", event_type)
 				        print("Data: ", event_data)
