@@ -66,7 +66,7 @@
 		<method name="delete_my_data">
 			<return type="int" enum="Error" />
 			<description>
-				Wipes all local analytics queue files, counters, session state, global/user fields, and the local install identifier, and sends an asynchronous deletion request to [code]POST /api/v1/public/telemetry/delete[/code] for the previous install identifier if one existed.
+				Wipes all local analytics queue files, counters, session state, global/user fields, and the local install identifier, and sends an asynchronous deletion request to [code]POST /api/v1/public/telemetry/delete[/code] for the previous install identifier if one existed. Bug reports of a game that wait on this device are deleted as well, see [method BlaziumGames.clear_saved_bug_reports]. In the editor no bug reports are deleted.
 			</description>
 		</method>
 		<method name="distribution">
@@ -350,7 +350,7 @@
 		<method name="reset_install_id">
 			<return type="int" enum="Error" />
 			<description>
-				Deletes the local install identifier, pending analytics events, persisted counters, and native crash event marker, then rotates the session identifier while still allowing the current run to record [code]session_end[/code] on shutdown when consent remains active.
+				Deletes the local install identifier, pending analytics events, persisted counters, and native crash event marker, then rotates the session identifier while still allowing the current run to record [code]session_end[/code] on shutdown when consent remains active. Performance measurements that were not sent yet are deleted too.
 			</description>
 		</method>
 		<method name="screen">

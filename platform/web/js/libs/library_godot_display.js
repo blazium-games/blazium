@@ -37,10 +37,29 @@ const GodotDisplayVK = {
 		textarea: null,
 
 		available: function () {
-			return GodotConfig.virtual_keyboard && 'ontouchstart' in window;
+			return !!GodotDisplayVK._host_keyboard() || (GodotConfig.virtual_keyboard && 'ontouchstart' in window);
+		},
+
+		// Mini-game platforms have their own keyboard, see misc/dist/blazium_host/blazium_keyboard.js.
+		_host_keyboard: function () {
+			const keyboard = globalThis['BlaziumHostKeyboard'];
+			return keyboard && keyboard['available']() ? keyboard : null;
 		},
 
 		init: function (input_cb) {
+			const host = GodotDisplayVK._host_keyboard();
+			if (host) {
+				host['init'](function (text, cursor) {
+					const c_str = GodotRuntime.allocString(text);
+					input_cb(c_str, cursor);
+					GodotRuntime.free(c_str);
+				}, function () {
+					const enter = { code: 'Enter', key: 'Enter', repeat: false, preventDefault: function () {} };
+					GodotInput.onKeyEvent(true, enter);
+					GodotInput.onKeyEvent(false, enter);
+				});
+				return;
+			}
 			function create(what) {
 				const elem = document.createElement(what);
 				elem.style.display = 'none';
@@ -84,7 +103,12 @@ const GodotDisplayVK = {
 			GodotDisplayVK.textarea = create('textarea');
 			GodotDisplayVK.updateSize();
 		},
-		show: function (text, type, start, end) {
+		show: function (text, type, max_length, start, end) {
+			const host = GodotDisplayVK._host_keyboard();
+			if (host) {
+				host['show'](text, type, max_length);
+				return;
+			}
 			if (!GodotDisplayVK.textinput || !GodotDisplayVK.textarea) {
 				return;
 			}
@@ -140,6 +164,11 @@ const GodotDisplayVK = {
 			elem.setSelectionRange(start, end);
 		},
 		hide: function () {
+			const host = GodotDisplayVK._host_keyboard();
+			if (host) {
+				host['hide']();
+				return;
+			}
 			if (!GodotDisplayVK.textinput || !GodotDisplayVK.textarea) {
 				return;
 			}
@@ -784,12 +813,12 @@ const GodotDisplay = {
 	 * Virtual Keyboard
 	 */
 	godot_js_display_vk_show__proxy: 'sync',
-	godot_js_display_vk_show__sig: 'viiii',
-	godot_js_display_vk_show: function (p_text, p_type, p_start, p_end) {
+	godot_js_display_vk_show__sig: 'viiiii',
+	godot_js_display_vk_show: function (p_text, p_type, p_max_length, p_start, p_end) {
 		const text = GodotRuntime.parseString(p_text);
 		const start = p_start > 0 ? p_start : 0;
 		const end = p_end > 0 ? p_end : start;
-		GodotDisplayVK.show(text, p_type, start, end);
+		GodotDisplayVK.show(text, p_type, p_max_length, start, end);
 	},
 
 	godot_js_display_vk_hide__proxy: 'sync',

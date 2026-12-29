@@ -36,7 +36,65 @@
 #include "core/templates/hash_map.h"
 #include "core/variant/typed_array.h"
 
+#include <chrono>
+#include <memory>
+#include <string>
+#ifdef PLATFORM_THREAD_OVERRIDE
+#include <thread> // The engine's own thread class does not include it there.
+#endif
+
 /************* RESOLVER ******************/
+
+static void _add_addresses(bool p_ok, const std::vector<IP::LookupAddress> &p_found, List<IPAddress> &r_addresses) {
+	if (!p_ok) {
+		print_verbose("getaddrinfo failed! Cannot resolve hostname.");
+		return;
+	}
+	if (p_found.empty()) {
+		print_verbose("Invalid response from getaddrinfo.");
+		return;
+	}
+	for (const IP::LookupAddress &E : p_found) {
+		IPAddress ip;
+		if (E.ipv6) {
+			ip.set_ipv6(E.bytes);
+		} else {
+			ip.set_ipv4(E.bytes);
+		}
+		if (ip.is_valid() && !r_addresses.find(ip)) {
+			r_addresses.push_back(ip);
+		}
+	}
+}
+
+#ifdef THREADS_ENABLED
+// The system cannot stop a running lookup, and one without an answer takes many seconds.
+// So each queued lookup has a thread of its own, which is left behind when the engine ends.
+// Both threads own this data. It has no engine types, because the thread may wake up after the engine is gone.
+struct PendingLookup {
+	THREADING_NAMESPACE::mutex mutex;
+	THREADING_NAMESPACE::condition_variable condition;
+	std::string hostname;
+	IP::Type type = IP::TYPE_NONE;
+	IP::LookupFunction function = nullptr;
+	std::vector<IP::LookupAddress> addresses;
+	bool ok = false;
+	bool finished = false;
+	bool engine_ends = false;
+};
+
+static void _lookup_thread(std::shared_ptr<PendingLookup> p_lookup) {
+	std::vector<IP::LookupAddress> addresses;
+	const bool ok = p_lookup->function(p_lookup->hostname.c_str(), p_lookup->type, addresses);
+	{
+		THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> lock(p_lookup->mutex);
+		p_lookup->addresses.swap(addresses);
+		p_lookup->ok = ok;
+		p_lookup->finished = true;
+	}
+	p_lookup->condition.notify_all();
+}
+#endif
 
 struct _IP_ResolverPrivate {
 	struct QueueItem {
@@ -46,6 +104,7 @@ struct _IP_ResolverPrivate {
 
 		String hostname;
 		IP::Type type;
+		IP::LookupFunction lookup = nullptr;
 
 		void clear() {
 			status.set(IP::RESOLVER_STATUS_NONE);
@@ -76,8 +135,64 @@ struct _IP_ResolverPrivate {
 	Thread thread;
 	SafeFlag thread_abort;
 
+#ifdef THREADS_ENABLED
+	static constexpr int EXIT_WAIT_MSEC = 250; // Most lookups that work end within this time.
+
+	std::shared_ptr<PendingLookup> current; // Protected by the mutex.
+
+	void lookup_on_thread(List<IPAddress> &r_addresses, const String &p_hostname, IP::Type p_type, IP::LookupFunction p_function) {
+		if (!p_function) {
+			return;
+		}
+		std::shared_ptr<PendingLookup> lookup = std::make_shared<PendingLookup>();
+		lookup->hostname = p_hostname.utf8().get_data();
+		lookup->type = p_type;
+		lookup->function = p_function;
+		{
+			MutexLock lock(mutex);
+			if (thread_abort.is_set()) {
+				return;
+			}
+			current = lookup;
+		}
+		THREADING_NAMESPACE::thread(_lookup_thread, lookup).detach();
+		{
+			THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> lock(lookup->mutex);
+			while (!lookup->finished && !lookup->engine_ends) {
+				lookup->condition.wait(lock);
+			}
+			if (!lookup->finished) {
+				const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + std::chrono::milliseconds(EXIT_WAIT_MSEC);
+				while (!lookup->finished && std::chrono::steady_clock::now() < end) {
+					lookup->condition.wait_until(lock, end);
+				}
+			}
+			if (lookup->finished) {
+				_add_addresses(lookup->ok, lookup->addresses, r_addresses);
+			}
+		}
+		MutexLock lock(mutex);
+		current.reset();
+	}
+
+	void stop_waiting() {
+		MutexLock lock(mutex);
+		if (!current) {
+			return;
+		}
+		{
+			THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> lookup_lock(current->mutex);
+			current->engine_ends = true;
+		}
+		current->condition.notify_all();
+	}
+#endif
+
 	void resolve_queues() {
 		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
+			if (thread_abort.is_set()) {
+				return;
+			}
 			if (queue[i].status.get() != IP::RESOLVER_STATUS_WAITING) {
 				continue;
 			}
@@ -86,11 +201,21 @@ struct _IP_ResolverPrivate {
 			List<IPAddress> response;
 			String hostname = queue[i].hostname;
 			IP::Type type = queue[i].type;
+#ifdef THREADS_ENABLED
+			const IP::LookupFunction function = queue[i].lookup;
+#endif
 			lock.temp_unlock();
 
 			// We should not lock while resolving the hostname,
 			// only when modifying the queue.
-			IP::get_singleton()->_resolve_hostname(response, hostname, type);
+#ifdef THREADS_ENABLED
+			if (thread.is_started()) {
+				lookup_on_thread(response, hostname, type, function);
+			} else
+#endif
+			{
+				IP::get_singleton()->_resolve_hostname(response, hostname, type);
+			}
 
 			lock.temp_relock();
 			// Could have been completed by another function, or deleted.
@@ -122,6 +247,16 @@ struct _IP_ResolverPrivate {
 		return itos(p_type) + p_hostname;
 	}
 };
+
+void IP::_resolve_hostname(List<IPAddress> &r_addresses, const String &p_hostname, Type p_type) const {
+	const LookupFunction lookup = _get_lookup_function();
+	if (!lookup) {
+		return;
+	}
+	std::vector<LookupAddress> found;
+	const bool ok = lookup(p_hostname.utf8().get_data(), p_type, found);
+	_add_addresses(ok, found, r_addresses);
+}
 
 IPAddress IP::resolve_hostname(const String &p_hostname, IP::Type p_type) {
 	const PackedStringArray addresses = resolve_hostname_addresses(p_hostname, p_type);
@@ -169,6 +304,7 @@ IP::ResolverID IP::resolve_hostname_queue_item(const String &p_hostname, IP::Typ
 	String key = _IP_ResolverPrivate::get_cache_key(p_hostname, p_type);
 	resolver->queue[id].hostname = p_hostname;
 	resolver->queue[id].type = p_type;
+	resolver->queue[id].lookup = _get_lookup_function(); // The thread must not call into this object, which may be ending.
 	if (resolver->cache.has(key)) {
 		resolver->queue[id].response = resolver->cache[key];
 		resolver->queue[id].status.set(IP::RESOLVER_STATUS_DONE);
@@ -347,6 +483,9 @@ IP::IP() {
 
 IP::~IP() {
 	resolver->thread_abort.set();
+#ifdef THREADS_ENABLED
+	resolver->stop_waiting();
+#endif
 	resolver->sem.post();
 	resolver->thread.wait_to_finish();
 

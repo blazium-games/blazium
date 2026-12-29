@@ -48,6 +48,11 @@
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+#include "client/mac/handler/exception_handler.h"
+
+#include <fcntl.h>
+#include <unistd.h>
 #else
 #include "client/linux/handler/exception_handler.h"
 #include "client/linux/handler/minidump_descriptor.h"
@@ -102,6 +107,8 @@ static google_breakpad::ExceptionHandler *g_watchdog_handler = nullptr;
 static std::atomic<bool> g_crashed{ false };
 static char g_log_path[2048] = {};
 static int g_log_bytes = 0;
+static char g_run_file[2048] = {};
+static std::atomic<bool> g_run_file_set{ false };
 
 void breakpad_cache_context(const char *p_json, const char *p_hang) {
 	if (!p_json || strlen(p_json) >= sizeof(g_snapshot[0])) {
@@ -305,6 +312,32 @@ void breakpad_cache_health(const char *p_path, const char *p_event) {
 	g_health_ready.store(index);
 }
 
+void breakpad_set_run_file(const char *p_path) {
+	g_run_file_set.store(false);
+	if (p_path && p_path[0] && strlen(p_path) < sizeof(g_run_file)) {
+		_copy_cstr(g_run_file, sizeof(g_run_file), p_path);
+		g_run_file_set.store(true);
+	}
+}
+
+bool breakpad_has_crashed() {
+	return g_crashed.load();
+}
+
+static void _remove_run_file() {
+	if (!g_run_file_set.exchange(false)) {
+		return;
+	}
+#ifdef WINDOWS_ENABLED
+	wchar_t path[2048];
+	if (MultiByteToWideChar(CP_UTF8, 0, g_run_file, -1, path, 2048)) {
+		DeleteFileW(path);
+	}
+#else
+	unlink(g_run_file);
+#endif
+}
+
 static void _write_crash_marker() {
 	const int active = g_health_ready.load();
 	int idle = -1;
@@ -319,6 +352,58 @@ static void _write_crash_marker() {
 		}
 	}
 	g_health_reading.store(-1);
+}
+
+// The same three slots for what the player agreed to send with a crash.
+struct PlayerIds {
+	char install[33] = {};
+	char play_session[33] = {};
+};
+static PlayerIds g_player[3];
+static std::atomic<int> g_player_ready{ -1 };
+static std::atomic<int> g_player_reading{ -1 };
+
+void breakpad_cache_player(const char *p_install_id, const char *p_play_session_id) {
+	const bool install = p_install_id && strlen(p_install_id) == 32;
+	const bool play_session = p_play_session_id && strlen(p_play_session_id) == 32;
+	if (!install && !play_session) {
+		g_player_ready.store(-1);
+		return;
+	}
+	int index = 0;
+	while (index == g_player_ready.load() || index == g_player_reading.load()) {
+		index++;
+	}
+	_copy_cstr(g_player[index].install, sizeof(g_player[index].install), install ? p_install_id : "");
+	_copy_cstr(g_player[index].play_session, sizeof(g_player[index].play_session), play_session ? p_play_session_id : "");
+	g_player_ready.store(index);
+}
+
+// The IDs lie in a file of their own beside the report. Crash windows of older
+// games send every field of the report, also when "Send anonymously" is ticked.
+static void _write_player(const char *p_dump_path) {
+	char path[2048];
+	_copy_cstr(path, sizeof(path), p_dump_path);
+	const size_t len = strlen(path);
+	const int active = g_player_ready.load();
+	int idle = -1;
+	if (len < 5 || len + 4 > sizeof(path) || active < 0 || !g_player_reading.compare_exchange_strong(idle, active)) {
+		return;
+	}
+	memcpy(path + len - 4, ".player", 8);
+	SidecarWriter file;
+	if (active == g_player_ready.load() && file.open_new(path)) {
+		file.append("{\n");
+		if (g_player[active].install[0]) {
+			file.field("install_id", g_player[active].install);
+		}
+		if (g_player[active].play_session[0]) {
+			file.field("play_session_id", g_player[active].play_session);
+		}
+		file.append("\t\"format\": 1\n}\n");
+		file.finish();
+	}
+	g_player_reading.store(-1);
 }
 
 void breakpad_utc_text(int64_t p_unix, char r_text[21]) {
@@ -422,10 +507,53 @@ static void _write_sidecar(const char *p_dump_path, bool p_hang) {
 	}
 	f.append("}\n");
 	_preserve_log(p_dump_path);
+	_write_player(p_dump_path);
 	// The scanner already knows the local dump path. Including it in a
 	// network payload exposes usernames and previously broke Windows JSON.
 	f.append("}\n");
 	f.finish();
+}
+
+#ifdef TESTS_ENABLED
+static std::atomic<bool> g_fail_next_dump{ false };
+
+void breakpad_fail_next_dump() {
+	g_fail_next_dump.store(true);
+}
+#endif
+
+static bool _is_dump_complete(bool p_succeeded) {
+#ifdef TESTS_ENABLED
+	if (g_fail_next_dump.exchange(false)) {
+		return false;
+	}
+#endif
+	return p_succeeded;
+}
+
+static bool _dump_exists(const char *p_path) {
+#ifdef WINDOWS_ENABLED
+	wchar_t path[2048];
+	return MultiByteToWideChar(CP_UTF8, 0, p_path, -1, path, 2048) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+#else
+	return access(p_path, F_OK) == 0;
+#endif
+}
+
+// Writing the dump failed half way, for example on a full disk. Keep what is
+// known, so that a crash still counts and a freeze is not taken for a crash.
+static void _write_failed_dump(const char *p_path, const void *p_context) {
+	if (!p_context) {
+		g_crashed.store(true);
+		_write_crash_marker();
+	}
+	// Without a dump nobody would find and delete the details.
+	if (p_context != &g_manual_context && p_path && p_path[0] && _dump_exists(p_path)) {
+		_write_sidecar(p_path, p_context == &g_watchdog_handler);
+		if (!p_context) {
+			_remove_run_file(); // Without a report, the next start tells of the end.
+		}
+	}
 }
 
 #ifdef WINDOWS_ENABLED
@@ -518,29 +646,65 @@ static void _win_set_abort_handler(bool p_enabled) {
 #endif
 
 static bool _win_dump_callback(const wchar_t *dump_path, const wchar_t *minidump_id, void *p_context, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded) {
-	if (!succeeded || !dump_path || !minidump_id) {
+	if (!dump_path || !minidump_id) {
 		return succeeded;
 	}
 	char path_utf8[2048];
 	char id_utf8[256];
 	WideCharToMultiByte(CP_UTF8, 0, dump_path, -1, path_utf8, sizeof(path_utf8), nullptr, nullptr);
 	WideCharToMultiByte(CP_UTF8, 0, minidump_id, -1, id_utf8, sizeof(id_utf8), nullptr, nullptr);
+	char path[2048];
+	snprintf(path, sizeof(path), "%s\\%s.dmp", path_utf8, id_utf8);
+	if (!_is_dump_complete(succeeded)) {
+		_write_failed_dump(path, p_context);
+		return false;
+	}
 	if (p_context == &g_watchdog_handler) {
-		char hang[2048];
-		snprintf(hang, sizeof(hang), "%s\\%s.dmp", path_utf8, id_utf8);
-		_write_sidecar(hang, true);
+		_write_sidecar(path, true);
 		return succeeded;
 	}
-	snprintf(g_last_dump, sizeof(g_last_dump), "%s\\%s.dmp", path_utf8, id_utf8);
+	_copy_cstr(g_last_dump, sizeof(g_last_dump), path);
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
 	fflush(stderr);
 	_spawn_reporter_win(g_last_dump);
 	return succeeded;
+}
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+// After a crash all other threads are stopped here, except after abort(). One of
+// them may hold the lock of stderr, so write the message directly.
+static bool _mac_dump_callback(const char *p_dir, const char *p_id, void *p_context, bool p_succeeded) {
+	char path[2048] = {};
+	if (p_dir && p_id) {
+		snprintf(path, sizeof(path), "%s/%s.dmp", p_dir, p_id);
+	}
+	if (!_is_dump_complete(p_succeeded) || !path[0]) {
+		_write_failed_dump(path, p_context);
+		return false;
+	}
+	if (p_context == &g_watchdog_handler) {
+		_write_sidecar(path, true);
+		return true;
+	}
+	_copy_cstr(g_last_dump, sizeof(g_last_dump), path);
+	if (!p_context) {
+		g_crashed.store(true);
+		_write_crash_marker();
+		_remove_run_file();
+	}
+	_write_sidecar(g_last_dump, false);
+	char text[2304];
+	const int length = snprintf(text, sizeof(text), "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
+	if (length > 0 && write(STDERR_FILENO, text, length) < 0) {
+		return false; // Nobody reads the output. The report is saved.
+	}
+	// False lets the system end the game with its normal signal.
+	return false;
 }
 #else
 // Breakpad asks its newest handler first when a signal arrives, even one that
@@ -551,8 +715,9 @@ static bool _only_on_request(void *) {
 }
 
 static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &descriptor, void *p_context, bool succeeded) {
-	if (!succeeded) {
-		return succeeded;
+	if (!_is_dump_complete(succeeded)) {
+		_write_failed_dump(descriptor.path(), p_context);
+		return false;
 	}
 	if (p_context == &g_watchdog_handler) {
 		_write_sidecar(descriptor.path(), true);
@@ -562,6 +727,7 @@ static bool _linux_dump_callback(const google_breakpad::MinidumpDescriptor &desc
 	if (!p_context) {
 		g_crashed.store(true);
 		_write_crash_marker();
+		_remove_run_file();
 	}
 	_write_sidecar(g_last_dump, false);
 	fprintf(stderr, "Crash dump created at: %s\nPlease attach this file when reporting issues.\n", g_last_dump);
@@ -597,6 +763,8 @@ void initialize_breakpad(bool p_register_handlers) {
 		_win_set_abort_handler(true);
 	}
 #endif
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+	g_handler = new google_breakpad::ExceptionHandler(g_dump_dir, nullptr, _mac_dump_callback, nullptr, p_register_handlers, nullptr);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	g_handler = new google_breakpad::ExceptionHandler(descriptor, nullptr, _linux_dump_callback, nullptr, p_register_handlers, -1);
@@ -623,6 +791,8 @@ void breakpad_set_dump_path(const char *p_utf8_path) {
 	wchar_t wpath[1024];
 	MultiByteToWideChar(CP_UTF8, 0, p_utf8_path, -1, wpath, 1024);
 	g_handler->set_dump_path(std::wstring(wpath));
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+	g_handler->set_dump_path(p_utf8_path);
 #else
 	g_handler->set_minidump_descriptor(google_breakpad::MinidumpDescriptor(p_utf8_path));
 #endif
@@ -660,7 +830,7 @@ const char *breakpad_cached_language() {
 	return g_language;
 }
 
-#ifndef WINDOWS_ENABLED
+#if !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED) && !defined(IOS_ENABLED)
 void breakpad_handle_signal(int p_sig, siginfo_t *p_info, void *p_context) {
 	if (g_handler) {
 		g_handler->HandleSignal(p_sig, p_info, p_context);
@@ -694,6 +864,8 @@ void breakpad_watchdog_enable(bool p_enable) {
 	if (MultiByteToWideChar(CP_UTF8, 0, g_dump_dir, -1, path, 1024)) {
 		g_watchdog_handler = new google_breakpad::ExceptionHandler(std::wstring(path), nullptr, _win_dump_callback, &g_watchdog_handler, google_breakpad::ExceptionHandler::HANDLER_NONE);
 	}
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+	g_watchdog_handler = new google_breakpad::ExceptionHandler(g_dump_dir, nullptr, _mac_dump_callback, &g_watchdog_handler, false, nullptr);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	g_watchdog_handler = new google_breakpad::ExceptionHandler(descriptor, _only_on_request, _linux_dump_callback, &g_watchdog_handler, false, -1);
@@ -702,7 +874,11 @@ void breakpad_watchdog_enable(bool p_enable) {
 
 void breakpad_write_hang() {
 	if (g_watchdog_handler && !g_crashed.load()) {
+#if defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+		g_watchdog_handler->WriteMinidump(true); // Names the thread that asked, as on Linux.
+#else
 		g_watchdog_handler->WriteMinidump();
+#endif
 	}
 }
 
@@ -717,6 +893,9 @@ void breakpad_write_minidump() {
 		google_breakpad::ExceptionHandler manual(std::wstring(path), nullptr, _win_dump_callback, &g_manual_context, google_breakpad::ExceptionHandler::HANDLER_NONE);
 		manual.WriteMinidump();
 	}
+#elif defined(MACOS_ENABLED) || defined(IOS_ENABLED)
+	google_breakpad::ExceptionHandler manual(g_dump_dir, nullptr, _mac_dump_callback, &g_manual_context, false, nullptr);
+	manual.WriteMinidump(true);
 #else
 	google_breakpad::MinidumpDescriptor descriptor(g_dump_dir);
 	google_breakpad::ExceptionHandler manual(descriptor, _only_on_request, _linux_dump_callback, &g_manual_context, false, -1);

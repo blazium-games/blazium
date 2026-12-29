@@ -41,6 +41,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/math/math_funcs.h"
 #include "core/object/object.h"
@@ -54,6 +55,10 @@
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
+
+#ifdef RD_ENABLED
+#include "servers/rendering/rendering_device.h"
+#endif
 
 #include "modules/modules_enabled.gen.h"
 
@@ -155,6 +160,53 @@ String PerformanceMetrics::metrics_endpoint(const String &p_endpoint) {
 	return address.trim_suffix("events") + "metrics" + (query < 0 ? String() : events.substr(query));
 }
 
+// Keeps only the version from what the graphics API says about the driver, such as
+// "3.3.0 NVIDIA 560.94", "Mesa 24.2.8-1ubuntu1" or "31.0.15.6094".
+String PerformanceMetrics::driver_version(const String &p_text, const String &p_adapter, bool p_opengl) {
+	// These name themselves, not the driver below them.
+	if (p_text.contains("ANGLE") || p_text.contains("WebGL")) {
+		return String();
+	}
+	bool api_version = p_opengl; // OpenGL puts its own version first.
+	const int length = p_text.length();
+	for (int i = 0; i < length;) {
+		if (!is_digit(p_text[i])) {
+			i++;
+			continue;
+		}
+		const int start = i;
+		while (i < length && (is_digit(p_text[i]) || (p_text[i] == '.' && i + 1 < length && is_digit(p_text[i + 1])))) {
+			i++;
+		}
+		String version = p_text.substr(start, i - start);
+		// Mali drivers are called r32p1.
+		if (start > 0 && p_text[start - 1] == 'r' && i + 1 < length && p_text[i] == 'p' && is_digit(p_text[i + 1])) {
+			int end = i + 1;
+			while (end < length && is_digit(p_text[end])) {
+				end++;
+			}
+			return p_text.substr(start - 1, end - start + 1).left(32);
+		}
+		if (!version.contains_char('.')) {
+			continue;
+		}
+		if (api_version) {
+			api_version = false;
+			continue;
+		}
+		// Windows calls NVIDIA's 560.94 "31.0.15.6094".
+		const PackedStringArray parts = version.split(".");
+		if (parts.size() == 4 && p_adapter.containsn("nvidia")) {
+			const String digits = (parts[2] + parts[3].lpad(4, "0")).right(5);
+			if (digits.length() == 5) {
+				version = digits.left(3) + "." + digits.right(2);
+			}
+		}
+		return version.left(32);
+	}
+	return String();
+}
+
 // A card's full name says more about a player than a developer needs. Cards of
 // one generation behave alike, and the service takes 64 families for a game.
 String PerformanceMetrics::gpu_family(const String &p_adapter) {
@@ -230,6 +282,11 @@ void PerformanceMetrics::_forget() {
 		AnalyticsQueue::clear(dir);
 		// Another program can hold the file. Try again on the next refresh.
 		started = DirAccess::remove_absolute(dir) == OK;
+		if (FileAccess::exists(AnalyticsQueue::events_path(dir))) {
+			MutexLock lock(rows_mutex);
+			forget_dir = dir;
+			forget_left.set();
+		}
 	}
 }
 
@@ -262,6 +319,7 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 	}
 #endif
 	if (wanted == groups && started) {
+		refresh_session(p_now);
 		return;
 	}
 	started = true;
@@ -276,17 +334,52 @@ void PerformanceMetrics::refresh(uint64_t p_now) {
 		return;
 	}
 	if (!before) {
-		session_id = _random_id();
-#ifdef MODULE_CRASH_REPORTER_ENABLED
-		// The same number in a crash report leads from a slow window to its crash.
-		if (CrashReporter::get_singleton() && !CrashReporter::get_singleton()->get_session_id().is_empty()) {
-			session_id = CrashReporter::get_singleton()->get_session_id();
-		}
-#endif
 		_restart(p_now, true);
+		session_id = _random_id();
+		shared_session = String();
+		refresh_session(p_now);
 		next_send = p_now + 10 * SECOND; // What the last run left behind.
 	}
 	_measure_viewport(groups & GROUP_CPU_GPU);
+}
+
+void PerformanceMetrics::refresh_session(uint64_t p_now) {
+	String crash_session;
+#ifdef MODULE_CRASH_REPORTER_ENABLED
+	// The same number in a crash report leads from a slow window to its crash.
+	if (CrashReporter::get_singleton()) {
+		crash_session = CrashReporter::get_singleton()->get_session_id();
+	}
+#endif
+	use_session(p_now, analytics->get_performance_session_id(crash_session));
+}
+
+void PerformanceMetrics::use_session(uint64_t p_now, const String &p_shared) {
+	if (!groups || p_shared == shared_session) {
+		return;
+	}
+	// Changed first, because the filter of the window can lead back to here.
+	shared_session = p_shared;
+	const String next = p_shared.is_empty() ? _random_id() : p_shared;
+	close_window(p_now, true);
+	if (shared_session == p_shared) {
+		session_id = next;
+	}
+}
+
+void PerformanceMetrics::forget_unsent(uint64_t p_now) {
+	_forget();
+	session_id = _random_id();
+	shared_session = String();
+	if (!groups) {
+		return;
+	}
+	last_sample = 0;
+	last_compilations = -1.0;
+	last_peer = ObjectID();
+	_restart(p_now, true);
+	_measure_viewport(groups & GROUP_CPU_GPU);
+	refresh_session(p_now);
 }
 
 void PerformanceMetrics::_measure_viewport(bool p_enable) {
@@ -553,6 +646,23 @@ Dictionary PerformanceMetrics::_attributes() const {
 	out["max_fps"] = Engine::get_singleton()->get_max_fps();
 	out["renderer"] = os->get_current_rendering_method();
 	out["driver"] = os->get_current_rendering_driver_name();
+	// A yes to the older words of the window did not name the driver version.
+	if (bool(GLOBAL_GET("application/analytics/performance/gpu_driver")) &&
+			TelemetryConsent::get_window_text(TelemetryConsent::CATEGORY_PERFORMANCE) >= 2 && RenderingServer::get_singleton()) {
+		const RenderingServer *rendering = RenderingServer::get_singleton();
+		String text = rendering->get_video_adapter_api_version();
+		bool opengl = true;
+#ifdef RD_ENABLED // Web builds have no RenderingDevice.
+		if (const RenderingDevice *device = RenderingDevice::get_singleton()) {
+			text = device->get_device_driver_version();
+			opengl = false;
+		}
+#endif
+		const String version = driver_version(text, rendering->get_video_adapter_name(), opengl);
+		if (!version.is_empty()) {
+			out["gpu_driver"] = version;
+		}
+	}
 	return out;
 }
 
@@ -797,6 +907,21 @@ void PerformanceMetrics::_store(const Dictionary &p_batch, const String &p_windo
 // are on disk, so whoever gets the lock next finds the file complete.
 void PerformanceMetrics::_write_rows() {
 	MutexLock file_lock(file_mutex);
+	if (forget_left.is_set()) {
+		String left;
+		{
+			MutexLock lock(rows_mutex);
+			left = forget_dir;
+		}
+		AnalyticsQueue::clear(left);
+		if (FileAccess::exists(AnalyticsQueue::events_path(left))) {
+			// New windows are dropped, so that they do not pile up in memory.
+			MutexLock lock(rows_mutex);
+			closed_rows.clear();
+			return;
+		}
+		forget_left.clear();
+	}
 	TypedArray<Dictionary> rows;
 	String dir;
 	{
@@ -926,6 +1051,9 @@ void PerformanceMetrics::send(uint64_t p_now) {
 	}
 	next_send = p_now + SEND_INTERVAL;
 	wait_for_write();
+	if (forget_left.is_set()) {
+		return;
+	}
 	const String endpoint = metrics_endpoint(analytics->get_endpoint());
 	const TypedArray<Dictionary> rows = AnalyticsQueue::load(get_directory(), 50);
 	if (analytics->get_endpoint().strip_edges().is_empty() || endpoint.is_empty() || rows.is_empty()) {

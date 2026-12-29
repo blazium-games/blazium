@@ -19,9 +19,10 @@
 				return false;
 			}
 			root.fetch = function (url) {
-				let filePath = String(url);
+				const filePath = String(url);
 				if (filePath.endsWith(".wasm")) {
-					filePath += ".br";
+					// The platform reads and compiles this file itself, see blazium_loader.js.
+					return Promise.resolve(new root.Response(new ArrayBuffer(0)));
 				}
 				return new Promise(function (resolve, reject) {
 					fs.readFile({

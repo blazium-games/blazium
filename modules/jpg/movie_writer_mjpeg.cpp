@@ -196,16 +196,15 @@ Error MovieWriterMJPEG::write_frame(const Ref<Image> &p_image, const int32_t *p_
 	ERR_FAIL_COND_V(f.is_null(), ERR_UNCONFIGURED);
 
 	Vector<uint8_t> jpg_buffer = p_image->save_jpg_to_buffer(quality);
-	uint32_t s = jpg_buffer.size();
+	const uint32_t frame_size = jpg_buffer.size();
 
 	f->store_buffer((const uint8_t *)"00db", 4); // Stream 0, Video
-	f->store_32(jpg_buffer.size()); // sizes
-	f->store_buffer(jpg_buffer.ptr(), jpg_buffer.size());
-	if (jpg_buffer.size() & 1) {
+	f->store_32(frame_size);
+	f->store_buffer(jpg_buffer.ptr(), frame_size);
+	if (frame_size & 1) {
 		f->store_8(0);
-		s++;
 	}
-	jpg_frame_sizes.push_back(s);
+	jpg_frame_sizes.push_back(frame_size);
 
 	f->store_buffer((const uint8_t *)"01wb", 4); // Stream 1, Audio.
 	f->store_32(audio_block_size);
@@ -267,7 +266,8 @@ void MovieWriterMJPEG::write_end() {
 			f->store_32(ofs);
 			f->store_32(jpg_frame_sizes[i]);
 
-			ofs += jpg_frame_sizes[i] + 8;
+			// The index length excludes RIFF word padding, but the next offset includes it.
+			ofs += 8 + jpg_frame_sizes[i] + (jpg_frame_sizes[i] & 1);
 
 			f->store_buffer((const uint8_t *)"01wb", 4);
 			f->store_32(16); // AVI_KEYFRAME

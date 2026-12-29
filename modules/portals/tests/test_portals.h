@@ -71,6 +71,9 @@ TEST_CASE("[Portals] off-host fallbacks") {
 	REQUIRE(youtube != nullptr);
 	youtube->send_score(1);
 	CHECK(youtube->get_last_error() == expected);
+	youtube->request_interstitial_ad();
+	youtube->request_rewarded_ad("extra-life");
+	CHECK(youtube->get_last_error() == expected);
 
 	Telegram *telegram = singleton_of<Telegram>("Telegram");
 	REQUIRE(telegram != nullptr);

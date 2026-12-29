@@ -466,6 +466,17 @@ void test_justamcp_mcp_config_client_field_shapes() {
 	if (!bool(created["written"])) {
 		return;
 	}
+#ifdef UNIX_ENABLED
+	// The file holds the key of the local server, so only its owner may read it.
+	const bool safe_saving = FileAccess::is_backup_save_enabled();
+	for (const bool safe : { false, true }) {
+		FileAccess::set_backup_save(safe);
+		CHECK(FileAccess::set_unix_permissions(path, 0644) == OK);
+		CHECK(bool(JustAMCPAgentPolicy::write_client_config("cursor", path)["written"]));
+		CHECK(int64_t(FileAccess::get_unix_permissions(path)) == 0600);
+	}
+	FileAccess::set_backup_save(safe_saving);
+#endif
 	auto verify_merge = [&path](const String &p_id, const String &p_original, bool p_valid) {
 		Ref<FileAccess> fixture = FileAccess::open(path, FileAccess::WRITE);
 		CHECK(fixture.is_valid());

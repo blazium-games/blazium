@@ -97,7 +97,7 @@
 		<method name="get_freeze_reports" qualifiers="const">
 			<return type="Dictionary[]" />
 			<description>
-				Returns the freezes on Android that wait for the player's answer, in the form of [method get_pending_reports]. They are never sent by themselves. Ask the player, then call [method upload_report] or [method discard_report]. See [member ProjectSettings.application/crash_reporter/android_exit_record].
+				Returns the freezes on Android and iOS that wait for the player's answer, in the form of [method get_pending_reports]. They are never sent by themselves. Ask the player, then call [method upload_report] or [method discard_report]. See [member ProjectSettings.application/crash_reporter/android_exit_record] and, for iOS, [member ProjectSettings.application/crash_reporter/detect_hangs].
 				[codeblock]
 				func _ready():
 				    var freezes := CrashReporter.get_freeze_reports()
@@ -167,7 +167,7 @@
 		<method name="is_available" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] when the [CrashReporter] module is compiled in.
+				Returns [code]true[/code] when the [CrashReporter] module is compiled in. Otherwise, as in the browser, the singleton is still there so that scripts load, but its methods do nothing and return empty values.
 			</description>
 		</method>
 		<method name="is_breakpad_enabled" qualifiers="const">

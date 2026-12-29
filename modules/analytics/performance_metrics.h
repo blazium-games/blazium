@@ -112,6 +112,7 @@ private:
 
 	String scene_path;
 	String session_id;
+	String shared_session; // The number of the crash report, or empty while session_id is one of its own.
 	uint64_t frame_start = 0;
 	uint64_t level_start = 0;
 	uint64_t closed_minute = 0;
@@ -135,6 +136,10 @@ private:
 	Thread write_thread;
 	Semaphore write_wanted;
 	SafeFlag write_stop;
+	// Another program held the file when it had to go. Until it is gone, nothing
+	// is written to it or sent from it.
+	SafeFlag forget_left;
+	String forget_dir; // Guarded by rows_mutex.
 
 	AnalyticsHTTP *request = nullptr;
 	Dictionary sending_ids;
@@ -163,6 +168,7 @@ private:
 
 public:
 	static String gpu_family(const String &p_adapter);
+	static String driver_version(const String &p_text, const String &p_adapter, bool p_opengl);
 	static String metrics_endpoint(const String &p_endpoint);
 
 	String get_directory() const;
@@ -171,6 +177,14 @@ public:
 	// Reads the settings and the player's choice. Without both, it deletes
 	// whatever is still waiting on disk.
 	void refresh(uint64_t p_now);
+	// Takes the number that the player's choice allows.
+	void refresh_session(uint64_t p_now);
+	// Empty: a random number that nothing else has. What was measured before keeps the old one.
+	void use_session(uint64_t p_now, const String &p_shared);
+	// Deletes everything that was not sent yet, and takes a new number for what is
+	// measured from now on. The install ID is added when a window is sent, so an
+	// old window must not wait for a new ID.
+	void forget_unsent(uint64_t p_now);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
 	// With p_wait, the window is on disk when this returns.

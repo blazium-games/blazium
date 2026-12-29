@@ -59,8 +59,26 @@
 				throw new Error("host api missing");
 			}
 			root.blaziumHostBridge.useProvider(selected.name);
+			await root.BlaziumHostAdapter.install(selected.api);
 			if (root.BlaziumHostFetch) {
 				root.BlaziumHostFetch.install(selected.api);
+			}
+			if (root.BlaziumHostNetwork) {
+				root.BlaziumHostNetwork.install(selected.api);
+			}
+			if (root.BlaziumHostAudio) {
+				await root.BlaziumHostAudio.install(selected.api, selected.name);
+			}
+			if (root.BlaziumHostKeyboard) {
+				root.BlaziumHostKeyboard.open(selected.api);
+			}
+			if (root.BlaziumHostStorage) {
+				root.BlaziumHostStorage.open(selected.api);
+			}
+			// The engine script expects the usual name. The platforms only have their own.
+			const compiler = loader.compilerFor(selected.name);
+			if (typeof root.WebAssembly === "undefined" && compiler) {
+				root.WebAssembly = compiler;
 			}
 			await loader.loadSubpackage(selected.api, "engine");
 			if (typeof root.BlaziumEngine === "undefined") {
@@ -71,12 +89,13 @@
 				mainPack: loader.PATHS.pack,
 				canvasResizePolicy: 2,
 				focusCanvas: false,
-				args: [],
 			});
 			root.blaziumHostBridge.engine = engine;
-			await engine.init(loader.PATHS.executable);
-			root.blaziumHostBridge.restoreUser();
-			await engine.start();
+			await Promise.all([
+				engine.init(loader.PATHS.executable),
+				engine.preloadFile(loader.PATHS.pack, loader.PATHS.pack),
+			]);
+			await engine.start({ args: ["--main-pack", loader.PATHS.pack] });
 			return engine;
 		},
 	};

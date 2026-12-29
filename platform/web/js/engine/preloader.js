@@ -1,5 +1,11 @@
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
 	function getTrackedResponse(response, load_status) {
+		// Mini-game platforms deliver a file in one piece, without a stream to read from.
+		if (!response.body || typeof response.body.getReader !== 'function') {
+			load_status.loaded = load_status.total;
+			load_status.done = true;
+			return response;
+		}
 		function onloadprogress(reader, controller) {
 			return reader.read().then(function (result) {
 				if (load_status.done) {
