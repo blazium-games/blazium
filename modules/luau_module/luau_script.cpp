@@ -29,6 +29,7 @@
 
 #include "luau_script.h"
 
+#include "bindings/callable.h"
 #include "luau.h"
 #include "luau_bytecode_format.h"
 #include "luau_script_instance.h"
@@ -340,6 +341,7 @@ Error LuauScript::reload(bool p_keep_state) {
 	}
 
 	placeholder_fallback_enabled = false;
+	luau_module::forget_invalid_calls(get_path());
 
 	const StringName old_global_name = class_info.class_name;
 

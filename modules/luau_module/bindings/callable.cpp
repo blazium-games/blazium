@@ -41,8 +41,11 @@
 #include "core/object/class_db.h"
 #include "core/object/script_instance.h"
 #include "core/os/memory.h"
+#include "core/os/mutex.h"
 #include "core/os/time.h"
 #include "core/string/string_name.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/hashfuncs.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/variant.h"
@@ -86,6 +89,38 @@ void luau_module::set_stop_on_invalid_calls(bool p_stop) {
 }
 
 #ifdef DEBUG_ENABLED
+// The invalid calls that were already reported, by script file.
+static constexpr int MAX_REPORTED_CALLS = 256;
+static Mutex reported_calls_mutex;
+static HashMap<String, HashSet<String>> reported_calls;
+static int reported_calls_count = 0;
+
+// False when this line already gave the warning, or when there are too many to keep.
+static bool is_new_invalid_call(const String &p_file, int p_line, const String &p_message) {
+	MutexLock lock(reported_calls_mutex);
+	const String call = itos(p_line) + ":" + p_message;
+	const HashSet<String> *known = reported_calls.getptr(p_file);
+	if ((known && known->has(call)) || reported_calls_count >= MAX_REPORTED_CALLS) {
+		return false;
+	}
+	reported_calls[p_file].insert(call);
+	reported_calls_count++;
+	return true;
+}
+#endif
+
+void luau_module::forget_invalid_calls(const String &p_path) {
+#ifdef DEBUG_ENABLED
+	const String file = LuauScriptDebugger::normalize_source_path(p_path);
+	MutexLock lock(reported_calls_mutex);
+	if (const HashSet<String> *known = reported_calls.getptr(file)) {
+		reported_calls_count -= known->size();
+		reported_calls.erase(file);
+	}
+#endif
+}
+
+#ifdef DEBUG_ENABLED
 // Names the line of the script that made the call.
 static void warn_invalid_call(lua_State *L, const String &p_message) {
 	String file;
@@ -99,6 +134,9 @@ static void warn_invalid_call(lua_State *L, const String &p_message) {
 			line = ar.currentline;
 			break;
 		}
+	}
+	if (!is_new_invalid_call(file, line, p_message)) {
+		return;
 	}
 	const String text = p_message + " The script goes on. It stops here with the project setting \"luau_module/runtime/stop_on_invalid_calls\".";
 	_err_print_error(function.utf8().get_data(), file.utf8().get_data(), line, text, false, ERR_HANDLER_WARNING);

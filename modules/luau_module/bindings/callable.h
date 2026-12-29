@@ -45,6 +45,9 @@ void push_callable(lua_State *p_L, const Callable &p_callable);
 // Whether a call with invalid arguments stops the script. Read from the project settings at start.
 void set_stop_on_invalid_calls(bool p_stop);
 
+// Each line of a script warns once about the same invalid call, until the script reloads.
+void forget_invalid_calls(const String &p_path);
+
 class LuaCallable : public CallableCustom {
 private:
 	ObjectID lua_state_id;
