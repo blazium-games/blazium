@@ -60,7 +60,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="lobby_type" type="String" />
 			<description>
-				A browser build cannot create a lobby yet. There, the call returns [code]ok[/code] as [code]false[/code] with the code [code]NOT_SUPPORTED[/code]. To get a lobby token in the browser, call [method request_token] with [code]lobby[/code].
+				In a browser with web SDK 1.7 or later, the request returns [code]pending[/code]. Wait for [signal web_call_finished] with [code]lobby.create[/code] and check [code]ok[/code] before entering the lobby. The page uses the lobby type configured for the game. Older pages return [code]NOT_SUPPORTED[/code]. See [signal web_lobby_event].
 			</description>
 		</method>
 		<method name="currency_earned">
@@ -198,7 +198,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="lobby_id" type="String" />
 			<description>
-				A browser build cannot join a lobby yet. There, the call returns [code]ok[/code] as [code]false[/code] with the code [code]NOT_SUPPORTED[/code]. To get a lobby token in the browser, call [method request_token] with [code]lobby[/code].
+				In a browser with web SDK 1.7 or later, the request returns [code]pending[/code]. Wait for [signal web_call_finished] with [code]lobby.join[/code] and check [code]ok[/code] before entering the lobby. Older pages return [code]NOT_SUPPORTED[/code]. See [signal web_lobby_event].
 			</description>
 		</method>
 		<method name="kick">
@@ -558,6 +558,14 @@
 				    if method == "player.achievement" and not result.ok:
 				        print("Not saved: ", result.code)
 				[/codeblock]
+			</description>
+		</signal>
+		<signal name="web_lobby_event">
+			<param index="0" name="event" type="String" />
+			<param index="1" name="data" type="Dictionary" />
+			<description>
+				After [method create_lobby] or [method join_lobby] in a browser, the page forwards [code]lobby.message[/code] with the server packet and [code]lobby.closed[/code] when the connection closes. On [code]lobby.credentials_invalidated[/code], clear the previous player's lobby. A pending entry cancelled by sign-out, a player change or leaving reports [code]CANCELLED[/code] through [signal web_call_finished].
+				The page has one event listener. Use the addon for lobbies when its BlaziumBridge autoload or a shared BlaziumService is active.
 			</description>
 		</signal>
 	</signals>

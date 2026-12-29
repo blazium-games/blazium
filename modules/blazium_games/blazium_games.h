@@ -91,7 +91,10 @@ private:
 	int consent_sent = -1;
 	bool web_analytics_used = false;
 	uint64_t next_consent_check = 0;
+	bool web_lobby_listening = false;
+	uint64_t web_lobby_generation = 0;
 	struct WebCall {
+		uint64_t lobby_generation = 0;
 		int id = 0;
 		String method;
 		uint64_t deadline = 0;
@@ -113,6 +116,7 @@ private:
 	Variant _web_player_field(const String &p_field, const Variant &p_default);
 	void _finish_web_call(const WebCall &p_call, const Dictionary &p_reply);
 	void _poll_web();
+	void _stop_web_lobby();
 	void _forget_web();
 
 	bool _sync_consent();

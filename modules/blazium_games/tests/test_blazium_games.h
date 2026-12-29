@@ -31,8 +31,6 @@
 
 #pragma once
 
-#include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
-
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/telemetry_consent.h"
@@ -40,12 +38,16 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+
+#include <thirdparty/blazium_games_sdk/include/blazium/blazium_api_common.h>
 #if __has_include("core/object/callable_mp.h")
 #include "core/object/callable_mp.h"
 #else
 #include "core/object/callable_method_pointer.h"
 #endif
 #include "core/os/os.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 
 #include "modules/blazium_games/blazium_games.h"
@@ -659,22 +661,121 @@ TEST_CASE("[BlaziumGames] questions to the play page get its answer") {
 	CHECK(String(Dictionary(scope.games->lobby_status("b")["data"])["name"]) == "b");
 }
 
-TEST_CASE("[BlaziumGames] a browser build says that it cannot create or join a lobby") {
+TEST_CASE("[BlaziumGames] an old browser page refuses lobby entry") {
 	AnalyticsScope scope;
 	BlaziumGamesWeb::set_fake_host(&fake_page, "1.4.0");
 
 	const Dictionary created = scope.games->create_lobby("");
 	CHECK_FALSE(bool(created["ok"]));
 	CHECK(String(created["code"]) == "NOT_SUPPORTED");
-	CHECK(String(Dictionary(created["error"])["message"]) == "A browser build cannot create a lobby yet");
+	CHECK(String(Dictionary(created["error"])["message"]) == "Browser lobbies require web SDK 1.7 or newer");
 	const Dictionary joined = scope.games->join_lobby("a");
 	CHECK_FALSE(bool(joined["ok"]));
 	CHECK(String(joined["code"]) == "NOT_SUPPORTED");
-	CHECK(String(Dictionary(joined["error"])["message"]) == "A browser build cannot join a lobby yet");
+	CHECK(String(Dictionary(joined["error"])["message"]) == "Browser lobbies require web SDK 1.7 or newer");
 	CHECK(sent_names().is_empty()); // Nothing reaches the page.
 
 	// Other refusals keep their code as the message.
 	CHECK(String(Dictionary(BlaziumGamesWeb::refused("NO_HOST")["error"])["message"]) == "NO_HOST");
+}
+
+TEST_CASE("[BlaziumGames] browser lobby entry waits for the server and relays page events") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.7.1");
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->create_lobby("relay")["pending"]));
+	REQUIRE(sent_names() == "lobby.create");
+	CHECK(sent_json(0).is_empty());
+	scope.games->poll();
+	Dictionary lobby;
+	lobby["lobby_id"] = "room";
+	BlaziumGamesWeb::fake_reply(1, page_answer(lobby));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.create", page_answer(lobby)));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+
+	SIGNAL_WATCH(scope.games, "web_lobby_event");
+	BlaziumGamesWeb::fake_lobby_event("lobby.message", lobby);
+	scope.games->poll();
+	scope.games->poll();
+	SIGNAL_CHECK("web_lobby_event", one_signal("lobby.message", lobby));
+	SIGNAL_UNWATCH(scope.games, "web_lobby_event");
+	SIGNAL_WATCH(scope.games, "web_lobby_event");
+	BlaziumGamesWeb::fake_lobby_event("lobby.closed", Dictionary());
+	scope.games->poll();
+	SIGNAL_CHECK("web_lobby_event", one_signal("lobby.closed", Dictionary()));
+	SIGNAL_UNWATCH(scope.games, "web_lobby_event");
+
+	const String room = "a\"b";
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->join_lobby(room)["pending"]));
+	REQUIRE(sent_names() == "lobby.create lobby.join");
+	CHECK(String(sent_json(1)["lobby_id"]) == room);
+	const Dictionary refusal = BlaziumGamesWeb::refused("AUTH_REJECTED");
+	BlaziumGamesWeb::fake_reply(2, refusal);
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.join", refusal));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+}
+
+TEST_CASE("[BlaziumGames] stale lobby answers cannot join a new player") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.10.0");
+	const Dictionary cancelled = BlaziumGamesWeb::refused("CANCELLED");
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->join_lobby("room")["pending"]));
+	BlaziumGamesWeb::fake_reply(1, page_answer(Dictionary()));
+	BlaziumGamesWeb::fake_lobby_event("lobby.credentials_invalidated", Dictionary());
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.join", cancelled));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	CHECK(bool(scope.games->create_lobby("")["pending"]));
+	CHECK(bool(scope.games->logout()["pending"]));
+	BlaziumGamesWeb::fake_reply(2, page_answer(Dictionary()));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.create", cancelled));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+}
+
+TEST_CASE("[BlaziumGames] leaving cancels a pending browser join") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.7.0");
+	CHECK(bool(scope.games->join_lobby("room")["pending"]));
+	SIGNAL_WATCH(scope.games, "web_lobby_event");
+	BlaziumGamesWeb::fake_lobby_event("lobby.message", Dictionary());
+	CHECK(bool(scope.games->leave_lobby()["pending"]));
+	REQUIRE(sent_names() == "lobby.join lobby.forget");
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	BlaziumGamesWeb::fake_reply(1, page_answer(Dictionary()));
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.join", BlaziumGamesWeb::refused("CANCELLED")));
+	CHECK(bool(scope.games->join_lobby("new-room")["pending"]));
+	scope.games->poll();
+	SIGNAL_CHECK_FALSE("web_lobby_event");
+	SIGNAL_UNWATCH(scope.games, "web_lobby_event");
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+}
+
+TEST_CASE("[SceneTree][BlaziumGames] a shared addon bridge owns browser events in either registration order") {
+	AnalyticsScope scope;
+	BlaziumGamesWeb::set_fake_host(&fake_page, "1.7.1");
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_to_group("blazium_service");
+	CHECK(String(scope.games->join_lobby("room")["code"]) == "NOT_SUPPORTED");
+	CHECK(sent_names().is_empty());
+	root->remove_from_group("blazium_service");
+
+	CHECK(bool(scope.games->create_lobby("")["pending"]));
+	SIGNAL_WATCH(scope.games, "web_call_finished");
+	BlaziumGamesWeb::fake_reply(1, page_answer(Dictionary()));
+	root->add_to_group("blazium_service");
+	scope.games->poll();
+	SIGNAL_CHECK("web_call_finished", one_signal("lobby.create", BlaziumGamesWeb::refused("CANCELLED")));
+	SIGNAL_UNWATCH(scope.games, "web_call_finished");
+	CHECK(String(scope.games->create_lobby("")["code"]) == "NOT_SUPPORTED");
+	root->remove_from_group("blazium_service");
 }
 
 TEST_CASE("[BlaziumGames] actions on the play page are sent each time") {
