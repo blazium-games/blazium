@@ -49,8 +49,8 @@
 				    print("two seconds later")
 				end,
 				[/codeblock]
-				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] waits too and gets the value.
-				Nothing can wait in property getters and setters, in [code]_get[/code] and [code]_set[/code], in metamethods, in methods called with [code]self.super[/code], or while the script loads. An error says so. When the object is freed or its script is reloaded, a waiting method ends without an error.
+				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] or [code]self.super.method()[/code] waits too and gets the value.
+				Nothing can wait in property getters and setters, in [code]_get[/code] and [code]_set[/code], in metamethods, or while the script loads. An error says so. When the object is freed or its script is reloaded, a waiting method ends without an error.
 			</description>
 		</method>
 		<method name="wait_signal">
@@ -60,8 +60,8 @@
 				[codeblock lang=text]
 				local pressed = wait_signal(button, "pressed", 5)
 				[/codeblock]
-				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] waits too and gets the value.
-				Nothing can wait in property getters and setters, in [code]_get[/code] and [code]_set[/code], in metamethods, in methods called with [code]self.super[/code], or while the script loads. An error says so. When the object is freed or its script is reloaded, a waiting method ends without an error.
+				A script method and a function that a signal calls can wait. The code that called it from outside gets [code]null[/code] at once, and the value that the method returns later is lost. A function of the same script that calls it as [code]self:method()[/code] or [code]self.super.method()[/code] waits too and gets the value.
+				Nothing can wait in property getters and setters, in [code]_get[/code] and [code]_set[/code], in metamethods, or while the script loads. An error says so. When the object is freed or its script is reloaded, a waiting method ends without an error.
 			</description>
 		</method>
 	</methods>

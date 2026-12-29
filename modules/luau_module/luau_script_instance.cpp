@@ -32,6 +32,7 @@
 #include "bindings/object.h"
 #include "bindings/variant.h"
 #include "helpers.h"
+#include "luau.h"
 #include "luau_class_info.h"
 #include "luau_errors.h"
 #include "luau_script_language.h"
@@ -48,6 +49,8 @@
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
 #include <lualib.h>
+
+#include <cstring>
 
 using namespace luau_module;
 
@@ -85,8 +88,79 @@ static int instance_autowork_method(lua_State *L) {
 	return 1;
 }
 
-// Finds the methods of the class for `self`. Only functions count, so property declarations stay hidden.
+constexpr const char *BIND_SUPER_KEY = "blazium_bind_super";
+
+// Written in Luau, because a method cannot wait in a function that C++ called.
+static void install_super_binder(const Ref<LuaState> &p_state) {
+	lua_State *L = p_state->get_lua_state();
+	const int top = lua_gettop(L);
+	if (lua_rawgetfield(L, LUA_REGISTRYINDEX, BIND_SUPER_KEY) == LUA_TNIL) {
+		static const PackedByteArray bytecode = Luau::compile("local method, self = ...\nreturn function(...) return method(self, ...) end\n");
+		if (p_state->load_bytecode(bytecode, "=super")) {
+			lua_rawsetfield(L, LUA_REGISTRYINDEX, BIND_SUPER_KEY);
+		}
+	}
+	lua_settop(L, top);
+}
+
+// Finds a method for `self.super`. Upvalues: the class table of the parent and the instance table.
+static int super_method(lua_State *L) {
+	lua_rawgetfield(L, LUA_REGISTRYINDEX, BIND_SUPER_KEY);
+	lua_pushvalue(L, 2);
+	if (lua_rawget(L, lua_upvalueindex(1)) != LUA_TFUNCTION) {
+		return 0;
+	}
+	lua_pushvalue(L, lua_upvalueindex(2));
+	lua_call(L, 2, 1);
+	lua_pushvalue(L, 2);
+	lua_pushvalue(L, -2);
+	lua_rawset(L, 1);
+	return 1;
+}
+
+// Pushes `self.super` of the class whose script contains the calling function. Pushes nothing if there is no parent.
+static bool push_super(lua_State *L) {
+	lua_Debug ar;
+	int type = LUA_TNIL;
+	if (lua_getinfo(L, 1, "s", &ar) && ar.source) {
+		type = lua_rawgetfield(L, lua_upvalueindex(2), ar.source);
+		if (type == LUA_TNIL) {
+			lua_pop(L, 1);
+		}
+	}
+	if (type == LUA_TNIL) {
+		type = lua_rawgeti(L, lua_upvalueindex(2), 1);
+	}
+	if (type != LUA_TTABLE) {
+		lua_pop(L, 1);
+		return false;
+	}
+
+	lua_pushvalue(L, -1);
+	if (lua_rawget(L, lua_upvalueindex(3)) == LUA_TTABLE) {
+		return true;
+	}
+	lua_pop(L, 1);
+	const int parent = lua_gettop(L);
+	lua_newtable(L);
+	lua_newtable(L);
+	lua_pushvalue(L, parent);
+	lua_pushvalue(L, 1);
+	lua_pushcclosurek(L, super_method, "__index", 2, nullptr);
+	lua_setfield(L, -2, "__index");
+	lua_setmetatable(L, -2);
+	lua_pushvalue(L, parent);
+	lua_pushvalue(L, -2);
+	lua_rawset(L, lua_upvalueindex(3));
+	return true;
+}
+
+// Finds the methods of the class and `super` for `self`. Only functions count, so property declarations stay hidden.
+// Upvalues: the class table, the parents by script, and the `super` tables that this instance already has.
 static int instance_class_method(lua_State *L) {
+	if (lua_type(L, 2) == LUA_TSTRING && strcmp(lua_tostring(L, 2), "super") == 0 && push_super(L)) {
+		return 1;
+	}
 	lua_pushvalue(L, 2);
 	lua_rawget(L, lua_upvalueindex(1));
 	if (!lua_isfunction(L, -1)) {
@@ -183,16 +257,17 @@ void LuauScriptInstance::create_instance_table() {
 
 	const int class_ref = script->get_class_table_ref();
 	if (class_ref != LUA_NOREF) {
+		install_super_binder(vm_state);
 		lua_newtable(L);
 		lua_getref(L, class_ref);
-		lua_pushcclosurek(L, instance_class_method, "__index", 1, nullptr);
+		lua_getref(L, script->get_super_classes_ref());
+		lua_newtable(L);
+		lua_pushcclosurek(L, instance_class_method, "__index", 3, nullptr);
 		lua_setfield(L, -2, "__index");
 		lua_setmetatable(L, -2);
 	}
 
 	lua_pop(L, 1);
-
-	install_super_table();
 }
 
 void LuauScriptInstance::on_script_soft_reload() {
@@ -312,130 +387,6 @@ bool LuauScriptInstance::call_method_void(const StringName &p_method, const Vari
 	Callable::CallError err;
 	Variant unused;
 	return call_method(p_method, p_args, p_argcount, unused, err, 0, true);
-}
-
-bool LuauScriptInstance::call_super_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error, int p_expected_results) {
-	r_error.error = Callable::CallError::CALL_OK;
-
-	Ref<Script> base = script->get_base_script();
-	Ref<LuauScript> base_luau = base;
-	if (base_luau.is_null()) {
-		r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
-		return false;
-	}
-
-	ERR_FAIL_COND_V(vm_state.is_null(), false);
-
-	Ref<LuaState> base_vm = base_luau->get_class_vm();
-	ERR_FAIL_COND_V(base_vm.is_null() || !base_vm->is_valid(), false);
-	ERR_FAIL_COND_V(base_vm.ptr() != vm_state.ptr(), false);
-
-	int class_ref = base_luau->get_class_table_ref();
-	ERR_FAIL_COND_V(class_ref == LUA_NOREF, false);
-
-	base_vm->get_ref(class_ref);
-	base_vm->raw_get_field(-1, p_method);
-	base_vm->remove(-2);
-
-	if (!base_vm->is_function(-1)) {
-		base_vm->pop(1);
-		r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
-		return false;
-	}
-
-	lua_getref(base_vm->get_lua_state(), instance_table_ref);
-	for (int i = 0; i < p_argcount; i++) {
-		base_vm->push_variant(*p_args[i]);
-	}
-
-	LuauStack error_stack;
-	LuaState::Status status = traced_pcall(base_vm, p_argcount + 1, p_expected_results, error_stack);
-	if (status != LuaState::STATUS_OK) {
-		if (base_vm->get_top() > 0) {
-			report_script_error(base_vm->to_string_inplace(-1), error_stack);
-		}
-		base_vm->set_top(0);
-		return false;
-	}
-
-	if (p_expected_results > 0) {
-		r_ret = to_variant(base_vm->get_lua_state(), -1);
-		base_vm->pop(p_expected_results);
-	}
-
-	return true;
-}
-
-namespace {
-
-struct SuperBindData {
-	ObjectID owner; // A function can call it after its object is gone.
-	LuauScriptInstance *instance = nullptr;
-	StringName method;
-};
-
-static int super_method_trampoline(lua_State *L) {
-	SuperBindData *data = static_cast<SuperBindData *>(lua_touserdata(L, lua_upvalueindex(1)));
-	ERR_FAIL_NULL_V(data, 0);
-	Object *owner = ObjectDB::get_instance(data->owner);
-	if (!owner || owner->get_script_instance() != data->instance) {
-		luaL_error(L, "super: the object does not exist anymore, or has another script");
-	}
-
-	// Nothing with a destructor is alive when an error leaves this function.
-	bool called = false;
-	{
-		const int arg_count = lua_gettop(L);
-		Variant arg_storage[16];
-		const Variant *args[16];
-		const int count = MIN(arg_count, 16);
-		for (int i = 0; i < count; i++) {
-			arg_storage[i] = to_variant(L, i + 1);
-			args[i] = &arg_storage[i];
-		}
-
-		Callable::CallError err;
-		Variant ret;
-		// Lifecycle hooks like _ready are void; expecting a return value breaks pcall.
-		called = data->instance->call_super_method(data->method, args, count, ret, err, 0);
-		if (!called) {
-			lua_pushstring(L, String(data->method).utf8().get_data());
-		}
-	}
-	if (!called) {
-		luaL_error(L, "super.%s failed", lua_tostring(L, -1));
-	}
-	return 0;
-}
-
-} //namespace
-
-void LuauScriptInstance::install_super_table() {
-	Ref<Script> base = script->get_base_script();
-	Ref<LuauScript> base_luau = base;
-	if (base_luau.is_null() || vm_state.is_null() || !owner) {
-		return;
-	}
-
-	List<MethodInfo> methods;
-	base_luau->get_script_method_list(&methods);
-
-	lua_State *L = vm_state->get_lua_state();
-	lua_getref(L, instance_table_ref);
-	lua_newtable(L);
-
-	for (const MethodInfo &method : methods) {
-		void *mem = lua_newuserdata(L, sizeof(SuperBindData));
-		SuperBindData *data = new (mem) SuperBindData();
-		data->owner = owner->get_instance_id();
-		data->instance = this;
-		data->method = method.name;
-		lua_pushcclosurek(L, super_method_trampoline, "super", 1, 0);
-		lua_setfield(L, -2, String(method.name).utf8().get_data());
-	}
-
-	lua_setfield(L, -2, "super");
-	lua_pop(L, 1);
 }
 
 bool LuauScriptInstance::set(const StringName &p_name, const Variant &p_value) {

@@ -53,6 +53,7 @@ struct LuauClassProperty {
 struct LuauClassMethod {
 	MethodInfo info;
 	String description;
+	bool inherited = false; // Comes from the parent class.
 };
 
 struct LuauClassSignal {
