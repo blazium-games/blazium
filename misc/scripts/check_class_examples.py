@@ -31,6 +31,7 @@ def examples(root):
 
 
 def wrap(name, text):
+    text = text.expandtabs(4)
     base = name if name in ("AutoworkTest", "DiscordEmbeddedAppClient", "YoutubePlayablesClient") else "Node"
     if re.search(r"^(extends|class_name) ", text, re.M):
         return text
@@ -40,7 +41,7 @@ def wrap(name, text):
         "AutoworkInputSender": {"sender": "AutoworkInputSender"},
         "AutoworkTest": dict.fromkeys("player obj child_node node node2d base".split(), "Variant"),
         "ENetPacketUtils": {"raw_byte_array": "PackedByteArray"},
-        "ENetServer": {"peer_id": "int", "sender_id": "int"},
+        "ENetServer": {"peer_id": "int", "sender_peer_id": "int"},
         "HTTPRequestContext": {"ctx": "HTTPRequestContext"},
         "CrowdControl": {"req_id": "String"},
         "IRCClient": {"irc": "IRCClient"},
@@ -48,13 +49,35 @@ def wrap(name, text):
         "RCONClient": {"client": "RCONClient"},
         "RCONServer": {"server": "RCONServer", "client_id": "int"},
         "RCONPacket": {"received_data": "PackedByteArray", "packet": "PackedByteArray"},
-        "SocketIONamespace": {"namespace": "SocketIONamespace"},
+        "SocketIONamespace": {"chat_ns": "SocketIONamespace", "user_id": "int"},
+        "YouTube": {"lives": "int"},
+        "ENetServerPeer": {"peer": "ENetServerPeer"},
+        "DiscordEmbeddedAppClient": {"media_url": "String"},
+        "BlaziumGoapAgent": {"actor": "Node"},
+        "Steam": {"TOOL_APP_ID": "int", "GAME_APP_ID": "int"},
         "YAML": {"text": "String"},
         "YAMLParseResult": {"path": "String"},
     }
     for var, kind in context.get(name, {}).items():
         if re.search(rf"\b{var}\b", text) and not re.search(rf"\bvar {var}\b", text):
             decl += f"var {var}: {kind}\n"
+    helpers = {
+        "Steam": ["load_mod(folder)", "_on_lobby_list_received(lobbies)"],
+        "ENetServerPeer": ["is_valid(data) -> bool: return false"],
+        "RCONServer": ["_on_client_auth(id)", "_handle_kick(id, args, request)", "_on_kick_command(id, args, request)"],
+        "SocketIOClient": ["handle_message(data)", "process_admin(data)"],
+        "SocketIONamespace": ["display_message(msg)", "display_profile(profile)", "load_image_as_bytes() -> PackedByteArray: return PackedByteArray()", "update_player_position(id, pos)"],
+    }
+    for signature in helpers.get(name, []):
+        method = signature.split("(")[0]
+        if method in text and "func " + method not in text:
+            decl += "func " + signature + ("" if ":" in signature else ": pass") + "\n"
+    if name == "BlaziumGoapAgent":
+        for kind in ("GatherWood", "BuildCampfire", "GoalSurvive"):
+            decl += f'const {kind} = preload("res://{kind}.gd")\n'
+    if name in ("RCONServer", "SocketIOClient") and text.startswith("#") and "\nfunc " in text:
+        statements, functions = text.split("\nfunc ", 1)
+        text = "func _ready():\n" + textwrap.indent(statements, "    ") + "\nfunc " + functions
     if text.startswith("var a = 0:"):
         member, text = text.split("\n\n", 1)
         decl += member + "\n"
@@ -101,7 +124,10 @@ def main():
             else:
                 assert lang in ("gdscript", "codeblock")
                 ids.append(key)
-                (project / (key + ".txt")).write_text(wrap(path.stem, text), encoding="utf-8")
+                script = wrap(path.stem, text) + "\n"
+                if script.startswith("class_name "):
+                    (project / (script.split()[1] + ".gd")).write_text(script)
+                (project / (key + ".txt")).write_text(script, encoding="utf-8")
         assert ids and len(ids) == len(set(ids))
         (project / "ids").write_text("\n".join(ids))
         proc = subprocess.run([str(Path(sys.argv[1]).resolve()), "--headless", "--path", directory, "--script", "driver.gd"],
