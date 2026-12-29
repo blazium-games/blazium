@@ -31,6 +31,7 @@
 
 #include "analysis/luau_analysis.h"
 #include "analysis/luau_typecheck.h"
+#include "bindings/callable.h"
 #include "bindings/object.h"
 #include "bindings/variant.h"
 #include "editor/luau_completion.h"
@@ -102,6 +103,7 @@ void LuauScriptLanguage::ensure_load_state() {
 void LuauScriptLanguage::init() {
 	luau_module::LuauPackagePath::register_project_settings();
 	ensure_load_state();
+	luau_module::set_stop_on_invalid_calls(GLOBAL_DEF_RST("luau_module/runtime/stop_on_invalid_calls", false));
 }
 
 String LuauScriptLanguage::get_type() const {

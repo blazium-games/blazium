@@ -30,6 +30,7 @@
 #include "bindings/callable.h"
 
 #include "bindings/variant.h"
+#include "debugger/luau_script_debugger.h"
 #include "helpers.h"
 #include "lua_state.h"
 #include "luau_errors.h"
@@ -47,6 +48,8 @@
 #include "core/variant/variant.h"
 
 #include <lualib.h>
+
+#include <cstring>
 
 using namespace luau_module;
 
@@ -75,6 +78,32 @@ static int callable_eq(lua_State *L) {
 	lua_pushboolean(L, a == b);
 	return 1;
 }
+
+static bool stop_on_invalid_calls = false;
+
+void luau_module::set_stop_on_invalid_calls(bool p_stop) {
+	stop_on_invalid_calls = p_stop;
+}
+
+#ifdef DEBUG_ENABLED
+// Names the line of the script that made the call.
+static void warn_invalid_call(lua_State *L, const String &p_message) {
+	String file;
+	String function;
+	int line = 0;
+	lua_Debug ar;
+	for (int level = 0; lua_getinfo(L, level, "sln", &ar); level++) {
+		if (ar.source && !(ar.what && strcmp(ar.what, "C") == 0)) {
+			file = LuauScriptDebugger::normalize_source_path(String::utf8(ar.source));
+			function = ar.name ? String::utf8(ar.name) : String("<anonymous>");
+			line = ar.currentline;
+			break;
+		}
+	}
+	const String text = p_message + " The script goes on. It stops here with the project setting \"luau_module/runtime/stop_on_invalid_calls\".";
+	_err_print_error(function.utf8().get_data(), file.utf8().get_data(), line, text, false, ERR_HANDLER_WARNING);
+}
+#endif
 
 // Release templates can omit native argument checks. Validate before dispatch
 // so a bad call cannot change the object before Luau reports the error.
@@ -160,20 +189,37 @@ static int try_callable_call(lua_State *L) {
 	const uint64_t profile_start = Time::get_singleton()->get_ticks_usec();
 #endif
 
+	// Too few arguments for an engine method were an error before the setting existed.
+	const bool stop = stop_on_invalid_calls || error.error == Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS;
 	Variant result;
 	if (error.error == Callable::CallError::CALL_OK) {
 		callable.callp(pointers.ptr(), count, result, error);
+	} else if (!stop) {
+		Callable::CallError ignored;
+		callable.callp(pointers.ptr(), count, result, ignored);
 	}
-	if (error.error != Callable::CallError::CALL_OK) {
+#ifdef DEBUG_ENABLED
+	const bool tell = error.error != Callable::CallError::CALL_OK;
+#else
+	const bool tell = stop && error.error != Callable::CallError::CALL_OK;
+#endif
+	if (tell) {
 		if (message.is_empty()) {
 			message = Variant::get_callable_error_text(callable, pointers.ptr(), count, error);
 		}
 		if (method && count > 0 && args[0].get_type() == Variant::OBJECT && args[0].get_validated_object() == callable.get_object() &&
 				(error.error == Callable::CallError::CALL_ERROR_TOO_MANY_ARGUMENTS || (error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT && error.argument == 0))) {
-			message += ". Use a dot instead of a colon to call an engine method.";
+			message = message.trim_suffix(".") + ". Use a dot instead of a colon to call an engine method.";
+		} else if (!message.ends_with(".")) {
+			message += ".";
 		}
-		lua_pushstring(L, message.utf8().get_data());
-		return -1;
+		if (stop) {
+			lua_pushstring(L, message.utf8().get_data());
+			return -1;
+		}
+#ifdef DEBUG_ENABLED
+		warn_invalid_call(L, message);
+#endif
 	}
 
 #ifdef DEBUG_ENABLED

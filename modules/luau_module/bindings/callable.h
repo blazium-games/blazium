@@ -42,6 +42,9 @@ bool is_blazium_callable(lua_State *p_L, int p_index);
 Callable to_callable(lua_State *p_L, int p_index);
 void push_callable(lua_State *p_L, const Callable &p_callable);
 
+// Whether a call with invalid arguments stops the script. Read from the project settings at start.
+void set_stop_on_invalid_calls(bool p_stop);
+
 class LuaCallable : public CallableCustom {
 private:
 	ObjectID lua_state_id;

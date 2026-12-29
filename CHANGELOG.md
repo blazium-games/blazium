@@ -9,8 +9,10 @@ branches, and linked at the [end of this file](#Past-releases).
 
 ## Blazium next feature release
 
-- **Luau compatibility change.** Invalid arguments to an engine method now raise
-  an error at the call site. Earlier versions could silently skip the call.
+- **Luau: wrong calls are visible.** The editor and debug builds now warn with
+  the file and line when a script calls a method with invalid arguments. Earlier
+  versions could silently skip the call. Turn on the project setting
+  `luau_module/runtime/stop_on_invalid_calls` to stop the script there instead.
   Replace `node:set_meta("step", 1)` with `node.set_meta("step", 1)` to avoid
   passing the node as an extra argument.
 
