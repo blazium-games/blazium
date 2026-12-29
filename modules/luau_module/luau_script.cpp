@@ -82,7 +82,9 @@ void LuauScript::inherit_methods(LuauClassInfo &r_info, const Ref<LuauScript> &p
 		lua_getref(L, p_class_ref);
 		lua_getref(L, p_parent->class_table_ref);
 		// Without the setting only `self.super` reaches the methods of the parent.
-		if (bool(GLOBAL_GET("luau_module/classes/inherit_parent_methods"))) {
+		// A script can load before the language registered its settings.
+		const String setting = "luau_module/classes/inherit_parent_methods";
+		if (ProjectSettings::get_singleton()->has_setting(setting) && bool(GLOBAL_GET(setting))) {
 			for (const KeyValue<StringName, LuauClassMethod> &pair : p_parent->class_info.methods) {
 				const CharString method_name = String(pair.key).utf8();
 				const bool defined = lua_rawgetfield(L, -2, method_name.get_data()) != LUA_TNIL;
