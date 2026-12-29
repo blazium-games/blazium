@@ -44,6 +44,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/zip_io.h"
 #include "core/os/os.h"
 #include "tests/test_macros.h"
 
@@ -648,6 +649,125 @@ void test_justamcp_analytics_configure_confirm_and_save_error() {
 	}
 	TestProjectSettingsInternalsAccessor::resource_path() = old_resource_path;
 	JustAMCPAnalyticsTools::clear_local_undo_history();
+	_remove_dir_recursive(root_dir);
+}
+
+void test_justamcp_analytics_configure_performance() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	JustAMCPAnalyticsTools::clear_local_undo_history();
+	const String prefix = "application/analytics/";
+	const PackedStringArray switches = { "script_errors", "performance/frame", "performance/cpu_gpu", "performance/rendering", "performance/memory", "performance/network", "performance/loading", "performance/custom", "performance/gpu_driver" };
+
+	Dictionary all;
+	all["save"] = false;
+	for (const String &name : switches) {
+		CHECK_FALSE(bool(ps->get_setting(prefix + name, false)));
+		Dictionary args;
+		args[name.replace("/", "_")] = true;
+		args["save"] = false;
+		const Dictionary res = JustAMCPAnalyticsTools::execute("analytics_configure", args);
+		CHECK_MESSAGE(bool(res.get("requires_confirmation", false)), name);
+		CHECK(Dictionary(res.get("warnings", Dictionary())).has(prefix + name));
+		CHECK_FALSE(bool(ps->get_setting(prefix + name, false)));
+		all[name.replace("/", "_")] = true;
+	}
+
+	all["confirm"] = true;
+	all["performance_frame_window_sec"] = 30;
+	all["performance_level_window_sec"] = 99999;
+	all["test_mode"] = true;
+	const Dictionary res = JustAMCPAnalyticsTools::execute("analytics_configure", all);
+	CHECK(bool(res.get("ok", false)));
+	for (const String &name : switches) {
+		CHECK_MESSAGE(bool(ps->get_setting(prefix + name)), name);
+	}
+	CHECK_EQ(int(ps->get_setting(prefix + "performance/frame_window_sec")), 30);
+	CHECK_EQ(int(ps->get_setting(prefix + "performance/level_window_sec")), 3600);
+
+	const Dictionary status = JustAMCPAnalyticsTools::execute("analytics_status", Dictionary());
+	const Dictionary performance = status.get("performance", Dictionary());
+	CHECK(bool(performance.get("gpu_driver", false)));
+	CHECK_EQ(int(performance.get("frame_window_sec", 0)), 30);
+	CHECK(bool(status.get("script_errors", false)));
+	CHECK(bool(status.get("test_mode", false)));
+
+	// Turning a measurement off needs no confirmation.
+	Dictionary off;
+	off["performance_frame"] = false;
+	off["save"] = false;
+	CHECK(bool(JustAMCPAnalyticsTools::execute("analytics_configure", off).get("ok", false)));
+	CHECK(JustAMCPAnalyticsTools::undo_last_configure());
+	CHECK(JustAMCPAnalyticsTools::undo_last_configure());
+	CHECK_FALSE(bool(ps->get_setting(prefix + "performance/memory", false)));
+	JustAMCPAnalyticsTools::clear_local_undo_history();
+}
+
+static void _write_template_zip(const String &p_path, const String &p_content) {
+	Ref<FileAccess> io_file;
+	zlib_filefunc_def io = zipio_create_io(&io_file);
+	zipFile zip = zipOpen2(p_path.utf8().get_data(), APPEND_STATUS_CREATE, nullptr, &io);
+	REQUIRE(zip != nullptr);
+	const CharString content = p_content.utf8();
+	zipOpenNewFileInZip(zip, "blazium.wasm", nullptr, nullptr, 0, nullptr, 0, nullptr, Z_DEFLATED, Z_BEST_SPEED);
+	zipWriteInFileInZip(zip, content.get_data(), content.length());
+	zipCloseFileInZip(zip);
+	zipClose(zip, nullptr);
+}
+
+void test_justamcp_analytics_status_checks_templates() {
+	const String root_dir = _absolute("user://justamcp_analytics_template_test");
+	_remove_dir_recursive(root_dir);
+	REQUIRE_EQ(DirAccess::make_dir_recursive_absolute(root_dir), OK);
+	const String old_resource_path = TestProjectSettingsInternalsAccessor::resource_path();
+	TestProjectSettingsInternalsAccessor::resource_path() = root_dir;
+
+	// The name of the setting lies across the first two chunks that are read.
+	const String filler = String("x").repeat((1 << 20) - 10);
+	const String with = filler + "application/analytics/timeout_sec" + filler;
+	const String without = filler + "application/analytics/enabled" + filler;
+	_write_text_file(root_dir.path_join("with.bin"), with);
+	_write_text_file(root_dir.path_join("without.bin"), without);
+	_write_text_file(root_dir.path_join("packed.bin"), without + "UPX!");
+	_write_template_zip(root_dir.path_join("with.zip"), with);
+	_write_template_zip(root_dir.path_join("without.zip"), without);
+
+	const struct {
+		const char *platform;
+		const char *file;
+		Variant supported;
+	} cases[] = {
+		{ "Linux", "with.bin", true },
+		{ "Linux", "without.bin", false },
+		{ "Windows Desktop", "packed.bin", Variant() },
+		{ "Web", "with.zip", true },
+		{ "Web", "without.zip", false },
+		{ "Web", "missing.zip", Variant() },
+		{ "Some Console", "", Variant() },
+	};
+	String presets;
+	int index = 0;
+	for (const auto &test_case : cases) {
+		const String section = "preset." + itos(index++);
+		const String file = String(test_case.file).is_empty() ? String() : root_dir.path_join(test_case.file);
+		presets += "[" + section + "]\nname=\"" + section + "\"\nplatform=\"" + test_case.platform + "\"\n[" + section + ".options]\ncustom_template/release=\"" + file + "\"\n";
+	}
+	_write_text_file(root_dir.path_join("export_presets.cfg"), presets);
+
+	// The second time the answers are remembered.
+	for (int attempt = 0; attempt < 2; attempt++) {
+		const Dictionary status = JustAMCPAnalyticsTools::execute("analytics_status", Dictionary());
+		const Array found = Dictionary(status.get("template_support", Dictionary())).get("presets", Array());
+		REQUIRE_EQ(found.size(), index);
+		for (int i = 0; i < index; i++) {
+			const Dictionary preset = found[i];
+			REQUIRE(preset.has("analytics_supported"));
+			CHECK_MESSAGE(preset["analytics_supported"] == cases[i].supported, vformat("%s %s", cases[i].platform, cases[i].file));
+			const bool explained = !Array(preset["warnings"]).is_empty();
+			CHECK_EQ(explained, cases[i].supported != Variant(true));
+		}
+	}
+
+	TestProjectSettingsInternalsAccessor::resource_path() = old_resource_path;
 	_remove_dir_recursive(root_dir);
 }
 

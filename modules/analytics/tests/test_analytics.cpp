@@ -50,12 +50,16 @@
 #include "core/os/time.h"
 #include "core/templates/hash_set.h"
 #include "core/version.h"
+#include "scene/2d/node_2d.h"
 #include "scene/gui/button.h"
+#include "scene/gui/label.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/io/zip_io.h"
+#include "core/templates/pair.h"
 #include "editor/export/editor_export_platform_pc.h"
 #include "modules/analytics/analytics_debugger_plugin.h"
 #include "modules/analytics/analytics_editor_export_plugin.h"
@@ -664,6 +668,48 @@ void test_telemetry_consent_dialog() {
 	CHECK(a->get_category_consent("errors") == "declined");
 	CHECK(a->get_category_consent("performance") == "declined");
 	CHECK(a->get_category_consent("usage") == "declined");
+	CHECK(!dialog->is_answer_outdated());
+
+	// The answers above came from code, because the window was never on the screen.
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	dialog->accept_all_and_close();
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	CHECK(dialog->is_answer_outdated());
+	SceneTree::get_singleton()->get_root()->add_child(dialog);
+	dialog->open_dialog(false);
+	dialog->accept_all_and_close();
+	CHECK(TelemetryConsent::get_window_text("performance") == TelemetryConsent::WINDOW_TEXT);
+	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
+	CHECK(!dialog->is_answer_outdated());
+	// A game that passes the same answer on changes nothing. Another answer is not the player's own.
+	a->set_consent(true);
+	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
+	a->set_category_consent("performance", false);
+	a->set_category_consent("performance", true);
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	TelemetryConsent::reload();
+	CHECK(TelemetryConsent::get_window_text("performance") == 0);
+	CHECK(TelemetryConsent::get_window_text("usage") == TelemetryConsent::WINDOW_TEXT);
+	CHECK(dialog->is_answer_outdated());
+	CHECK(int(Dictionary(JSON::parse_string(FileAccess::get_file_as_string(TelemetryConsent::consent_file_path())))["window_answers"]) == 1);
+
+	// A yes to the words before the last change is asked again. A no stays.
+	Dictionary answer;
+	for (const char *category : { "crashes", "errors", "performance", "usage" }) {
+		answer[category] = true;
+	}
+	CHECK(TelemetryConsent::set_choices(answer, TelemetryConsent::WINDOW_TEXT) == OK);
+	CHECK(!dialog->is_answer_outdated());
+	CHECK(TelemetryConsent::set_choices(answer, 2) == OK);
+	CHECK(dialog->is_answer_outdated());
+	for (const char *category : { "crashes", "errors", "performance", "usage" }) {
+		answer[category] = false;
+	}
+	CHECK(TelemetryConsent::set_choices(answer, 2) == OK);
+	CHECK(!dialog->is_answer_outdated());
+	const Label *performance = Object::cast_to<Label>(dialog->find_child("PerformanceDescription", true, false));
+	REQUIRE(performance != nullptr);
+	CHECK(performance->get_text().ends_with("If you also allow usage and launch health, the measurements carry the number of the play session and can carry the random ID of this installation."));
 
 	memdelete(dialog);
 }
@@ -715,6 +761,48 @@ void test_telemetry_consent_dialog_layout() {
 		CHECK(window.encloses(cancel->get_global_rect()));
 		memdelete(holder);
 	}
+
+	// Under a node without a size it covers the view, also when a camera moves and zooms that view.
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Transform2D old_view = root->get_canvas_transform();
+	Node2D *level = memnew(Node2D);
+	level->set_position(Vector2(300, 200));
+	level->set_scale(Vector2(2, 2));
+	Node *plain = memnew(Node);
+	root->add_child(level);
+	root->add_child(plain);
+	TelemetryConsentDialog *dialog = memnew(TelemetryConsentDialog);
+	for (Node *parent : { (Node *)level, plain }) {
+		CAPTURE(parent->get_class());
+		parent->add_child(dialog);
+		dialog->open_dialog(false);
+		for (const Transform2D &view : { Transform2D(), Transform2D(0, Size2(1.5, 1.5), 0, Vector2(-500, -400)) }) {
+			root->set_canvas_transform(view);
+			for (int i = 0; i < 4; i++) {
+				SceneTree::get_singleton()->process(0);
+			}
+			const Rect2 seen = dialog->get_global_transform_with_canvas().xform(Rect2(Vector2(), dialog->get_size()));
+			const Rect2 whole = root->get_visible_rect();
+			CAPTURE(seen);
+			CAPTURE(whole);
+			CHECK(seen.position.distance_to(whole.position) < 0.1);
+			CHECK(seen.get_end().distance_to(whole.get_end()) < 0.1);
+		}
+		parent->remove_child(dialog);
+	}
+	root->set_canvas_transform(old_view);
+
+	// Under a control it fills that control again.
+	Control *holder = memnew(Control);
+	root->add_child(holder);
+	holder->set_size(Size2(640, 480));
+	holder->add_child(dialog);
+	CHECK(!dialog->is_set_as_top_level());
+	CHECK(dialog->get_scale() == Size2(1, 1));
+	CHECK(dialog->get_global_rect().is_equal_approx(Rect2(0, 0, 640, 480)));
+	memdelete(holder);
+	memdelete(plain);
+	memdelete(level);
 }
 
 void test_analytics_typed_events_and_contract() {
@@ -962,7 +1050,13 @@ void test_analytics_reset_install_id_preserves_session_end() {
 	a->report_user_data_dir_ready();
 	CHECK(a->get_queue_size() == 1);
 	const String first_sid = a->get_session_id();
+	CHECK(a->get_agreed_session_id().is_empty()); // The answer came from code, without the text that names it.
+	Dictionary yes;
+	yes[TelemetryConsent::CATEGORY_USAGE] = true;
+	CHECK(TelemetryConsent::set_choices(yes, 2) == OK);
+	CHECK(a->get_agreed_session_id() == first_sid);
 	CHECK(a->reset_install_id() == OK);
+	CHECK(a->get_agreed_session_id().is_empty());
 	CHECK(a->get_queue_size() == 0);
 	const String second_sid = a->get_session_id();
 	CHECK(second_sid != first_sid);
@@ -1226,7 +1320,246 @@ void test_analytics_http_403_429_and_refused_events() {
 #endif
 }
 
+void test_analytics_play_session_needs_the_new_text() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	const String dir = _analytics_test_dir("play_session");
+	_reset_queue_dir(dir);
+	Ref<TCPServer> server;
+	server.instantiate();
+	REQUIRE(server->listen(0, IPAddress("127.0.0.1")) == OK);
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", true);
+
+	const String endpoint = vformat("http://127.0.0.1:%d/api/v1/public/events", server->get_local_port());
+	const auto send = [&](int p_count) {
+		ProjectSettings::get_singleton()->set("application/analytics/endpoint", endpoint);
+		a->flush();
+		String text;
+		CHECK(_serve_one_http_request(server, a, "202 Accepted", String(), vformat("{\"ok\":true,\"count\":%d,\"inserted\":%d,\"rejected\":[]}", p_count, p_count), text));
+		for (int i = 0; i < 200 && a->get_queue_size() > 0; i++) {
+			a->process_frame();
+			OS::get_singleton()->delay_usec(2000);
+		}
+		CHECK(a->get_queue_size() == 0);
+		ProjectSettings::get_singleton()->set("application/analytics/endpoint", String());
+		return text;
+	};
+
+	// A yes to the older words: launch events as before, and no record of the session.
+	a->set_consent(true);
+	a->start_session();
+	a->process_frame();
+	a->level_start("w0-1");
+	a->_alive_due_for_testing();
+	const String before = send(a->get_queue_size());
+	CHECK(before.contains("session_start"));
+	CHECK(!before.contains("sessions_agreed"));
+	CHECK(!before.contains("session_alive"));
+
+	// A yes in the window to the text that names it.
+	Dictionary yes;
+	yes[TelemetryConsent::CATEGORY_USAGE] = true;
+	const String older = a->get_session_id();
+	CHECK(a->set_consent_from_window(yes, 2) == OK);
+	CHECK(a->get_session_id() != older); // What happened before the yes stays out of the record.
+	CHECK(a->get_agreed_session_id() == a->get_session_id());
+	const TypedArray<Dictionary> waiting = AnalyticsQueue::load(dir);
+	REQUIRE(waiting.size() == 2);
+	const Dictionary old_end = waiting[0];
+	const Dictionary new_start = waiting[1];
+	CHECK(String(old_end["event"]) == "session_end");
+	CHECK(String(old_end["session_id"]) == older);
+	CHECK(!old_end.has("_sessions_agreed"));
+	CHECK(String(new_start["event"]) == "session_start");
+	CHECK(bool(new_start.get("_sessions_agreed", false)));
+	// The same answer again changes nothing.
+	CHECK(a->set_consent_from_window(yes, 2) == OK);
+	CHECK(a->get_agreed_session_id() == String(new_start["session_id"]));
+	a->process_frame();
+	AnalyticsQueue::clear(dir);
+	a->_alive_due_for_testing();
+	a->level_start("w1-1");
+	const String after = send(2);
+	const Dictionary batch = JSON::parse_string(after.substr(after.find("\r\n\r\n") + 4));
+	CHECK(bool(batch.get("sessions_agreed", false)));
+	const Array events = batch.get("events", Array());
+	REQUIRE(events.size() == 2);
+	CHECK(!Dictionary(events[0]).has("_sessions_agreed"));
+	const Dictionary alive = events[1];
+	CHECK(String(alive["event"]) == "session_alive");
+	CHECK(String(alive["session_id"]) == a->get_session_id());
+	CHECK(!Dictionary(alive["properties"]).has("errors")); // The player did not allow script errors.
+
+	// The next sign of life comes a minute later, not with every batch.
+	a->level_start("w1-2");
+	CHECK(!send(1).contains("session_alive"));
+
+	// A yes that cannot be saved still counts for this run.
+	const String blocked = dir.path_join("blocked");
+	{
+		Ref<FileAccess> f = FileAccess::open(blocked, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("a file, not a folder");
+	}
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", blocked.path_join("telemetry_consent.json"));
+	CHECK(a->get_agreed_session_id().is_empty());
+	ERR_PRINT_OFF;
+	CHECK(a->set_consent_from_window(yes, 2) != OK);
+	ERR_PRINT_ON;
+	CHECK(!a->get_agreed_session_id().is_empty());
+	OS::get_singleton()->set_environment("BLAZIUM_TELEMETRY_CONSENT_PATH", String());
+	TelemetryConsent::clear_runtime_cache();
+	DirAccess::remove_absolute(blocked);
+
+	server->stop();
+	a->_reset_for_testing();
+	ProjectSettings::get_singleton()->set("application/analytics/install_health", false);
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
+void test_analytics_performance_session() {
+#ifdef ANALYTICS_ENABLED
+	Analytics *a = Analytics::get_singleton();
+	REQUIRE(a != nullptr);
+	_enable_game_analytics(true);
+	_reset_queue_dir(_analytics_test_dir("performance_session"));
+	a->_reset_for_testing();
+	const auto answer = [&](bool p_usage, int p_text) {
+		Dictionary choices;
+		choices[TelemetryConsent::CATEGORY_USAGE] = p_usage;
+		choices[TelemetryConsent::CATEGORY_PERFORMANCE] = true;
+		CHECK(a->set_consent_from_window(choices, p_text) == OK);
+	};
+	const String run = String("c3").repeat(16);
+
+	// The game's own window, and the text before the one that names it.
+	answer(true, 0);
+	CHECK(a->get_performance_session_id(run).is_empty());
+	answer(true, 2);
+	CHECK(a->is_play_session_agreed());
+	CHECK(a->get_performance_session_id(run).is_empty());
+
+	// The new yes brings the number, and the running session goes on.
+	a->start_session();
+	const String session = a->get_session_id();
+	CHECK(a->get_performance_session_id(session).is_empty());
+	answer(true, 3);
+	CHECK(a->get_session_id() == session);
+	CHECK(a->get_performance_session_id(session) == session);
+	CHECK(a->get_performance_session_id(String()) == session); // Without capture_context.
+
+	// Without usage events it is the number of the run, but never that of the ended session.
+	answer(false, 3);
+	CHECK(a->get_performance_session_id(session).is_empty());
+	CHECK(a->get_performance_session_id(String()).is_empty());
+	CHECK(a->get_performance_session_id(run) == run);
+
+	// A yes to usage from code does not name play sessions.
+	a->set_consent(true);
+	CHECK(!a->is_play_session_agreed());
+	CHECK(a->get_performance_session_id(run).is_empty());
+
+	// A run that begins with an earlier no to usage events. The crash report takes the number
+	// of the run, and performance data has it too. A yes must not turn it into a play session.
+	for (const bool from_code : { false, true }) {
+		answer(false, 3);
+		a->_reset_for_testing();
+		const String before = a->get_session_id();
+		CHECK(a->get_performance_session_id(before) == before);
+		if (from_code) {
+			a->set_consent(true);
+		} else {
+			answer(true, 3);
+		}
+		const String agreed = a->get_session_id();
+		CHECK(agreed.length() == 32);
+		CHECK(agreed != before);
+		a->start_session();
+		CHECK(a->get_session_id() == agreed); // What happens after the yes belongs to the session.
+		CHECK(a->get_performance_session_id(agreed) == (from_code ? String() : agreed));
+	}
+
+	Dictionary no;
+	no[TelemetryConsent::CATEGORY_USAGE] = false;
+	no[TelemetryConsent::CATEGORY_PERFORMANCE] = false;
+	CHECK(a->set_telemetry_consent(no) == OK);
+	a->_reset_for_testing();
+#else
+	CHECK(Analytics::get_singleton() != nullptr);
+#endif
+}
+
 #ifdef TOOLS_ENABLED
+static void _write_template(const String &p_path, const Vector<Pair<String, String>> &p_files) {
+	Ref<FileAccess> file;
+	zlib_filefunc_def io = zipio_create_io(&file);
+	zipFile zip = zipOpen2(p_path.utf8().get_data(), APPEND_STATUS_CREATE, nullptr, &io);
+	REQUIRE(zip != nullptr);
+	for (const Pair<String, String> &entry : p_files) {
+		zip_fileinfo info = {};
+		REQUIRE(zipOpenNewFileInZip(zip, entry.first.utf8().get_data(), &info, nullptr, 0, nullptr, 0, nullptr, Z_DEFLATED, Z_DEFAULT_COMPRESSION) == ZIP_OK);
+		const CharString text = (String("x").repeat(600000) + entry.second).utf8(); // Longer than one read.
+		CHECK(zipWriteInFileInZip(zip, text.get_data(), text.length()) == ZIP_OK);
+		zipCloseFileInZip(zip);
+	}
+	zipClose(zip, nullptr);
+}
+
+void test_analytics_template_modules() {
+	using namespace AnalyticsBuild;
+	const String crashes = "application/crash_reporter/upload_mode";
+	const String analytics = "application/analytics/require_user_consent";
+	const String dir = _analytics_test_dir("template_modules");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(dir) == OK);
+
+	// The release build has crash reports, the debug build beside it does not.
+	const String ios = dir.path_join("ios.zip");
+	_write_template(ios, { { "libgodot_camera.ios.debug.xcframework/ios-arm64/libgodot_camera.a", crashes }, { "libgodot.ios.debug.xcframework/ios-arm64/libgodot.a", analytics }, { "libgodot.ios.release.xcframework/ios-arm64/libgodot.a", analytics + crashes } });
+	CHECK(read_template(ios, "ios", "release").read);
+	CHECK(read_template(ios, "ios", "release").crashes);
+	CHECK(read_template(ios, "ios", "debug").read);
+	CHECK(read_template(ios, "ios", "debug").analytics);
+	CHECK(!read_template(ios, "ios", "debug").crashes);
+
+	const String macos = dir.path_join("macos.zip");
+	_write_template(macos, { { "macos_template.app/Contents/MacOS/blazium_macos_debug.universal", crashes }, { "macos_template.app/Contents/MacOS/blazium_macos_release.universal", analytics } });
+	CHECK(read_template(macos, "macos", "debug").crashes);
+	CHECK(read_template(macos, "macos", "release").read);
+	CHECK(!read_template(macos, "macos", "release").crashes);
+
+	const String android = dir.path_join("android_release.apk");
+	_write_template(android, { { "classes.dex", String() }, { "lib/arm64-v8a/libgodot_android.so", crashes } });
+	CHECK(read_template(android, "android", "release").crashes);
+
+	// Without an engine that can be read, nothing is known.
+	CHECK(!read_template(android, "ios", "release").read);
+	CHECK(!read_template(dir.path_join("missing.zip"), "macos", "release").read);
+	const String broken = dir.path_join("broken.zip");
+	{
+		Ref<FileAccess> file = FileAccess::open(broken, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("not a template");
+	}
+	CHECK(!read_template(broken, "ios", "release").read);
+
+	const String linux_template = dir.path_join("linux_release.x86_64");
+	{
+		Ref<FileAccess> file = FileAccess::open(linux_template, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(analytics + " " + crashes);
+	}
+	CHECK(read_template(linux_template, "linux", "release").analytics);
+	CHECK(read_template(linux_template, "linux", "release").crashes);
+	for (const String &path : { ios, macos, android, broken, linux_template }) {
+		DirAccess::remove_absolute(path);
+	}
+	DirAccess::remove_absolute(dir);
+}
+
 void test_analytics_endpoint_warning() {
 	ProjectSettings *ps = ProjectSettings::get_singleton();
 	REQUIRE(ps != nullptr);

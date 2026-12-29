@@ -30,6 +30,7 @@
 #pragma once
 
 #include "crash_reporter_http.h"
+#include "unclean_exit.h"
 
 #include "core/error/error_macros.h"
 #include "core/object/class_db.h"
@@ -79,16 +80,62 @@ private:
 	int sample_frames = 0;
 	int network_status = -1;
 	ErrorHandlerList problem_handler;
+	String reporter_language;
 	Dictionary context_data;
 	Dictionary tags;
 	Array breadcrumbs;
 	void _begin_context();
 	void _publish_context();
+	void _get_player_ids(String &r_install, String &r_play_session) const;
+	Dictionary _get_player_fields() const;
 	void _sample_context(uint64_t p_now);
 	void _stop_watchdog();
 	void _use_log();
 	void _sync_breakpad_handler();
+
+	// Android writes down why a run ended. This run leaves a small file, so that
+	// the next start can ask for the end of exactly this run.
+	String run_id;
+	Dictionary run_record;
+	bool run_changed = false;
+	uint32_t run_hash = 0;
+	uint64_t run_saved_ms = 0;
+	int freeze_frames = 0;
+#ifdef IOS_ENABLED
+	static void _main_thread_answers(void *p_data);
+#endif
+	void _sync_exit_record();
+	void _read_last_exit();
+	void _save_run_record();
+	Dictionary _describe_build() const;
 	static void _watchdog(void *p_data);
+
+	// On desktop nothing writes down how a run ended. See UncleanExit.
+	bool user_data_ready = false;
+	String open_run_id;
+	String open_run_scene;
+	uint64_t open_run_saved_ms = 0;
+	uint64_t exits_tick_ms = 0;
+	uint64_t exits_next_ms = 0; // 0: not started, UINT64_MAX: nothing left to look for.
+	int exits_sent = 0;
+	int exits_retries = 0;
+	bool exits_forgotten = false;
+	bool exits_sending = false;
+	Thread exits_thread;
+	SafeFlag exits_cancel;
+	SafeFlag exits_done;
+	UncleanExit::Report exits_report;
+	UncleanExit::Looks exits_looks;
+	CrashReporterHTTPResult exits_result;
+	String exits_endpoint;
+	String exits_agent;
+	int exits_timeout = 30;
+	bool exits_verify_tls = true;
+	String _get_runs_directory() const;
+	bool _may_report_exits() const;
+	void _process_exits(uint64_t p_now);
+	void _close_run();
+	static void _exits_worker(void *p_data);
 	static void _on_problem(void *p_userdata, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type);
 
 	struct UploadJob {
@@ -141,7 +188,19 @@ public:
 	void report_user_data_dir_ready();
 	void set_log_path(const String &p_path);
 	void set_session_id(const String &p_session);
+#ifdef TESTS_ENABLED
+	// As with capture_context on. Empty: as with it off.
+	void _set_context_session_for_testing(const String &p_session) {
+		context_data.erase("session_id");
+		if (!p_session.is_empty()) {
+			context_data["session_id"] = p_session;
+		}
+	}
+#endif
 	void process_frame();
+	// The system stops the frames of a healthy game, for example in the background.
+	void pause_freeze_check(); // The next frame starts it again.
+	void update_reporter_language();
 	void shutdown();
 	void add_breadcrumb(const String &p_message);
 	void set_preview_consent(bool p_accepted);
@@ -154,6 +213,7 @@ public:
 	String get_crash_directory() const;
 	TypedArray<Dictionary> get_pending_reports() const;
 	bool has_pending_reports() const;
+	TypedArray<Dictionary> get_freeze_reports() const;
 
 	Error launch_reporter(const String &p_report_id = String());
 	Error upload_report(const String &p_id);
@@ -180,9 +240,14 @@ public:
 	bool is_enabled() const;
 	void set_enabled(bool p_enabled);
 	bool is_crashes_allowed() const;
+	bool is_exit_record_allowed() const;
 	bool is_errors_allowed() const;
 	bool is_performance_allowed() const;
 	void apply_telemetry_consent();
+	// Hands the IDs that the player agreed to over to the crash handler.
+	void update_player_ids();
+	// Takes IDs that the player no longer agrees to out of the reports that wait.
+	void clean_player_ids(bool p_forget = false);
 
 	String write_minidump();
 	String get_last_dump_path() const;

@@ -36,6 +36,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.CallSuper
 import androidx.annotation.LayoutRes
 import androidx.fragment.app.FragmentActivity
@@ -80,6 +81,23 @@ abstract class GodotActivity : FragmentActivity(), GodotHost {
 		super.onCreate(savedInstanceState)
 
 		setContentView(getGodotAppLayout())
+
+		// Target SDK 36 delivers system Back through the dispatcher.
+		onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+			override fun handleOnBackPressed() {
+				val fragment = godotFragment
+				if (fragment != null) {
+					fragment.onBackPressed()
+				} else {
+					isEnabled = false
+					try {
+						onBackPressedDispatcher.onBackPressed()
+					} finally {
+						isEnabled = true
+					}
+				}
+			}
+		})
 
 		handleStartIntent(intent, true)
 
@@ -194,10 +212,6 @@ abstract class GodotActivity : FragmentActivity(), GodotHost {
 				Log.d(TAG, "Permission ${permissions[i]} ${if (permissionGranted) { "granted"} else { "denied" }}")
 			}
 		}
-	}
-
-	override fun onBackPressed() {
-		godotFragment?.onBackPressed() ?: super.onBackPressed()
 	}
 
 	override fun getActivity(): Activity? {

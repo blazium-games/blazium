@@ -142,6 +142,7 @@
 #include "tests/scene/test_visual_shader.h"
 #include "tests/scene/test_window.h"
 #include "tests/servers/rendering/test_shader_preprocessor.h"
+#include "tests/servers/test_audio_server.h"
 #include "tests/servers/test_text_server.h"
 #include "tests/test_validate_testing.h"
 
@@ -182,6 +183,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "tests/editor/test_android_app_names.h"
+#include "tests/editor/test_android_tv.h"
 #include "tests/editor/test_engine_update_label.h"
 #endif // TOOLS_ENABLED
 

@@ -51,9 +51,14 @@ bool Logger::should_log(bool p_err) {
 }
 
 bool Logger::_flush_stdout_on_print = true;
+bool Logger::_flush_log_file = false;
 
 void Logger::set_flush_stdout_on_print(bool value) {
 	_flush_stdout_on_print = value;
+}
+
+void Logger::set_flush_log_file(bool p_value) {
+	_flush_log_file = p_value;
 }
 
 void Logger::log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify, ErrorType p_type) {
@@ -222,7 +227,7 @@ void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 			Memory::free_static(buf);
 		}
 
-		if (p_err || _flush_stdout_on_print) {
+		if (p_err || _flush_stdout_on_print || _flush_log_file) {
 			// Don't always flush when printing stdout to avoid performance
 			// issues when `print()` is spammed in release builds.
 			file->flush();

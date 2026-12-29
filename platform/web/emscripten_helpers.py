@@ -124,7 +124,11 @@ def create_template_zip(env, js, wasm, side):
     if env["blazium_host"]:
         host_files = [
             ("#misc/dist/blazium_host/blazium_adapter.js", "js/blazium_adapter.js"),
+            ("#misc/dist/blazium_host/blazium_audio.js", "js/blazium_audio.js"),
             ("#misc/dist/blazium_host/blazium_fetch.js", "js/blazium_fetch.js"),
+            ("#misc/dist/blazium_host/blazium_keyboard.js", "js/blazium_keyboard.js"),
+            ("#misc/dist/blazium_host/blazium_network.js", "js/blazium_network.js"),
+            ("#misc/dist/blazium_host/blazium_storage.js", "js/blazium_storage.js"),
             ("#misc/dist/blazium_host/blazium_runtime.js", "js/blazium_runtime.js"),
             ("#misc/dist/blazium_host/blazium_loader.js", "js/blazium_loader.js"),
             ("#misc/dist/blazium_host/blazium_host.js", "js/libs/blazium_host.js"),

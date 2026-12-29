@@ -260,6 +260,18 @@ String _get_gles_tag() {
 	return "    <uses-feature android:glEsVersion=\"0x00030000\" android:required=\"true\" />\n";
 }
 
+String _get_tv_features_tag(const String &p_plugin_contents) {
+	// Android assumes that every app needs a touchscreen. Google Play then hides the app on TVs.
+	// The same feature twice in one manifest ends up twice in the app.
+	String features_text;
+	for (const char *feature : { "android.software.leanback", "android.hardware.touchscreen" }) {
+		if (!p_plugin_contents.contains(vformat("\"%s\"", feature)) && !p_plugin_contents.contains(vformat("'%s'", feature))) {
+			features_text += vformat("    <uses-feature tools:node=\"replace\" android:name=\"%s\" android:required=\"false\" />\n", feature);
+		}
+	}
+	return features_text;
+}
+
 String _get_screen_sizes_tag(const Ref<EditorExportPreset> &p_preset) {
 	String manifest_screen_sizes = "    <supports-screens \n        tools:node=\"replace\"";
 	String sizes[] = { "small", "normal", "large", "xlarge" };
@@ -338,12 +350,17 @@ String _get_application_tag(const Ref<EditorExportPlatform> &p_export_platform, 
 			bool_to_string(is_game),
 			bool_to_string(p_preset->get("package/retain_data_on_uninstall")),
 			bool_to_string(p_has_read_write_storage_permission));
+	String replaced_banner;
+	if (bool(p_preset->get("package/show_in_android_tv")) && !String(p_preset->get("launcher_icons/tv_banner_320x180")).strip_edges().is_empty()) {
+		manifest_application_text += "        android:banner=\"@drawable/tv_banner\"\n";
+		replaced_banner = ",android:banner";
+	}
 	if (app_category_index != APP_CATEGORY_UNDEFINED) {
 		manifest_application_text += vformat("        android:appCategory=\"%s\"\n", _get_app_category_label(app_category_index));
-		manifest_application_text += "        tools:replace=\"android:allowBackup,android:appCategory,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage\"\n";
+		manifest_application_text += vformat("        tools:replace=\"android:allowBackup,android:appCategory,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage%s\"\n", replaced_banner);
 	} else {
 		manifest_application_text += "        tools:remove=\"android:appCategory\"\n";
-		manifest_application_text += "        tools:replace=\"android:allowBackup,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage\"\n";
+		manifest_application_text += vformat("        tools:replace=\"android:allowBackup,android:isGame,android:hasFragileUserData,android:requestLegacyExternalStorage%s\"\n", replaced_banner);
 	}
 	manifest_application_text += "        tools:ignore=\"GoogleAppIndexingWarning\">\n\n";
 

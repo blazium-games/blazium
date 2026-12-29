@@ -650,6 +650,7 @@ TEST_CASE("[Modules][LuauModule] errors name the place in the script that failed
 		CHECK(entry["file"] == "res://luau_errors_test.luau");
 		CHECK(int(entry["line"]) == 4);
 		CHECK(entry["function"] == "fail");
+		CHECK(Array(entry["stack"]).size() == 2); // Also without a debugger.
 		CHECK(!JSON::stringify(sent).contains("marigold"));
 #endif
 		// Nothing is left behind for the next error or the next call.

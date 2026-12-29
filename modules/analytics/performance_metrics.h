@@ -32,18 +32,24 @@
 #include "performance_stats.h"
 
 #include "core/object/object_id.h"
+#include "core/os/mutex.h"
+#include "core/os/semaphore.h"
+#include "core/os/thread.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/array.h"
 #include "core/variant/callable.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/typed_array.h"
 
 class Analytics;
 class AnalyticsHTTP;
 
 // Measures every frame, sums it up in windows and sends them apart from the
-// events. Everything runs on the main thread, except the upload itself.
+// events. Everything runs on the main thread, except the upload itself and
+// writing a closed window to disk, which can take longer than a frame.
 class PerformanceMetrics {
 public:
 	enum Group {
@@ -106,6 +112,7 @@ private:
 
 	String scene_path;
 	String session_id;
+	String shared_session; // The number of the crash report, or empty while session_id is one of its own.
 	uint64_t frame_start = 0;
 	uint64_t level_start = 0;
 	uint64_t closed_minute = 0;
@@ -118,6 +125,20 @@ private:
 
 	String quality;
 	Callable filter;
+
+	// The rows of closed windows, and where they go. They have a thread of their
+	// own: the worker threads belong to the game, which may keep them all busy.
+	TypedArray<Dictionary> closed_rows;
+	String rows_dir;
+	Mutex rows_mutex; // For the two above.
+	Mutex file_mutex; // Held while rows are written. Always taken before rows_mutex.
+	Thread write_thread;
+	Semaphore write_wanted;
+	SafeFlag write_stop;
+	// Another program held the file when it had to go. Until it is gone, nothing
+	// is written to it or sent from it.
+	SafeFlag forget_left;
+	String forget_dir; // Guarded by rows_mutex.
 
 	AnalyticsHTTP *request = nullptr;
 	Dictionary sending_ids;
@@ -135,6 +156,10 @@ private:
 	bool _custom_problem(const String &p_text);
 	static String _attribute_problem(const Dictionary &p_attributes);
 	void _store(const Dictionary &p_batch, const String &p_windows, int p_count);
+	void _write_closed(bool p_wait);
+	void _write_rows();
+	static void _writer(void *p_self);
+	void _stop_writer();
 	void _poll_request(uint64_t p_now);
 	void _retry(uint64_t p_now);
 	void _forget();
@@ -142,6 +167,7 @@ private:
 
 public:
 	static String gpu_family(const String &p_adapter);
+	static String driver_version(const String &p_text, const String &p_adapter, bool p_opengl);
 	static String metrics_endpoint(const String &p_endpoint);
 
 	String get_directory() const;
@@ -150,9 +176,21 @@ public:
 	// Reads the settings and the player's choice. Without both, it deletes
 	// whatever is still waiting on disk.
 	void refresh(uint64_t p_now);
+	// Takes the number that the player's choice allows.
+	void refresh_session(uint64_t p_now);
+	// Empty: a random number that nothing else has. What was measured before keeps the old one.
+	void use_session(uint64_t p_now, const String &p_shared);
+	// Deletes everything that was not sent yet, and takes a new number for what is
+	// measured from now on. The install ID is added when a window is sent, so an
+	// old window must not wait for a new ID.
+	void forget_unsent(uint64_t p_now);
 	void process(uint64_t p_now, uint64_t p_scene);
 	void set_background(bool p_background, uint64_t p_now);
-	void close_window(uint64_t p_now, bool p_all);
+	// With p_wait, the window is on disk when this returns.
+	void close_window(uint64_t p_now, bool p_all, bool p_wait = false);
+	bool is_writing() const; // A closed window is not on disk yet.
+	// All closed windows are on disk when this returns.
+	void wait_for_write();
 	void send(uint64_t p_now);
 	void cancel_send();
 	void shutdown(uint64_t p_now);

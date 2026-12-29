@@ -337,7 +337,7 @@
 			Indicates whether your app uses contacts for tracking.
 		</member>
 		<member name="privacy/collected_data/crash_data/collected" type="bool" setter="" getter="">
-			Indicates whether your app collects crash data.
+			Indicates whether your app collects crash data. If this is off and [member ProjectSettings.application/crash_reporter/enabled] is on, the export declares crash data as not linked to the player, not used for tracking, and collected for app functionality.
 		</member>
 		<member name="privacy/collected_data/crash_data/collection_purposes" type="int" setter="" getter="">
 			The reasons your app collects crash data. See [url=https://developer.apple.com/documentation/bundleresources/privacy_manifest_files/describing_data_use_in_privacy_manifests]Describing data use in privacy manifests[/url].
@@ -577,7 +577,7 @@
 			Indicates whether your app uses payment information for tracking.
 		</member>
 		<member name="privacy/collected_data/performance_data/collected" type="bool" setter="" getter="">
-			Indicates whether your app collects performance data.
+			Indicates whether your app collects performance data. If this is off and the crash reporter records context or freezes, the export declares it in the same way as crash data.
 		</member>
 		<member name="privacy/collected_data/performance_data/collection_purposes" type="int" setter="" getter="">
 			The reasons your app collects performance data. See [url=https://developer.apple.com/documentation/bundleresources/privacy_manifest_files/describing_data_use_in_privacy_manifests]Describing data use in privacy manifests[/url].

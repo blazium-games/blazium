@@ -1530,6 +1530,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 			}
 		}
 	}
+	List<String> runtime_features;
+	get_runtime_features(p_preset, &runtime_features);
+	for (const String &f : runtime_features) {
+		if (!custom_list.has(f)) {
+			custom_list.push_back(f);
+		}
+	}
 	for (int i = 0; i < export_plugins.size(); i++) {
 		custom_list.append_array(export_plugins[i]->_get_export_features(Ref<EditorExportPlatform>(this), p_debug));
 	}

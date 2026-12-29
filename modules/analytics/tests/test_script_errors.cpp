@@ -234,6 +234,7 @@ void test_script_error_consent() {
 		const Dictionary row = rows[0];
 		const Dictionary batch = JSON::parse_string(row["batch"]);
 		CHECK(String(batch["id"]).length() == 32);
+		CHECK(batch.has("engine_hash"));
 		CHECK(Array(batch["errors"]).size() == 1);
 		CHECK(!batch.has("session_id"));
 		CHECK(!batch.has("install_id"));

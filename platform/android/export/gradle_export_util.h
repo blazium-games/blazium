@@ -104,6 +104,9 @@ String bool_to_string(bool v);
 
 String _get_gles_tag();
 
+// Says that the app also works without a touchscreen, unless a plugin already says so in p_plugin_contents.
+String _get_tv_features_tag(const String &p_plugin_contents);
+
 String _get_screen_sizes_tag(const Ref<EditorExportPreset> &p_preset);
 
 String _get_activity_tag(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset, bool p_debug);

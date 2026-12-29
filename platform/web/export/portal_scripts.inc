@@ -28,7 +28,7 @@
 /**************************************************************************/
 
 /* Embedded portal and host scripts. Generated from misc/dist. */
-static const int portal_script_count = 20;
+static const int portal_script_count = 24;
 static const char *portal_script_names[] = {
 	"blazium-betacade.js",
 	"blazium-crazygames.js",
@@ -45,10 +45,14 @@ static const char *portal_script_names[] = {
 	"discord-embed.js",
 	"youtube-playables.js",
 	"blazium_adapter.js",
+	"blazium_audio.js",
 	"blazium_fetch.js",
 	"blazium_host.js",
+	"blazium_keyboard.js",
 	"blazium_loader.js",
+	"blazium_network.js",
 	"blazium_runtime.js",
+	"blazium_storage.js",
 	"tiktok_entry.js",
 };
 static const char *portal_script_bodies[] = {
@@ -1166,6 +1170,21 @@ static const char *portal_script_bodies[] = {
 			});
 		}
 	}
+	// YouTube refuses with a rejected promise or with an exception, and its error can be undefined.
+	function requestAd(method, request, answer) {
+		new Promise(function (resolve) {
+			const game = api();
+			if (!game || !game.ads || typeof game.ads[method] !== 'function') {
+				throw new Error('Ads are not available');
+			}
+			resolve(request(game.ads));
+		}).then(answer).catch(function (err) {
+			return { error: String((err && err.message) || err || 'The request for an ad failed') };
+		}).then(function (payload) {
+			P.emitResult(method, payload);
+		});
+		return '';
+	}
 	// YouTube takes no file over 30 MiB, so the export packs the WebAssembly file and it is unpacked here.
 	const load = root.fetch;
 	root.fetch = function (url, options) {
@@ -1236,6 +1255,25 @@ static const char *portal_script_bodies[] = {
 				return game.system.isAudioEnabled() ? 'true' : 'false';
 			}
 			return 'true';
+		},
+		requestInterstitialAd: function () {
+			return requestAd('requestInterstitialAd', function (ads) {
+				return ads.requestInterstitialAd();
+			}, function () {
+				// YouTube does not tell whether it showed an ad.
+				return {};
+			});
+		},
+		requestRewardedAd: function (args) {
+			const id = String(args.rewardId || '');
+			return requestAd('requestRewardedAd', function (ads) {
+				if (!id) {
+					throw new Error('The reward needs an ID');
+				}
+				return ads.requestRewardedAd(id);
+			}, function (rewarded) {
+				return { rewarded: rewarded === true };
+			});
 		},
 	};
 	root.YoutubePlayables ||= {};
@@ -1679,6 +1717,142 @@ if ((typeof ytgame) !== 'undefined') {
 	};
 })(typeof globalThis !== "undefined" ? globalThis : this);
 )BLZ_EMBED_9f3a",
+	R"BLZ_EMBED_9f3a(// Gives the engine the sound of the platform.
+//
+// The engine plays sound through the web audio interface of a browser. The three platforms have
+// the same interface under another name, and without the parts that need a separate thread. The
+// engine then mixes the sound in the same thread as the game.
+(function (root) {
+	const CREATORS = {
+		wechat: ["createWebAudioContext"],
+		douyin: ["getAudioContext", "createWebAudioContext"],
+		tiktok: ["createWebAudioContext"],
+	};
+	const NODES = ["createGain", "createBufferSource", "createChannelSplitter", "createChannelMerger", "createScriptProcessor"];
+
+	function override(target, name, value) {
+		try {
+			Object.defineProperty(target, name, { value: value, writable: true, configurable: true });
+		} catch (err) {
+			// The value of the platform stays.
+		}
+	}
+	// A browser returns the target of connect(), and the engine writes a.connect(b).connect(c).
+	function repairNode(node) {
+		const connect = node.connect;
+		override(node, "connect", function (target) {
+			connect.apply(node, arguments);
+			return target;
+		});
+		// The documents of the platforms name only "onended" for the end of a sound.
+		if (typeof node.addEventListener !== "function") {
+			override(node, "addEventListener", function (name, callback) {
+				node[`on${name}`] = callback;
+			});
+			override(node, "removeEventListener", function (name, callback) {
+				if (node[`on${name}`] === callback) {
+					node[`on${name}`] = null;
+				}
+			});
+		}
+		return node;
+	}
+	function repairBuffer(buffer) {
+		if (typeof buffer.copyToChannel !== "function") {
+			override(buffer, "copyToChannel", function (source, channel, start) {
+				buffer.getChannelData(channel).set(source, start || 0);
+			});
+		}
+		return buffer;
+	}
+	function repair(context) {
+		NODES.forEach(function (name) {
+			const create = context[name];
+			if (typeof create === "function") {
+				override(context, name, function () {
+					return repairNode(create.apply(context, arguments));
+				});
+			}
+		});
+		const createBuffer = context.createBuffer;
+		override(context, "createBuffer", function () {
+			return repairBuffer(createBuffer.apply(context, arguments));
+		});
+		// The files for a separate sound thread are not in the package.
+		if (context.audioWorklet) {
+			override(context, "audioWorklet", undefined);
+		}
+		if (!context.destination.channelCount) {
+			override(context.destination, "channelCount", 2);
+		}
+		if (!context.sampleRate) {
+			override(context, "sampleRate", 44100);
+		}
+	}
+
+	const audio = {
+		context: null,
+		_stopped: {},
+
+		// Without a sound context the engine uses its silent driver, and the game still runs.
+		install: async function (api, provider) {
+			const creator = (CREATORS[provider] || []).find(function (name) {
+				return typeof api[name] === "function";
+			});
+			if (!creator) {
+				return false;
+			}
+			try {
+				const context = await api[creator]();
+				if (!context || typeof context.createScriptProcessor !== "function") {
+					return false;
+				}
+				repair(context);
+				audio.context = context;
+			} catch (err) {
+				console.warn("This platform gave no sound.", err);
+				return false;
+			}
+			// The platforms allow only a few contexts, so every request gets the same one.
+			root.AudioContext = function AudioContext() {
+				return audio.context;
+			};
+			audio._listen(api, "onHide", "onShow", "background");
+			audio._listen(api, "onAudioInterruptionBegin", "onAudioInterruptionEnd", "interruption");
+			return true;
+		},
+		_listen: function (api, begin, end, reason) {
+			if (typeof api[begin] !== "function" || typeof api[end] !== "function") {
+				return;
+			}
+			api[begin](function () {
+				audio._stopped[reason] = true;
+				audio._call("suspend");
+			});
+			api[end](function () {
+				delete audio._stopped[reason];
+				if (Object.keys(audio._stopped).length === 0) {
+					audio._call("resume");
+				}
+			});
+		},
+		_call: function (method) {
+			const context = audio.context;
+			if (!context || typeof context[method] !== "function") {
+				return;
+			}
+			try {
+				Promise.resolve(context[method]()).catch(function () {
+					// The engine asks again at the next touch.
+				});
+			} catch (err) {
+				// The engine closed the context.
+			}
+		},
+	};
+	root.BlaziumHostAudio = audio;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+)BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a((function (root) {
 	function toBuffer(data) {
 		if (!data) {
@@ -1809,10 +1983,12 @@ if ((typeof ytgame) !== 'undefined') {
 			}
 			if (typeof api.onHide === "function") {
 				api.onHide(function () {
-					bridge.flushUser();
 					if (bridge._slots.hidden) {
 						bridge._slots.hidden();
 					}
+					// Again after the other listeners, because the game may save when it loses the focus.
+					bridge.flushUser();
+					setTimeout(bridge.flushUser, 0);
 				});
 			}
 			if (typeof api.onError === "function") {
@@ -1824,30 +2000,8 @@ if ((typeof ytgame) !== 'undefined') {
 			}
 		},
 		flushUser: function () {
-			const engine = bridge.engine;
-			if (!engine || typeof engine.copyFSToAdapter !== "function") {
-				return;
-			}
-			try {
-				engine.copyFSToAdapter("/userfs/save.bin");
-			} catch (err) {
-				// The save file is created by the game when it writes user://.
-			}
-		},
-		restoreUser: function () {
-			const engine = bridge.engine;
-			if (!engine || typeof engine.ensureFSDirectory !== "function") {
-				return;
-			}
-			engine.ensureFSDirectory("/userfs");
-			const fs = bridge.api && typeof bridge.api.getFileSystemManager === "function" ? bridge.api.getFileSystemManager() : null;
-			if (!fs || typeof fs.readFileSync !== "function" || typeof engine.copyToFS !== "function") {
-				return;
-			}
-			try {
-				engine.copyToFS("/userfs/save.bin", fs.readFileSync("user/save.bin"));
-			} catch (err) {
-				// A new game has no saved file yet.
+			if (root.BlaziumHostStorage) {
+				root.BlaziumHostStorage.flush();
 			}
 		},
 		writeHostFile: function (path, data) {
@@ -2089,6 +2243,112 @@ if ((typeof ytgame) !== 'undefined') {
 	root.blaziumHostBridge = bridge;
 })(typeof globalThis !== "undefined" ? globalThis : this);
 )BLZ_EMBED_9f3a",
+	R"BLZ_EMBED_9f3a(// Opens the keyboard of the platform for a text field of the game.
+//
+// The platform shows its own line above the keyboard, where the player sees and edits the text.
+// The game gets the whole text after every change.
+(function (root) {
+	const MULTILINE = 1;
+	const NUMBER = 2;
+	// The platforms need a limit. This one stands for "no limit".
+	const LONGEST = 65535;
+	// How long the news about a closed keyboard can take, in milliseconds.
+	const LATE = 1000;
+
+	const keyboard = {
+		_api: null,
+		_isOpen: false,
+		_isMultiline: false,
+		_text: "",
+		_closing: 0,
+		_onText: null,
+		_onEnter: null,
+
+		open: function (api) {
+			if (["showKeyboard", "hideKeyboard", "onKeyboardInput", "onKeyboardConfirm", "onKeyboardComplete"].every(function (name) {
+				return typeof api[name] === "function";
+			})) {
+				keyboard._api = api;
+			}
+		},
+		available: function () {
+			return !!keyboard._api;
+		},
+		init: function (textCallback, enterCallback) {
+			keyboard._onText = textCallback;
+			keyboard._onEnter = enterCallback;
+			keyboard._api.onKeyboardInput(function (event) {
+				keyboard._change(event.value);
+			});
+			keyboard._api.onKeyboardConfirm(function (event) {
+				keyboard._change(event.value);
+				if (!keyboard._isMultiline) {
+					// The game may empty the field now, so later news about the old text is not used.
+					keyboard._close();
+					keyboard._onEnter();
+				}
+			});
+			// Douyin checks the text for forbidden words and gives the result at the end.
+			keyboard._api.onKeyboardComplete(function (event) {
+				const isOld = Date.now() < keyboard._closing;
+				keyboard._closing = 0;
+				if (isOld) {
+					// This is about the field before.
+					return;
+				}
+				keyboard._change(event.value);
+				keyboard._isOpen = false;
+			});
+		},
+		_close: function () {
+			if (keyboard._isOpen) {
+				keyboard._isOpen = false;
+				keyboard._closing = Date.now() + LATE;
+			}
+		},
+		_change: function (value) {
+			const text = String(value === undefined || value === null ? "" : value);
+			if (keyboard._isOpen && text !== keyboard._text) {
+				keyboard._text = text;
+				keyboard._onText(text, Array.from(text).length);
+			}
+		},
+		show: function (text, type, maxLength) {
+			keyboard._text = text;
+			keyboard._isMultiline = type === MULTILINE;
+			if (keyboard._isOpen) {
+				if (typeof keyboard._api.updateKeyboard === "function") {
+					keyboard._api.updateKeyboard({ value: text });
+				}
+				return;
+			}
+			keyboard._isOpen = true;
+			keyboard._api.showKeyboard({
+				defaultValue: text,
+				maxLength: maxLength > 0 ? maxLength : LONGEST,
+				multiple: keyboard._isMultiline,
+				confirmHold: false,
+				confirmType: "done",
+				keyboardType: type === NUMBER ? "number" : "text",
+				fail: function (err) {
+					keyboard._isOpen = false;
+					console.warn("The keyboard did not open.", String((err && err.errMsg) || err));
+				},
+			});
+		},
+		hide: function () {
+			if (!keyboard._isOpen) {
+				return;
+			}
+			keyboard._close();
+			keyboard._api.hideKeyboard({ fail: function () {
+				keyboard._closing = 0;
+			} });
+		},
+	};
+	root.BlaziumHostKeyboard = keyboard;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+)BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a((function (root) {
 	const loader = {
 		PATHS: {
@@ -2154,6 +2414,18 @@ if ((typeof ytgame) !== 'undefined') {
 			if (root.BlaziumHostFetch) {
 				root.BlaziumHostFetch.install(selected.api);
 			}
+			if (root.BlaziumHostNetwork) {
+				root.BlaziumHostNetwork.install(selected.api);
+			}
+			if (root.BlaziumHostAudio) {
+				await root.BlaziumHostAudio.install(selected.api, selected.name);
+			}
+			if (root.BlaziumHostKeyboard) {
+				root.BlaziumHostKeyboard.open(selected.api);
+			}
+			if (root.BlaziumHostStorage) {
+				root.BlaziumHostStorage.open(selected.api);
+			}
 			// The engine script expects the usual name. The platforms only have their own.
 			const compiler = loader.compilerFor(selected.name);
 			if (typeof root.WebAssembly === "undefined" && compiler) {
@@ -2174,12 +2446,339 @@ if ((typeof ytgame) !== 'undefined') {
 				engine.init(loader.PATHS.executable),
 				engine.preloadFile(loader.PATHS.pack, loader.PATHS.pack),
 			]);
-			root.blaziumHostBridge.restoreUser();
 			await engine.start({ args: ["--main-pack", loader.PATHS.pack] });
 			return engine;
 		},
 	};
 	root.BlaziumHostLoader = loader;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+)BLZ_EMBED_9f3a",
+	R"BLZ_EMBED_9f3a(// Connects the engine's HTTPRequest and WebSocket to the network of the platform.
+//
+// The platforms only reach servers whose address is registered with them first, and only with
+// https:// and wss://. Without that they answer with an error, which the game gets as usual.
+(function (root) {
+	// The platform has already unpacked and joined the data that these describe.
+	const TRANSFER_HEADERS = ["content-encoding", "content-length", "transfer-encoding"];
+
+	// WebSocketPeer needs both for text. The rules are the ones of the web standard.
+	function defineText() {
+		if (typeof root.TextEncoder === "undefined") {
+			root.TextEncoder = function TextEncoder() {};
+			root.TextEncoder.prototype.encode = function (value) {
+				const bytes = [];
+				for (const letter of String(value === undefined ? "" : value)) {
+					let code = letter.codePointAt(0);
+					if (code >= 0xd800 && code <= 0xdfff) {
+						code = 0xfffd;
+					}
+					if (code < 0x80) {
+						bytes.push(code);
+					} else if (code < 0x800) {
+						bytes.push(0xc0 | (code >> 6), 0x80 | (code & 63));
+					} else if (code < 0x10000) {
+						bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+					} else {
+						bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+					}
+				}
+				return new Uint8Array(bytes);
+			};
+		}
+		if (typeof root.TextDecoder === "undefined") {
+			root.TextDecoder = function TextDecoder(label, options) {
+				const name = String(label || "utf-8").toLowerCase();
+				if (["utf-8", "utf8", "utf-16le", "utf-16"].indexOf(name) < 0) {
+					throw new RangeError(`The encoding ${label} is not supported.`);
+				}
+				this.wide = name.indexOf("16") >= 0;
+				this.ignoreBOM = !!(options && options.ignoreBOM);
+			};
+			root.TextDecoder.prototype.decode = function (data) {
+				const bytes = toBytes(data);
+				const codes = this.wide ? readWide(bytes) : readBytes(bytes);
+				let text = "";
+				for (let i = !this.ignoreBOM && codes[0] === 0xfeff ? 1 : 0; i < codes.length; i += 4096) {
+					text += String.fromCodePoint.apply(null, codes.slice(i, i + 4096));
+				}
+				return text;
+			};
+		}
+	}
+	function readWide(bytes) {
+		const codes = [];
+		for (let i = 0; i + 1 < bytes.length; i += 2) {
+			codes.push(bytes[i] | (bytes[i + 1] << 8));
+		}
+		return codes;
+	}
+	function readBytes(bytes) {
+		const codes = [];
+		let code = 0;
+		let needed = 0;
+		let lower = 0x80;
+		let upper = 0xbf;
+		for (let i = 0; i < bytes.length; i++) {
+			const byte = bytes[i];
+			if (needed > 0) {
+				if (byte < lower || byte > upper) {
+					// The letter before is not complete. This byte starts a new one.
+					codes.push(0xfffd);
+					needed = 0;
+					i -= 1;
+				} else {
+					code = (code << 6) | (byte & 63);
+					needed -= 1;
+					if (needed === 0) {
+						codes.push(code);
+					}
+				}
+				lower = 0x80;
+				upper = 0xbf;
+			} else if (byte < 0x80) {
+				codes.push(byte);
+			} else if (byte >= 0xc2 && byte <= 0xdf) {
+				needed = 1;
+				code = byte & 31;
+			} else if (byte >= 0xe0 && byte <= 0xef) {
+				needed = 2;
+				code = byte & 15;
+				lower = byte === 0xe0 ? 0xa0 : 0x80;
+				upper = byte === 0xed ? 0x9f : 0xbf;
+			} else if (byte >= 0xf0 && byte <= 0xf4) {
+				needed = 3;
+				code = byte & 7;
+				lower = byte === 0xf0 ? 0x90 : 0x80;
+				upper = byte === 0xf4 ? 0x8f : 0xbf;
+			} else {
+				codes.push(0xfffd);
+			}
+		}
+		if (needed > 0) {
+			codes.push(0xfffd);
+		}
+		return codes;
+	}
+
+	function toBytes(data) {
+		if (!data) {
+			return new Uint8Array(0);
+		}
+		return ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+	}
+	function toBuffer(data) {
+		const bytes = toBytes(data);
+		return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+	}
+	// The engine always writes the port. WeChat refuses an address with ":443", because the
+	// registered address has none.
+	function shortAddress(url) {
+		return String(url).replace(/^(https|wss)(:\/\/[^/?#]*):443(?=[/?#]|$)/i, "$1$2").replace(/^(http|ws)(:\/\/[^/?#]*):80(?=[/?#]|$)/i, "$1$2");
+	}
+	function message(err, otherwise) {
+		return String((err && (err.errMsg || err.message)) || otherwise);
+	}
+	// Text is sent as text, because not every platform documents binary data in a request.
+	function toData(body) {
+		const bytes = toBytes(body);
+		const text = new root.TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+		const again = new root.TextEncoder().encode(text);
+		const same = again.length === bytes.length && again.every(function (value, i) {
+			return value === bytes[i];
+		});
+		return same ? text : toBuffer(bytes);
+	}
+
+	function createResponse(result) {
+		const headers = [];
+		const given = result.header || result.headers || {};
+		Object.keys(given).forEach(function (name) {
+			if (TRANSFER_HEADERS.indexOf(name.toLowerCase()) < 0) {
+				[].concat(given[name]).forEach(function (value) {
+					headers.push([name.toLowerCase(), String(value)]);
+				});
+			}
+		});
+		let rest = typeof result.data === "string" ? new root.TextEncoder().encode(result.data) : toBytes(result.data);
+		const data = rest;
+		return {
+			ok: result.statusCode >= 200 && result.statusCode < 300,
+			status: result.statusCode,
+			headers: {
+				forEach: function (callback) {
+					headers.forEach(function (header) {
+						callback(header[1], header[0]);
+					});
+				},
+			},
+			body: {
+				getReader: function () {
+					return {
+						read: function () {
+							const value = rest;
+							rest = null;
+							return Promise.resolve(value && value.length ? { value: value, done: false } : { value: undefined, done: true });
+						},
+					};
+				},
+			},
+			arrayBuffer: function () {
+				return Promise.resolve(toBuffer(data));
+			},
+			abort: function () {},
+		};
+	}
+
+	function request(api, url, options) {
+		return new Promise(function (resolve, reject) {
+			const header = {};
+			[].concat(options.headers || []).forEach(function (pair) {
+				header[pair[0]] = pair[1];
+			});
+			const call = {
+				url: shortAddress(url),
+				method: options.method || "GET",
+				header: header,
+				dataType: "text",
+				responseType: "arraybuffer",
+				success: function (result) {
+					resolve(createResponse(result));
+				},
+				fail: function (err) {
+					reject(new Error(message(err, "The request failed.")));
+				},
+			};
+			if (options.body && options.body.byteLength) {
+				call.data = toData(options.body);
+			}
+			api.request(call);
+		});
+	}
+
+	function defineSocket(api) {
+		const CONNECTING = 0;
+		const OPEN = 1;
+		const CLOSING = 2;
+		const CLOSED = 3;
+		function Socket(url, protocols) {
+			const socket = this;
+			const wanted = [].concat(protocols || []);
+			socket.url = shortAddress(url);
+			socket.protocol = "";
+			socket.readyState = CONNECTING;
+			socket.bufferedAmount = 0;
+			socket.binaryType = "arraybuffer";
+			socket.onopen = null;
+			socket.onmessage = null;
+			socket.onerror = null;
+			socket.onclose = null;
+
+			function emit(name, event) {
+				if (socket[name]) {
+					socket[name](Object.assign({ type: name.slice(2), target: socket }, event));
+				}
+			}
+			function finish(code, reason) {
+				if (socket.readyState !== CLOSED) {
+					socket.readyState = CLOSED;
+					emit("onclose", { code: code, reason: reason, wasClean: code !== 1006 });
+				}
+			}
+			// A browser always reports the end after an error.
+			function failed(err) {
+				if (socket.readyState === CLOSED) {
+					return;
+				}
+				console.error(message(err, "The connection failed."));
+				emit("onerror", {});
+				if (socket.readyState === OPEN) {
+					setTimeout(finish, 1000, 1006, "");
+				} else {
+					finish(1006, "");
+				}
+			}
+			const call = { url: socket.url, fail: function (err) {
+				// Not before the engine has set its callbacks.
+				setTimeout(failed, 0, err);
+			} };
+			if (wanted.length) {
+				call.protocols = wanted;
+			}
+			const task = api.connectSocket(call);
+			if (!task) {
+				throw new Error("The platform gave no connection.");
+			}
+			task.onOpen(function (result) {
+				const header = result && result.header;
+				const name = Object.keys(header || {}).find(function (key) {
+					return key.toLowerCase() === "sec-websocket-protocol";
+				});
+				if (name) {
+					socket.protocol = String(header[name]);
+				} else if (!header && wanted.length === 1) {
+					socket.protocol = wanted[0];
+				}
+				if (socket.readyState === CONNECTING) {
+					socket.readyState = OPEN;
+					emit("onopen", {});
+				}
+			});
+			task.onMessage(function (result) {
+				const data = result.data;
+				emit("onmessage", { data: typeof data === "string" ? data : toBuffer(data) });
+			});
+			task.onError(failed);
+			task.onClose(function (result) {
+				const code = result && result.code;
+				finish(code === undefined ? 1006 : code, String((result && result.reason) || ""));
+			});
+
+			socket.send = function (data) {
+				const isText = typeof data === "string";
+				const size = isText ? data.length : data.byteLength;
+				socket.bufferedAmount += size;
+				task.send({
+					data: isText ? data : toBuffer(data),
+					complete: function () {
+						socket.bufferedAmount -= size;
+					},
+				});
+			};
+			socket.close = function (code, reason) {
+				if (socket.readyState >= CLOSING) {
+					return;
+				}
+				socket.readyState = CLOSING;
+				const options = { code: code === undefined ? 1000 : code, fail: function () {
+					finish(1006, "");
+				} };
+				if (reason) {
+					options.reason = reason;
+				}
+				task.close(options);
+			};
+		}
+		[Socket, Socket.prototype].forEach(function (target) {
+			Object.assign(target, { CONNECTING: CONNECTING, OPEN: OPEN, CLOSING: CLOSING, CLOSED: CLOSED });
+		});
+		root.WebSocket = Socket;
+	}
+
+	defineText();
+	root.BlaziumHostNetwork = {
+		// Has to run after the file functions, because it passes other addresses on to them.
+		install: function (api) {
+			const readFile = root.fetch;
+			if (typeof api.request === "function") {
+				root.fetch = function (url, options) {
+					return /^https?:\/\//i.test(String(url)) ? request(api, url, options || {}) : readFile(url, options);
+				};
+			}
+			if (typeof api.connectSocket === "function") {
+				defineSocket(api);
+			}
+		},
+	};
 })(typeof globalThis !== "undefined" ? globalThis : this);
 )BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a((function (root) {
@@ -2214,6 +2813,213 @@ if ((typeof ytgame) !== 'undefined') {
 		providers: providers,
 		select: select,
 	};
+})(typeof globalThis !== "undefined" ? globalThis : this);
+)BLZ_EMBED_9f3a",
+	R"BLZ_EMBED_9f3a(// Keeps the files of "user://" in the storage of the platform, so they are there again at the
+// next start.
+//
+// Each file of the game is one file of the platform. An index says which is which. There are two
+// indexes, written in turn, and a changed file gets a new name first. So a write that is cut off,
+// for example because the player closes the app, leaves the last complete state readable.
+//
+// Only readFileSync() and writeFileSync() are required. Old versions of TikTok have no more.
+(function (root) {
+	const VERSION = 1;
+	const PREFIX = "blazium-user-";
+	const INDEXES = ["index-a.json", "index-b.json"];
+
+	function userFolder(api) {
+		let env = api.env;
+		if ((!env || !env.USER_DATA_PATH) && typeof api.getEnvInfoSync === "function") {
+			// Douyin replaces "env" with this call.
+			const info = api.getEnvInfoSync() || {};
+			env = info.USER_DATA_PATH ? info : info.common;
+		}
+		return env && env.USER_DATA_PATH ? String(env.USER_DATA_PATH).replace(/\/+$/, "") : "";
+	}
+	function toBytes(data) {
+		return data instanceof Uint8Array ? data : new Uint8Array(data);
+	}
+	function sameList(a, b) {
+		return a.length === b.length && a.every(function (item, i) {
+			return item === b[i];
+		});
+	}
+	function emptyState() {
+		return { generation: 0, slot: 1, folders: [], files: {} };
+	}
+
+	const storage = {
+		ready: false,
+		_fs: null,
+		_folder: "",
+		_state: emptyState(),
+		_save: null,
+
+		// Returns false if the platform has no place for files.
+		open: function (api) {
+			storage.ready = false;
+			storage._state = emptyState();
+			const fs = api && typeof api.getFileSystemManager === "function" ? api.getFileSystemManager() : null;
+			if (!fs || typeof fs.readFileSync !== "function" || typeof fs.writeFileSync !== "function") {
+				return false;
+			}
+			storage._folder = userFolder(api);
+			storage._fs = fs;
+			storage.ready = storage._folder !== "";
+			return storage.ready;
+		},
+		_path: function (name) {
+			return `${storage._folder}/${PREFIX}${name}`;
+		},
+		_exists: function (name) {
+			try {
+				storage._fs.accessSync(storage._path(name));
+				return true;
+			} catch (err) {
+				return false;
+			}
+		},
+		_readIndex: function (slot) {
+			let text = "";
+			try {
+				text = storage._fs.readFileSync(storage._path(INDEXES[slot]), "utf8");
+			} catch (err) {
+				if (typeof storage._fs.accessSync === "function" && storage._exists(INDEXES[slot])) {
+					// Starting empty would overwrite what the player has.
+					throw err;
+				}
+				return null;
+			}
+			try {
+				const index = JSON.parse(text);
+				if (index.version !== VERSION) {
+					return null;
+				}
+				const state = { generation: index.generation, slot: slot, folders: index.folders, files: {} };
+				index.files.forEach(function (file) {
+					state.files[file.path] = file;
+				});
+				return state;
+			} catch (err) {
+				// Cut off while it was written. The other index is complete.
+				return null;
+			}
+		},
+		// Returns the folders and files of the last complete state.
+		load: function () {
+			const found = [storage._readIndex(0), storage._readIndex(1)].filter(Boolean);
+			found.sort(function (a, b) {
+				return b.generation - a.generation;
+			});
+			storage._state = found[0] || emptyState();
+			const files = [];
+			Object.keys(storage._state.files).forEach(function (path) {
+				const file = storage._state.files[path];
+				let data = new Uint8Array(0);
+				if (file.size > 0) {
+					try {
+						data = toBytes(storage._fs.readFileSync(storage._path(file.name)));
+					} catch (err) {
+						data = null;
+					}
+				}
+				if (!data || data.length !== file.size) {
+					// It stays in the index, so a later start can still find it.
+					file.unread = true;
+					console.error(`The saved file ${path} could not be read.`);
+					return;
+				}
+				files.push({ path: path, time: file.time, data: data });
+			});
+			return { folders: storage._state.folders, files: files };
+		},
+		// Writes what changed. "tree" has folders, and files with path, size, time and read().
+		save: function (tree) {
+			const old = storage._state;
+			const next = {};
+			const used = {};
+			const retired = [];
+			let changed = !sameList(tree.folders, old.folders);
+			Object.keys(old.files).forEach(function (path) {
+				used[old.files[path].name] = true;
+			});
+			function freeName() {
+				let number = 0;
+				while (used[`${number}.bin`]) {
+					number += 1;
+				}
+				used[`${number}.bin`] = true;
+				return `${number}.bin`;
+			}
+			tree.files.forEach(function (file) {
+				const before = old.files[file.path];
+				if (before && !before.unread && before.size === file.size && before.time === file.time) {
+					next[file.path] = before;
+					return;
+				}
+				changed = true;
+				const data = file.read();
+				// The platforms refuse to write an empty file.
+				const name = data.length ? freeName() : "";
+				if (name) {
+					storage._fs.writeFileSync(storage._path(name), data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+				}
+				next[file.path] = { path: file.path, name: name, size: data.length, time: file.time };
+				if (before && before.name) {
+					retired.push(before.name);
+				}
+			});
+			Object.keys(old.files).forEach(function (path) {
+				const before = old.files[path];
+				if (next[path]) {
+					return;
+				}
+				if (before.unread) {
+					next[path] = before;
+					return;
+				}
+				changed = true;
+				if (before.name) {
+					retired.push(before.name);
+				}
+			});
+			if (!changed) {
+				return;
+			}
+			const state = { generation: old.generation + 1, slot: 1 - old.slot, folders: tree.folders, files: next };
+			storage._fs.writeFileSync(storage._path(INDEXES[state.slot]), JSON.stringify({
+				version: VERSION,
+				generation: state.generation,
+				folders: state.folders,
+				files: Object.keys(next).map(function (path) {
+					const file = next[path];
+					return { path: path, name: file.name, size: file.size, time: file.time };
+				}),
+			}), "utf8");
+			storage._state = state;
+			if (typeof storage._fs.unlinkSync === "function") {
+				retired.forEach(function (name) {
+					try {
+						storage._fs.unlinkSync(storage._path(name));
+					} catch (err) {
+						// The name is free, so the next changed file replaces it.
+					}
+				});
+			}
+		},
+		// The engine gives the function that saves everything now.
+		connect: function (save) {
+			storage._save = save;
+		},
+		// The platform may stop the game right after it goes to the background.
+		flush: function () {
+			if (storage.ready && storage._save) {
+				storage._save();
+			}
+		},
+	};
+	root.BlaziumHostStorage = storage;
 })(typeof globalThis !== "undefined" ? globalThis : this);
 )BLZ_EMBED_9f3a",
 	R"BLZ_EMBED_9f3a(/* Blazium host entry. */
