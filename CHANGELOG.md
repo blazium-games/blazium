@@ -16,6 +16,23 @@ branches, and linked at the [end of this file](#Past-releases).
   Replace `node:set_meta("step", 1)` with `node.set_meta("step", 1)` to avoid
   passing the node as an extra argument.
 
+**Luau: a class can have the methods of its parent.** Turn on the project setting `luau_module/classes/inherit_parent_methods` and restart the editor. A script that extends another Luau class then gets every method that it does not define itself, over any number of levels, as in GDScript. The setting is off by default, also in new projects.
+
+Look at your project before you turn it on:
+
+1. **Methods of a parent start to run by themselves** when the child has none of its own: `_ready`, `_process`, `_physics_process`, `_enter_tree`, `_exit_tree`, `_draw`, `_input`, `_notification`, `_get`, `_set`, `_validate_property`, and `_init` with arguments. To keep the old behavior in one class, define an empty method with the same name in the child.
+2. **`has_method`, method lists and `self.hello ~= nil` show the parent's methods too.** Code that uses them as a test can take another path.
+
+**Repairs to `self.super`, in every project:**
+
+1. **It belongs to the class in which it is written.** With three classes, the middle one now reaches the first one. In a class without a Luau parent it is `nil`.
+2. **`self.super.name()` returns the values of the parent's method.** Before, it returned nothing. It can also wait with `wait()`.
+3. **Arguments arrive unchanged.** A table is the same table and not a copy, so a change made by the parent is visible in the child. There is no limit of 16 arguments any more.
+4. **`pairs(self.super)` shows only methods that were already used.**
+5. **An error in a parent's method is reported once,** with its own file and line.
+
+Exported games keep the engine version they were exported with, so nothing changes for them until you export again.
+
 ## 4.8 - 2026-12-10
 
 - [Release announcement](https://godotengine.org/releases/4.8/)
