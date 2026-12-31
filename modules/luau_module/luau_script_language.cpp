@@ -419,7 +419,7 @@ Error LuauScriptLanguage::complete_code(const String &p_code, const String &p_pa
 				}
 			} else if (ScriptServer::is_global_class(ctx.base)) {
 				const String base_path = ScriptServer::get_global_class_path(ctx.base);
-				Ref<LuauScript> base_script = ResourceLoader::load(base_path);
+				Ref<LuauScript> base_script = load_parent(base_path);
 				if (base_script.is_valid()) {
 					List<PropertyInfo> props;
 					base_script->get_script_property_list(&props);
@@ -1052,6 +1052,30 @@ String LuauScriptLanguage::get_global_class_name(const String &p_path, String *r
 		*r_is_tool = info.tool;
 	}
 	return info.class_name;
+}
+
+static thread_local bool loading_parent = false;
+
+Ref<Script> LuauScriptLanguage::load_parent(const String &p_path) {
+	const bool was_loading_parent = loading_parent;
+	loading_parent = true;
+	const Ref<Script> parent = ResourceLoader::load(p_path);
+	loading_parent = was_loading_parent;
+	return parent;
+}
+
+bool LuauScriptLanguage::is_new_syntax_error(const String &p_path, uint32_t p_source_hash) {
+	MutexLock lock(mutex);
+	if (p_source_hash == 0) {
+		reported_syntax_errors.erase(p_path);
+		return false;
+	}
+	const uint32_t *reported = reported_syntax_errors.getptr(p_path);
+	if (loading_parent && reported && *reported == p_source_hash) {
+		return false;
+	}
+	reported_syntax_errors[p_path] = p_source_hash;
+	return true;
 }
 
 LuauScriptLanguage::LuauScriptLanguage() {

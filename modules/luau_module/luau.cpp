@@ -28,12 +28,14 @@
 /**************************************************************************/
 
 #include "luau.h"
+
 #include "helpers.h"
 #include "lua_compileoptions.h"
 #include "luau_codegen.h"
 #include "luau_compile_result.h"
 
 #include "core/object/class_db.h"
+
 #include <luacode.h>
 #include <stdlib.h>
 
@@ -113,17 +115,13 @@ LuauCompileResult Luau::compile_with_diagnostics(const String &p_source_code, co
 		result.error_message = message;
 		result.error_line = 1;
 
+		message = message.trim_prefix(":"); // It is ":<line>: <message>".
 		const int colon = message.find(":");
 		if (colon > 0) {
 			const String line_str = message.substr(0, colon);
 			if (line_str.is_valid_int()) {
 				result.error_line = line_str.to_int();
-				const int msg_start = message.find(":", colon + 1);
-				if (msg_start >= 0) {
-					result.error_message = message.substr(msg_start + 1).strip_edges();
-				} else {
-					result.error_message = message.substr(colon + 1).strip_edges();
-				}
+				result.error_message = message.substr(colon + 1).strip_edges();
 			}
 		}
 	}

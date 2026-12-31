@@ -38,5 +38,12 @@ namespace luau_module {
 Variant to_variant(lua_State *p_L, int p_index);
 void push_variant(lua_State *p_L, const Variant &p_variant);
 
+// Luau has only tables. When it is known which of the two is wanted, makes a dictionary from what looked like an
+// array, or an array from a dictionary with the keys 1, 2, 3 and so on. Other values stay as they are.
+Variant fit_table(const Variant &p_value, Variant::Type p_wanted);
+
+// Gives a table the element types of another container. False if it doesn't fit.
+bool fit_container(Variant &r_value, const Variant &p_like);
+
 bool call_toblazium_metamethod(lua_State *p_L, int p_index, Variant &r_result, int p_tag = 0);
 } //namespace luau_module

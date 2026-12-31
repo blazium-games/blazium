@@ -95,7 +95,7 @@ static void callback_userthread(lua_State *parent, lua_State *L) {
 
 	LuaState *state = LuaState::find_lua_state(L);
 	if (state) {
-		state->close();
+		state->thread_collected();
 	}
 }
 
@@ -489,6 +489,11 @@ void LuaState::close() {
 
 	lua_setthreaddata(L, nullptr);
 
+	if (thread_ref != LUA_NOREF) {
+		lua_unref(L, thread_ref);
+		thread_ref = LUA_NOREF;
+	}
+
 	if (is_main_thread()) {
 		LuauTaskScheduler::cancel_vm(L);
 		idle_coroutines.clear();
@@ -496,6 +501,19 @@ void LuaState::close() {
 	}
 
 	L = nullptr;
+}
+
+void LuaState::keep_thread() {
+	if (is_valid() && !is_main_thread() && thread_ref == LUA_NOREF && lua_checkstack(L, 1)) {
+		lua_pushthread(L);
+		thread_ref = lua_ref(L, -1);
+		lua_pop(L, 1);
+	}
+}
+
+void LuaState::thread_collected() {
+	thread_ref = LUA_NOREF; // The whole VM is closing.
+	close();
 }
 
 lua_State *LuaState::take_coroutine(int &r_ref) {
@@ -2049,7 +2067,15 @@ void LuaState::push_default_object_metatable() {
 
 bool LuaState::load_string(const String &p_code, const String &p_chunk_name, int p_env) {
 	ERR_FAIL_COND_V_MSG(!is_valid(), false, "Lua state is invalid. Cannot load string.");
-	return load_bytecode(Luau::compile(p_code), p_chunk_name, p_env);
+	const LuauCompileResult compiled = Luau::compile_with_diagnostics(p_code);
+	if (!compiled.succeeded()) {
+		// The message goes on the stack, as luau_load() does it.
+		ERR_FAIL_COND_V_MSG(!lua_checkstack(L, 1), false, "LuaState.load_string(): Stack overflow. Cannot grow stack.");
+		const String name = p_chunk_name.trim_prefix("@").trim_prefix("=").get_slicec('\n', 0);
+		lua_pushstring(L, vformat("%s:%d: %s", name, compiled.error_line, compiled.error_message).utf8().get_data());
+		return false;
+	}
+	return load_bytecode(compiled.bytecode, p_chunk_name, p_env);
 }
 
 LuaState::Status LuaState::do_string(const String &p_code, const String &p_chunk_name, int p_env, int p_nargs, int p_nresults, int p_errfunc) {

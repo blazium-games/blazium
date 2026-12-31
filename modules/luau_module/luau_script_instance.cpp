@@ -356,7 +356,8 @@ bool LuauScriptInstance::call_method(const StringName &p_method, const Variant *
 		status = static_cast<LuaState::Status>(call_in_coroutine(vm_state, p_argcount + 1, this, r_ret, error, error_stack));
 		// From here on, this instance can be gone.
 	} else {
-		// The caller needs the value now, so these methods cannot wait.
+		// The caller needs the value now, so these methods cannot wait. Coroutines that they start can.
+		LuauOwnerScope scope(this);
 		lua_State *L = vm_state->get_lua_state();
 		const int base = lua_gettop(L) - p_argcount - 2;
 		status = traced_pcall(vm_state, p_argcount + 1, p_expected_results, error_stack);
@@ -448,6 +449,9 @@ bool LuauScriptInstance::get(const StringName &p_name, Variant &r_ret) const {
 		mutable_this->vm_state->get_field(-1, p_name);
 		if (!mutable_this->vm_state->is_none_or_nil(-1)) {
 			r_ret = to_variant(mutable_this->vm_state->get_lua_state(), -1);
+			if (mutable_this->vm_state->is_table(-1)) {
+				r_ret = fit_table(r_ret, prop.info.type);
+			}
 			mutable_this->vm_state->pop(2);
 			return true;
 		}

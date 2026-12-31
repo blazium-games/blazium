@@ -34,6 +34,7 @@ class LuauScriptLanguage : public ScriptLanguage {
 
 	Ref<luau_module::LuaState> load_state;
 	mutable Mutex mutex;
+	HashMap<String, uint32_t> reported_syntax_errors; // The source of the last one, for each file.
 	SelfList<LuauScript>::List script_list;
 	HashMap<StringName, Variant> named_globals;
 	luau_module::LuauTaskScheduler task_scheduler;
@@ -84,6 +85,10 @@ public:
 	static LuauScriptLanguage *get_singleton() { return singleton; }
 
 	Mutex &get_mutex() { return mutex; }
+
+	// A script that is broken isn't kept, so its children load it again and again. That reports a mistake only once.
+	static Ref<Script> load_parent(const String &p_path);
+	bool is_new_syntax_error(const String &p_path, uint32_t p_source_hash); // 0 if there is none any more.
 	SelfList<LuauScript>::List &get_script_list() { return script_list; }
 	Ref<luau_module::LuaState> get_load_state() const {
 		const_cast<LuauScriptLanguage *>(this)->ensure_load_state();

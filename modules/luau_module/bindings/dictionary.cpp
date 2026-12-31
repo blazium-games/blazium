@@ -28,12 +28,15 @@
 /**************************************************************************/
 
 #include "bindings/dictionary.h"
+
 #include "bindings/variant.h"
 #include "helpers.h"
 
 #include "core/error/error_macros.h"
 #include "core/variant/variant.h"
+
 #include <lua.h>
+#include <lualib.h>
 
 using namespace luau_module;
 
@@ -67,14 +70,38 @@ Dictionary luau_module::to_dictionary(lua_State *L, int p_index, bool *r_success
 	return dict;
 }
 
+// Lua raises an error for others.
+static bool can_be_key(lua_State *L, int p_index) {
+	if (const float *vector = lua_tovector(L, p_index)) {
+		for (int i = 0; i < LUA_VECTOR_SIZE; i++) {
+			if (Math::is_nan(vector[i])) {
+				return false;
+			}
+		}
+	}
+	return !lua_isnil(L, p_index) && (lua_type(L, p_index) != LUA_TNUMBER || !Math::is_nan(lua_tonumber(L, p_index)));
+}
+
 void luau_module::push_dictionary(lua_State *L, const Dictionary &p_dict) {
 	ERR_FAIL_COND_MSG(!lua_checkstack(L, 3), "push_dictionary(): Stack overflow. Cannot grow stack.");
 
 	lua_createtable(L, 0, p_dict.size());
 	for (const Variant &key : p_dict.keys()) {
-		Variant value = p_dict[key];
 		push_variant(L, key);
-		push_variant(L, value);
+		if (!can_be_key(L, -1)) {
+			lua_pop(L, 1);
+			ERR_PRINT(vformat("The key \"%s\" of a dictionary can't be used as a key in Luau. The entry is left out.", key));
+			continue;
+		}
+		push_variant(L, p_dict[key]);
 		lua_rawset(L, -3);
 	}
+
+	// So that it is still a dictionary when the script gives it back. See is_array().
+	if (luaL_newmetatable(L, "blazium_dictionary")) {
+		lua_pushboolean(L, true);
+		lua_setfield(L, -2, "__dictionary");
+		lua_setreadonly(L, -1, 1); // All dictionaries share it.
+	}
+	lua_setmetatable(L, -2);
 }

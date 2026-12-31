@@ -115,11 +115,22 @@ void EditorExportLuau::_export_file(const String &p_path, const String &p_type, 
 	}
 
 	const String original_source = source;
+	LuauCompileResult compiled = Luau::compile_with_diagnostics(original_source);
+	ERR_FAIL_COND_MSG(!compiled.succeeded(), vformat("Cannot compile Luau script '%s' for the export, so it is exported as it is. Line %d: %s", p_path, compiled.error_line, compiled.error_message));
 	if (tree_shake_source) {
 		source = LuauFormatter::tree_shake_source(source);
 	}
 	if (minify_source) {
 		source = LuauFormatter::minify_source(source);
+	}
+	if (minify_source || tree_shake_source) {
+		const LuauCompileResult changed = Luau::compile_with_diagnostics(source);
+		if (changed.succeeded()) {
+			compiled = changed;
+		} else {
+			WARN_PRINT(vformat("The Luau script '%s' doesn't work any more after it was minified or tree-shaken. It is exported without that.", p_path));
+			source = original_source;
+		}
 	}
 
 	if (!compile_bytecode) {
@@ -136,10 +147,7 @@ void EditorExportLuau::_export_file(const String &p_path, const String &p_type, 
 		WARN_PRINT_ONCE("Luau: --!native is ignored on web export (CodeGen/JIT unavailable on wasm).");
 	}
 
-	const PackedByteArray bytecode = Luau::compile(source);
-	if (bytecode.is_empty()) {
-		return;
-	}
+	const PackedByteArray &bytecode = compiled.bytecode;
 
 	Vector<uint8_t> export_data;
 	const bool use_compression = script_mode == EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED;

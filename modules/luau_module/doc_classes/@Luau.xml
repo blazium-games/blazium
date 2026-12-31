@@ -3,6 +3,10 @@
 	<brief_description>
 	</brief_description>
 	<description>
+		[b]Tables and dictionaries:[/b] The engine gets a table with the keys 1, 2, 3 and so on, or an empty one, as an [Array]. A [Dictionary] from the engine stays one when the script gives it back, and a table that is assigned to a property becomes what that property holds. For other cases, mark the table:
+		[codeblock lang=text]
+		local scores = setmetatable({}, { __dictionary = true })
+		[/codeblock]
 	</description>
 	<tutorials>
 	</tutorials>
