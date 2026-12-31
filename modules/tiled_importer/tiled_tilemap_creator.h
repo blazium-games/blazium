@@ -35,17 +35,13 @@
 
 // Equivalent to TilemapCreator.gd
 
-#include "tiled_common.h"
 #include "tiled_custom_types.h"
 #include "tileson_gd_bindings.h"
 
 #include "core/string/ustring.h"
 #include "scene/2d/node_2d.h"
-#include "scene/2d/parallax_2d.h"
 #include "scene/2d/parallax_background.h"
-#include "scene/2d/parallax_layer.h"
 #include "scene/gui/color_rect.h"
-#include "scene/gui/texture_rect.h"
 
 #include "modules/tilemap/tile_map_layer.h"
 
@@ -120,6 +116,7 @@ private:
 	void handle_layer(Ref<TiledLayer> p_layer, Node2D *p_parent);
 	void handle_parallaxes(Node *p_parent, Node *p_layer_node, Ref<TiledLayer> p_layer_dict);
 	Array handle_data(const Variant &p_data, int p_map_size);
+	bool _decode_layer_data(Dictionary &p_layer);
 	void create_polygons_on_alternative_tiles(TileData *p_source_data, TileData *p_target_data, int p_alt_id);
 	void create_map_from_data(const Array &p_layer_data, int p_offset_x, int p_offset_y, int p_map_width);
 
@@ -165,6 +162,7 @@ public:
 	Ref<TileSet> get_tileset() { return _tileset; }
 
 	Node *create_tilemap(const String &p_source_file);
+	static Array read_tileset(const Dictionary &p_tileset, const String &p_base_path);
 
 	static GodotType get_godot_type(const String &p_godot_type_string);
 	static String get_godot_node_type_property(const Array &p_properties, bool &r_property_found);

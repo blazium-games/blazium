@@ -37,7 +37,6 @@
 #include "core/config/engine.h"
 #include "core/core_bind.h"
 #include "core/io/json.h"
-#include "core/io/marshalls.h"
 #include "core/string/string_name.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/line_2d.h"
@@ -62,7 +61,6 @@
 #include "scene/resources/2d/capsule_shape_2d.h"
 #include "scene/resources/2d/navigation_polygon.h"
 #include "scene/resources/2d/rectangle_shape_2d.h"
-#include "scene/resources/2d/segment_shape_2d.h"
 #include "scene/resources/font.h"
 #include "servers/text/text_server.h"
 
@@ -70,12 +68,21 @@
 
 // Note: Replicates roughly 2200 lines of TilemapCreator.gd
 
+// More only come from damaged files, and don't fit in memory.
+static const int64_t MAX_LAYER_CELLS = 1 << 26;
+
 static void _fill_tileson_layer_defaults(Dictionary &p_layer) {
+	if (!p_layer.has("name")) {
+		p_layer["name"] = "";
+	}
 	if (!p_layer.has("opacity")) {
 		p_layer["opacity"] = 1.0;
 	}
 	if (!p_layer.has("visible")) {
 		p_layer["visible"] = true;
+	}
+	if (!p_layer.has("tintcolor")) {
+		p_layer["tintcolor"] = "#ffffff"; // tileson's own default is black.
 	}
 	if (!p_layer.has("x")) {
 		p_layer["x"] = 0;
@@ -97,7 +104,111 @@ static void _fill_tileson_layer_defaults(Dictionary &p_layer) {
 	}
 }
 
-static void _fill_tileson_defaults(Dictionary &p_dict) {
+// Tiles stored as text ("base64", compressed or not) -> numbers. tileson only
+// reads plain arrays here. False if they can't be read.
+bool TiledTilemapCreator::_decode_layer_data(Dictionary &p_layer) {
+	const String encoding = p_layer.get("encoding", String());
+	const String compression = p_layer.get("compression", String());
+	auto decode = [&](Dictionary &p_part) {
+		if (encoding != "base64" || p_part.get("data", Variant()).get_type() != Variant::STRING) {
+			return true;
+		}
+		const int64_t width = p_part.get("width", 0);
+		const int64_t height = p_part.get("height", 0);
+		if (width < 0 || height < 0 || width > MAX_LAYER_CELLS || height > MAX_LAYER_CELLS || width * height > MAX_LAYER_CELLS) {
+			ERR_PRINT(vformat("Tiled layer '%s' is too large (%d x %d).", p_layer.get("name", String()), width, height));
+			return false;
+		}
+		_encoding = encoding;
+		_compression = compression;
+		const Array tiles = handle_data(p_part["data"], width * height);
+		if (tiles.size() != width * height) {
+			ERR_PRINT(vformat("The tiles of Tiled layer '%s' are damaged.", p_layer.get("name", String())));
+			return false;
+		}
+		p_part["data"] = tiles;
+		return true;
+	};
+	if (!decode(p_layer)) {
+		return false;
+	}
+	if (p_layer.get("chunks", Variant()).get_type() == Variant::ARRAY) {
+		Array chunks = p_layer["chunks"];
+		for (int i = 0; i < chunks.size(); i++) {
+			if (chunks[i].get_type() == Variant::DICTIONARY) {
+				Dictionary chunk = chunks[i];
+				if (!decode(chunk)) {
+					return false;
+				}
+			}
+		}
+	}
+	if (encoding == "base64") {
+		p_layer.erase("encoding");
+		p_layer.erase("compression");
+	}
+	if (p_layer.get("layers", Variant()).get_type() == Variant::ARRAY) {
+		Array layers = p_layer["layers"];
+		for (int i = 0; i < layers.size(); i++) {
+			if (layers[i].get_type() == Variant::DICTIONARY) {
+				Dictionary child = layers[i];
+				if (!_decode_layer_data(child)) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+// <tileset firstgid="1" source="x.tsx"/>: the file's content, in place.
+static void _inline_tilesets(Dictionary &p_dict, const String &p_base_path) {
+	if (p_dict.get("tilesets", Variant()).get_type() != Variant::ARRAY) {
+		return;
+	}
+	Array tilesets = p_dict["tilesets"];
+	for (int i = 0; i < tilesets.size(); i++) {
+		if (tilesets[i].get_type() != Variant::DICTIONARY || !Dictionary(tilesets[i]).has("source")) {
+			continue;
+		}
+		const Dictionary link = tilesets[i];
+		const String source = link["source"];
+		const PackedByteArray content = DataLoader::get_tiled_file_content(source, p_base_path);
+		Dictionary tileset = content.is_empty() ? Dictionary() : TiledDictionaryBuilder::get_dictionary(content, source);
+		if (tileset.is_empty()) {
+			ERR_PRINT("Tileset file '" + source + "' could not be read.");
+			continue;
+		}
+		tileset["firstgid"] = link.get("firstgid", 1);
+		// Pictures are relative to the tileset's file.
+		const String folder = source.get_base_dir();
+		auto from_folder = [&](const String &p_image) {
+			return p_image.is_absolute_path() ? p_image : folder.path_join(p_image).simplify_path();
+		};
+		if (!folder.is_empty()) {
+			if (tileset.has("image")) {
+				tileset["image"] = from_folder(tileset["image"]);
+			}
+			const Array tiles = tileset.get("tiles", Array());
+			for (int t = 0; t < tiles.size(); t++) {
+				if (tiles[t].get_type() == Variant::DICTIONARY && Dictionary(tiles[t]).has("image")) {
+					Dictionary tile = tiles[t];
+					tile["image"] = from_folder(tile["image"]);
+				}
+			}
+		}
+		tilesets[i] = tileset;
+	}
+}
+
+static void _fill_tileson_defaults(Dictionary &p_dict, const String &p_base_path) {
+	// Files from before Tiled 1.1 have fewer attributes.
+	if (!p_dict.has("tiledversion")) {
+		p_dict["tiledversion"] = "1.0";
+	}
+	if (!p_dict.has("nextobjectid")) {
+		p_dict["nextobjectid"] = 1;
+	}
 	if (p_dict.get("tilesets", Variant()).get_type() == Variant::ARRAY) {
 		Array tilesets = p_dict["tilesets"];
 		for (int i = 0; i < tilesets.size(); i++) {
@@ -110,6 +221,28 @@ static void _fill_tileson_defaults(Dictionary &p_dict) {
 			}
 			if (!tileset.has("spacing")) {
 				tileset["spacing"] = 0;
+			}
+			if (!tileset.has("name")) {
+				tileset["name"] = "";
+			}
+			// Tiled 1.0 and older leave these out. Without a count, no tile of the
+			// layers belongs to a tileset.
+			const int tile_width = tileset.get("tilewidth", 0);
+			const int tile_height = tileset.get("tileheight", 0);
+			if (tileset.has("image") && int(tileset.get("imagewidth", 0)) <= 0) {
+				Ref<Texture2D> picture = DataLoader::load_image(tileset["image"], p_base_path);
+				tileset["imagewidth"] = picture.is_valid() ? picture->get_width() : 0;
+				tileset["imageheight"] = picture.is_valid() ? picture->get_height() : 0;
+			}
+			if ((int(tileset.get("tilecount", 0)) <= 0 || !tileset.has("columns")) && tile_width > 0 && tile_height > 0) {
+				const int margin = tileset["margin"];
+				const int spacing = tileset["spacing"];
+				const int columns = MAX(0, (int(tileset.get("imagewidth", 0)) - margin + spacing) / (tile_width + spacing));
+				const int rows = MAX(0, (int(tileset.get("imageheight", 0)) - margin + spacing) / (tile_height + spacing));
+				tileset["columns"] = columns;
+				if (int(tileset.get("tilecount", 0)) <= 0) {
+					tileset["tilecount"] = columns * rows;
+				}
 			}
 			tilesets[i] = tileset;
 		}
@@ -132,6 +265,33 @@ static void _fill_tileson_defaults(Dictionary &p_dict) {
 TiledTilemapCreator::TiledTilemapCreator() {
 }
 
+// A tileset file on its own: read as the only tileset of an empty map.
+Array TiledTilemapCreator::read_tileset(const Dictionary &p_tileset, const String &p_base_path) {
+	Dictionary tileset = p_tileset.duplicate();
+	tileset["firstgid"] = 1;
+	tileset.erase("source");
+	Dictionary map;
+	map["orientation"] = "orthogonal";
+	map["width"] = 0;
+	map["height"] = 0;
+	map["tilewidth"] = tileset.get("tilewidth", 1);
+	map["tileheight"] = tileset.get("tileheight", 1);
+	map["layers"] = Array();
+	Array tilesets;
+	tilesets.push_back(tileset);
+	map["tilesets"] = tilesets;
+	_fill_tileson_defaults(map, p_base_path);
+	Ref<TiledTileson> tileson;
+	tileson.instantiate();
+	Ref<TiledMap> parsed = tileson->parse_string(JSON::stringify(map));
+	if (parsed.is_null()) {
+		return Array();
+	}
+	Array out = parsed->get_tilesets();
+	out.push_back(parsed); // Keeps the tilesets, which are parts of it, alive.
+	return out;
+}
+
 Node *TiledTilemapCreator::create_tilemap(const String &p_source_file) {
 	_godot_version = Engine::get_singleton()->get_version_info()["hex"];
 	_base_path = p_source_file.get_base_dir();
@@ -147,24 +307,18 @@ Node *TiledTilemapCreator::create_tilemap(const String &p_source_file) {
 		_custom_types->merge_custom_properties(extracted_dict, "map");
 	}
 	_tileson.instantiate();
-	// tileson only parses JSON. Keep real JSON as-is. XML/TMX is the dictionary builder's output, with the fields tileson treats as required.
-	String raw_text = String::utf8((const char *)map_content.ptr(), map_content.size());
-	String trimmed = raw_text.strip_edges();
-	String map_json;
-	if (trimmed.begins_with("{") || trimmed.begins_with("[")) {
-		map_json = raw_text;
-	} else if (!extracted_dict.is_empty()) {
-		_fill_tileson_defaults(extracted_dict);
-		map_json = JSON::stringify(extracted_dict);
+	// tileson only parses JSON, wants fields that Tiled leaves out, and reads no
+	// compressed layers. The dictionary has the map's content for all formats.
+	if (!extracted_dict.is_empty()) {
+		_inline_tilesets(extracted_dict, _base_path);
+		_fill_tileson_defaults(extracted_dict, _base_path);
+		if (!_decode_layer_data(extracted_dict)) { // Its "layers".
+			ERR_PRINT("Tiled map file '" + p_source_file + "' could not be read.");
+			return nullptr;
+		}
+		_base_map = _tileson->parse_string(JSON::stringify(extracted_dict));
 	} else {
-		map_json = raw_text;
-	}
-	String ext = p_source_file.get_extension().to_lower();
-	if ((ext == "json" || ext == "tmj") && (trimmed.begins_with("{") || trimmed.begins_with("["))) {
-		// Path parse keeps the map directory so external tilesets resolve.
 		_base_map = _tileson->parse_file(p_source_file);
-	} else {
-		_base_map = _tileson->parse_string(map_json);
 	}
 
 	if (!_base_map.is_valid()) {
@@ -547,7 +701,6 @@ void TiledTilemapCreator::handle_parallaxes(Node *p_parent, Node *p_layer_node, 
 
 #include "core/crypto/crypto_core.h"
 #include "core/io/compression.h"
-#include "core/io/marshalls.h"
 
 Array TiledTilemapCreator::handle_data(const Variant &p_data, int p_map_size) {
 	Array ret;
@@ -577,7 +730,9 @@ Array TiledTilemapCreator::handle_data(const Variant &p_data, int p_map_size) {
 
 				PackedByteArray decompressed;
 				decompressed.resize(p_map_size * 4);
-				Compression::decompress(decompressed.ptrw(), decompressed.size(), bytes.ptr(), bytes.size(), comp_mode);
+				if (Compression::decompress(decompressed.ptrw(), decompressed.size(), bytes.ptr(), bytes.size(), comp_mode) != decompressed.size()) {
+					return Array();
+				}
 				bytes = decompressed;
 			}
 		}

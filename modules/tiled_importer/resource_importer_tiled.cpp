@@ -261,11 +261,16 @@ Error ResourceImporterTiledTileset::import(ResourceUID::ID p_source_id, const St
 		return ERR_PARSE_ERROR;
 	}
 
-	Array tileset_arr;
-	tileset_arr.push_back(tile_set_dict);
+	Array tileset_arr = TiledTilemapCreator::read_tileset(tile_set_dict, p_source_file.get_base_dir());
+	if (tileset_arr.size() < 2) {
+		return ERR_PARSE_ERROR;
+	}
+	const Ref<RefCounted> map = tileset_arr.pop_back();
 
 	TiledTilesetCreator creator;
 	creator.set_base_path(p_source_file);
+
+	creator.set_map_parameters(Vector2i(MAX(1, int(tile_set_dict.get("tilewidth", 1))), MAX(1, int(tile_set_dict.get("tileheight", 1)))));
 
 	Ref<TileSet> tileset = creator.create_from_dictionary_array(tileset_arr);
 	if (tileset.is_null()) {

@@ -31,12 +31,8 @@
 
 #include "tiled_tileset_creator.h"
 
-#include "tiled_dictionary_builder.h"
-
 #include "scene/2d/light_occluder_2d.h"
-#include "scene/2d/navigation/navigation_region_2d.h"
 #include "scene/resources/2d/navigation_polygon.h"
-#include "scene/resources/2d/polygon_path_finder.h"
 #include "scene/resources/placeholder_textures.h"
 
 // Note: Replicates roughly 800 lines of TilesetCreator.gd
@@ -90,7 +86,11 @@ void TiledTilesetCreator::create_or_append(Ref<TiledTileset> p_tile_set_ro) {
 		_tileset->set_custom_data_layer_type(0, Variant::INT);
 	}
 
-	_tile_size = _map_tile_size;
+	// Tiles can be larger or smaller than the map's grid.
+	_tile_size = p_tile_set->get_tile_size();
+	if (_tile_size.x <= 0 || _tile_size.y <= 0) {
+		_tile_size = _map_tile_size;
+	}
 	if (!_append) {
 		_tileset->set_tile_size(_map_tile_size);
 	}
@@ -134,11 +134,12 @@ void TiledTilesetCreator::create_or_append(Ref<TiledTileset> p_tile_set_ro) {
 		Ref<Texture2D> texture = DataLoader::load_image(p_tile_set->get_image(), _base_path_tileset);
 		if (texture.is_valid() && _tile_size.x > 0 && _tile_size.y > 0) {
 			_current_atlas_source->set_texture(texture);
-			_columns = texture->get_width() / _tile_size.x;
-			_tile_count = _columns * texture->get_height() / _tile_size.y;
+			// Leaves out the margin and the space between tiles.
+			Vector2i atlas_grid = _current_atlas_source->get_atlas_grid_size();
+			_columns = atlas_grid.x;
+			_tile_count = atlas_grid.x * atlas_grid.y;
 
 			register_atlas_source(added_source_id, _tile_count, -1, _tile_offset);
-			Vector2i atlas_grid = _current_atlas_source->get_atlas_grid_size();
 			_current_max_x = atlas_grid.x - 1;
 			_current_max_y = atlas_grid.y - 1;
 		}
@@ -196,7 +197,7 @@ void TiledTilesetCreator::handle_tiles(const Array &p_tiles) {
 		}
 		if (_custom_types.is_valid()) {
 		}
-		int tile_id = tile->get_id();
+		int tile_id = tile->get_id() - 1; // tileson counts from 1.
 		String tile_class = tile->get_class_type();
 		if (tile_class.is_empty()) {
 			tile_class = tile->get_tson_type();
@@ -249,18 +250,18 @@ void TiledTilesetCreator::handle_tiles(const Array &p_tiles) {
 			if (!current_tile) {
 				continue;
 			}
+		}
 
-			if (_tile_size.x != _map_tile_size.x || _tile_size.y != _map_tile_size.y) {
-				int diff_x = _tile_size.x - _map_tile_size.x;
-				if (diff_x % 2 != 0) {
-					diff_x -= 1;
-				}
-				int diff_y = _tile_size.y - _map_tile_size.y;
-				if (diff_y % 2 != 0) {
-					diff_y += 1;
-				}
-				current_tile->set_texture_origin(Vector2i(-diff_x / 2, diff_y / 2) - _tile_offset);
+		if (_tile_size.x != _map_tile_size.x || _tile_size.y != _map_tile_size.y) {
+			int diff_x = _tile_size.x - _map_tile_size.x;
+			if (diff_x % 2 != 0) {
+				diff_x -= 1;
 			}
+			int diff_y = _tile_size.y - _map_tile_size.y;
+			if (diff_y % 2 != 0) {
+				diff_y += 1;
+			}
+			current_tile->set_texture_origin(Vector2i(-diff_x / 2, diff_y / 2) - _tile_offset);
 		}
 
 		if (_tile_offset != Vector2i() && current_tile->get_texture_origin() == Vector2i()) {
@@ -308,7 +309,7 @@ void TiledTilesetCreator::handle_animation(Array p_frames, int p_tile_id) {
 
 	for (int i = 0; i < frame_count; i++) {
 		Ref<TiledFrame> frame = p_frames[i];
-		int frame_tile_id = frame->get_tile_id();
+		int frame_tile_id = frame->get_tile_id() - 1;
 		Vector2i coords(frame_tile_id % _columns, frame_tile_id / _columns);
 
 		if (i == 0) {

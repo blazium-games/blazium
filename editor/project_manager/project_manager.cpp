@@ -36,6 +36,7 @@
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/zip_io.h"
 #include "core/object/callable_mp.h"
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
@@ -43,6 +44,7 @@
 #include "editor/asset_library/asset_library_editor_plugin.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_string_names.h"
+#include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_about.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
@@ -50,6 +52,7 @@
 #include "editor/gui/editor_version_button.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/project_manager/engine_update_label.h"
+#include "editor/project_manager/project_converter.h"
 #include "editor/project_manager/project_dialog.h"
 #include "editor/project_manager/project_list.h"
 #include "editor/project_manager/project_tag.h"
@@ -65,9 +68,11 @@
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/separator.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
@@ -131,6 +136,15 @@ void ProjectManager::_notification(int p_what) {
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			set_process_shortcut_input(is_visible_in_tree());
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (!convert_dest.is_empty()) {
+				// Still converting: that goes on without the project manager.
+				project_list->add_project(convert_dest, false);
+				project_list->save_config();
+			}
+			_convert_cleanup_temp();
 		} break;
 
 		case NOTIFICATION_WM_CLOSE_REQUEST: {
@@ -835,6 +849,300 @@ void ProjectManager::_install_project(const String &p_zip_path, const String &p_
 void ProjectManager::_import_project() {
 	project_dialog->set_mode(ProjectDialog::MODE_IMPORT);
 	project_dialog->ask_for_path_and_show();
+}
+
+// Import menu: a Blazium/Godot project, or a project from another engine that
+// a module converts (ProjectConverter).
+void ProjectManager::_import_pressed(Control *p_button) {
+	const LocalVector<ProjectConverter *> &converters = ProjectConverter::get_converters();
+	if (converters.is_empty()) {
+		_import_project();
+		return;
+	}
+	import_menu->clear();
+	import_menu->add_item(TTR("Blazium or Godot Project..."), 0);
+	import_menu->add_separator(TTR("Convert from"));
+	for (uint32_t i = 0; i < converters.size(); i++) {
+		import_menu->add_item(vformat(TTR("%s Project..."), converters[i]->get_name()), int(i) + 1);
+	}
+	const Rect2 r = p_button->get_screen_rect();
+	import_menu->set_position(Point2i(r.position.x, r.position.y + r.size.y));
+	import_menu->reset_size();
+	import_menu->popup();
+}
+
+void ProjectManager::_import_menu_id(int p_id) {
+	if (p_id == 0) {
+		_import_project();
+		return;
+	}
+	const LocalVector<ProjectConverter *> &converters = ProjectConverter::get_converters();
+	ERR_FAIL_INDEX(p_id - 1, int(converters.size()));
+	if (!convert_timer->is_stopped()) {
+		convert_progress->popup_centered(Size2(420, 0) * EDSCALE); // One at a time.
+		return;
+	}
+	convert_index = p_id - 1;
+	convert_source_dialog->set_title(vformat(TTR("Select a %s Project Folder or ZIP File"), converters[convert_index]->get_name()));
+	convert_source_dialog->set_current_dir(EDITOR_GET("filesystem/directories/default_project_path"));
+	convert_source_dialog->popup_file_dialog();
+}
+
+// Extracts a ZIP into p_dest_dir; false on failure.
+static bool _extract_zip(const String &p_zip, const String &p_dest_dir) {
+	Ref<FileAccess> io_fa;
+	zlib_filefunc_def io = zipio_create_io(&io_fa);
+	unzFile pkg = unzOpen2(p_zip.utf8().get_data(), &io);
+	if (!pkg) {
+		return false;
+	}
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	bool ok = true;
+	int ret = unzGoToFirstFile(pkg);
+	while (ok && ret == UNZ_OK) {
+		unz_file_info info;
+		char fname[16384];
+		if (unzGetCurrentFileInfo(pkg, &info, fname, sizeof(fname), nullptr, 0, nullptr, 0) != UNZ_OK || info.size_filename >= sizeof(fname)) {
+			ok = false;
+			break;
+		}
+		const String name = String::utf8(fname).replace_char('\\', '/');
+		if (!name.begins_with("__MACOSX") && !name.split("/").has("..")) {
+			const String target = p_dest_dir.path_join(name);
+			if (name.ends_with("/")) {
+				da->make_dir_recursive(target);
+			} else {
+				da->make_dir_recursive(target.get_base_dir());
+				Ref<FileAccess> f = FileAccess::open(target, FileAccess::WRITE);
+				ok = f.is_valid() && unzOpenCurrentFile(pkg) == UNZ_OK;
+				uint8_t buffer[16384];
+				int read = 1;
+				while (ok && read > 0) {
+					read = unzReadCurrentFile(pkg, buffer, sizeof(buffer));
+					ok = read >= 0 && (read == 0 || f->store_buffer(buffer, read));
+				}
+				// Checks the checksum, too.
+				ok = unzCloseCurrentFile(pkg) == UNZ_OK && ok;
+			}
+		}
+		ret = unzGoToNextFile(pkg);
+	}
+	unzClose(pkg);
+	return ok && ret == UNZ_END_OF_LIST_OF_FILE;
+}
+
+void ProjectManager::_convert_source_selected(const String &p_path) {
+	const LocalVector<ProjectConverter *> &converters = ProjectConverter::get_converters();
+	ERR_FAIL_INDEX(convert_index, int(converters.size()));
+	ProjectConverter *conv = converters[convert_index];
+	_convert_cleanup_temp();
+
+	String dir = p_path;
+	if (p_path.get_extension().to_lower() == "zip") {
+		convert_temp_dir = EditorPaths::get_singleton()->get_temp_dir().path_join(vformat("project_conversion_%d_%d", OS::get_singleton()->get_process_id(), OS::get_singleton()->get_ticks_usec()));
+		if (!_extract_zip(p_path, convert_temp_dir)) {
+			_show_error(TTR("Could not read the ZIP file."));
+			_convert_cleanup_temp();
+			return;
+		}
+		dir = convert_temp_dir;
+	}
+	String root;
+	// File dialogs return a folder inside of the project when one is highlighted.
+	if (convert_temp_dir.is_empty()) {
+		String up = dir.simplify_path();
+		for (int i = 0; i < 4 && root.is_empty() && !up.is_empty(); i++) {
+			if (conv->is_source_project(up)) {
+				root = up;
+			}
+			up = up.get_base_dir();
+		}
+	}
+	// The project may sit in a sub-folder (common in ZIP files).
+	LocalVector<String> queue;
+	queue.push_back(dir);
+	for (uint32_t i = 0; i < queue.size() && i < 256 && root.is_empty(); i++) {
+		if (conv->is_source_project(queue[i])) {
+			root = queue[i];
+			break;
+		}
+		Ref<DirAccess> da = DirAccess::open(queue[i]);
+		if (da.is_valid() && queue[i].length() - dir.length() < 200) {
+			for (const String &sub : da->get_directories()) {
+				if (!sub.begins_with(".") && sub != "node_modules" && sub != "library" && sub != "temp") {
+					queue.push_back(queue[i].path_join(sub));
+				}
+			}
+		}
+	}
+	if (root.is_empty()) {
+		_show_error(vformat(TTR("No %s project was found in:\n%s"), conv->get_name(), p_path));
+		_convert_cleanup_temp();
+		return;
+	}
+	convert_source = root;
+
+	String name = OS::get_singleton()->get_safe_dir_name(conv->get_project_name(root)).strip_edges();
+	if (name.is_empty()) {
+		name = p_path.get_file().get_basename();
+	}
+	const String parent = EDITOR_GET("filesystem/directories/default_project_path");
+	String dest = parent.path_join(name);
+	for (int n = 2; DirAccess::exists(dest) && n < 1000; n++) {
+		dest = parent.path_join(name + " " + itos(n));
+	}
+	convert_dest_label->set_text(vformat(TTR("The %s project will be converted into a new Blazium project in this folder. The original project is not changed."), conv->get_name()));
+	convert_dest_path->set_text(dest);
+	convert_dest_error->hide();
+	convert_dest_dialog->set_title(vformat(TTR("Convert %s Project"), conv->get_name()));
+	convert_dest_dialog->popup_centered();
+}
+
+void ProjectManager::_convert_dest_browse_pressed() {
+	convert_dest_browse->set_current_dir(convert_dest_path->get_text().get_base_dir());
+	convert_dest_browse->popup_file_dialog();
+}
+
+void ProjectManager::_convert_dest_dir_selected(const String &p_dir) {
+	convert_dest_path->set_text(p_dir.path_join(convert_dest_path->get_text().get_file()));
+}
+
+// In the dialog itself, which stays open.
+void ProjectManager::_convert_dest_problem(const String &p_message) {
+	convert_dest_error->set_text(p_message);
+	convert_dest_error->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
+	convert_dest_error->show();
+}
+
+void ProjectManager::_convert_confirmed() {
+	const LocalVector<ProjectConverter *> &converters = ProjectConverter::get_converters();
+	ERR_FAIL_INDEX(convert_index, int(converters.size()));
+	ProjectConverter *conv = converters[convert_index];
+
+	const String dest = convert_dest_path->get_text().strip_edges().simplify_path();
+	if (dest.is_empty() || !dest.is_absolute_path()) {
+		_convert_dest_problem(TTR("Choose an absolute path for the new project."));
+		return;
+	}
+	if (DirAccess::exists(dest)) {
+		Ref<DirAccess> d = DirAccess::open(dest);
+		if (d.is_valid() && (!d->get_files().is_empty() || !d->get_directories().is_empty())) {
+			_convert_dest_problem(TTR("The new project's folder must be empty, so the converted project isn't mixed with other files."));
+			return;
+		}
+	}
+	convert_dest_dialog->hide();
+	convert_dest = dest;
+
+	String error;
+	const Error err = conv->prepare(convert_source, dest, error);
+	if (err != OK) {
+		_convert_finish(vformat(TTR("The %s project could not be converted:\n%s"), conv->get_name(), error), false);
+		return;
+	}
+	const Vector<String> pass_args = conv->get_editor_pass_args();
+	if (pass_args.is_empty()) {
+		_convert_finish(String(), true);
+		return;
+	}
+	// Second pass: the new project opened once, headless, so the module can
+	// build scenes from the assets Blazium imports.
+	List<String> args;
+	args.push_back("--headless");
+	args.push_back("--editor");
+	args.push_back("--path");
+	args.push_back(dest);
+	args.push_back("--");
+	for (const String &a : pass_args) {
+		args.push_back(a);
+	}
+	if (OS::get_singleton()->create_instance(args, &convert_pid) != OK) {
+		_convert_finish(TTR("Could not start Blazium to finish the conversion."), false);
+		return;
+	}
+	convert_started_msec = OS::get_singleton()->get_ticks_msec();
+	convert_progress->set_text(vformat(TTR("Converting the %s project...\nImporting assets and building scenes. This can take a few minutes."), conv->get_name()));
+	convert_progress->set_title(TTR("Converting Project"));
+	convert_progress->get_ok_button()->set_disabled(true);
+	convert_cancel->show();
+	convert_progress->popup_centered(Size2(420, 0) * EDSCALE);
+	convert_timer->start();
+}
+
+// The Cancel button: stops the conversion. Closing the window only hides it.
+void ProjectManager::_convert_cancel() {
+	if (convert_timer->is_stopped()) {
+		return;
+	}
+	convert_timer->stop();
+	OS::get_singleton()->kill(convert_pid);
+	const LocalVector<ProjectConverter *> &converters = ProjectConverter::get_converters();
+	if (convert_index >= 0 && convert_index < int(converters.size())) {
+		converters[convert_index]->canceled(convert_dest);
+	}
+	// The editor would call it a crash. As in ProjectList::load_project_data().
+	Ref<ConfigFile> cf;
+	cf.instantiate();
+	if (cf->load(convert_dest.path_join(ProjectSettings::PROJECT_FILE_BLAZIUM)) == OK) {
+		const String user_dir = OS::get_singleton()->get_godot_dir_name().path_join("app_userdata").path_join(OS::get_singleton()->get_safe_dir_name(cf->get_value("application", "config/name", String())));
+		const String lock = OS::get_singleton()->get_user_data_dir(user_dir).path_join(".recovery_mode_lock");
+		if (FileAccess::exists(lock)) {
+			DirAccess::remove_absolute(lock);
+		}
+	}
+	_convert_finish(TTR("The conversion was canceled. Opening the new project continues it."), false);
+}
+
+void ProjectManager::_convert_poll() {
+	if (OS::get_singleton()->is_process_running(convert_pid)) {
+		const uint64_t secs = (OS::get_singleton()->get_ticks_msec() - convert_started_msec) / 1000;
+		const LocalVector<ProjectConverter *> &converters = ProjectConverter::get_converters();
+		const String name = convert_index >= 0 && convert_index < int(converters.size()) ? converters[convert_index]->get_name() : String();
+		convert_progress->set_text(vformat(TTR("Converting the %s project...\nImporting assets and building scenes. This can take a few minutes.\n\nElapsed: %d:%02d"), name, int(secs / 60), int(secs % 60)));
+		return;
+	}
+	// The new project gets selected in the list: not under a dialog that is about
+	// the current selection.
+	const Window *dialog = get_window()->get_exclusive_child();
+	if (dialog && dialog != convert_progress) {
+		return;
+	}
+	convert_timer->stop();
+	convert_progress->get_ok_button()->set_disabled(false);
+	convert_progress->hide();
+	const String result_path = ProjectConverter::result_file(convert_dest);
+	const String result = FileAccess::exists(result_path) ? FileAccess::get_file_as_string(result_path) : String();
+	if (result.is_empty()) {
+		_convert_finish(TTR("The conversion did not finish. Open the new project to see what was converted."), false);
+		return;
+	}
+	_convert_finish(result, true);
+}
+
+void ProjectManager::_convert_finish(const String &p_message, bool p_ok) {
+	_convert_cleanup_temp();
+	if (!convert_dest.is_empty() && (FileAccess::exists(convert_dest.path_join(ProjectSettings::PROJECT_FILE_BLAZIUM)) || FileAccess::exists(convert_dest.path_join(ProjectSettings::PROJECT_FILE_GODOT)))) {
+		_on_project_created(convert_dest, false);
+	}
+	convert_cancel->hide();
+	if (!p_message.is_empty()) {
+		convert_progress->set_title(p_ok ? TTR("Project Converted") : TTR("Conversion Problem"));
+		convert_progress->set_text(p_message);
+		convert_progress->get_ok_button()->set_disabled(false);
+		convert_progress->popup_centered(Size2(480, 0) * EDSCALE);
+	}
+	convert_dest = String();
+}
+
+void ProjectManager::_convert_cleanup_temp() {
+	if (!convert_temp_dir.is_empty() && DirAccess::exists(convert_temp_dir)) {
+		Ref<DirAccess> da = DirAccess::open(convert_temp_dir);
+		if (da.is_valid()) {
+			da->erase_contents_recursive();
+		}
+		DirAccess::remove_absolute(convert_temp_dir);
+	}
+	convert_temp_dir = String();
 }
 
 void ProjectManager::_new_project() {
@@ -1711,7 +2019,7 @@ ProjectManager::ProjectManager() {
 			import_btn = memnew(Button);
 			import_btn->set_text(TTRC("Import"));
 			import_btn->set_shortcut(ED_SHORTCUT("project_manager/import_project", TTRC("Import Project"), KeyModifierMask::CMD_OR_CTRL | Key::I));
-			import_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_project));
+			import_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_pressed).bind(import_btn));
 			hb->add_child(import_btn);
 
 			scan_btn = memnew(Button);
@@ -1806,7 +2114,7 @@ ProjectManager::ProjectManager() {
 				empty_list_import_project->set_text(TTRC("Import Existing Project"));
 				empty_list_import_project->set_theme_type_variation("PanelBackgroundButton");
 				empty_list_actions->add_child(empty_list_import_project);
-				empty_list_import_project->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_project));
+				empty_list_import_project->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_import_pressed).bind(empty_list_import_project));
 
 				empty_list_open_assetlib = memnew(Button);
 				empty_list_open_assetlib->set_text(TTRC("Open Asset Library"));
@@ -1944,6 +2252,68 @@ ProjectManager::ProjectManager() {
 		quick_settings_dialog = memnew(QuickSettingsDialog);
 		add_child(quick_settings_dialog);
 		quick_settings_dialog->connect("restart_required", callable_mp(this, &ProjectManager::_restart_confirmed));
+
+		// Import from another engine.
+		import_menu = memnew(PopupMenu);
+		add_child(import_menu);
+		import_menu->connect(SceneStringName(id_pressed), callable_mp(this, &ProjectManager::_import_menu_id));
+
+		convert_source_dialog = memnew(EditorFileDialog);
+		convert_source_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
+		convert_source_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_ANY);
+		convert_source_dialog->add_filter("*.zip", TTRC("ZIP File"));
+		add_child(convert_source_dialog);
+		convert_source_dialog->connect("file_selected", callable_mp(this, &ProjectManager::_convert_source_selected));
+		convert_source_dialog->connect("dir_selected", callable_mp(this, &ProjectManager::_convert_source_selected));
+
+		convert_dest_dialog = memnew(ConfirmationDialog);
+		convert_dest_dialog->set_ok_button_text(TTRC("Convert"));
+		{
+			VBoxContainer *vb = memnew(VBoxContainer);
+			convert_dest_dialog->add_child(vb);
+			convert_dest_label = memnew(Label);
+			convert_dest_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			convert_dest_label->set_custom_minimum_size(Size2(560, 0) * EDSCALE);
+			vb->add_child(convert_dest_label);
+			HBoxContainer *hb = memnew(HBoxContainer);
+			vb->add_child(hb);
+			convert_dest_path = memnew(LineEdit);
+			convert_dest_path->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			convert_dest_path->set_accessibility_name(TTRC("New Project Folder"));
+			hb->add_child(convert_dest_path);
+			Button *browse = memnew(Button);
+			browse->set_text(TTRC("Browse"));
+			browse->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_convert_dest_browse_pressed));
+			hb->add_child(browse);
+			convert_dest_error = memnew(Label);
+			convert_dest_error->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			convert_dest_error->set_custom_minimum_size(Size2(560, 0) * EDSCALE);
+			convert_dest_error->hide();
+			vb->add_child(convert_dest_error);
+		}
+		convert_dest_dialog->get_ok_button()->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_convert_confirmed));
+		convert_dest_dialog->set_hide_on_ok(false); // Stays open when the folder isn't usable.
+		convert_dest_dialog->connect("canceled", callable_mp(this, &ProjectManager::_convert_cleanup_temp)); // Also when closed.
+		add_child(convert_dest_dialog);
+
+		convert_dest_browse = memnew(EditorFileDialog);
+		convert_dest_browse->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
+		convert_dest_browse->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_DIR);
+		convert_dest_browse->set_title(TTRC("Select the Folder to Create the Project In")); // Must be after mode or it's overridden.
+		convert_dest_dialog->add_child(convert_dest_browse);
+		convert_dest_browse->connect("dir_selected", callable_mp(this, &ProjectManager::_convert_dest_dir_selected));
+
+		convert_progress = memnew(AcceptDialog);
+		convert_progress->set_title(TTRC("Converting Project"));
+		convert_progress->set_autowrap(true);
+		add_child(convert_progress);
+		convert_cancel = convert_progress->add_button(TTRC("Cancel"));
+		convert_cancel->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_convert_cancel));
+
+		convert_timer = memnew(Timer);
+		convert_timer->set_wait_time(0.5);
+		add_child(convert_timer);
+		convert_timer->connect("timeout", callable_mp(this, &ProjectManager::_convert_poll));
 
 		scan_dir = memnew(EditorFileDialog);
 		scan_dir->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
