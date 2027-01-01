@@ -171,6 +171,22 @@ static Ref<Image> _crop_atlas_image(const Ref<AtlasTexture> &p_atlas_texture, co
 	return image;
 }
 
+// Such frames look the same as the atlas itself, so there is no need to copy it.
+static bool _is_whole_atlas(const Ref<AtlasTexture> &p_atlas_texture) {
+	for (Ref<AtlasTexture> E = p_atlas_texture; E.is_valid(); E = E->get_atlas()) {
+		const Ref<Texture2D> atlas = E->get_atlas();
+		if (atlas.is_null() || E->get_margin() != Rect2() || E->get_region().position.round() != Point2()) {
+			return false;
+		}
+		const Size2 region_size = E->get_region().size.floor();
+		const Size2 atlas_size = atlas->get_size();
+		if ((region_size.width != 0 && region_size.width != atlas_size.width) || (region_size.height != 0 && region_size.height != atlas_size.height)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static Ref<Texture2D> _get_root_atlas(const Ref<AtlasTexture> &p_atlas_texture) {
 	Ref<Texture2D> root = p_atlas_texture;
 	for (Ref<AtlasTexture> E = root; E.is_valid(); E = root) {
@@ -210,11 +226,9 @@ void AnimatedTexture::_clear_atlas_frame(AtlasFrame &r_atlas_frame) {
 }
 
 void AnimatedTexture::_update_atlas_frames(const Ref<Texture2D> &p_root_atlas) {
-	// Reading the atlas back is slow, so do it once for all of the frames that use it.
+	// Reading the atlas back is slow, so do it once for all of the frames that use it, and only if it's needed.
 	Ref<Image> root_image;
-	if (_is_atlas_copyable(p_root_atlas)) {
-		root_image = _get_atlas_image(p_root_atlas);
-	}
+	bool needs_root_image = _is_atlas_copyable(p_root_atlas);
 
 	const Callable atlas_changed = callable_mp(this, &AnimatedTexture::_atlas_changed);
 	for (int i = 0; i < frame_count; i++) {
@@ -240,6 +254,13 @@ void AnimatedTexture::_update_atlas_frames(const Ref<Texture2D> &p_root_atlas) {
 		// Changes made from now on require another update.
 		atlas_frame.dirty.clear();
 
+		if (_is_whole_atlas(atlas_texture)) {
+			continue;
+		}
+		if (needs_root_image) {
+			root_image = _get_atlas_image(p_root_atlas);
+			needs_root_image = false;
+		}
 		if (root_image.is_valid()) {
 			const Ref<Image> image = _crop_atlas_image(atlas_texture, root_image);
 			if (image.is_valid()) {
@@ -260,7 +281,7 @@ RID AnimatedTexture::_get_current_frame_rid() {
 		_update_atlas_frames(_get_root_atlas(atlas_texture));
 	}
 
-	// Fall back to the whole atlas if its contents can't be copied.
+	// Use the whole atlas if the frame covers all of it, or if its contents can't be copied.
 	return frame.atlas_frame.texture.is_valid() ? frame.atlas_frame.texture->get_rid() : atlas_texture->get_rid();
 }
 
