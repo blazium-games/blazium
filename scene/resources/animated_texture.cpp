@@ -171,7 +171,7 @@ static Ref<Image> _crop_atlas_image(const Ref<AtlasTexture> &p_atlas_texture, co
 	return image;
 }
 
-// Such frames look the same as the atlas itself, so there is no need to copy it.
+// Such frames look the same as the atlas itself (even if they exceed it), so there is no need to copy it.
 static bool _is_whole_atlas(const Ref<AtlasTexture> &p_atlas_texture) {
 	for (Ref<AtlasTexture> E = p_atlas_texture; E.is_valid(); E = E->get_atlas()) {
 		const Ref<Texture2D> atlas = E->get_atlas();
@@ -180,7 +180,7 @@ static bool _is_whole_atlas(const Ref<AtlasTexture> &p_atlas_texture) {
 		}
 		const Size2 region_size = E->get_region().size.floor();
 		const Size2 atlas_size = atlas->get_size();
-		if ((region_size.width != 0 && region_size.width != atlas_size.width) || (region_size.height != 0 && region_size.height != atlas_size.height)) {
+		if ((region_size.width != 0 && region_size.width < atlas_size.width) || (region_size.height != 0 && region_size.height < atlas_size.height)) {
 			return false;
 		}
 	}
