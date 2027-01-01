@@ -33,8 +33,236 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
+#include "core/templates/hash_map.h"
+#include "scene/resources/atlas_texture.h"
+#include "scene/resources/compressed_texture.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/portable_compressed_texture.h"
 #include "servers/rendering/rendering_server.h"
+
+// Only textures that hold a static image, and notify when it's replaced, can be copied.
+// Others may be redrawn at any time (or even depend on the `AnimatedTexture` itself), so a copy would get outdated.
+static bool _is_atlas_copyable(const Ref<Texture2D> &p_root_atlas) {
+	return Object::cast_to<ImageTexture>(p_root_atlas.ptr()) || Object::cast_to<CompressedTexture2D>(p_root_atlas.ptr()) || Object::cast_to<PortableCompressedTexture2D>(p_root_atlas.ptr());
+}
+
+// Reading atlases back is slow, so they are kept until the end of the frame to share them between `AnimatedTexture`s.
+static Mutex atlas_images_mutex;
+static HashMap<ObjectID, Ref<Image>> atlas_images;
+
+static void _clear_atlas_images() {
+	MutexLock lock(atlas_images_mutex);
+	atlas_images.clear();
+}
+
+static Ref<Image> _read_atlas_image(const Ref<Texture2D> &p_root_atlas) {
+	Ref<Image> image = p_root_atlas->get_image();
+	if (image.is_null() || image->is_empty()) {
+		return Ref<Image>();
+	}
+	if (image->is_compressed()) {
+		image = image->duplicate();
+		if (image->decompress() != OK || image->is_compressed()) {
+			return Ref<Image>();
+		}
+	}
+	// Regions are relative to the size of the texture, which can be overridden.
+	const Size2i size = p_root_atlas->get_size();
+	if (size.width > 0 && size.height > 0 && image->get_size() != size) {
+		image = image->duplicate();
+		image->resize(size.width, size.height, Image::INTERPOLATE_NEAREST); // Avoids bleeding between regions.
+	}
+	return image;
+}
+
+static Ref<Image> _get_atlas_image(const Ref<Texture2D> &p_root_atlas) {
+	const ObjectID id = p_root_atlas->get_instance_id();
+	{
+		MutexLock lock(atlas_images_mutex);
+		const Ref<Image> *cached = atlas_images.getptr(id);
+		if (cached) {
+			return *cached;
+		}
+	}
+
+	const Ref<Image> image = _read_atlas_image(p_root_atlas);
+	if (image.is_valid()) {
+		MutexLock lock(atlas_images_mutex);
+		if (atlas_images.is_empty()) {
+			callable_mp_static(&_clear_atlas_images).call_deferred();
+		}
+		atlas_images.insert(id, image);
+	}
+	return image;
+}
+
+static Image::Format _get_format_with_alpha(Image::Format p_format) {
+	switch (p_format) {
+		case Image::FORMAT_L8:
+			return Image::FORMAT_LA8;
+		case Image::FORMAT_R8:
+		case Image::FORMAT_RG8:
+		case Image::FORMAT_RGB8:
+		case Image::FORMAT_RGB565:
+			return Image::FORMAT_RGBA8;
+		case Image::FORMAT_RF:
+		case Image::FORMAT_RGF:
+		case Image::FORMAT_RGBF:
+			return Image::FORMAT_RGBAF;
+		case Image::FORMAT_RH:
+		case Image::FORMAT_RGH:
+		case Image::FORMAT_RGBH:
+		case Image::FORMAT_RGBE9995:
+			return Image::FORMAT_RGBAH;
+		case Image::FORMAT_R16:
+		case Image::FORMAT_RG16:
+		case Image::FORMAT_RGB16:
+			return Image::FORMAT_RGBA16;
+		default:
+			return p_format;
+	}
+}
+
+// Mirrors the way `AtlasTexture` draws itself.
+static Ref<Image> _crop_atlas_image(const Ref<AtlasTexture> &p_atlas_texture, const Ref<Image> &p_root_image) {
+	Ref<Image> source = p_root_image;
+	const Ref<AtlasTexture> nested = p_atlas_texture->get_atlas();
+	if (nested.is_valid()) {
+		source = _crop_atlas_image(nested, p_root_image);
+		if (source.is_null()) {
+			return Ref<Image>();
+		}
+	}
+
+	Rect2i region = Rect2i(p_atlas_texture->get_region().position.round(), p_atlas_texture->get_region().size.floor());
+	if (region.size.width == 0) {
+		region.size.width = source->get_width();
+	}
+	if (region.size.height == 0) {
+		region.size.height = source->get_height();
+	}
+	const Size2i size = p_atlas_texture->get_size();
+	if (size.width <= 0 || size.height <= 0) {
+		return Ref<Image>();
+	}
+
+	const Point2i offset = p_atlas_texture->get_margin().position;
+	Ref<Image> image = Image::create_empty(size.width, size.height, false, source->get_format());
+	image->blit_rect(source, region, offset);
+
+	// The part of the image that was actually copied from the atlas.
+	Rect2i copied = region.intersection(Rect2i(Point2i(), source->get_size()));
+	copied.position += offset - region.position;
+
+	const Image::Format alpha_format = _get_format_with_alpha(source->get_format());
+	if (alpha_format != source->get_format() && !copied.encloses(Rect2i(Point2i(), size))) {
+		// The margin has to be transparent.
+		image->convert(alpha_format);
+		Ref<Image> opaque = image;
+		image = Image::create_empty(size.width, size.height, false, alpha_format);
+		image->blit_rect(opaque, copied, copied.position);
+	}
+
+	if (source->has_mipmaps()) {
+		image->generate_mipmaps();
+	}
+	return image;
+}
+
+static Ref<Texture2D> _get_root_atlas(const Ref<AtlasTexture> &p_atlas_texture) {
+	Ref<Texture2D> root = p_atlas_texture;
+	for (Ref<AtlasTexture> E = root; E.is_valid(); E = root) {
+		root = E->get_atlas();
+	}
+	return root;
+}
+
+void AnimatedTexture::_atlas_changed(ObjectID p_texture) {
+	// May be called from any thread.
+	{
+		MutexLock lock(atlas_images_mutex);
+		atlas_images.erase(p_texture);
+	}
+	for (Frame &frame : frames) {
+		AtlasFrame &atlas_frame = frame.atlas_frame;
+		if (atlas_frame.source_id.get() == uint64_t(p_texture) || atlas_frame.root_atlas_id.get() == uint64_t(p_texture)) {
+			atlas_frame.dirty.set();
+		}
+	}
+}
+
+void AnimatedTexture::_clear_atlas_frame(AtlasFrame &r_atlas_frame) {
+	const Callable atlas_changed = callable_mp(this, &AnimatedTexture::_atlas_changed);
+	if (r_atlas_frame.source.is_valid()) {
+		r_atlas_frame.source->disconnect_changed(atlas_changed);
+	}
+	if (r_atlas_frame.root_atlas.is_valid()) {
+		r_atlas_frame.root_atlas->disconnect_changed(atlas_changed);
+	}
+	r_atlas_frame.texture.unref();
+	r_atlas_frame.source.unref();
+	r_atlas_frame.root_atlas.unref();
+	r_atlas_frame.source_id.set(0);
+	r_atlas_frame.root_atlas_id.set(0);
+	r_atlas_frame.dirty.set();
+}
+
+void AnimatedTexture::_update_atlas_frames(const Ref<Texture2D> &p_root_atlas) {
+	// Reading the atlas back is slow, so do it once for all of the frames that use it.
+	Ref<Image> root_image;
+	if (_is_atlas_copyable(p_root_atlas)) {
+		root_image = _get_atlas_image(p_root_atlas);
+	}
+
+	const Callable atlas_changed = callable_mp(this, &AnimatedTexture::_atlas_changed);
+	for (int i = 0; i < frame_count; i++) {
+		AtlasFrame &atlas_frame = frames[i].atlas_frame;
+		const Ref<AtlasTexture> atlas_texture = frames[i].texture;
+		if (atlas_texture.is_null() || !atlas_frame.dirty.is_set() || _get_root_atlas(atlas_texture) != p_root_atlas) {
+			continue;
+		}
+
+		_clear_atlas_frame(atlas_frame);
+		atlas_frame.source = atlas_texture;
+		atlas_frame.root_atlas = p_root_atlas;
+		atlas_frame.source_id.set(atlas_texture->get_instance_id());
+		atlas_frame.root_atlas_id.set(p_root_atlas.is_valid() ? uint64_t(p_root_atlas->get_instance_id()) : 0);
+
+		// Several frames usually share the same atlas, hence the reference counting.
+		// `AtlasTexture` forwards changes from nested `AtlasTexture`s, but not from the root atlas.
+		atlas_texture->connect_changed(atlas_changed.bind(atlas_texture->get_instance_id()), CONNECT_REFERENCE_COUNTED);
+		if (p_root_atlas.is_valid()) {
+			p_root_atlas->connect_changed(atlas_changed.bind(p_root_atlas->get_instance_id()), CONNECT_REFERENCE_COUNTED);
+		}
+
+		// Changes made from now on require another update.
+		atlas_frame.dirty.clear();
+
+		if (root_image.is_valid()) {
+			const Ref<Image> image = _crop_atlas_image(atlas_texture, root_image);
+			if (image.is_valid()) {
+				atlas_frame.texture = ImageTexture::create_from_image(image);
+			}
+		}
+	}
+}
+
+RID AnimatedTexture::_get_current_frame_rid() {
+	const Frame &frame = frames[current_frame];
+	const Ref<AtlasTexture> atlas_texture = frame.texture;
+	if (atlas_texture.is_null()) {
+		return frame.texture->get_rid();
+	}
+
+	if (frame.atlas_frame.dirty.is_set()) {
+		_update_atlas_frames(_get_root_atlas(atlas_texture));
+	}
+
+	// Fall back to the whole atlas if its contents can't be copied.
+	return frame.atlas_frame.texture.is_valid() ? frame.atlas_frame.texture->get_rid() : atlas_texture->get_rid();
+}
 
 void AnimatedTexture::_update_proxy() {
 	RWLockRead r(rw_lock);
@@ -85,7 +313,7 @@ void AnimatedTexture::_update_proxy() {
 	}
 
 	if (frames[current_frame].texture.is_valid()) {
-		RenderingServer::get_singleton()->texture_proxy_update(proxy, frames[current_frame].texture->get_rid());
+		RenderingServer::get_singleton()->texture_proxy_update(proxy, _get_current_frame_rid());
 	}
 }
 
@@ -139,6 +367,7 @@ void AnimatedTexture::set_frame_texture(int p_frame, const Ref<Texture2D> &p_tex
 	RWLockWrite w(rw_lock);
 
 	frames[p_frame].texture = p_texture;
+	_clear_atlas_frame(frames[p_frame].atlas_frame);
 }
 
 Ref<Texture2D> AnimatedTexture::get_frame_texture(int p_frame) const {
