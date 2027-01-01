@@ -1480,6 +1480,13 @@ void AudioServer::load_default_bus_layout() {
 }
 
 void AudioServer::release_playbacks_and_effects() {
+	// Sample playbacks and their stream playbacks reference each other.
+	while (!sample_playback_list.is_empty()) {
+		// Keep a reference, as this removes the element from the list.
+		const Ref<AudioSamplePlayback> sample_playback = sample_playback_list[0];
+		stop_sample_playback(sample_playback);
+	}
+
 	// The mixer runs under the same lock, so it cannot be inside one of them now.
 	lock();
 	for (AudioStreamPlaybackListNode *playback : playback_list) {
