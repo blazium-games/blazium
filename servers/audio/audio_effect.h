@@ -46,6 +46,10 @@ protected:
 public:
 	virtual void process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count);
 	virtual bool process_silence() const;
+	// Whether the effect still holds audio that has yet to be output (e.g. a pending echo),
+	// or its state has yet to settle (e.g. a gain reduction being released).
+	// The bus channel is kept active while this is `true`. Called from the audio thread.
+	virtual bool has_pending_audio() const { return false; }
 };
 
 class AudioEffect : public Resource {

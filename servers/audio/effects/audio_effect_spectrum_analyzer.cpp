@@ -106,6 +106,9 @@ void AudioEffectSpectrumAnalyzerInstance::process(const AudioFrame *p_src_frames
 	//copy everything over first, since this only really does capture
 	for (int i = 0; i < p_frame_count; i++) {
 		p_dst_frames[i] = p_src_frames[i];
+		// Don't check for exact silence, as filters may output tiny values indefinitely.
+		constexpr float SILENCE = 0.0001f; // -80 dB.
+		silent_frames = (Math::abs(p_src_frames[i].left) > SILENCE || Math::abs(p_src_frames[i].right) > SILENCE) ? 0 : silent_frames + 1;
 	}
 
 	//capture spectrum

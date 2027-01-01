@@ -51,10 +51,16 @@ class AudioEffectDelayInstance : public AudioEffectInstance {
 	unsigned int feedback_buffer_pos;
 
 	AudioFrame h;
+
+	// Frames elapsed since audible audio was last written to each buffer.
+	uint64_t ring_buffer_silent_frames = UINT32_MAX;
+	uint64_t feedback_buffer_silent_frames = UINT32_MAX;
+
 	void _process_chunk(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count);
 
 public:
 	virtual void process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count) override;
+	virtual bool has_pending_audio() const override;
 };
 
 class AudioEffectDelay : public AudioEffect {
