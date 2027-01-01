@@ -184,6 +184,7 @@ private:
 	static AudioServer *singleton;
 
 	void init_channels_and_buffers();
+	bool _bus_channel_processes_silence(const Bus *p_bus, int p_channel) const;
 	bool _bus_channel_has_pending_audio(const Bus *p_bus, int p_channel) const;
 
 	void _mix_step();

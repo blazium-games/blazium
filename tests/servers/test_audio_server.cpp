@@ -199,6 +199,21 @@ TEST_SUITE("[Audio][AudioServer]") {
 		CHECK_FALSE(AudioServer::get_singleton()->is_bus_channel_active(0, 0));
 	}
 
+	TEST_CASE("[Audio][AudioServer] Effect tails aren't cut while they are audible because of the bus volume") {
+		ManualMixer mixer;
+		Ref<AudioEffectReverb> reverb;
+		reverb.instantiate();
+		reverb->set_room_size(1.0f);
+		reverb->set_damping(0.0f);
+		AudioServer::get_singleton()->add_bus_effect(0, reverb);
+		AudioServer::get_singleton()->set_bus_volume_db(0, 24.0f);
+
+		play(create_stream(0.5f));
+		mixer.mix(11.5f);
+		CHECK(mixer.mix(0.5f) > 0.001f);
+		AudioServer::get_singleton()->set_bus_volume_db(0, 0.0f);
+	}
+
 	TEST_CASE("[Audio][AudioServer] Limiters release their gain reduction after the sound has ended") {
 		ManualMixer mixer;
 		Ref<AudioEffectHardLimiter> limiter;
