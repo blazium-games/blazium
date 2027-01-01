@@ -3871,6 +3871,45 @@ static void _find_call_arguments(GDScriptParser::CompletionContext &p_context, c
 			GDScriptParser::DataType native_type = completion_context.current_class->base_type;
 			GDScriptParser::FunctionNode *function_node = static_cast<GDScriptParser::FunctionNode *>(completion_context.node);
 			bool is_static = function_node != nullptr && function_node->is_static;
+
+			// Traits can't override members of the traits they use.
+			if (completion_context.current_class->type != GDScriptParser::Node::TRAIT) {
+				// Members of nested traits are only copied over to the used trait if it has no errors, so check them all.
+				LocalVector<const GDScriptParser::ClassNode *> classes = { completion_context.current_class };
+				for (uint32_t i = 0; i < classes.size(); i++) {
+					for (const GDScriptParser::UsesNode *uses : classes[i]->traits) {
+						if (uses->trait != nullptr && uses->trait->type == GDScriptParser::Node::TRAIT && !classes.has(uses->trait)) {
+							classes.push_back(uses->trait);
+						}
+					}
+					if (i == 0) {
+						continue; // The current class itself.
+					}
+					for (const GDScriptParser::ClassNode::Member &member : classes[i]->members) {
+						if (member.type != GDScriptParser::ClassNode::Member::FUNCTION || member.function->is_static != is_static) {
+							continue;
+						}
+
+						const StringName &function_name = member.function->identifier->name;
+						if (options.has(function_name)) {
+							continue;
+						}
+
+						// The analyzer copies trait functions to the class, unless they are implemented there.
+						if (completion_context.current_class->has_function(function_name)) {
+							const GDScriptParser::FunctionNode *existing = completion_context.current_class->get_member(function_name).function;
+							if (existing != function_node && existing != member.function) {
+								continue;
+							}
+						}
+
+						const String display_name = String(function_name) + member.function->signature + ":";
+						EditorLanguage::CompletionOption option(display_name, EditorLanguage::CompletionKind::FUNCTION);
+						options.insert(function_name, option); // Insert name instead of display to track duplicates.
+					}
+				}
+			}
+
 			while (native_type.is_set() && native_type.kind != GDScriptParser::DataType::NATIVE) {
 				switch (native_type.kind) {
 					case GDScriptParser::DataType::CLASS: {

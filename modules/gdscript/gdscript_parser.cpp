@@ -716,6 +716,9 @@ GDScriptTokenizer::Token GDScriptParser::advance() {
 		ERR_FAIL_COND_V_MSG(current.type == GDScriptTokenizer::Token::TK_EOF, current, "GDScript parser bug: Trying to advance past the end of stream.");
 	}
 	previous = current;
+#ifdef TOOLS_ENABLED
+	previous_end_position = tokenizer->get_current_position();
+#endif // TOOLS_ENABLED
 	current = tokenizer->scan();
 	while (current.type == GDScriptTokenizer::Token::ERROR) {
 		push_error(current.literal, current);
@@ -2096,7 +2099,8 @@ bool GDScriptParser::parse_function_signature(FunctionNode *p_function, SuiteNod
 
 #ifdef TOOLS_ENABLED
 	if (p_type == "function" && p_signature_start != -1) {
-		const int signature_end_pos = tokenizer->get_current_position() - 1;
+		// Don't use the current token, as there may be comments before it if the function has no body.
+		const int signature_end_pos = previous_end_position;
 		const String source_code = tokenizer->get_source_code();
 		p_function->signature = source_code.substr(p_signature_start, signature_end_pos - p_signature_start).strip_edges(false, true);
 	}
