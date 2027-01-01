@@ -34,6 +34,13 @@
 #include "core/object/class_db.h"
 #include "servers/audio/audio_server.h"
 
+// Linear amplitude (-80 dB) under which delayed audio is not worth keeping a bus channel active for.
+static constexpr float SILENCE_THRESHOLD = 0.0001f;
+
+static _FORCE_INLINE_ bool _is_audible(const AudioFrame &p_frame) {
+	return Math::abs(p_frame.left) > SILENCE_THRESHOLD || Math::abs(p_frame.right) > SILENCE_THRESHOLD;
+}
+
 void AudioEffectDelayInstance::process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count) {
 	int todo = p_frame_count;
 
@@ -84,6 +91,7 @@ void AudioEffectDelayInstance::_process_chunk(const AudioFrame *p_src_frames, Au
 
 	for (int i = 0; i < p_frame_count; i++) {
 		rb_buf[ring_buffer_pos & ring_buffer_mask] = src[i];
+		ring_buffer_silent_frames = _is_audible(src[i]) ? 0 : ring_buffer_silent_frames + 1;
 
 		AudioFrame main_val = src[i] * main_level_f;
 		AudioFrame tap_1_val = rb_buf[(ring_buffer_pos - tap_1_delay_frames) & ring_buffer_mask] * tap1_vol;
@@ -99,6 +107,7 @@ void AudioEffectDelayInstance::_process_chunk(const AudioFrame *p_src_frames, Au
 
 		h = fb_in;
 		fb_buf[feedback_buffer_pos] = fb_in;
+		feedback_buffer_silent_frames = _is_audible(fb_in) ? 0 : feedback_buffer_silent_frames + 1;
 
 		dst[i] = out;
 
@@ -108,6 +117,24 @@ void AudioEffectDelayInstance::_process_chunk(const AudioFrame *p_src_frames, Au
 			feedback_buffer_pos = 0;
 		}
 	}
+}
+
+bool AudioEffectDelayInstance::has_pending_audio() const {
+	const float mix_rate = AudioServer::get_singleton()->get_mix_rate();
+
+	float longest_tap_ms = 0.0f;
+	if (base->tap_1_active) {
+		longest_tap_ms = MAX(longest_tap_ms, base->tap_1_delay_ms);
+	}
+	if (base->tap_2_active) {
+		longest_tap_ms = MAX(longest_tap_ms, base->tap_2_delay_ms);
+	}
+	if (ring_buffer_silent_frames <= uint64_t(longest_tap_ms / 1000.0f * mix_rate)) {
+		return true;
+	}
+
+	// The feedback buffer is played back even when feedback is disabled, so don't check `feedback_active`.
+	return feedback_buffer_silent_frames <= uint64_t(base->feedback_delay_ms / 1000.0f * mix_rate);
 }
 
 Ref<AudioEffectInstance> AudioEffectDelay::instantiate() {

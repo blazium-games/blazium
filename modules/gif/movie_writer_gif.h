@@ -47,6 +47,7 @@ protected:
 	virtual Error write_frame(const Ref<Image> &p_image, const int32_t *p_audio_data) override;
 	virtual void write_end() override;
 	virtual bool handles_file(const String &p_path) const override;
+	virtual bool supports_variable_audio_blocks() const override { return true; } // GIFs don't have audio.
 
 public:
 	MovieWriterGIF();

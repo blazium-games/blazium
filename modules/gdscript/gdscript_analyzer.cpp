@@ -1755,6 +1755,15 @@ void GDScriptAnalyzer::resolve_class_uses(GDScriptParser::ClassNode *p_class, co
 		GDScriptParser::Node *trait_name_node = uses;
 		Ref<GDScriptParserRef> ext_parser_ref;
 		int use_index = 0;
+
+		// Set this early, as traits are still useful for code completion if they have errors.
+		// For example, bodyless functions that aren't implemented yet may cause errors in the trait itself.
+		const auto set_trait = [&](GDScriptParser::ClassNode *p_trait) {
+			if (use_index >= uses->name.size() && p_trait != nullptr && p_trait->type == GDScriptParser::Node::TRAIT) {
+				uses->trait = p_trait;
+			}
+		};
+
 		if (uses->name.is_empty()) {
 			if (uses->path.is_empty()) {
 				push_error("Could not resolve an empty trait path.", uses);
@@ -1769,6 +1778,7 @@ void GDScriptAnalyzer::resolve_class_uses(GDScriptParser::ClassNode *p_class, co
 				continue;
 			}
 			Error err = ext_parser_ref->raise_status(GDScriptParserRef::BODY_SOLVED);
+			set_trait(ext_parser_ref->get_parser()->head);
 			if (err) {
 				push_error(vformat(R"(Could not resolve trait's body from "%s".)", uses->path), uses);
 				continue;
@@ -1788,6 +1798,7 @@ void GDScriptAnalyzer::resolve_class_uses(GDScriptParser::ClassNode *p_class, co
 					continue;
 				}
 				Error err = ext_parser_ref->raise_status(GDScriptParserRef::BODY_SOLVED);
+				set_trait(ext_parser_ref->get_parser()->head);
 				if (err) {
 					push_error(vformat(R"(Could not resolve trait's body from "%s".)", name), id);
 					continue;
@@ -1808,6 +1819,7 @@ void GDScriptAnalyzer::resolve_class_uses(GDScriptParser::ClassNode *p_class, co
 				for (GDScriptParser::ClassNode *look_class : script_classes) {
 					int error_count = parser->errors.size();
 					if (look_class->identifier && look_class->identifier->name == name) {
+						set_trait(look_class);
 						resolve_class_inheritance(look_class, id);
 						resolve_class_uses(look_class, id);
 						resolve_class_interface(look_class, id);
@@ -1840,6 +1852,9 @@ void GDScriptAnalyzer::resolve_class_uses(GDScriptParser::ClassNode *p_class, co
 							default:
 								push_error(vformat(R"(Cannot use %s "%s" in uses chain.)", member.get_type_name(), name), id);
 								err = ERR_PARSE_ERROR;
+						}
+						if (member.type == GDScriptParser::ClassNode::Member::TRAIT) {
+							set_trait(member.m_class);
 						}
 						if (err || parser->errors.size() > error_count) {
 							break;
@@ -1919,6 +1934,7 @@ void GDScriptAnalyzer::resolve_class_uses(GDScriptParser::ClassNode *p_class, co
 			continue;
 		}
 		uses->fqtn = trait->fqcn;
+		set_trait(trait);
 
 		if (trait->type != GDScriptParser::Node::TRAIT) {
 			push_error(vformat(R"("%s" is not a trait.)", trait_name), trait_name_node);

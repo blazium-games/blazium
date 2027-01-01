@@ -1058,7 +1058,9 @@ bool GDScript::_set(const StringName &p_name, const Variant &p_value) {
 			const MemberInfo *member = &E->value;
 			Variant tmp;
 			const Variant *value = &p_value;
-			if (!member->data_type.is_type(p_value)) {
+			if (member->data_type.should_replace_with_null(p_value)) {
+				value = &tmp;
+			} else if (!member->data_type.is_type(p_value)) {
 				const Variant *args = &p_value;
 				Callable::CallError err;
 				Variant::construct(member->data_type.builtin_type, tmp, &args, 1, err);
@@ -1580,7 +1582,9 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
 			const GDScript::MemberInfo *member = &E->value;
 			Variant tmp;
 			const Variant *value = &p_value;
-			if (!member->data_type.is_type(p_value)) {
+			if (member->data_type.should_replace_with_null(p_value)) {
+				value = &tmp;
+			} else if (!member->data_type.is_type(p_value)) {
 				const Variant *args = &p_value;
 				Callable::CallError err;
 				Variant::construct(member->data_type.builtin_type, tmp, &args, 1, err);
@@ -1609,7 +1613,9 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
 				const GDScript::MemberInfo *member = &E->value;
 				Variant tmp;
 				const Variant *value = &p_value;
-				if (!member->data_type.is_type(p_value)) {
+				if (member->data_type.should_replace_with_null(p_value)) {
+					value = &tmp;
+				} else if (!member->data_type.is_type(p_value)) {
 					const Variant *args = &p_value;
 					Callable::CallError err;
 					Variant::construct(member->data_type.builtin_type, tmp, &args, 1, err);
@@ -2091,7 +2097,7 @@ void GDScriptInstance::reload_members() {
 			const bool is_same_type = E.value.data_type.is_type(value, false);
 			if (is_same_type) {
 				member_value_assigned = true;
-				new_members[E.value.index] = value;
+				new_members[E.value.index] = E.value.data_type.should_replace_with_null(value) ? Variant() : value;
 			}
 		}
 

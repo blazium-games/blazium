@@ -1090,11 +1090,13 @@ void test_analytics_pause_resume_and_unclean_recovery() {
 	a->set_consent(true);
 
 	// 1. Seed an unclosed previous session checkpoint and start a new session -> recovery session_end emitted first!
+	// Use recent times, as the queue drops events that are older than 7 days.
+	const int64_t base_time = int64_t(Time::get_singleton()->get_unix_time_from_system()) - 86400;
 	Dictionary unclosed;
 	unclosed["session_id"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 	unclosed["app_id"] = "analytics-unit-test";
-	unclosed["started_at"] = int64_t(1798069800);
-	unclosed["last_seen_at"] = int64_t(1798070100);
+	unclosed["started_at"] = base_time;
+	unclosed["last_seen_at"] = base_time + 300;
 	{
 		Ref<FileAccess> f = FileAccess::open(dir.path_join("session_state.json"), FileAccess::WRITE);
 		REQUIRE(f.is_valid());
@@ -1117,13 +1119,13 @@ void test_analytics_pause_resume_and_unclean_recovery() {
 	CHECK(String(r1["session_id"]) == sid1);
 
 	// 2. Short pause (< 30 min) keeps the same session alive.
-	a->notify_application_paused(1798071000);
-	a->notify_application_resumed(1798071600);
+	a->notify_application_paused(base_time + 1200);
+	a->notify_application_resumed(base_time + 1800);
 	CHECK(a->get_session_id() == sid1);
 
 	// 3. Long pause (>= 30 min) splits into a new session with session_end + session_start.
-	a->notify_application_paused(1798072000);
-	a->notify_application_resumed(1798074000);
+	a->notify_application_paused(base_time + 2200);
+	a->notify_application_resumed(base_time + 4200);
 	const String sid2 = a->get_session_id();
 	CHECK(sid2 != sid1);
 	loaded = AnalyticsQueue::load(dir);

@@ -173,7 +173,7 @@ Error MovieWriterMJPEG::write_begin(const Size2i &p_movie_size, uint32_t p_fps, 
 	f->store_32(0xFFFFFFFF); // Quality
 	f->store_32(blockalign); // Block Align to 32 bits
 
-	audio_block_size = (mix_rate / fps) * blockalign;
+	audio_block_align = blockalign;
 
 	f->store_buffer((const uint8_t *)"strf", 4);
 	f->store_32(16); // Standard format, no extra fields
@@ -205,6 +205,9 @@ Error MovieWriterMJPEG::write_frame(const Ref<Image> &p_image, const int32_t *p_
 		f->store_8(0);
 	}
 	jpg_frame_sizes.push_back(frame_size);
+
+	const uint32_t audio_block_size = get_audio_block_frames() * audio_block_align;
+	audio_block_sizes.push_back(audio_block_size);
 
 	f->store_buffer((const uint8_t *)"01wb", 4); // Stream 1, Audio.
 	f->store_32(audio_block_size);
@@ -272,9 +275,9 @@ void MovieWriterMJPEG::write_end() {
 			f->store_buffer((const uint8_t *)"01wb", 4);
 			f->store_32(16); // AVI_KEYFRAME
 			f->store_32(ofs);
-			f->store_32(audio_block_size);
+			f->store_32(audio_block_sizes[i]);
 
-			ofs += audio_block_size + 8;
+			ofs += audio_block_sizes[i] + 8;
 		}
 
 		_update_header_sizes(f->get_position(), movi_end);

@@ -57,6 +57,7 @@ private:
 
 public:
 	virtual void process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count) override;
+	virtual bool has_pending_audio() const override { return release_factor > 0.0f; }
 };
 
 class AudioEffectHardLimiter : public AudioEffect {

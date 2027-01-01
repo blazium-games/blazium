@@ -39,13 +39,22 @@
 
 void MovieWriterOGV::push_audio(const int32_t *p_audio_data) {
 	// Read and process more audio.
+	const uint32_t audio_frames = get_audio_block_frames();
+	if (audio_frames == 0) {
+		return; // Would be interpreted as the end of the stream.
+	}
 	float **vorbis_buffer = vorbis_analysis_buffer(&vd, audio_frames);
+
+	// Vorbis orders channels differently: L, C, R, [SL, SR,] RL, RR, LFE.
+	static constexpr uint32_t CHANNEL_MAP_51[6] = { 0, 2, 1, 5, 3, 4 };
+	static constexpr uint32_t CHANNEL_MAP_71[8] = { 0, 2, 1, 7, 5, 6, 3, 4 };
+	const uint32_t *channel_map = audio_ch == 6 ? CHANNEL_MAP_51 : (audio_ch == 8 ? CHANNEL_MAP_71 : nullptr);
 
 	// Deinterleave samples.
 	uint32_t count = 0;
 	for (uint32_t i = 0; i < audio_frames; i++) {
 		for (uint32_t j = 0; j < audio_ch; j++) {
-			vorbis_buffer[j][i] = p_audio_data[count] / 2147483647.f;
+			vorbis_buffer[channel_map ? channel_map[j] : j][i] = p_audio_data[count] / 2147483647.f;
 			count++;
 		}
 	}
@@ -139,7 +148,6 @@ Error MovieWriterOGV::write_begin(const Size2i &p_movie_size, uint32_t p_fps, co
 			audio_ch = 8;
 			break;
 	}
-	audio_frames = mix_rate / fps;
 
 	// Set up Ogg output streams.
 	srand(time(nullptr));
@@ -373,7 +381,8 @@ void MovieWriterOGV::write_to_file(bool p_finish) {
 	while (finishing || (audio_flag && video_flag)) {
 		double audiotime = vorbis_granule_time(&vd, ogg_page_granulepos(&audio_page));
 		double videotime = th_granule_time(td, ogg_page_granulepos(&video_page));
-		bool video_first = audiotime >= videotime;
+		// When finishing, one of the streams may run out of pages before the other.
+		bool video_first = !audio_flag || audiotime >= videotime;
 
 		if (video_flag && video_first) {
 			// Flush a video page.

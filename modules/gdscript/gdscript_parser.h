@@ -1371,6 +1371,7 @@ public:
 		String path;
 		Vector<IdentifierNode *> name; // List for indexing Trait: uses A.B.C
 		String fqtn; // Fully-qualified trait names.
+		ClassNode *trait = nullptr; // Set by the analyzer once the trait has been found.
 		Vector<String> traits_fqtn; // From traits used by this trait.
 
 		UsesNode() {
@@ -1533,6 +1534,9 @@ private:
 	GDScriptTokenizer *tokenizer = nullptr;
 	GDScriptTokenizer::Token previous;
 	GDScriptTokenizer::Token current;
+#ifdef TOOLS_ENABLED
+	int previous_end_position = 0; // Position in the source code right after the `previous` token.
+#endif // TOOLS_ENABLED
 
 	ClassNode *current_class = nullptr;
 	FunctionNode *current_function = nullptr;

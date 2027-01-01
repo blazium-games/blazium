@@ -142,6 +142,8 @@ void PortableCompressedTexture2D::_set_data(const Vector<uint8_t> &p_data) {
 	} else {
 		compressed_buffer.clear();
 	}
+
+	emit_changed();
 }
 
 PortableCompressedTexture2D::CompressionMode PortableCompressedTexture2D::get_compression_mode() const {

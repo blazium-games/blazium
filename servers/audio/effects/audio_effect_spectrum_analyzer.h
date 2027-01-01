@@ -54,12 +54,14 @@ private:
 	int fft_count;
 	int fft_pos;
 	float mix_rate;
+	uint64_t silent_frames = UINT32_MAX; // Until the last spectrum contains only silence.
 
 protected:
 	static void _bind_methods();
 
 public:
 	virtual void process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count) override;
+	virtual bool has_pending_audio() const override { return silent_frames < uint64_t(fft_size) * 4; }
 	Vector2 get_magnitude_for_frequency_range(float p_begin, float p_end, MagnitudeMode p_mode = MAGNITUDE_MAX) const;
 };
 

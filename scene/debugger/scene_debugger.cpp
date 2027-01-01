@@ -294,8 +294,11 @@ Error SceneDebugger::_msg_next_frame(const Array &p_args) {
 }
 
 Error SceneDebugger::_msg_speed_changed(const Array &p_args) {
-	ERR_FAIL_COND_V(p_args.is_empty(), ERR_INVALID_DATA);
-	double time_scale_user = p_args[0];
+	ERR_FAIL_COND_V(p_args.size() != 1, ERR_INVALID_DATA);
+	ERR_FAIL_COND_V(!p_args[0].is_num(), ERR_INVALID_DATA);
+	const double time_scale_user = p_args[0];
+	// Wider than what the Game view offers, but low enough to not overflow the physics tick calculations.
+	ERR_FAIL_COND_V_MSG(!Math::is_finite(time_scale_user) || time_scale_user < 0.0 || time_scale_user > MAX_USER_TIME_SCALE, ERR_INVALID_DATA, vformat("The time scale must be between 0 and %d.", MAX_USER_TIME_SCALE));
 	Engine::get_singleton()->set_user_time_scale(time_scale_user);
 	return OK;
 }

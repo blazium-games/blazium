@@ -164,6 +164,7 @@ private:
 	SafeList<AudioStreamPlaybackBusDetails *> bus_details_graveyard;
 	uint64_t playback_stream_idle_since_msec = 0;
 	bool output_driver_sleeping = false;
+	SafeFlag bus_channels_audible; // Written by the audio thread.
 	void _delete_stream_playback(Ref<AudioStreamPlayback> p_playback);
 	void _delete_stream_playback_list_node(AudioStreamPlaybackListNode *p_node);
 	void _set_output_driver_sleep(bool p_enable);
@@ -183,6 +184,8 @@ private:
 	static AudioServer *singleton;
 
 	void init_channels_and_buffers();
+	bool _bus_channel_processes_silence(const Bus *p_bus, int p_channel) const;
+	bool _bus_channel_has_pending_audio(const Bus *p_bus, int p_channel) const;
 
 	void _mix_step();
 	void _mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r);

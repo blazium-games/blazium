@@ -566,7 +566,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 			// If types already match, don't call Variant::construct(). Constructors of some types
 			// (e.g. packed arrays) do copies, whereas they pass by reference when inside a Variant.
 			if (argument_types[i].is_type(*p_args[i], false)) {
-				memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant(*p_args[i]));
+				if (unlikely(argument_types[i].should_replace_with_null(*p_args[i]))) {
+					memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant);
+				} else {
+					memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant(*p_args[i]));
+				}
 				continue;
 			}
 			if (!argument_types[i].is_type(*p_args[i], true)) {
@@ -1578,13 +1582,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				}
 
 				if (src->get_type() == Variant::OBJECT) {
-					bool was_freed = false;
-					Object *src_obj = src->get_validated_object_with_check(was_freed);
-					if (!src_obj && was_freed) {
-						err_text = "Trying to assign invalid previously freed instance.";
-						OPCODE_BREAK;
-					}
-
+					Object *src_obj = src->get_validated_object();
 					if (src_obj && !src_obj->is_class(nc->get_name())) {
 						err_text = "Trying to assign value of type '" + src_obj->get_class_name() +
 								"' to a variable of type '" + nc->get_name() + "'.";
@@ -1592,7 +1590,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 					}
 				}
 #endif // DEBUG_ENABLED
-				*dst = *src;
+				if (unlikely(GDScriptDataType::is_freed_instance(*src))) {
+					*dst = Variant();
+				} else {
+					*dst = *src;
+				}
 
 				ip += 4;
 			}
@@ -1615,13 +1617,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				}
 
 				if (src->get_type() == Variant::OBJECT) {
-					bool was_freed = false;
-					Object *val_obj = src->get_validated_object_with_check(was_freed);
-					if (!val_obj && was_freed) {
-						err_text = "Trying to assign invalid previously freed instance.";
-						OPCODE_BREAK;
-					}
-
+					Object *val_obj = src->get_validated_object();
 					if (val_obj) { // src is not null
 						ScriptInstance *scr_inst = val_obj->get_script_instance();
 						if (!scr_inst) {
@@ -1650,7 +1646,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				}
 #endif // DEBUG_ENABLED
 
-				*dst = *src;
+				if (unlikely(GDScriptDataType::is_freed_instance(*src))) {
+					*dst = Variant();
+				} else {
+					*dst = *src;
+				}
 
 				ip += 4;
 			}
@@ -3063,17 +3063,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 					OPCODE_BREAK;
 				}
 
-#ifdef DEBUG_ENABLED
-				bool freed = false;
-				Object *ret_obj = r->get_validated_object_with_check(freed);
-
-				if (freed) {
-					err_text = "Trying to return a previously freed instance.";
-					OPCODE_BREAK;
-				}
-#else
-				Object *ret_obj = r->operator Object *();
-#endif // DEBUG_ENABLED
+				Object *ret_obj = r->get_validated_object();
 				if (ret_obj && !ret_obj->is_class(nc->get_name())) {
 #ifdef DEBUG_ENABLED
 					err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "%s".)",
@@ -3081,7 +3071,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 #endif // DEBUG_ENABLED
 					OPCODE_BREAK;
 				}
-				retvalue = *r;
+				if (likely(!GDScriptDataType::is_freed_instance(*r))) {
+					retvalue = *r;
+				}
 
 #ifdef DEBUG_ENABLED
 				exit_ok = true;
@@ -3105,17 +3097,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 					OPCODE_BREAK;
 				}
 
-#ifdef DEBUG_ENABLED
-				bool freed = false;
-				Object *ret_obj = r->get_validated_object_with_check(freed);
-
-				if (freed) {
-					err_text = "Trying to return a previously freed instance.";
-					OPCODE_BREAK;
-				}
-#else
-				Object *ret_obj = r->operator Object *();
-#endif // DEBUG_ENABLED
+				Object *ret_obj = r->get_validated_object();
 
 				if (ret_obj) {
 					ScriptInstance *ret_inst = ret_obj->get_script_instance();
@@ -3146,7 +3128,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 						OPCODE_BREAK;
 					}
 				}
-				retvalue = *r;
+				if (likely(!GDScriptDataType::is_freed_instance(*r))) {
+					retvalue = *r;
+				}
 
 #ifdef DEBUG_ENABLED
 				exit_ok = true;

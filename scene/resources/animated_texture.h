@@ -48,9 +48,23 @@ private:
 	RID proxy_ph;
 	RID proxy;
 
+	// `AtlasTexture`'s RID is the one of the whole atlas, so its region has to be copied to a texture of its own.
+	struct AtlasFrame {
+		Ref<Texture2D> texture; // The cropped region.
+		// Textures whose changes invalidate `texture`.
+		Ref<Texture2D> source;
+		Ref<Texture2D> root_atlas;
+		// Used to identify the textures above from any thread, as the references may only be accessed from the main thread.
+		SafeNumeric<uint64_t> source_id;
+		SafeNumeric<uint64_t> root_atlas_id;
+		// Atomic, as changes can be notified while `rw_lock` is held.
+		SafeFlag dirty = SafeFlag(true);
+	};
+
 	struct Frame {
 		Ref<Texture2D> texture;
 		float duration = 1.0;
+		AtlasFrame atlas_frame;
 	};
 
 	Frame frames[MAX_FRAMES];
@@ -65,6 +79,10 @@ private:
 	uint64_t prev_ticks = 0;
 
 	void _update_proxy();
+	RID _get_current_frame_rid();
+	void _update_atlas_frames(const Ref<Texture2D> &p_root_atlas);
+	void _clear_atlas_frame(AtlasFrame &r_atlas_frame);
+	void _atlas_changed(ObjectID p_texture);
 	void _finish_non_thread_safe_setup();
 
 protected:

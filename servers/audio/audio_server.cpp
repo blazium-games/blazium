@@ -129,6 +129,7 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 }
 
 void AudioServer::_mix_step() {
+	bool any_channel_audible = false;
 	bool solo_mode = false;
 
 	for (int i = 0; i < buses.size(); i++) {
@@ -332,8 +333,8 @@ void AudioServer::_mix_step() {
 		Bus *bus = buses[i];
 
 		for (int k = 0; k < bus->channels.size(); k++) {
-			if (bus->channels[k].active && !bus->channels[k].used) {
-				// Buffer was not used, but it's still active, so it must be cleaned.
+			if (!bus->channels[k].used && (bus->channels[k].active || _bus_channel_processes_silence(bus, k))) {
+				// Buffer was not used, but it's still going to be processed, so it must be cleaned.
 				AudioFrame *buf = bus->channels.write[k].buffer.ptrw();
 
 				for (uint32_t j = 0; j < buffer_size; j++) {
@@ -399,6 +400,7 @@ void AudioServer::_mix_step() {
 			AudioFrame *buf = bus->channels.write[k].buffer.ptrw();
 
 			AudioFrame peak = AudioFrame(0, 0);
+			float peak_before_volume = 0.0f;
 
 			float volume = Math::db_to_linear(bus->volume_db);
 
@@ -414,6 +416,7 @@ void AudioServer::_mix_step() {
 
 			// Apply volume and compute peak.
 			for (uint32_t j = 0; j < buffer_size; j++) {
+				peak_before_volume = MAX(peak_before_volume, MAX(Math::abs(buf[j].left), Math::abs(buf[j].right)));
 				buf[j] *= volume;
 
 				float l = Math::abs(buf[j].left);
@@ -428,12 +431,17 @@ void AudioServer::_mix_step() {
 
 			bus->channels.write[k].peak_volume = AudioFrame(Math::linear_to_db(peak.left + AuSC::AUDIO_PEAK_OFFSET), Math::linear_to_db(peak.right + AuSC::AUDIO_PEAK_OFFSET));
 
+			// Check both, as effect tails must keep advancing if the bus is muted, and may only be audible if it's amplified.
+			const bool channel_audible = MAX(peak_before_volume, MAX(peak.left, peak.right)) > Math::db_to_linear(channel_disable_threshold_db);
+			const bool channel_pending = !channel_audible && _bus_channel_has_pending_audio(bus, k);
+			any_channel_audible = any_channel_audible || channel_audible || channel_pending;
+
 			if (!bus->channels[k].used) {
 				// See if any audio is contained, because channel was not used.
 
-				if (MAX(peak.right, peak.left) > Math::db_to_linear(channel_disable_threshold_db)) {
+				if (channel_audible) {
 					bus->channels.write[k].last_mix_with_audio = mix_frames;
-				} else if (mix_frames - bus->channels[k].last_mix_with_audio > channel_disable_frames) {
+				} else if (mix_frames - bus->channels[k].last_mix_with_audio > channel_disable_frames && !channel_pending) {
 					bus->channels.write[k].active = false;
 					continue; //went inactive, don't mix.
 				}
@@ -450,8 +458,34 @@ void AudioServer::_mix_step() {
 		}
 	}
 
+	bus_channels_audible.set_to(any_channel_audible);
+
 	mix_frames += buffer_size;
 	to_mix = buffer_size;
+}
+
+bool AudioServer::_bus_channel_processes_silence(const Bus *p_bus, int p_channel) const {
+	if (p_bus->bypass) {
+		return false;
+	}
+	for (int i = 0; i < p_bus->effects.size(); i++) {
+		if (p_bus->effects[i].enabled && p_bus->channels[p_channel].effect_instances[i]->process_silence()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AudioServer::_bus_channel_has_pending_audio(const Bus *p_bus, int p_channel) const {
+	if (p_bus->bypass) {
+		return false;
+	}
+	for (int i = 0; i < p_bus->effects.size(); i++) {
+		if (p_bus->effects[i].enabled && p_bus->channels[p_channel].effect_instances[i]->has_pending_audio()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r) {
@@ -1436,7 +1470,8 @@ void AudioServer::update() {
 	}
 
 	if (AudioDriver::get_singleton()->can_output_device_sleep()) {
-		if (playback_stream_count.get() == 0 && playing_mix_callbacks == 0) {
+		// Effects may still output audio (e.g. echoes) after all playbacks have ended.
+		if (playback_stream_count.get() == 0 && playing_mix_callbacks == 0 && !bus_channels_audible.is_set()) {
 			uint64_t now_msec = OS::get_singleton()->get_ticks_msec();
 			if (playback_stream_idle_since_msec == 0) {
 				playback_stream_idle_since_msec = now_msec;
@@ -1482,6 +1517,14 @@ void AudioServer::load_default_bus_layout() {
 void AudioServer::release_playbacks_and_effects() {
 	// The mixer runs under the same lock, so it cannot be inside one of them now.
 	lock();
+
+	// Sample playbacks and their stream playbacks reference each other.
+	while (!sample_playback_list.is_empty()) {
+		// Keep a reference, as this removes the element from the list.
+		const Ref<AudioSamplePlayback> sample_playback = sample_playback_list[0];
+		stop_sample_playback(sample_playback);
+	}
+
 	for (AudioStreamPlaybackListNode *playback : playback_list) {
 		_delete_stream_playback_list_node(playback);
 	}
