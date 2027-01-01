@@ -1,0 +1,22 @@
+GDTEST_OK
+false
+false
+false
+false
+false
+false
+false
+false
+end subtest_native
+false
+false
+false
+false
+false
+end subtest_script
+<null>
+<null>
+<Object#null>
+<Object#null>
+<Object#null>
+end subtest_native_calls

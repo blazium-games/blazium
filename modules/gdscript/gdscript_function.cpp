@@ -54,10 +54,10 @@ bool GDScriptDataType::is_type(const Variant &p_variant, bool p_allow_implicit_c
 			if (p_variant.get_type() != Variant::OBJECT) {
 				return false;
 			}
-			bool was_freed = false;
-			Object *obj = p_variant.get_validated_object_with_check(was_freed);
+			Object *obj = p_variant.get_validated_object();
 			if (!obj) {
-				return !was_freed;
+				// Either `null`, or previously freed. The latter must be replaced with `null`, see `should_replace_with_null()`.
+				return true;
 			}
 			if (!obj->get_script_instance()) {
 				return false;
@@ -113,10 +113,10 @@ bool GDScriptDataType::is_type(const Variant &p_variant, bool p_allow_implicit_c
 				return false;
 			}
 
-			bool was_freed = false;
-			Object *obj = p_variant.get_validated_object_with_check(was_freed);
+			Object *obj = p_variant.get_validated_object();
 			if (!obj) {
-				return !was_freed;
+				// Either `null`, or previously freed. The latter must be replaced with `null`, see `should_replace_with_null()`.
+				return true;
 			}
 
 			if (!obj->is_class(native_type)) {
@@ -133,10 +133,10 @@ bool GDScriptDataType::is_type(const Variant &p_variant, bool p_allow_implicit_c
 				return false;
 			}
 
-			bool was_freed = false;
-			Object *obj = p_variant.get_validated_object_with_check(was_freed);
+			Object *obj = p_variant.get_validated_object();
 			if (!obj) {
-				return !was_freed;
+				// Either `null`, or previously freed. The latter must be replaced with `null`, see `should_replace_with_null()`.
+				return true;
 			}
 
 			Script *base = obj && obj->get_script_instance() ? obj->get_script_instance()->get_script() : nullptr;

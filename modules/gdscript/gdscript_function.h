@@ -71,6 +71,20 @@ public:
 	bool is_type_exact(const ContainerType &p_container_type) const;
 	bool is_type(const Variant &p_variant, bool p_allow_implicit_conversion = false) const;
 
+	// Statically typed code, native calls in particular, assumes that object values are either valid or `null`.
+	// So previously freed instances have to be replaced with `null` when they enter a typed variable.
+	static _FORCE_INLINE_ bool is_freed_instance(const Variant &p_variant) {
+		if (p_variant.get_type() != Variant::OBJECT || ObjectID(p_variant).is_ref_counted()) {
+			return false; // `RefCounted` instances are kept alive by the variant.
+		}
+		bool was_freed = false;
+		p_variant.get_validated_object_with_check(was_freed);
+		return was_freed;
+	}
+	_FORCE_INLINE_ bool should_replace_with_null(const Variant &p_variant) const {
+		return (kind == NATIVE || kind == SCRIPT || kind == GDSCRIPT || kind == GDTRAIT) && is_freed_instance(p_variant);
+	}
+
 	bool can_contain_object() const {
 		if (kind == BUILTIN) {
 			switch (builtin_type) {
