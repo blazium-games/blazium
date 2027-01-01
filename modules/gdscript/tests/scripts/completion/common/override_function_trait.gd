@@ -9,9 +9,12 @@ trait ExampleTrait:
 	func func_of_trait_bodyless() -> int
 	func func_of_trait_implemented(): pass
 	static func func_of_trait_static(): pass
+	func func_of_trait_shadowed(): pass
 
 class ExampleClass:
 	uses ExampleTrait
+
+	var func_of_trait_shadowed: int
 
 	func func_of_trait_implemented(): pass
 

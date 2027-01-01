@@ -3896,9 +3896,9 @@ static void _find_call_arguments(GDScriptParser::CompletionContext &p_context, c
 						}
 
 						// The analyzer copies trait functions to the class, unless they are implemented there.
-						if (completion_context.current_class->has_function(function_name)) {
-							const GDScriptParser::FunctionNode *existing = completion_context.current_class->get_member(function_name).function;
-							if (existing != function_node && existing != member.function) {
+						if (completion_context.current_class->has_member(function_name)) {
+							const GDScriptParser::ClassNode::Member existing = completion_context.current_class->get_member(function_name);
+							if (existing.type != GDScriptParser::ClassNode::Member::FUNCTION || (existing.function != function_node && existing.function != member.function)) {
 								continue;
 							}
 						}
