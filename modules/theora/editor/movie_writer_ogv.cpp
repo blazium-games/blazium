@@ -45,11 +45,16 @@ void MovieWriterOGV::push_audio(const int32_t *p_audio_data) {
 	}
 	float **vorbis_buffer = vorbis_analysis_buffer(&vd, audio_frames);
 
+	// Vorbis orders channels differently: L, C, R, [SL, SR,] RL, RR, LFE.
+	static constexpr uint32_t CHANNEL_MAP_51[6] = { 0, 2, 1, 5, 3, 4 };
+	static constexpr uint32_t CHANNEL_MAP_71[8] = { 0, 2, 1, 7, 5, 6, 3, 4 };
+	const uint32_t *channel_map = audio_ch == 6 ? CHANNEL_MAP_51 : (audio_ch == 8 ? CHANNEL_MAP_71 : nullptr);
+
 	// Deinterleave samples.
 	uint32_t count = 0;
 	for (uint32_t i = 0; i < audio_frames; i++) {
 		for (uint32_t j = 0; j < audio_ch; j++) {
-			vorbis_buffer[j][i] = p_audio_data[count] / 2147483647.f;
+			vorbis_buffer[channel_map ? channel_map[j] : j][i] = p_audio_data[count] / 2147483647.f;
 			count++;
 		}
 	}

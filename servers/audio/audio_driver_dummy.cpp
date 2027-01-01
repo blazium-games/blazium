@@ -98,7 +98,15 @@ void AudioDriverDummy::set_use_threads(bool p_use_threads) {
 }
 
 void AudioDriverDummy::set_speaker_mode(SpeakerMode p_mode) {
+	lock();
 	speaker_mode = p_mode;
+	if (samples_in && channels != int(get_channels())) {
+		// The driver has already been initialized with a different number of channels.
+		memdelete_arr(samples_in);
+		channels = get_channels();
+		samples_in = memnew_arr(int32_t, size_t(buffer_frames) * channels);
+	}
+	unlock();
 }
 
 void AudioDriverDummy::set_mix_rate(int p_rate) {
@@ -106,7 +114,7 @@ void AudioDriverDummy::set_mix_rate(int p_rate) {
 }
 
 uint32_t AudioDriverDummy::get_channels() const {
-	static const int channels_for_mode[4] = { 2, 4, 8, 16 };
+	static const int channels_for_mode[4] = { 2, 4, 6, 8 };
 	return channels_for_mode[speaker_mode];
 }
 
@@ -142,6 +150,7 @@ void AudioDriverDummy::finish() {
 
 	if (samples_in) {
 		memdelete_arr(samples_in);
+		samples_in = nullptr;
 	}
 }
 
