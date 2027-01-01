@@ -376,7 +376,8 @@ void MovieWriterOGV::write_to_file(bool p_finish) {
 	while (finishing || (audio_flag && video_flag)) {
 		double audiotime = vorbis_granule_time(&vd, ogg_page_granulepos(&audio_page));
 		double videotime = th_granule_time(td, ogg_page_granulepos(&video_page));
-		bool video_first = audiotime >= videotime;
+		// When finishing, one of the streams may run out of pages before the other.
+		bool video_first = !audio_flag || audiotime >= videotime;
 
 		if (video_flag && video_first) {
 			// Flush a video page.
