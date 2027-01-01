@@ -74,7 +74,7 @@ public:
 	// Statically typed code, native calls in particular, assumes that object values are either valid or `null`.
 	// So previously freed instances have to be replaced with `null` when they enter a typed variable.
 	static _FORCE_INLINE_ bool is_freed_instance(const Variant &p_variant) {
-		if (p_variant.get_type() != Variant::OBJECT || ObjectID(p_variant).is_ref_counted()) {
+		if (p_variant.get_type() != Variant::OBJECT || p_variant.operator ObjectID().is_ref_counted()) {
 			return false; // `RefCounted` instances are kept alive by the variant.
 		}
 		bool was_freed = false;
