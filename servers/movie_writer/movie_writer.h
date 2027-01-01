@@ -41,6 +41,8 @@ class MovieWriter : public Object {
 	uint64_t fps = 0;
 	uint64_t mix_rate = 0;
 	uint32_t audio_channels = 0;
+	uint64_t movie_frame_count = 0;
+	uint32_t audio_block_frames = 0;
 
 	// The output resolution, which can differ from the window size.
 	// Used as a base for resizing all subsequent frames if their resolution differs.
@@ -68,6 +70,11 @@ protected:
 	virtual Error write_frame(const Ref<Image> &p_image, const int32_t *p_audio_data);
 	virtual void write_end();
 
+	// Whether the writer uses `get_audio_block_frames()` rather than assuming `mix_rate / fps` audio frames per video frame.
+	virtual bool supports_variable_audio_blocks() const { return false; }
+	// Number of audio frames passed to the current `write_frame()` call.
+	uint32_t get_audio_block_frames() const { return audio_block_frames; }
+
 	GDVIRTUAL0RC_REQUIRED(uint32_t, _get_audio_mix_rate)
 	GDVIRTUAL0RC_REQUIRED(AuSE::SpeakerMode, _get_audio_speaker_mode)
 
@@ -83,6 +90,9 @@ protected:
 public:
 	virtual bool handles_file(const String &p_path) const;
 	virtual void get_supported_extensions(List<String> *r_extensions) const;
+
+	// Distributes the remainder of `p_mix_rate / p_fps` across video frames, so that audio stays in sync with video.
+	static uint32_t calculate_audio_block_frames(uint64_t p_mix_rate, uint64_t p_fps, uint64_t p_video_frame);
 
 	static void add_writer(MovieWriter *p_writer);
 	static MovieWriter *find_writer_for_file(const String &p_file);

@@ -39,6 +39,10 @@
 
 void MovieWriterOGV::push_audio(const int32_t *p_audio_data) {
 	// Read and process more audio.
+	const uint32_t audio_frames = get_audio_block_frames();
+	if (audio_frames == 0) {
+		return; // Would be interpreted as the end of the stream.
+	}
 	float **vorbis_buffer = vorbis_analysis_buffer(&vd, audio_frames);
 
 	// Deinterleave samples.
@@ -139,7 +143,6 @@ Error MovieWriterOGV::write_begin(const Size2i &p_movie_size, uint32_t p_fps, co
 			audio_ch = 8;
 			break;
 	}
-	audio_frames = mix_rate / fps;
 
 	// Set up Ogg output streams.
 	srand(time(nullptr));

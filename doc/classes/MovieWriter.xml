@@ -71,6 +71,7 @@
 			<param index="1" name="audio_frame_block" type="const int32_t*" />
 			<description>
 				Called at the end of every rendered frame. The [param frame_image] and [param audio_frame_block] function arguments should be written to.
+				[param audio_frame_block] always holds [code]mix_rate / fps[/code] audio frames (rounded down), with interleaved channels. This means audio will be shorter than the video if the mix rate is not divisible by the FPS.
 			</description>
 		</method>
 		<method name="add_writer" qualifiers="static">

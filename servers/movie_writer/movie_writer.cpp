@@ -100,6 +100,11 @@ void MovieWriter::get_supported_extensions(List<String> *r_extensions) const {
 	}
 }
 
+uint32_t MovieWriter::calculate_audio_block_frames(uint64_t p_mix_rate, uint64_t p_fps, uint64_t p_video_frame) {
+	ERR_FAIL_COND_V(p_fps == 0, 0);
+	return (p_video_frame + 1) * p_mix_rate / p_fps - p_video_frame * p_mix_rate / p_fps;
+}
+
 void MovieWriter::begin(const Size2i &p_movie_size, uint32_t p_fps, const String &p_base_path) {
 	project_name = GLOBAL_GET("application/config/name");
 	movie_size = p_movie_size;
@@ -125,12 +130,15 @@ void MovieWriter::begin(const Size2i &p_movie_size, uint32_t p_fps, const String
 	AudioDriverDummy::get_dummy_singleton()->set_mix_rate(mix_rate);
 	AudioDriverDummy::get_dummy_singleton()->set_speaker_mode(AudioDriver::SpeakerMode(get_audio_speaker_mode()));
 	fps = p_fps;
-	if ((mix_rate % fps) != 0) {
+	if ((mix_rate % fps) != 0 && !supports_variable_audio_blocks()) {
 		WARN_PRINT("MovieWriter's audio mix rate (" + itos(mix_rate) + ") can not be divided by the recording FPS (" + itos(fps) + "). Audio may go out of sync over time.");
 	}
 
 	audio_channels = AudioDriverDummy::get_dummy_singleton()->get_channels();
-	audio_mix_buffer.resize(mix_rate * audio_channels / fps);
+	// Round up, as blocks may hold one more audio frame than `mix_rate / fps`.
+	audio_mix_buffer.resize(((mix_rate + fps - 1) / fps) * audio_channels);
+	movie_frame_count = 0;
+	audio_block_frames = mix_rate / fps;
 
 	write_begin(movie_size, p_fps, p_base_path);
 }
@@ -243,7 +251,11 @@ void MovieWriter::add_frame() {
 	cpu_time += RenderingServer::get_singleton()->get_frame_setup_time_cpu();
 	gpu_time += RenderingServer::get_singleton()->viewport_get_measured_render_time_gpu(main_vp_rid);
 
-	AudioDriverDummy::get_dummy_singleton()->mix_audio(mix_rate / fps, audio_mix_buffer.ptr());
+	if (supports_variable_audio_blocks()) {
+		audio_block_frames = calculate_audio_block_frames(mix_rate, fps, movie_frame_count);
+	}
+	movie_frame_count++;
+	AudioDriverDummy::get_dummy_singleton()->mix_audio(audio_block_frames, audio_mix_buffer.ptr());
 
 	uint64_t encoding_start_usec = Time::get_singleton()->get_ticks_usec();
 	write_frame(vp_tex, audio_mix_buffer.ptr());
